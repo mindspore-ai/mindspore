@@ -24,6 +24,7 @@
 #include "runtime/hardware_abstract/stream/multi_stream_controller.h"
 #include "pynative/utils/pynative_utils.h"
 #include "include/common/utils/convert_utils_py.h"
+#include "include/runtime/memory/mem_pool/mem_tracker.h"
 
 namespace mindspore {
 
@@ -51,7 +52,11 @@ void ReuseDataPtr(const py::object &dst_, const py::object &src_, size_t offset)
   MS_EXCEPTION_IF_NULL(src);
   MS_EXCEPTION_IF_NULL(src->device_address());
   if (src->device_address()->GetDeviceType() != device_ctx->GetDeviceType()) {
+    device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddTask, "ReuseDataPtr", "ReuseDataPtr", "");
     auto device_ptr = device_ctx->device_res_manager_->AllocateMemory(src->Size(), stream_id);
+    device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddCompileTimeMemInfo, "ReuseDataPtr", src->Size(),
+                                                   reinterpret_cast<const void *>(device_ptr),
+                                                   memory::mem_pool::MemType::kOther);
     auto src_device_address = device_ctx->device_res_manager_->CreateDeviceAddress(
       reinterpret_cast<void *>(device_ptr), src->Size(), src->shape(), Format::DEFAULT_FORMAT, src->data_type(),
       device_name, stream_id);

@@ -38,6 +38,7 @@
 #include "ir/tensor_new.h"
 #include "runtime/pynative/op_runner.h"
 #include "utils/ms_utils_secure.h"
+#include "include/runtime/memory/mem_pool/mem_tracker.h"
 #include "utils/misc.h"
 #include "utils/stream_guard.h"
 
@@ -385,15 +386,19 @@ TensorPtr TensorPybind::MakePinMemoryTensor(const tensor::TensorPy &tensor) {
     MS_LOG(EXCEPTION) << "Cannot find Ascend device context. ascend_device_ctx or device_res_manager is null.";
   }
   auto pin_memory_allocator = ascend_device_ctx->device_res_manager_->pin_mem_allocator();
-  std::dynamic_pointer_cast<device::DeviceAddress>(device_address)->set_allocator(pin_memory_allocator);
+  auto device_addr_ptr = std::dynamic_pointer_cast<device::DeviceAddress>(device_address);
+  device_addr_ptr->set_allocator(pin_memory_allocator);
   auto device_ctx = runtime::OpRunner::GetDeviceContext(device::DeviceType::kCPU);
-  bool allocate_mem_ret = device_ctx->device_res_manager_->AllocateMemory(
-    std::dynamic_pointer_cast<device::DeviceAddress>(device_address).get());
+  device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddTask, "MakePinMemoryTensor", "PinMemory", "");
+  bool allocate_mem_ret = device_ctx->device_res_manager_->AllocateMemory(device_addr_ptr.get());
   if (!allocate_mem_ret) {
     MS_LOG(EXCEPTION) << "Tensor.pin_memory allocate memory failed!";
   }
 
-  const void *pin_data_ptr = std::dynamic_pointer_cast<device::DeviceAddress>(device_address)->GetPtr();
+  const void *pin_data_ptr = device_addr_ptr->GetPtr();
+  // Use AddCompileTimeMemInfo since device address is CPU type (AddMemInfo skips CPU).
+  device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddCompileTimeMemInfo, "MakePinMemoryTensor", tensor_size,
+                                                 pin_data_ptr, memory::mem_pool::MemType::kOther);
   // H2H copy
   auto memcpy_ret = common::huge_memcpy(reinterpret_cast<uint8_t *>(const_cast<void *>(pin_data_ptr)), tensor_size,
                                         reinterpret_cast<uint8_t *>(base_tensor->data_c()), tensor_size);
@@ -863,9 +868,16 @@ void TensorPybind::Load(const Tensor &tensor) {
     MakeDeviceAddress(tensor.data_type(), tensor.shape(), false, device_target));
 
   device_ctx->Initialize();
+  device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddTask, "TensorLoad", "Load", "");
+  device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddMemInfo, "TensorLoad", memory::mem_pool::MemType::kOther,
+                                                 new_device_address->GetSize(), new_device_address.get());
   device_ctx->device_res_manager_->AllocateMemory(new_device_address.get());
   MS_LOG(INFO) << "Tensor Load start, the tensor's device_address is : " << new_device_address.get()
                << ", the tensor's size is : " << new_device_address->GetSize();
+  if (device::tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+    device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(BindDevicePtr, new_device_address.get(),
+                                                   new_device_address->GetPtr());
+  }
   device_ctx->device_res_manager_->SyncAllStreams();
   SyncCopy(new_device_address, device_address, new_device_address->stream_id());
   const_cast<tensor::Tensor &>(tensor).set_device_address(new_device_address);
@@ -911,9 +923,16 @@ bool TensorPybind::SharedMemory(const TensorPtr &tensor) {
     device_address_new->set_allocator(shared_mem_allocator);
 
     if (device_address->GetPtr()) {
+      device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddTask, "SharedMemory", "SharedMemory", "");
+      device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddMemInfo, "SharedMemory", memory::mem_pool::MemType::kOther,
+                                                     device_address_new->GetSize(), device_address_new.get());
       if (!device_context->device_res_manager_->AllocateMemory(device_address_new.get())) {
         MS_LOG(WARNING) << "Tensor shared memory allocation error";
         return false;
+      }
+      if (device::tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+        device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(BindDevicePtr, device_address_new.get(),
+                                                       device_address_new->GetPtr());
       }
 
       auto new_host_ptr = shared_mem_allocator->GetHostPtrByDevicePtr(const_cast<void *>(device_address_new->GetPtr()));

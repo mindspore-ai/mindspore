@@ -245,7 +245,8 @@ DeviceMemPtr DynamicMemPoolBestFit::AllocTensorMem(size_t size, bool from_persis
   if (device_addr != nullptr) {
     if (device::tracker::MemTrackerManager::GetInstance().IsEnabled()) {
       device::tracker::CALL_MEMORY_TRACKER(AllocMemBlock, device_addr, align_size, GetMemoryPoolType(),
-                                           ActualPeakStatistics(), TotalUsedMemStatistics(), stream_id, false, false);
+                                           ActualPeakStatistics(), TotalUsedMemStatistics(), stream_id,
+                                           from_persistent_mem, false);
     }
     if (IsEnableTimeEvent()) {
       // Attribute is_persistent is from persistent mem now.
@@ -281,6 +282,10 @@ std::vector<DeviceMemPtr> DynamicMemPoolBestFit::AllocContinuousTensorMem(const 
   auto device_addr = AllocTensorMem(total_size, false, false, stream_id);
   if (!device_addr) {
     return device_addr_list;
+  }
+  // Remove the pre-alloc big block from tracker since it will be split into sub-blocks.
+  if (device::tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+    device::tracker::CALL_MEMORY_TRACKER(FreeMemBlock, device_addr, TotalUsedMemStatistics(), TotalMemStatistics());
   }
 #ifdef __APPLE__
   std::lock_guard<SpinLock> spin_lock(spin_lock_);
@@ -319,12 +324,12 @@ std::vector<DeviceMemPtr> DynamicMemPoolBestFit::AllocContinuousTensorMem(const 
     device_addr_list.emplace_back(buf_addr);
     buf_addr = AddressOffset(buf_addr, i);
     if (device::tracker::MemTrackerManager::GetInstance().IsEnabled()) {
-      if (continuous_mem_buf->device_addr_ != device_addr)
-        device::tracker::CALL_MEMORY_TRACKER(AllocMemBlock, continuous_mem_buf->device_addr_, i, GetMemoryPoolType(),
-                                             ActualPeakStatistics(), TotalUsedMemStatistics(), stream_id, false, false);
+      device::tracker::CALL_MEMORY_TRACKER(AllocMemBlock, continuous_mem_buf->device_addr_, i, GetMemoryPoolType(),
+                                           ActualPeakStatistics(), TotalUsedMemStatistics(), stream_id, false, false);
     }
-    if (IsEnableTimeEvent() && continuous_mem_buf->device_addr_ != device_addr) {
-      auto time_event = GenAllocateMemoryTimeEvent(continuous_mem_buf->device_addr_, i, stream_id, false, false);
+    if (IsEnableTimeEvent()) {
+      auto time_event =
+        GenAllocateMemoryTimeEvent(continuous_mem_buf->device_addr_, i, stream_id, false, false);
       ReportMemoryTimeEvent(time_event);
     }
   }

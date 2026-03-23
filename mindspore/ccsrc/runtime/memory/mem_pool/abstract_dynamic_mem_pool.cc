@@ -474,6 +474,9 @@ void AbstractDynamicMemPool::ReleaseDeviceRes() {
  *    3 find from another allocator, if failed transfer to 4
  *    4 do eager free and find from current allocator again, if failed transfer to 5
  *    5 expand block
+ *
+ * NOTE: This method does NOT call the memory tracker (CALL_MEMORY_TRACKER).
+ * The caller (e.g., DefaultEnhancedAscendMemoryPool) is responsible for tracker calls.
  */
 DeviceMemPtr AbstractDynamicMemPool::AllocTensorMem(size_t size, bool from_persistent_mem, bool, uint32_t stream_id) {
   size_t align_size = AlignMemorySize(size);

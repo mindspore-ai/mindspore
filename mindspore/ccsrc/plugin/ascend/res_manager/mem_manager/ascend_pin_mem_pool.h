@@ -26,6 +26,7 @@ class AscendPinMemPool : public PinMemPool {
  public:
   ~AscendPinMemPool() = default;
   static AscendPinMemPool &GetInstance();
+  std::string GetMemoryPoolType() const override { return "AscendPinMemPool"; }
 
  private:
   AscendPinMemPool() = default;

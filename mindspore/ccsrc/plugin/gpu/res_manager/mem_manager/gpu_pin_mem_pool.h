@@ -25,6 +25,7 @@ class GPUPinMemPool : public PinMemPool {
  public:
   ~GPUPinMemPool() = default;
   static GPUPinMemPool &GetInstance();
+  std::string GetMemoryPoolType() const override { return "GPUPinMemPool"; }
   void RegisterPinnedMem(void *addr, size_t size) override;
   void UnRegisterPinnedMem(void *addr) override;
 

@@ -540,45 +540,57 @@ void MemoryTrackerEnabled::Dump(size_t rank_id) {
 }
 
 void MemoryTrackerEnabled::DumpMemoryBlock(size_t rank_id) {
-  std::string memory_block_csv_path = memory::mem_pool::GeneratePath(rank_id, "memory_block", "csv");
-  if (memory_block_csv_path.empty()) {
-    MS_LOG(ERROR) << "Generate memory block csv path failed, rank_id : " << rank_id << ".";
-    return;
-  }
-
-  MS_LOG(WARNING) << "memory block csv path : " << memory_block_csv_path << ".";
-  std::ofstream block_file(memory_block_csv_path);
-  if (!block_file) {
-    MS_LOG(EXCEPTION) << "Open file " << memory_block_csv_path << " failed.";
-  }
-  size_t not_bind_size = 0;
-  for (const auto &csv : block_csv) {
-    block_file << csv.first << ",";
-  }
-  block_file << "\n";
-  size_t log_threshold = mem_block_list_.size() / kLogThreshold;
-  size_t i = 0;
+  // Group memory blocks by (pool_name, stream_id).
+  using PoolStreamKey = std::pair<std::string, uint32_t>;
+  std::map<PoolStreamKey, std::vector<MemBlockInfoPtr>> pool_stream_blocks;
   for (auto &mem_block : mem_block_list_) {
-    i++;
+    MS_EXCEPTION_IF_NULL(mem_block);
     if (mem_block->pool_name == "CPU") {
       continue;
     }
-    for (const auto &csv : block_csv) {
-      csv.second(mem_block, block_file);
-      block_file << ",";
+    pool_stream_blocks[{mem_block->pool_name, mem_block->stream_id}].push_back(mem_block);
+  }
+
+  size_t not_bind_size = 0;
+  for (auto &[key, blocks] : pool_stream_blocks) {
+    const auto &[pool_name, stream_id] = key;
+    std::string file_name = "memory_block_" + pool_name + "_stream" + std::to_string(stream_id);
+    std::string csv_path = memory::mem_pool::GeneratePath(rank_id, file_name, "csv");
+    if (csv_path.empty()) {
+      MS_LOG(ERROR) << "Generate memory block csv path failed for pool " << pool_name << " stream " << stream_id
+                    << ", rank_id : " << rank_id << ".";
+      continue;
     }
-    if (!mem_block->is_bind) {
-      not_bind_size += mem_block->size;
+
+    MS_LOG(WARNING) << "memory block csv path : " << csv_path << ".";
+    std::ofstream block_file(csv_path);
+    if (!block_file) {
+      MS_LOG(EXCEPTION) << "Open file " << csv_path << " failed.";
+    }
+    for (const auto &csv : block_csv) {
+      block_file << csv.first << ",";
     }
     block_file << "\n";
-    // print log
-    if (i > log_threshold) {
-      MS_LOG(WARNING) << "MemoryTracker MemBlock Dump progress: " << (i + 1) * kLogPersentage / mem_block_list_.size()
-                      << "%";
-      log_threshold += mem_block_list_.size() / kLogThreshold;
+    size_t log_threshold = blocks.size() / kLogThreshold;
+    size_t i = 0;
+    for (auto &mem_block : blocks) {
+      i++;
+      for (const auto &csv : block_csv) {
+        csv.second(mem_block, block_file);
+        block_file << ",";
+      }
+      if (!mem_block->is_bind) {
+        not_bind_size += mem_block->size;
+      }
+      block_file << "\n";
+      if (i > log_threshold) {
+        MS_LOG(WARNING) << "MemoryTracker MemBlock Dump progress [" << pool_name << "_stream" << stream_id
+                        << "]: " << (i + 1) * kLogPersentage / blocks.size() << "%";
+        log_threshold += blocks.size() / kLogThreshold;
+      }
     }
+    block_file.close();
   }
-  block_file.close();
   MS_LOG(INFO) << "Not bind size : " << not_bind_size << ".";
 }
 
