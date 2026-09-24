@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""System tests for clamp forward execution and gradients."""
+
 import pytest
 import numpy as np
 from mindspore.ops import clamp
@@ -46,6 +48,36 @@ def clamp_forward_func(x, min_, max_):
 @test_utils.run_with_cell
 def clamp_backward_func(x, min_, max_):
     return ms.grad(clamp_forward_func, (0, 1, 2))(x, min_, max_)
+
+
+@test_utils.run_with_cell
+def clamp_scalar_backward_with_sens_func(x, min_, max_, sens):
+    return ms.ops.GradOperation(sens_param=True)(clamp_forward_func)(x, min_, max_, sens)
+
+
+@arg_mark(plat_marks=['platform_ascend', 'platform_ascend910b'], level_mark='level1',
+          card_mark='onecard', mem_peak=1024.0)
+@pytest.mark.parametrize('context_mode, dtype, min_, max_, expected', [
+    pytest.param(ms.GRAPH_MODE, ms.float32, -1.0, 1.0,
+                 [0, 2, -3, 4, -5, 6, 0], id='both-bounds-graph-fp32'),
+    pytest.param(ms.PYNATIVE_MODE, ms.float16, -1.0, None,
+                 [0, 2, -3, 4, -5, 6, -7], id='min-only-pynative-fp16'),
+    pytest.param(ms.PYNATIVE_MODE, ms.float32, None, 1.0,
+                 [-1, 2, -3, 4, -5, 6, 0], id='max-only-pynative-fp32'),
+])
+def test_clamp_scalar_backward_inclusive_boundaries(context_mode, dtype, min_, max_, expected):
+    """
+    Feature: ClampScalar gradient with scalar comparison primitives.
+    Description: Check all bound branches at, within and outside the bounds with nonuniform sensitivity.
+    Expectation: Pass sensitivity through at inclusive bounds and inside; zero it outside.
+    """
+    ms.set_context(mode=context_mode, jit_config={'jit_level': 'O0'})
+    x = ms.Tensor([-2, -1, -0.5, 0, 0.5, 1, 2], dtype=dtype)
+    sens = ms.Tensor([-1, 2, -3, 4, -5, 6, -7], dtype=dtype)
+    output = clamp_scalar_backward_with_sens_func(x, min_, max_, sens)
+    assert output.dtype == dtype
+    assert output.shape == x.shape
+    np.testing.assert_array_equal(output.asnumpy(), np.array(expected))
 
 
 @arg_mark(plat_marks=['platform_ascend'], level_mark='level1', card_mark='onecard', mem_peak=1024.02)
@@ -175,28 +207,28 @@ def test_ops_clamp_type_promotion(context_mode):
     Expectation: verify ClampScalar and ClampTensor type promotion behaviors.
     """
     ms.context.set_context(mode=context_mode)
-    
+
     # Case 1: int64 + float scalar → float32 output (cross-level promotion)
     x = ms.Tensor([1, 2, 3], dtype=ms.int64)
     result = clamp(x, min=1.5, max=2.5)
     assert result.dtype == ms.float32, f"Case 1: Expected float32, got {result.dtype}"
     expect = np.array([1.5, 2.0, 2.5], dtype=np.float32)
     np.testing.assert_allclose(result.asnumpy(), expect, rtol=1e-3)
-    
+
     # Case 2: float16 + float32 scalar → float16 output (ClampScalar conservative strategy)
     x = ms.Tensor([1.0, 2.0], dtype=ms.float16)
     result = clamp(x, max=2.0)
     assert result.dtype == ms.float16, f"Case 2: Expected float16, got {result.dtype}"
     expect = np.array([1.0, 2.0], dtype=np.float16)
     np.testing.assert_allclose(result.asnumpy(), expect, rtol=1e-3)
-    
+
     # Case 3: float16 + float32 tensor → float32 output (ClampTensor precise promotion)
     x = ms.Tensor([1.0, 2.0], dtype=ms.float16)
     result = clamp(x, max=ms.Tensor([2.0], dtype=ms.float32))
     assert result.dtype == ms.float32, f"Case 3: Expected float32, got {result.dtype}"
     expect = np.array([1.0, 2.0], dtype=np.float32)
     np.testing.assert_allclose(result.asnumpy(), expect, rtol=1e-3)
-    
+
     # Case 4: verify scalar vs tensor path difference
     x_fp16 = ms.Tensor([1.5], dtype=ms.float16)
     scalar_result = clamp(x_fp16, max=2.0)
