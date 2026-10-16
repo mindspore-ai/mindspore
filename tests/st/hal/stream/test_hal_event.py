@@ -63,6 +63,33 @@ def test_hal_event_elapsed_time():
     assert elapsed_time > 0
 
 
+@arg_mark(plat_marks=['platform_ascend'], level_mark='level0', card_mark='onecard', mem_peak=1024.01)
+def test_hal_event_recorded_time():
+    """
+    Feature: runtime event api.
+    Description: Test runtime.event.recorded_time.
+    Expectation: runtime.event.recorded_time returns the device timestamp of the last record.
+    """
+    set_device()
+    context.set_context(mode=context.PYNATIVE_MODE)
+
+    ev = ms.runtime.Event(enable_timing=True)
+    # An event that has never been recorded has no device timestamp.
+    assert ev.recorded_time() == 0
+
+    ev.record()
+    # UCE fast recovery reads the timestamp right after record() (without an explicit
+    # synchronize), so this must already be a valid device timestamp.
+    first_time = ev.recorded_time()
+    assert first_time > 0
+
+    a = Tensor(np.ones([50, 50]), ms.float32)
+    ops.matmul(a, a)
+    ev.record()
+    ev.synchronize()
+    assert ev.recorded_time() >= first_time
+
+
 @arg_mark(plat_marks=['platform_ascend'], level_mark='level0', card_mark='onecard', mem_peak=6.00)
 def test_hal_event_wait():
     """

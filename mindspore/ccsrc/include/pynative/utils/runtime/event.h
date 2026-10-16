@@ -54,6 +54,8 @@ class PYNATIVE_UTILS_EXPORT Event {
   // Return the time elapsed in milliseconds after this event was recorded and before the other_event was recorded.
   float ElapsedTime(const EventPtr &other_event);
 
+  uint64_t GetRecordedTime();
+
   std::shared_ptr<DeviceEvent> event() { return event_; }
 
   std::string ToStringRepr() const;
