@@ -420,8 +420,13 @@ Status ShardColumn::UncompressInt(const uint64_t &column_id, std::unique_ptr<uns
   RETURN_UNEXPECTED_IF_NULL_MR(num_bytes);
 
   const uint64_t blob_size = columns_blob.size();
-  // The 4-byte element-count prefix must be fully contained in the blob.
-  if (shift_idx > blob_size || kBytesOfColumnLen > blob_size - shift_idx) {
+  // GetColumnAddressInBlock has already validated that shift_idx + *num_bytes stays inside
+  // the blob, so *num_bytes is the exact length of this column's payload. Use its end as
+  // the boundary below to prevent a malformed column from reading into the next column.
+  const uint64_t column_end = shift_idx + *num_bytes;
+
+  // The 4-byte element-count prefix must be fully contained in the column payload.
+  if (shift_idx > column_end || kBytesOfColumnLen > column_end - shift_idx) {
     RETURN_STATUS_UNEXPECTED_MR("[Internal ERROR] The size prefix of column " + std::to_string(column_id) +
                                 " is out of range, shift_idx: " + std::to_string(shift_idx) +
                                 ", blob size: " + std::to_string(blob_size) + ".");
@@ -432,15 +437,17 @@ Status ShardColumn::UncompressInt(const uint64_t &column_id, std::unique_ptr<uns
   // after the size prefix and takes one byte for every kNumDataOfByte elements.
   const uint64_t bitmap_len = (num_elements + kNumDataOfByte - 1) / kNumDataOfByte;
   const uint64_t data_offset = shift_idx + kBytesOfColumnLen + bitmap_len;
-  if (data_offset > blob_size) {
+  if (data_offset > column_end) {
     RETURN_STATUS_UNEXPECTED_MR("[Internal ERROR] The bit map of column " + std::to_string(column_id) +
                                 " is out of range, num_elements: " + std::to_string(num_elements) +
                                 ", blob size: " + std::to_string(blob_size) + ".");
   }
-  // Each element occupies at most kInt64Len bytes, so the data region needs at most
-  // num_elements * kInt64Len bytes. Make sure the worst case stays inside the blob,
-  // otherwise the reading below would go beyond the boundary.
-  if (num_elements > blob_size - data_offset) {
+
+  // Each element occupies at least one byte in the data region, so a well-formed column
+  // must satisfy num_elements <= column_end - data_offset. Check this before allocating,
+  // otherwise a malformed column could trigger an allocation of up to sizeof(T) * num_elements
+  // bytes before any per-element validation below gets a chance to reject it.
+  if (num_elements > column_end - data_offset) {
     RETURN_STATUS_UNEXPECTED_MR("[Internal ERROR] The data of column " + std::to_string(column_id) +
                                 " is out of range, num_elements: " + std::to_string(num_elements) +
                                 ", blob size: " + std::to_string(blob_size) + ".");
@@ -456,8 +463,18 @@ Status ShardColumn::UncompressInt(const uint64_t &column_id, std::unique_ptr<uns
     uint8_t iBitMap = columns_blob[shift_idx + kBytesOfColumnLen + i / kNumDataOfByte];
     uint64_t i_type = (iBitMap >> ((kNumDataOfByte - 1 - (i % kNumDataOfByte)) * kDataTypeBits)) & kDataTypeBitMask;
     auto mr_int_type = static_cast<IntegerType>(i_type);
+    // The bit map comes from the file itself, so the declared width (1/2/4/8 bytes) must be
+    // re-checked against the column payload on every read; a truncated or malformed column
+    // could otherwise read past the end of the blob.
+    const uint64_t i_width = kUnsignedOne << i_type;
+    if (i_source > column_end || i_width > column_end - i_source) {
+      RETURN_STATUS_UNEXPECTED_MR(
+        "[Internal ERROR] The data of column " + std::to_string(column_id) +
+        " is out of range, element index: " + std::to_string(i) + ", source offset: " + std::to_string(i_source) +
+        ", element width: " + std::to_string(i_width) + ", blob size: " + std::to_string(blob_size) + ".");
+    }
     int64_t i64 = BytesLittleToMinIntType(columns_blob, i_source, mr_int_type);
-    i_source += (kUnsignedOne << i_type);
+    i_source += i_width;
     array_data[i] = static_cast<T>(i64);
   }
 
