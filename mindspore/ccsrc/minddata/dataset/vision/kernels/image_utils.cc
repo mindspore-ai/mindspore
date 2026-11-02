@@ -2562,9 +2562,9 @@ Status WriteFile(const std::string &filename, const std::shared_ptr<Tensor> &dat
   }
   if (data_size > 0) {
     if (data->type() == DataType::DE_BYTES) {
-      data_buffer = (const char *)data->GetStringsBuffer();
+      data_buffer = reinterpret_cast<const char *>(data->GetStringsBuffer());
     } else {
-      data_buffer = (const char *)data->GetMutableBuffer();
+      data_buffer = reinterpret_cast<const char *>(data->GetMutableBuffer());
     }
     if (data_buffer == nullptr) {
       err_msg = "WriteFile: Invalid data->GetBufferSize() , should not be nullptr.";

@@ -41,6 +41,7 @@ else()
         PATCHES ${CMAKE_SOURCE_DIR}/third_party/patch/sqlite/CVE-2025-3277.patch
         PATCHES ${CMAKE_SOURCE_DIR}/third_party/patch/sqlite/CVE-2025-6965.patch
         PATCHES ${CMAKE_SOURCE_DIR}/third_party/patch/sqlite/CVE-2025-7709.patch
+        PATCHES ${CMAKE_SOURCE_DIR}/third_party/patch/sqlite/CVE-2026-119379.patch
         CONFIGURE_COMMAND ./configure --enable-shared=no --disable-tcl --disable-editline --enable-json1)
 endif()
 

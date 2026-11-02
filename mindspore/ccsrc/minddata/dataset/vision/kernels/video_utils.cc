@@ -200,7 +200,7 @@ Status AVOpenMemoryRead(const TensorRow &input, struct AudioVisual *avinfo) {
   }
 
   const uint8_t *data_buffer;
-  data_buffer = (const uint8_t *)input[0]->GetBuffer();
+  data_buffer = reinterpret_cast<const uint8_t *>(input[0]->GetBuffer());
   avinfo->tensor_data.ptr = data_buffer;
   avinfo->tensor_data.size = data_size;
 
@@ -382,7 +382,7 @@ bool FindStringInCodecContextExtradata(const AVCodecContext *codec_context, cons
     }
   }
 
-  if (strstr((const char *)(&(codec_context->extradata[i])), search_string)) {
+  if (strstr(reinterpret_cast<const char *>(&(codec_context->extradata[i])), search_string)) {
     return true;
   }
   return false;
