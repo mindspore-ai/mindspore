@@ -14,30 +14,33 @@
  * limitations under the License.
  */
 #include "kernel/ascend/aclnn/kernel_mod_impl/customize/dropout_ext_aclnn_kernel.h"
-#include "ir/tensor.h"
+#include "kernel/ascend/aclnn/dropout_generator.h"
+#include "kernel/ascend/aclnn/random_generator_kernel.h"
+#include "utils/value_utils.h"
+#include "mindspore/ops/ops_utils/op_utils.h"
 
 namespace mindspore {
 namespace kernel {
 namespace dropout_ext {
-void DropoutExtAscend::GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs,
-                                        const std::vector<KernelTensor *> &outputs) {
-  MS_EXCEPTION_IF_NULL(primitive_);
-  p_value_ = static_cast<double>(inputs[kIndex1]->GetValueWithCheck<float>());
-  seed_value_ = inputs[kIndex2]->GetValueWithCheck<int64_t>();
-  offset_value_ = inputs[kIndex3]->GetValueWithCheck<int64_t>();
-  dtype_value_ = inputs[kIndex0]->dtype_id();
-  GetWorkspaceForResizeGenMask(inputs[kIndex0]->GetShapeVector(), p_value_, seed_value_, offset_value_, dtype_value_,
-                               outputs[kIndex1]);
-  GetWorkspaceForResizeDoMask(inputs[kIndex0], outputs[kIndex1], p_value_, outputs[kIndex0]);
-}
+void DropoutExtAscend::GetWorkSpaceInfo(const std::vector<KernelTensor *> &, const std::vector<KernelTensor *> &) {}
 
 bool DropoutExtAscend::Launch(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &workspace,
                               const std::vector<KernelTensor *> &outputs, void *stream_ptr) {
   MS_EXCEPTION_IF_NULL(stream_ptr);
-  RunOpGenMask(stream_ptr, workspace, inputs[kIndex0]->GetShapeVector(), p_value_, seed_value_, offset_value_,
-               dtype_value_, outputs[kIndex1]);
-
-  RunOpDoMask(stream_ptr, workspace, inputs[kIndex0], outputs[kIndex1], p_value_, outputs[kIndex0]);
+  auto input = inputs[kIndex0];
+  if (input->size() == 0) return true;
+  auto p = GetScalarCastValue<double>(
+    "dropout_ext", ops::FetchRealScalar(device::ascend::ConvertKernelTensor<ScalarPtr>(inputs[kIndex1])));
+  auto gen = KernelGenerator(inputs[kIndex2], device_context_->device_context_key().device_id_);
+  auto state = gen->PhiloxEngineInputs(DropoutIncrement(input->GetShapeVector()));
+  if (ascend_soc::IsAclnnOnly()) {
+    LAUNCH_RANDOM_OP("aclnnDropoutV3", device_context_, stream_ptr, input, nullptr, p, state.seed, state.offset,
+                     outputs[kIndex0], outputs[kIndex1]);
+  } else {
+    LAUNCH_RANDOM_OP("aclnnDropoutGenMaskV2", device_context_, stream_ptr, input->GetShapeVector(), p, state.seed,
+                     state.offset, input->dtype_id(), outputs[kIndex1]);
+    LAUNCH_RANDOM_OP("aclnnDropoutDoMask", device_context_, stream_ptr, input, outputs[kIndex1], p, outputs[kIndex0]);
+  }
   return true;
 }
 

@@ -20,15 +20,16 @@
 #include <vector>
 
 #include "include/pynative/utils/pyboost/functions/auto_generate/functions.h"
+#include "include/pynative/utils/pyboost/functions/composite/empty_like.h"
+#include "mindspore/ops/ops_utils/op_utils.h"
 
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr func_dropout_ext(const mindspore::tensor::TensorPtr &input, const mindspore::FP32ImmPtr &p,
                                    const mindspore::BoolImmPtr &training, const mindspore::BoolImmPtr &inplace,
-                                   const mindspore::tensor::TensorPtr &seed,
-                                   const mindspore::tensor::TensorPtr &offset) {
-  auto p_value = static_cast<double>(p->value());
+                                   const std::optional<random::GeneratorPtr> &generator) {
+  auto p_value = ops::GetDoubleValueFromScalar(p);
   if (p_value < 0 || p_value > 1) {
     MS_EXCEPTION(ValueError) << "For FuncDropoutExt, 'p' must be in [0, 1], but got " << p_value;
   }
@@ -51,12 +52,15 @@ tensor::TensorPtr func_dropout_ext(const mindspore::tensor::TensorPtr &input, co
     return mul(input, zeros_tensor);
   }
 
-  auto results = dropout_ext(input, p, seed, offset);
-  auto output = std::get<0>(results);
   if (inplace_) {
-    return inplace_copy(input, output, std::make_shared<BoolImm>(false));
+    auto noise = empty_like(input, std::nullopt, std::nullopt);
+    auto keep_prob = std::make_shared<FP32Imm>(static_cast<float>(1 - p_value));
+    auto sampled_noise = inplace_bernoulli_scalar(noise, keep_prob, generator);
+    auto scaled_noise = inplace_divs(sampled_noise, std::make_shared<FP64Imm>(1.0 - p_value));
+    return inplace_mul(input, scaled_noise);
   }
-  return output;
+  auto results = dropout_ext(input, p, generator);
+  return std::get<0>(results);
 }
 }  // namespace pyboost
 }  // namespace kernel

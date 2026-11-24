@@ -29,7 +29,8 @@ int64_t CalMaskShape(const PrimitivePtr &primitive, const ShapeVector &shape_vec
   int64_t count = 1;
   for (size_t i = 0; i < shape_vec.size(); i++) {
     auto dim_value = shape_vec[i];
-    if (dim_value <= 0) {
+    if (dim_value == 0) return 0;
+    if (dim_value < 0) {
       MS_LOG(EXCEPTION) << "For '" << primitive->name()
                         << "', each dim of 'shape' must be greater than 0, but got shape[" << i << "]: " << dim_value
                         << ".";

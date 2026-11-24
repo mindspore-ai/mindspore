@@ -35,8 +35,8 @@ class DropoutExt(ms.nn.Cell):
         super().__init__()
         self.op = ms.ops.auto_generate.DropoutExt()
 
-    def construct(self, x, p, seed, offset):
-        return self.op(x, p, seed, offset)
+    def construct(self, x, p):
+        return self.op(x, p, None)
 
 
 class TensorAdd(ms.nn.Cell):
@@ -112,12 +112,12 @@ def test_scalar_tensor_to_float(mode):
     net = DropoutExt()
 
     x = ms.Tensor([1., 1., 1.], dtype=ms.float32)
-    expected_output = ms.Tensor([2., 2., 0.], dtype=ms.float32)
+    ms.manual_seed(2)
+    expected_output = net(x, 0.5)[0].asnumpy()
     for dtype in [ms.float16, ms.float32, ms.float64]:
         p = ms.Tensor(0.5, dtype=dtype)
-        seed = ms.Tensor(2, dtype=ms.int64)
-        offset = ms.Tensor(2, dtype=ms.int64)
-        output = net(x, p, seed, offset)
+        ms.manual_seed(2)
+        output = net(x, p)
         assert np.allclose(output[0].asnumpy(),
                            expected_output, rtol=0, atol=0)
 

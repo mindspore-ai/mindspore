@@ -32,12 +32,10 @@ OP_FUNC_IMPL_TEST_CASES(
   DropoutExt,
   testing::Values(
     MultiInputOpParams{
-      {{1280, 77, 77}}, {kFloat32}, {{1280, 77, 77}, {948640}}, {kFloat32, kUInt8}, {kValueAny, kValueAny, kValueAny}},
-    MultiInputOpParams{
-      {{-1, 77, 77}}, {kFloat32}, {{-1, 77, 77}, {-1}}, {kFloat32, kUInt8}, {kValueAny, kValueAny, kValueAny}},
-    MultiInputOpParams{
-      {{1280, -1, -1}}, {kFloat32}, {{1280, -1, -1}, {-1}}, {kFloat32, kUInt8}, {kValueAny, kValueAny, kValueAny}},
-    MultiInputOpParams{{{-2}}, {kFloat32}, {{-2}, {-1}}, {kFloat32, kUInt8}, {kValueAny, kValueAny, kValueAny}}));
+      {{1280, 77, 77}}, {kFloat32}, {{1280, 77, 77}, {948640}}, {kFloat32, kUInt8}, {kValueAny, kNone}},
+    MultiInputOpParams{{{-1, 77, 77}}, {kFloat32}, {{-1, 77, 77}, {-1}}, {kFloat32, kUInt8}, {kValueAny, kNone}},
+    MultiInputOpParams{{{1280, -1, -1}}, {kFloat32}, {{1280, -1, -1}, {-1}}, {kFloat32, kUInt8}, {kValueAny, kNone}},
+    MultiInputOpParams{{{-2}}, {kFloat32}, {{-2}, {-1}}, {kFloat32, kUInt8}, {kValueAny, kNone}}));
 
 // DropoutGenMaskExt
 OP_FUNC_IMPL_TEST_DECLARE(DropoutGenMaskExt, MultiInputOpParams);

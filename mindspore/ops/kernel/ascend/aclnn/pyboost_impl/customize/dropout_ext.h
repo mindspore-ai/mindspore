@@ -18,16 +18,16 @@
 #define MINDSPORE_MINDSPORE_CCSRC_PLUGIN_DEVICE_ASCEND_KERNEL_PYBOOST_DROPOUT_EXT_H_
 
 #include <memory>
+#include <optional>
 #include <tuple>
+#include "ir/generator.h"
 #include "ir/tensor.h"
 
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
-std::tuple<tensor::TensorPtr, tensor::TensorPtr> DropoutExtAscendCustomize(const tensor::TensorPtr &input,
-                                                                           const FP32ImmPtr &p,
-                                                                           const tensor::TensorPtr &seed,
-                                                                           const tensor::TensorPtr &offset);
+std::tuple<tensor::TensorPtr, tensor::TensorPtr> DropoutExtAscendCustomize(
+  const tensor::TensorPtr &input, const FP32ImmPtr &p, const std::optional<random::GeneratorPtr> &generator);
 }  // namespace pyboost
 }  // namespace kernel
 }  // namespace mindspore

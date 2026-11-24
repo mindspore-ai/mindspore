@@ -258,6 +258,7 @@ void FreeTensorsOfThresholdGrad(const PynativeCallback &cb) {
 }
 
 REG_BPROP_BUILDERS_BEGIN(GradNnOps)
+
 REG_BPROP_BUILDER("Conv2D").FreeUselessValues(FreeTensorsOfMul).SetBody(BODYFUNC(ib) {
   const auto &x = ib->GetInput(i0);
   const auto &w = ib->GetInput(i1);
@@ -1315,16 +1316,14 @@ REG_BPROP_BUILDER("Dropout").FreeUselessValues_IO({i0}, {i0}).SetBody(BODYFUNC(i
   return {dx, ib->OutZeros(keep_prob), ib->OutZeros(seed0), ib->OutZeros(seed1)};
 });
 
-REG_BPROP_BUILDER("DropoutExt").FreeUselessValues_IO({i0}, {i0}).SetBody(BODYFUNC(ib) {
+REG_BPROP_BUILDER("DropoutExt").FreeUselessValues_IO({i0, i2}, {i0}).SetBody(BODYFUNC(ib) {
   const auto &p = ib->GetInput(i1);
-  const auto &seed = ib->GetInput(i2);
-  const auto &offset = ib->GetInput(i3);
-  const auto &out = ib->GetInput(i4);
-  const auto &dout = ib->GetInput(i5);
+  const auto &out = ib->GetInput(i3);
+  const auto &dout = ib->GetInput(i4);
   auto mask = ib->TupleGetItem(out, i1);
   auto dy = ib->TupleGetItem(dout, i0);
   auto dx = ib->DropoutGradExt(dy, mask, p);
-  return {dx, ib->OutZeros(p), ib->OutZeros(seed), ib->OutZeros(offset)};
+  return {dx, ib->OutZeros(p), ib->Value(kNone)};
 });
 
 REG_BPROP_BUILDER("BinaryCrossEntropy").SetUnusedInputs({i4}).SetBody(BODYFUNC(ib) {

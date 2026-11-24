@@ -48,19 +48,6 @@ class BACKEND_COMMON_EXPORT DropoutGradUnifyMindIR : public PatternToPatternPass
   void DefineDstPattern(DstPattern *dst_pattern) override;
 };
 
-class BACKEND_COMMON_EXPORT DropoutExtUnifyMindIR1 : public DropoutUnifyMindIR1 {
- public:
-  explicit DropoutExtUnifyMindIR1(bool multigraph = true)
-      : DropoutUnifyMindIR1("dropout_ext_unify_mindir1", multigraph) {
-    EnableKeepProb();
-  }
-  ~DropoutExtUnifyMindIR1() override = default;
-  const BaseRef DefinePattern() const override;
-
- private:
-  std::vector<std::string> MustExistPrimitiveName() const override;
-};
-
 class BACKEND_COMMON_EXPORT DropoutGradExtUnifyMindIR : public PatternProcessPass {
  public:
   explicit DropoutGradExtUnifyMindIR(bool multigraph = true)

@@ -1708,8 +1708,8 @@ class COMMON_EXPORT Emitter {
                               const NodePtr &alpha) {
     return Emit("IndexAddExt", {input, dim, index, source, alpha});
   }
-  virtual NodePtr DropoutExt(const NodePtr &input, const NodePtr &p, const NodePtr &seed, const NodePtr &offset) {
-    return Emit("DropoutExt", {input, p, seed, offset});
+  virtual NodePtr DropoutExt(const NodePtr &input, const NodePtr &p, const NodePtr &generator) {
+    return Emit("DropoutExt", {input, p, generator});
   }
   virtual NodePtr SoftplusGradExt(const NodePtr &dout, const NodePtr &x, const NodePtr &beta,
                                   const NodePtr &threshold) {
@@ -2040,8 +2040,8 @@ class COMMON_EXPORT Emitter {
     return Emit("KVCacheScatterUpdate", {var, indices, updates, axis, reduce});
   }
   virtual NodePtr FuncDropoutExt(const NodePtr &input, const NodePtr &p, const NodePtr &training,
-                                 const NodePtr &inplace, const NodePtr &seed, const NodePtr &offset) {
-    return Emit("FuncDropoutExt", {input, p, training, inplace, seed, offset});
+                                 const NodePtr &inplace, const NodePtr &generator) {
+    return Emit("FuncDropoutExt", {input, p, training, inplace, generator});
   }
   virtual NodePtr GmmBackward(const NodePtr &grad, const NodePtr &x, const NodePtr &weight, const NodePtr &group_list,
                               const NodePtr &group_list_type) {

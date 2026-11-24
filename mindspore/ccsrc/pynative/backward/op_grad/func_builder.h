@@ -712,7 +712,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr Split(const NodePtr &input_x, const NodePtr &axis, const NodePtr &output_num) override;
   NodePtr IndexAddExt(const NodePtr &input, const NodePtr &dim, const NodePtr &index, const NodePtr &source,
                       const NodePtr &alpha) override;
-  NodePtr DropoutExt(const NodePtr &input, const NodePtr &p, const NodePtr &seed, const NodePtr &offset) override;
+  NodePtr DropoutExt(const NodePtr &input, const NodePtr &p, const NodePtr &generator) override;
   NodePtr SoftplusGradExt(const NodePtr &dout, const NodePtr &x, const NodePtr &beta,
                           const NodePtr &threshold) override;
   NodePtr IsFinite(const NodePtr &input) override;
@@ -867,7 +867,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr KVCacheScatterUpdate(const NodePtr &var, const NodePtr &indices, const NodePtr &updates, const NodePtr &axis,
                                const NodePtr &reduce) override;
   NodePtr FuncDropoutExt(const NodePtr &input, const NodePtr &p, const NodePtr &training, const NodePtr &inplace,
-                         const NodePtr &seed, const NodePtr &offset) override;
+                         const NodePtr &generator) override;
   NodePtr GmmBackward(const NodePtr &grad, const NodePtr &x, const NodePtr &weight, const NodePtr &group_list,
                       const NodePtr &group_list_type) override;
   NodePtr PixelShuffle(const NodePtr &input, const NodePtr &upscale_factor) override;

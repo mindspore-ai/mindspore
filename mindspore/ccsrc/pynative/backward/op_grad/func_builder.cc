@@ -2579,8 +2579,8 @@ NodePtr FuncBuilder::IndexAddExt(const NodePtr &input, const NodePtr &dim, const
   return NativeFunc::IndexAddExt(input, dim, index, source, alpha);
 }
 
-NodePtr FuncBuilder::DropoutExt(const NodePtr &input, const NodePtr &p, const NodePtr &seed, const NodePtr &offset) {
-  return NativeFunc::DropoutExt(input, p, seed, offset);
+NodePtr FuncBuilder::DropoutExt(const NodePtr &input, const NodePtr &p, const NodePtr &generator) {
+  return NativeFunc::DropoutExt(input, p, generator);
 }
 
 NodePtr FuncBuilder::SoftplusGradExt(const NodePtr &dout, const NodePtr &x, const NodePtr &beta,
@@ -2955,8 +2955,8 @@ NodePtr FuncBuilder::KVCacheScatterUpdate(const NodePtr &var, const NodePtr &ind
 }
 
 NodePtr FuncBuilder::FuncDropoutExt(const NodePtr &input, const NodePtr &p, const NodePtr &training,
-                                    const NodePtr &inplace, const NodePtr &seed, const NodePtr &offset) {
-  return NativeFunc::FuncDropoutExt(input, p, training, inplace, seed, offset);
+                                    const NodePtr &inplace, const NodePtr &generator) {
+  return NativeFunc::FuncDropoutExt(input, p, training, inplace, generator);
 }
 
 NodePtr FuncBuilder::GmmBackward(const NodePtr &grad, const NodePtr &x, const NodePtr &weight,

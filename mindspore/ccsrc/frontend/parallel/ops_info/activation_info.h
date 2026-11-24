@@ -488,12 +488,7 @@ class DropoutExtInfo : public DropoutInfo {
   void ReplaceNodeInputOrAttrs() override;
 
  private:
-  static int64_t SEED_NUM;
   Shape mask_dev_matrix_shape_;  // dev matrix for `mask`
-  bool IsUnsplittableStrategy(const Dimensions &strategy) const;
-  CNodePtr GetGeneratorCNode(const CNodePtr &cnode) const;
-  bool HaveManualSeed(const CNodePtr &generator_cnode) const;
-  ParameterPtr GetSeedParameter(const CNodePtr &generator_cnode) const;
 };
 
 class HShrinkInfo : public ActivationOther {

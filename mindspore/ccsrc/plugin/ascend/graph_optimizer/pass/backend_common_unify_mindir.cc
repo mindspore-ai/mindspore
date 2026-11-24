@@ -120,7 +120,6 @@ PassManagerPtr GetBackendCommonUnifyMindIRPassManager() {
     pm->AddPass(std::make_shared<opt::PynativeSparseSoftmaxCrossEntropyWithLogitsUnifyMindIR>());
   }
 
-  pm->AddPass(std::make_shared<opt::DropoutExtUnifyMindIR1>());
   pm->AddPass(std::make_shared<opt::DropoutGradExtUnifyMindIR>());
   pm->AddPass(std::make_shared<opt::DropoutUnifyMindIR1>());
   pm->AddPass(std::make_shared<opt::DropoutGradUnifyMindIR>());

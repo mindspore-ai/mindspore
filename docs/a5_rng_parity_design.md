@@ -2,11 +2,11 @@
 
 ## 范围与参考版本
 
-基于 next_gen `6c261c451fc`，将现有 Generator 随机算子直接迁移为 Generator 参数，不保留 seed/offset 和 Generator 两套 Primitive。公开接口统一传递句柄，Graph 与 PyNative 在实际执行时消费同一份状态。后端仍把预留得到的 seed/offset 快照传给 ACLNN；这是内核调用协议，不是另一套前端接口。
+基于 next_gen `57c83dce108`，将现有 Generator 随机算子直接迁移为 Generator 参数，不保留 seed/offset 和 Generator 两套 Primitive。公开接口统一传递句柄，Graph 与 PyNative 在实际执行时消费同一份状态。后端仍把预留得到的 seed/offset 快照传给 ACLNN；这是内核调用协议，不是另一套前端接口。
 
 参考 PyTorch 2.13、torch_npu `c798c65`、op-plugin `79a42714` 和 CANN 9.2.1。对齐依据是本地 PTA schema、RandomUtil 及算子真实执行分支。芯片实测为 Ascend950DT。
 
-本次覆盖 20 个 Primitive，每个算子独立提交，共享机制单独提交：
+原有 20 个随机 Primitive 的迁移继续保留，并纳入 PR #93448 的 Dropout 修改；每个算子独立提交，共享机制放在最前：
 
 | 公开入口 | 迁移的 Primitive |
 | --- | --- |
@@ -20,7 +20,7 @@
 | mint.bernoulli、Tensor.bernoulli_ | BernoulliExt、InplaceBernoulliTensor、InplaceBernoulliScalar |
 | Tensor.random_、Tensor.exponential_ | InplaceRandom、InplaceExponential |
 
-Dropout 不迁移 Generator 协议。旧的独立 seed 型 API（例如 ops.Multinomial、StandardNormal 等）也不是此表中的 Generator API，未将其重新设计。
+DropoutExt、FuncDropoutExt 与 Dropout2dExt 同步迁移为 Generator 参数。旧的独立 seed 型 API（例如 ops.Multinomial、StandardNormal 等）也不是此表中的 Generator API，未将其重新设计。
 
 ## 统一状态对象
 
@@ -38,7 +38,7 @@ Dropout 不迁移 Generator 协议。旧的独立 seed 型 API（例如 ops.Mult
 
 manual_seed 重置所有已创建的后端默认实例，并记录尚未创建实例的初始种子；显式 Generator 不受影响。get_rng_state/set_rng_state 操作当前设备的默认实例。重设种子不替换对象，Graph 已捕获的 handle 始终引用同一个状态资源。工厂初始化在注册表锁外进行，发布默认对象和全局设种子串行化，避免延迟创建漏掉最近一次 manual_seed。
 
-内部 Generator Primitive 收敛为 `(generator, step) -> (seed, offset)`，只为 Dropout 等旧消费者提供执行期步进。其 CPU host kernel 操作同一个资源，不再修改 Parameter。状态恢复使用 GeneratorSetState host primitive，在图执行时调用后端 SetState，保持与随机算子的副作用依赖；它接受后端自己的状态 Tensor 长度，不假定 16 字节。其他状态查询和设种子走后端对象接口。
+内部 Generator Primitive 收敛为 `(generator, step) -> (seed, offset)`，只为 speed_fusion_attention 等尚未迁移的消费者提供执行期步进。其 CPU host kernel 操作同一个资源，不再修改 Parameter。状态恢复使用 GeneratorSetState host primitive，在图执行时调用后端 SetState，保持与随机算子的副作用依赖；它接受后端自己的状态 Tensor 长度，不假定 16 字节。其他状态查询和设种子走后端对象接口。
 
 ## 参数链路与前端迁移
 
@@ -71,7 +71,7 @@ out = MultinomialExt()(input, samples, replacement, generator._handle)
 
 职责分开：`ascend_soc::IsAclnnOnly()` 只判断设备；`EnsurePytorchRandomModeInitialized()` 仅在 A5+ 按需初始化一次 CANN 的 PyTorch 随机模式，返回 void；`RandomIncrement()` 只计算步长，不初始化 CANN。支持该设置的算子在预留状态前显式调用初始化函数。DropoutV3 和 SimThreadExponential 直接判断设备、使用自己的执行路径，不调用模式初始化；Exponential 的 Uniform 路径按 Uniform 的规则初始化。没有新旧模式选择参数或用户开关。
 
-使用公共 `ascend_soc::IsAclnnOnly()`，通过 `GetSocVersion() >= SocVersion::Ascend950` 判断硬件代际，与 PTA 的接口语义一致。设备初始化在已有硬件名称注册表中同时记录类型化 SoC 枚举，随机模块不解析或匹配字符串；未知型号明确报错，后续硬件在设备注册表接入后使用同一枚举阈值。A5 及以上固定调用 aclnnSetPytorchRandom(1)，按进程初始化一次，不读取旧模式环境开关。较老设备保留固定 12 步消费和旧内核路径。A5 及以上按实际 shape、stride、dtype 和整数范围计算：线程块 256、最大块数 624、通常 unroll 4；int64 与整数范围分支按 PTA 调整 unroll；超过 32 位索引的张量按参考拆分算法累加消费量。空输入通常为 0，但算子自身的短路/固定预留规则优先。
+使用公共 `ascend_soc::IsAclnnOnly()`，通过 `GetSocVersion() >= SocVersion::Ascend950` 判断硬件代际，与 PTA 的接口语义一致。设备初始化在已有硬件名称注册表中同时记录类型化 SoC 枚举，随机模块不解析或匹配字符串；未知型号明确报错，后续硬件在设备注册表接入后使用同一枚举阈值。支持随机模式切换的 A5 及以上采样路径固定调用 aclnnSetPytorchRandom(1)，按进程初始化一次，不读取旧模式环境开关。较老设备保留固定 12 步消费和旧内核路径。A5 及以上按实际 shape、stride、dtype 和整数范围计算：线程块 256、最大块数 624、通常 unroll 4；int64 与整数范围分支按 PTA 调整 unroll；超过 32 位索引的张量按参考拆分算法累加消费量。空输入通常为 0，但算子自身的短路/固定预留规则优先。
 
 | 算子 | A5 路径及消费规则 |
 | --- | --- |
@@ -93,17 +93,41 @@ InplaceRandom 和 InplaceExponential 增加相应原生 Graph kernel，避免旧
 
 本次验证资源捕获、动态 shape 以及图外保存恢复。不承诺图函数每次调用替换 Generator、编译图内部 manual_seed/get_state 的完整依赖、MindIR 导出、跨进程资源恢复、重计算或 ACL Graph capture/replay。这些能力需要额外的资源绑定与状态管理设计，不能把普通 Graph 执行通过等同于 capture/replay 支持。
 
-## Dropout2d 的依赖处理
+## Dropout 与依赖算子
 
-Dropout2d 原组合实现调用 InplaceBernoulliScalar(seed, offset)。直接迁移 Bernoulli 后，这个调用必须同步消除，否则编译仍依赖旧签名。
+以 PR #93448（`e927ad08d4a`）为来源，保留原地采样路线及 A5 前反向内核接入，重新实现 Generator 链路。公开 `mint.nn.functional.dropout/dropout2d` 和对应 Cell 的签名保持 PyTorch 形式，不添加公开 `generator` 参数。内部统一使用 `generator: Generator? = None`，函数式与 Cell 都不再调用 `_step`，不在 Python 查询芯片、计算元素数或区分执行模式。
 
-Dropout2d 保留原 seed/offset 协议及消费量，直接使用 aclnnInplaceBernoulli 生成通道 mask。Graph 使用专用 kernel 执行相同的 mask、缩放和乘法；bprop 用原前向 seed/offset 重放 mask，不额外推进 Generator。PyBoost 内部组合关闭重复梯度记录，整体规则负责反向。此修改不将 Dropout 接入新 Generator 协议。
+`FuncDropoutExt` 在两种模式下先校验参数，再处理 `p=0`、`training=False`、空输入以及 `p=1` 的确定性分支。只有真正采样的分支进入后端取得状态；首次图编译和 Resize 都不消费 Generator。
+
+- 非原地 Dropout 调用 `DropoutExt(input, p, generator)`。A5 及以上使用 `aclnnDropoutV3`，`dropout_generator.h` 按 PTA `calc_counter_offset(numel, UNROLL_4)` 计算步长，不使用 TensorIterator 分块规则，不调用 `EnsurePytorchRandomModeInitialized()` 或 `aclnnSetPytorchRandom`（与 PTA 路径一致）。较老 Ascend 保留 GenMaskV2 + DoMask，状态向前推进 12。
+- 原地 Dropout 按 PyTorch 的 empty_like → Bernoulli → 除以 keep_prob → inplace_mul 组合。采样直接复用迁移后的 `InplaceBernoulliScalar`，由它取得 Generator 并预留状态。固定 PTA 中的标量 Bernoulli 在 A5 按实际 noise 张量计算消费量，较老芯片推进 12；这与 DropoutV3 各自保留独立规则。
+- 普通 Dropout 反向保存前向 packed mask，不再次采样。A5 且符号可用时使用 `aclnnDropoutV3Grad`，直接传缩放系数 `1/(1-p)`；否则用 DoMask。Graph 与 PyNative 使用相同判断。
+- Dropout2d 恢复组合实现，生成 `(N,C,1,...)` 通道噪声并调用同一个 Bernoulli Generator 接口。Graph 使用 MetaDSL，PyNative 保留内部梯度记录，由 Mul 保存前向噪声进行反向；删除之前为了保留 seed/offset 而增加的专用 Graph kernel 和反向重新采样规则。
+
+直接调用内部 Primitive 的代码需迁移到新参数；并行切分只给 input Tensor 设置策略，不再把 seed/offset 当作额外 Tensor 输入。旧 GE seed/offset 拆分 pass 不再应用于资源输入版 Dropout；本轮 Graph 验证目标为 KBK/O0，不将其解释为 GE、重计算或 ACL Graph capture 支持。
+
+通用 Dropout 回归标记为 `platform_ascend910b`；A5 的精确 offset 检查使用 `platform_ascend950` 并继续 skip，等待 CI 调度接入。实机验收另行记录，不把 skip 算作通过。
+
+## 本轮 Dropout 接入验收
+
+独立工作树重新生成代码、配置 CMake、编译并安装至 `build/package` 后，在 Ascend950DT / CANN 9.2.1 上执行：
+
+- Dropout、Dropout2d 及标量参数旧用例：85 passed、3 skipped。包括原 PR 已知失败的动态 shape 用例，以及 Graph 的 float16/float32/float64 标量 Tensor 概率参数。
+- 20 个随机 Primitive、Generator 管理和本轮 Dropout 的组合回归：147 passed、62 skipped。与上一组存在重叠，不将两组数字相加。
+- 分进程 PTA 对比：192 组通过（96 组 × PyNative/Graph），比较输出、非均匀 dout 的梯度、mask 和完整 RNG 状态；FP16/FP32、原地/非原地、空输入、训练开关、p=0/1 均覆盖。数值分别使用 rtol=1e-3/1e-6、atol=0；mask 和状态精确一致。这是独立补充验证，不冒充映射框架的通过结果。
+- Rand → Dropout → 原地 Dropout → Dropout2d → Randn 的混合序列，两轮连续调用分别在 PyNative、Graph、交替执行中与 PTA 对齐，共 30 次输出/完整状态检查。
+- Dropout 并行切分 5 项在 `MS_SIMULATION_LEVEL=1` 的 16 卡模拟编译环境通过，未进行真实多卡执行。
+- 映射框架四个逻辑文件共 14 个方法：12 个方法因未同步随机状态而被阻止，1 个未命中目标调用、1 个跳过，实际前向/梯度数值对比为 0。同范围 PTA 原始基线 13 passed、1 skipped。未修改共享映射框架。
+
+A2 实机未验证；CI 中 A5 专属检查继续保留 skip。C++ GTest 全集、GE、重计算、ACL Graph capture 和高阶梯度不在上述验证范围内。
+
+标量转换的调试记录：Graph kernel 从固定宽度读取概率改为现有 Scalar 转换接口，以兼容 TensorToScalar 的实际类型。CMake 使用配置时生成的合并源文件，修改相关 C++ 后必须重新配置再构建；只执行增量 build 不保证修正进入产物。
 
 ## 验证与限制
 
 使用当前工作树独立生成、增量 C++ 构建和安装至 build/package。原 next_gen 依赖缓存复用；不将此描述为从空目录开始的官方全量 CI。运行前核对 mindspore.__file__ 指向当前产物。
 
-本轮后端工厂重构的验证：
+以下为本轮 Dropout 接入前的历史验证，不代表本次修改后的测试结果：
 
 - 新增工厂/默认实例/图内恢复回归与已有随机数、Multinomial、Dropout2d、Ascend Generator 管理测试合计 128 项通过；CPU Generator 管理 6 项通过。
 - 原有 Tensor normal_/uniform_/random_/bernoulli_/exponential_、mint Bernoulli、Normal/UniformExt 迁移用例合计 52 项通过，保留原 Bernoulli 图内状态恢复用法。
@@ -130,7 +154,7 @@ Dropout2d 保留原 seed/offset 协议及消费量，直接使用 aclnnInplaceBe
 
 本轮重构修复了 pybind module 注册的 const 用法，图推导参数校验需容纳副作用 Monad，旧步进输出需明确为 Tensor 类型；默认资源查询使用 constexpr，图内恢复使用 host primitive，避免图解析尝试解析 pybind 方法。上述失败均有原用例回归。
 
-此前编译阶段补齐了 Generator 在 API 类型提示、PyBoost converter 和 Graph 重载中的类型映射，并同步旧调用点、推导与 bprop 的参数数量。运行时补齐 Generator 的 ValueToPyData 身份转换；修复不同 ACLNN 共享模板静态函数缓存的问题。布局测试发现 Tensor.random_ 缺少 Graph 方法映射，补齐 resource.cc 与 standard_method.py 后使用原生 kernel；Exponential Graph 路径改用 FetchRealScalar 保留 Python double 值，并按 PTA 使用除法处理 float64。Dropout2d 组合路径关闭内部重复梯度记录。以上均有定向回归。
+此前编译阶段补齐了 Generator 在 API 类型提示、PyBoost converter 和 Graph 重载中的类型映射，并同步旧调用点、推导与 bprop 的参数数量。运行时补齐 Generator 的 ValueToPyData 身份转换；修复不同 ACLNN 共享模板静态函数缓存的问题。布局测试发现 Tensor.random_ 缺少 Graph 方法映射，补齐 resource.cc 与 standard_method.py 后使用原生 kernel；Exponential Graph 路径改用 FetchRealScalar 保留 Python double 值，并按 PTA 使用除法处理 float64。旧 Dropout2d 过渡实现曾关闭内部梯度记录；本轮恢复组合自动求导后已移除该过渡方案。以上均有定向回归。
 
 验收流程的改进建议：Generator 迁移必须同时检查连续两次输出和 offset，并增加 Graph/PyNative 交替重放、非整数标量及非连续输入；原地组合实现新增整体 bprop 时检查内部梯度记录；包含静态函数缓存的 ACLNN 宏应保留独立调用点。共享映射机制需要单独设计随机状态同步后才能用于此类逐元素验收，本次未改写该机制。
 
@@ -144,7 +168,7 @@ Multinomial 与 Randperm 混合调用的重放另有独立通用用例。
 
 A5 策略测试使用 `platform_ascend950` 和 `pytest.mark.skip`，等待 Ascend 950 CI 调度接入：
 19 个 Primitive 的精确 offset 检查（各 3 种尺寸）、Multinomial 混合调用的 offset 序列、
-忽略 PTA 旧模式环境变量的策略测试。共 21 个函数、59 个参数化测试项。
+忽略 PTA 旧模式环境变量的策略测试。原有 21 个函数、59 个参数化测试项；本轮增加 DropoutV3 的 1 个函数、3 项，合计 22 个函数、62 项。
 `NormalFloatTensor` 的空 std 异常和状态不推进检查仅保留在 A5 测试中；通用重放使用非空输入。
 跳过结果不计数值验证通过。
 
