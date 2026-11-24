@@ -1,0 +1,8 @@
+randperm:
+  op_yaml: randperm_ext_op.yaml
+  py_method: tensor_rng_randperm
+  kwonlyargs: generator, dtype, device, pin_memory
+  Ascend: pyboost
+  CPU: py_method
+  GPU: py_method
+  interface: function

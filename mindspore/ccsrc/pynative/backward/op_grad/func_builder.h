@@ -461,7 +461,7 @@ class FuncBuilder : public BpropBuilder {
                                          const NodePtr &momentum, const NodePtr &eps, const NodePtr &counts) override;
   NodePtr AtanExt(const NodePtr &input) override;
   NodePtr Log2(const NodePtr &input) override;
-  NodePtr RandpermExt(const NodePtr &n, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype) override;
+  NodePtr RandpermExt(const NodePtr &n, const NodePtr &generator, const NodePtr &dtype) override;
   NodePtr LogAddExp(const NodePtr &input, const NodePtr &other) override;
   NodePtr LogSigmoid(const NodePtr &input) override;
   NodePtr XLogYScalarSelf(const NodePtr &input, const NodePtr &other) override;

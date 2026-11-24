@@ -74,7 +74,8 @@ ShapeArray RandpermExtFuncImpl::InferShape(const PrimitivePtr &primitive,
                                                prim_name);
 
   auto n_opt = input_infos[kInputIndex0]->GetScalarValue<int64_t>();
-  auto type_opt = input_infos[kInputIndex3]->GetScalarValue<int64_t>();
+  auto type_opt = input_infos[kInputIndex2]->IsNone() ? std::optional<int64_t>(kNumberTypeInt64)
+                                                      : input_infos[kInputIndex2]->GetScalarValue<int64_t>();
   if (!n_opt.has_value() || !type_opt.has_value()) {
     return {{abstract::Shape::kShapeDimAny}};
   }
@@ -93,7 +94,8 @@ ShapeArray RandpermExtFuncImpl::InferShape(const PrimitivePtr &primitive,
 
 std::vector<TypeId> RandpermExtFuncImpl::InferType(const PrimitivePtr &primitive,
                                                    const std::vector<InferInfoPtr> &input_infos) const {
-  auto dtype_opt = input_infos[kInputIndex3]->GetScalarValue<int64_t>();
+  auto dtype_opt = input_infos[kInputIndex2]->IsNone() ? std::optional<int64_t>()
+                                                       : input_infos[kInputIndex2]->GetScalarValue<int64_t>();
   TypeId output_type{kNumberTypeInt64};
   if (dtype_opt.has_value()) {
     output_type = static_cast<TypeId>(dtype_opt.value());

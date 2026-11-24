@@ -2377,3 +2377,8 @@ def tensor_randint_like_bounds(input, low, high, *, generator=None, dtype=None, 
     """Declare the two-bound randint_like overload."""
     raise RuntimeError("mint.randint_like is supported on Ascend only.")
 
+
+def tensor_rng_randperm(n, *, generator=None, dtype=None, device=None, pin_memory=False):
+    """Declare the generated permutation factory signature."""
+    raise RuntimeError("mint.randperm is supported on Ascend only.")
+

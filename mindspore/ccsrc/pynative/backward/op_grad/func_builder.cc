@@ -1916,8 +1916,8 @@ NodePtr FuncBuilder::AtanExt(const NodePtr &input) { return NativeFunc::AtanExt(
 
 NodePtr FuncBuilder::Log2(const NodePtr &input) { return NativeFunc::Log2(input); }
 
-NodePtr FuncBuilder::RandpermExt(const NodePtr &n, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype) {
-  return NativeFunc::RandpermExt(n, seed, offset, dtype);
+NodePtr FuncBuilder::RandpermExt(const NodePtr &n, const NodePtr &generator, const NodePtr &dtype) {
+  return NativeFunc::RandpermExt(n, generator, dtype, Value(kNone), Value(false));
 }
 
 NodePtr FuncBuilder::LogAddExp(const NodePtr &input, const NodePtr &other) {

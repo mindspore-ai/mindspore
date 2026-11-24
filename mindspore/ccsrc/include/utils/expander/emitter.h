@@ -1171,8 +1171,8 @@ class COMMON_EXPORT Emitter {
   }
   virtual NodePtr AtanExt(const NodePtr &input) { return Emit("AtanExt", {input}); }
   virtual NodePtr Log2(const NodePtr &input) { return Emit("Log2", {input}); }
-  virtual NodePtr RandpermExt(const NodePtr &n, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype) {
-    return Emit("RandpermExt", {n, seed, offset, dtype});
+  virtual NodePtr RandpermExt(const NodePtr &n, const NodePtr &generator, const NodePtr &dtype) {
+    return Emit("RandpermExt", {n, generator, dtype, Value(kNone), Value(false)});
   }
   virtual NodePtr LogAddExp(const NodePtr &input, const NodePtr &other) { return Emit("LogAddExp", {input, other}); }
   virtual NodePtr LogSigmoid(const NodePtr &input) { return Emit("LogSigmoid", {input}); }
