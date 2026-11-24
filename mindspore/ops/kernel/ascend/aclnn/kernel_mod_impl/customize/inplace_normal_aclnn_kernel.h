@@ -30,15 +30,13 @@ class InplaceNormalAscend : public AclnnKernelMod {
   ~InplaceNormalAscend() = default;
 
   void GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &outputs) override;
+  std::vector<size_t> GetLaunchIgnoredInputAddressIdx() const override { return {3}; }
   bool Launch(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &workspace,
               const std::vector<KernelTensor *> &outputs, void *stream_ptr) override;
 
  private:
-  DEFINE_GET_WORKSPACE_FOR_RESIZE()
   float mean_{0.};
   float std_{1.};
-  int64_t seed_{0};
-  int64_t offset_{0};
 };
 }  // namespace inplace_normal
 }  // namespace kernel

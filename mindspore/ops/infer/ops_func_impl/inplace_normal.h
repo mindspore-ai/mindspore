@@ -30,8 +30,8 @@ class OPS_API InplaceNormalFuncImpl : public OpFuncImpl {
   std::vector<TypeId> InferType(const PrimitivePtr &primitive, const InferInfoPtrList &input_infos) const override;
   bool GeneralInferRegistered() const override { return true; };
 
-  // For aclnn GetWorkspace
-  std::set<int64_t> GetValueDependArgIndices() const override { return {kInputIndex3, kInputIndex4}; };
+  // Generator state is consumed only during execution.
+  std::set<int64_t> GetValueDependArgIndices() const override { return {}; };
 };
 }  // namespace ops
 }  // namespace mindspore

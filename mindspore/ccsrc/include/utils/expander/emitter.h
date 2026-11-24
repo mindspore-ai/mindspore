@@ -1076,9 +1076,8 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr BitwiseOrScalar(const NodePtr &input, const NodePtr &other) {
     return Emit("BitwiseOrScalar", {input, other});
   }
-  virtual NodePtr InplaceNormal(const NodePtr &input, const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                                const NodePtr &offset) {
-    return Emit("InplaceNormal", {input, mean, std, seed, offset});
+  virtual NodePtr InplaceNormal(const NodePtr &input, const NodePtr &mean, const NodePtr &std, const NodePtr &generator) {
+    return Emit("InplaceNormal", {input, mean, std, generator});
   }
   virtual NodePtr CountNonZero(const NodePtr &input, const NodePtr &dim) { return Emit("CountNonZero", {input, dim}); }
   virtual NodePtr EqualExt(const NodePtr &input, const NodePtr &other) { return Emit("EqualExt", {input, other}); }

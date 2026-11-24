@@ -1779,9 +1779,8 @@ NodePtr FuncBuilder::BitwiseOrScalar(const NodePtr &input, const NodePtr &other)
   return NativeFunc::BitwiseOrScalar(input, other);
 }
 
-NodePtr FuncBuilder::InplaceNormal(const NodePtr &input, const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                                   const NodePtr &offset) {
-  return NativeFunc::InplaceNormal(input, mean, std, seed, offset);
+NodePtr FuncBuilder::InplaceNormal(const NodePtr &input, const NodePtr &mean, const NodePtr &std, const NodePtr &generator) {
+  return NativeFunc::InplaceNormal(input, mean, std, generator);
 }
 
 NodePtr FuncBuilder::CountNonZero(const NodePtr &input, const NodePtr &dim) {

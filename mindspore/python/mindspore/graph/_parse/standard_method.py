@@ -3436,11 +3436,7 @@ def normal_(input, mean=0, std=1, *, generator=None):
     .. warning::
         This is an experimental API that is subject to change or deletion.
     """
-    if generator is None:
-        generator = default_generator
-
-    seed, offset = generator._step(generator_step_)
-    return inplace_normal_op(input, mean, std, seed, offset)
+    return F.normal_(input, mean, std, generator=generator)
 
 
 def renorm(input_x, p, dim, maxnorm):

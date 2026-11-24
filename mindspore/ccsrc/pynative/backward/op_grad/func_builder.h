@@ -413,8 +413,7 @@ class FuncBuilder : public BpropBuilder {
                                   const NodePtr &reduce) override;
   NodePtr AdaptiveAvgPool3DGradExt(const NodePtr &input_grad, const NodePtr &input) override;
   NodePtr BitwiseOrScalar(const NodePtr &input, const NodePtr &other) override;
-  NodePtr InplaceNormal(const NodePtr &input, const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                        const NodePtr &offset) override;
+  NodePtr InplaceNormal(const NodePtr &input, const NodePtr &mean, const NodePtr &std, const NodePtr &generator) override;
   NodePtr CountNonZero(const NodePtr &input, const NodePtr &dim) override;
   NodePtr EqualExt(const NodePtr &input, const NodePtr &other) override;
   NodePtr StdMean(const NodePtr &input, const NodePtr &dim, const NodePtr &correction, const NodePtr &keepdim) override;

@@ -374,11 +374,10 @@ def normal_(input, mean=0, std=1, *, generator=None):
         [[0.2788825 1.3305743]
          [1.244194 1.16303174]]
     """
-    if generator is None:
-        generator = default_generator
-    seed, offset = generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    return inplace_normal_(input, mean, std, seed, offset)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'normal_', 'generator' must be a mindspore.Generator or None.")
+    rng = None if generator is None else generator._handle  # pylint: disable=protected-access
+    return inplace_normal_(input, mean, std, rng)
 
 
 def normal_ext(mean=0.0, std=1.0, size=None, generator=None):
