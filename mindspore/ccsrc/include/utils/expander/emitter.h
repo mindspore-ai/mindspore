@@ -1257,9 +1257,8 @@ class COMMON_EXPORT Emitter {
                                          const NodePtr &value) {
     return Emit("InplaceIndexFillScalar", {input, dim, index, value});
   }
-  virtual NodePtr NormalTensorFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                                    const NodePtr &offset) {
-    return Emit("NormalTensorFloat", {mean, std, seed, offset});
+  virtual NodePtr NormalTensorFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &generator) {
+    return Emit("NormalTensorFloat", {mean, std, generator});
   }
   virtual NodePtr AdaptiveAvgPool2DGradExt(const NodePtr &grad_output, const NodePtr &x) {
     return Emit("AdaptiveAvgPool2DGradExt", {grad_output, x});

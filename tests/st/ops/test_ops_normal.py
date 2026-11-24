@@ -74,8 +74,8 @@ def normal_tensor_tensor_forward_func(mean, std):
 
 
 @test_utils.run_with_cell
-def normal_tensor_float_forward_func(mean, std, seed, offset):
-    return normal_tensor_float_op(mean, std, seed, offset)
+def normal_tensor_float_forward_func(mean, std):
+    return normal_tensor_float_op(mean, std, generator._handle)
 
 
 @test_utils.run_with_cell
@@ -130,7 +130,7 @@ def test_normal_tensor_float_forward():
     """
     mean = ms.Tensor(generate_random_input((10, 10)))
     std = 1.0
-    output = normal_tensor_float_forward_func(mean, std, seed_, offset_)
+    output = normal_tensor_float_forward_func(mean, std)
     assert output.shape == (10, 10)
 
 
@@ -181,21 +181,18 @@ def test_normal_tensor_tensor_dynamic_shape_testop():
 @arg_mark(plat_marks=['platform_ascend'], level_mark='level1', card_mark='onecard', mem_peak=2048.0)
 def test_normal_tensor_float_dynamic_shape_testop():
     """
-    Feature: Test NormalTensorFloat with dynamic shape in graph mode using TEST_OP.
+    Feature: Test NormalTensorFloat with dynamic shape and explicit Generator replay.
     Description: call NormalTensorFloat with valid input.
     Expectation: return the correct value.
     """
-    def normal_tensor_float(mean, std, seed, offset):
-        return normal_tensor_float_op(mean, std, seed, offset)
+    def normal_tensor_float(mean, std):
+        return normal_tensor_float_op(mean, std, generator._handle)
 
     x1 = generate_random_input((10, 10))
     x2 = generate_random_input((10, 10))
-    TEST_OP(normal_tensor_float,
-            [[ms.Tensor(x1), 1.0, seed_, offset_],
-             [ms.Tensor(x2), 1.0, seed2_, offset2_]],
-            disable_mode=['GRAPH_MODE_GE'],
-            case_config={'disable_input_check': True},
-            inplace_update=True)
+    check_generator_dynamic_replay(normal_tensor_float,
+            [[ms.Tensor(x1), 1.0],
+             [ms.Tensor(x2), 1.0]])
 
 
 @arg_mark(plat_marks=['platform_ascend'], level_mark='level1', card_mark='onecard',

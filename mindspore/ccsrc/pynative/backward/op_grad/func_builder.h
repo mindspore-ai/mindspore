@@ -497,8 +497,7 @@ class FuncBuilder : public BpropBuilder {
                                const NodePtr &accumulate) override;
   NodePtr InplaceIndexFillScalar(const NodePtr &input, const NodePtr &dim, const NodePtr &index,
                                  const NodePtr &value) override;
-  NodePtr NormalTensorFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                            const NodePtr &offset) override;
+  NodePtr NormalTensorFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &generator) override;
   NodePtr AdaptiveAvgPool2DGradExt(const NodePtr &grad_output, const NodePtr &x) override;
   NodePtr ProdExt(const NodePtr &input, const NodePtr &dim, const NodePtr &keepdim, const NodePtr &dtype) override;
   NodePtr Softmax(const NodePtr &input, const NodePtr &axis) override;

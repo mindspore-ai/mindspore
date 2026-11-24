@@ -2002,9 +2002,8 @@ NodePtr FuncBuilder::InplaceIndexFillScalar(const NodePtr &input, const NodePtr 
   return NativeFunc::InplaceIndexFillScalar(input, dim, index, value);
 }
 
-NodePtr FuncBuilder::NormalTensorFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                                       const NodePtr &offset) {
-  return NativeFunc::NormalTensorFloat(mean, std, seed, offset);
+NodePtr FuncBuilder::NormalTensorFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &generator) {
+  return NativeFunc::NormalTensorFloat(mean, std, generator);
 }
 
 NodePtr FuncBuilder::AdaptiveAvgPool2DGradExt(const NodePtr &grad_output, const NodePtr &x) {
