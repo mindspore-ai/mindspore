@@ -16,6 +16,8 @@
 
 #include "kernel/ascend/aclnn/pyboost_impl/customize/inplace_bernoulli_tensor.h"
 #include <memory>
+#include "kernel/ascend/aclnn/random_generator.h"
+#include "ir/generator.h"
 #include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
 #include "include/pynative/utils/pyboost/tensor_memory.h"
 
@@ -23,10 +25,14 @@ namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr InplaceBernoulliTensorAscendCustomize(const TensorPtr &input, const TensorPtr &p,
-                                                        const TensorPtr &seed, const TensorPtr &offset) {
+                                                        const std::optional<random::GeneratorPtr> &generator) {
   MS_LOG(DEBUG) << "Call InplaceBernoulliTensor start";
-  auto [seed_imm, offset_imm] = GetGeneratorState(seed, offset);
   TensorToDevice(input, p);
+  if (input->DataSize() == 0) {
+    return input;
+  }
+  auto gen = ResolveAscendGenerator(generator, CurrentDeviceContext::get()->device_context_key().device_id_);
+  auto [seed_imm, offset_imm] = gen->PhiloxEngineInputs(12);
   DISPATCH_ACLNN(aclnnInplaceBernoulliTensor, input, p, seed_imm, offset_imm);
   return input;
 }

@@ -181,8 +181,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr InplaceMaskedScatter(const NodePtr &input, const NodePtr &mask, const NodePtr &source) override;
   NodePtr Neg(const NodePtr &input) override;
   NodePtr Tile(const NodePtr &input, const NodePtr &dims) override;
-  NodePtr InplaceBernoulliTensor(const NodePtr &input, const NodePtr &p, const NodePtr &seed,
-                                 const NodePtr &offset) override;
+  NodePtr InplaceBernoulliTensor(const NodePtr &input, const NodePtr &p, const NodePtr &generator) override;
   NodePtr DiagonalView(const NodePtr &input, const NodePtr &offset, const NodePtr &dim1, const NodePtr &dim2) override;
   NodePtr FillScalar(const NodePtr &size, const NodePtr &fill_value, const NodePtr &dtype) override;
   NodePtr AdaptiveMaxPool1D(const NodePtr &input, const NodePtr &output_size) override;

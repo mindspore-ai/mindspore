@@ -1111,9 +1111,8 @@ NodePtr FuncBuilder::InplaceMaskedScatter(const NodePtr &input, const NodePtr &m
 
 NodePtr FuncBuilder::Neg(const NodePtr &input) { return NativeFunc::Neg(input); }
 
-NodePtr FuncBuilder::InplaceBernoulliTensor(const NodePtr &input, const NodePtr &p, const NodePtr &seed,
-                                            const NodePtr &offset) {
-  return NativeFunc::InplaceBernoulliTensor(input, p, seed, offset);
+NodePtr FuncBuilder::InplaceBernoulliTensor(const NodePtr &input, const NodePtr &p, const NodePtr &generator) {
+  return NativeFunc::InplaceBernoulliTensor(input, p, generator);
 }
 
 NodePtr FuncBuilder::DiagonalView(const NodePtr &input, const NodePtr &offset, const NodePtr &dim1,

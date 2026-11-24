@@ -564,9 +564,8 @@ class COMMON_EXPORT Emitter {
     return Emit("InplaceMaskedScatter", {input, mask, source});
   }
   virtual NodePtr Neg(const NodePtr &input) { return Emit("Neg", {input}); }
-  virtual NodePtr InplaceBernoulliTensor(const NodePtr &input, const NodePtr &p, const NodePtr &seed,
-                                         const NodePtr &offset) {
-    return Emit("InplaceBernoulliTensor", {input, p, seed, offset});
+  virtual NodePtr InplaceBernoulliTensor(const NodePtr &input, const NodePtr &p, const NodePtr &generator) {
+    return Emit("InplaceBernoulliTensor", {input, p, generator});
   }
   virtual NodePtr DiagonalView(const NodePtr &input, const NodePtr &offset, const NodePtr &dim1, const NodePtr &dim2) {
     return Emit("DiagonalView", {input, offset, dim1, dim2});

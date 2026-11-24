@@ -5032,10 +5032,10 @@ def bernoulli_(input, p=0.5, *, generator=None):
 
     In-place version of :func:`mindspore.ops.bernoulli_ext`.
     """
-    if generator is None:
-        generator = default_generator
-    seed, offset = generator._step(generator_step_)  # pylint: disable=protected-access
-    return ops.functional_overload.bernoulli_(input, p, seed, offset)
+    if generator is not None and not isinstance(generator, ms.Generator):
+        raise TypeError("For 'bernoulli_', 'generator' must be a mindspore.Generator or None.")
+    rng = None if generator is None else generator._handle  # pylint: disable=protected-access
+    return ops.functional_overload.bernoulli_(input, p, rng)
 
 
 def bessel_i1(x):
