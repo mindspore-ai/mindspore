@@ -391,7 +391,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr VarMean(const NodePtr &input, const NodePtr &dim, const NodePtr &correction, const NodePtr &keepdim) override;
   NodePtr InplaceFillScalar(const NodePtr &input, const NodePtr &value) override;
   NodePtr MultinomialExt(const NodePtr &input, const NodePtr &num_samples, const NodePtr &replacement,
-                         const NodePtr &seed, const NodePtr &offset) override;
+                         const NodePtr &generator) override;
   NodePtr MishGradExt(const NodePtr &dout, const NodePtr &x) override;
   NodePtr ReduceMax(const NodePtr &x, const NodePtr &axis, const NodePtr &keep_dims) override;
   NodePtr ArgSort(const NodePtr &input, const NodePtr &dim, const NodePtr &descending, const NodePtr &stable) override;

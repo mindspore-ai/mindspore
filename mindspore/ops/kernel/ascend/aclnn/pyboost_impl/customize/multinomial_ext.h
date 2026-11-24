@@ -14,19 +14,14 @@
  * limitations under the License.
  */
 
-#ifndef MINDSPORE_MINDSPORE_CCSRC_PLUGIN_DEVICE_ASCEND_KERNEL_PYBOOST_CUSTOMIZE_MULTINOMIAL_EXT_H_
-#define MINDSPORE_MINDSPORE_CCSRC_PLUGIN_DEVICE_ASCEND_KERNEL_PYBOOST_CUSTOMIZE_MULTINOMIAL_EXT_H_
+#ifndef MINDSPORE_ASCEND_PYBOOST_MULTINOMIAL_EXT_H_
+#define MINDSPORE_ASCEND_PYBOOST_MULTINOMIAL_EXT_H_
+#include <optional>
+#include "ir/generator.h"
 
-#include <memory>
-#include "ir/tensor.h"
-
-namespace mindspore {
-namespace kernel {
-namespace pyboost {
-tensor::TensorPtr MultinomialExtAscendCustomize(const tensor::TensorPtr &input_tensor, const Int64ImmPtr &num_samples,
-                                                const BoolImmPtr &replacement, const tensor::TensorPtr &seed,
-                                                const tensor::TensorPtr &offset);
-}  // namespace pyboost
-}  // namespace kernel
-}  // namespace mindspore
-#endif  // MINDSPORE_MINDSPORE_CCSRC_PLUGIN_DEVICE_ASCEND_KERNEL_PYBOOST_CUSTOMIZE_MULTINOMIAL_EXT_H_
+namespace mindspore::kernel::pyboost {
+tensor::TensorPtr MultinomialExtAscendCustomize(const tensor::TensorPtr &input, const Int64ImmPtr &num_samples,
+                                                const BoolImmPtr &replacement,
+                                                const std::optional<random::GeneratorPtr> &generator);
+}
+#endif

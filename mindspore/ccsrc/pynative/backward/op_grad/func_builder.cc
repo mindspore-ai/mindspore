@@ -1713,8 +1713,8 @@ NodePtr FuncBuilder::InplaceFillScalar(const NodePtr &input, const NodePtr &valu
 }
 
 NodePtr FuncBuilder::MultinomialExt(const NodePtr &input, const NodePtr &num_samples, const NodePtr &replacement,
-                                    const NodePtr &seed, const NodePtr &offset) {
-  return NativeFunc::MultinomialExt(input, num_samples, replacement, seed, offset);
+                                    const NodePtr &generator) {
+  return NativeFunc::MultinomialExt(input, num_samples, replacement, generator);
 }
 
 NodePtr FuncBuilder::MishGradExt(const NodePtr &dout, const NodePtr &x) { return NativeFunc::MishGradExt(dout, x); }

@@ -15,31 +15,25 @@
  */
 
 #include "kernel/ascend/aclnn/pyboost_impl/customize/multinomial_ext.h"
+#include "kernel/ascend/aclnn/random_generator.h"
 #include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
-#include "plugin/ascend/res_manager/stream_manager/ascend_stream_manager.h"
-#include "include/pynative/utils/pyboost/tensor_memory.h"
 #include "include/pynative/utils/pyboost/infer_output.h"
 #include "primitive/auto_generate/gen_ops_primitive_m.h"
 
-namespace mindspore {
-namespace kernel {
-namespace pyboost {
-tensor::TensorPtr MultinomialExtAscendCustomize(const tensor::TensorPtr &input_tensor, const Int64ImmPtr &num_samples,
-                                                const BoolImmPtr &replacement, const tensor::TensorPtr &seed,
-                                                const tensor::TensorPtr &offset) {
-  MS_LOG(DEBUG) << prim::kPrimMultinomialExt->name() << " call start";
-  auto output = InferOutput<1>(prim::kPrimMultinomialExt, input_tensor, num_samples, replacement, seed, offset);
-
-  auto [seed_imm, offset_imm] = GetGeneratorState(seed, offset);
-  TensorToDevice(input_tensor);
+namespace mindspore::kernel::pyboost {
+tensor::TensorPtr MultinomialExtAscendCustomize(const tensor::TensorPtr &input, const Int64ImmPtr &num_samples,
+                                                const BoolImmPtr &replacement,
+                                                const std::optional<random::GeneratorPtr> &generator) {
+  auto output = InferOutput<1>(prim::kPrimMultinomialExt, input, num_samples, replacement, generator);
+  const auto samples = num_samples->value();
+  const auto replace = replacement->value();
+  const auto increment = MultinomialIncrement(input->shape(), samples, replace);
+  const auto device_id = CurrentDeviceContext::get()->device_context_key().device_id_;
+  auto gen = ResolveAscendGenerator(generator, device_id);
+  TensorToDevice(input);
   TensorMalloc(output);
-
-  auto num_samples_value = static_cast<int64_t>(num_samples->value());
-  auto replacement_value = static_cast<bool>(replacement->value());
-  DISPATCH_ACLNN(aclnnMultinomial, input_tensor, num_samples_value, replacement_value, seed_imm, offset_imm, output);
-  MS_LOG(DEBUG) << "Run device task " << prim::kPrimMultinomialExt->name() << " end";
+  auto state = gen->PhiloxEngineInputs(increment);
+  DISPATCH_ACLNN(aclnnMultinomial, input, samples, replace, state.seed, state.offset, output);
   return output;
 }
-}  // namespace pyboost
-}  // namespace kernel
-}  // namespace mindspore
+}  // namespace mindspore::kernel::pyboost

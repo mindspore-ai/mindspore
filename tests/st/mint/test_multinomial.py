@@ -13,6 +13,7 @@
 # limitations under the License.
 # ============================================================================
 # pylint: disable=unused-variable
+"""Regression tests for multinomial."""
 import pytest
 import numpy as np
 import mindspore as ms
@@ -31,6 +32,178 @@ def multinomial_forward_func(x, num_samples, replacement):
 
 def multinomial_forward_dyn_func(x, num_samples, replacement):
     return mint.multinomial(x, num_samples, replacement).shape
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
+def test_multinomial_generator_mixed_replay():
+    """
+    Feature: A Generator shared by different random operators.
+    Description: Restore a saved suffix containing Randperm and Multinomial.
+    Expectation: Exact output and full-state replay without a hardware-specific offset.
+    """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    generator = ms.Generator().manual_seed(42)
+    weights = ms.Tensor([0.1, 0.2, 0.3, 0.4], ms.float32)
+    mint.multinomial(weights, 2, True, generator=generator).asnumpy()
+    saved = generator.get_state()
+    perm = mint.randperm(7, generator=generator).asnumpy()
+    after_perm = generator.get_state().asnumpy().copy()
+    indices = mint.multinomial(weights, 2, False, generator=generator).asnumpy()
+    end = generator.get_state().asnumpy().copy()
+
+    generator.set_state(saved)
+    np.testing.assert_array_equal(mint.randperm(7, generator=generator).asnumpy(), perm)
+    np.testing.assert_array_equal(generator.get_state().asnumpy(), after_perm)
+    np.testing.assert_array_equal(mint.multinomial(weights, 2, False, generator=generator).asnumpy(), indices)
+    np.testing.assert_array_equal(generator.get_state().asnumpy(), end)
+
+
+@arg_mark(plat_marks=['platform_ascend950'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
+@pytest.mark.skip(reason="Pending Ascend 950 CI scheduling support.")
+def test_multinomial_ascend950_generator_replay():
+    """
+    Feature: Ascend 950 Multinomial Philox consumption.
+    Description: Share a generator with Randperm and replay a saved suffix.
+    Expectation: Offsets follow the per-operator policy and replay is exact.
+    """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+
+    def read_offset(generator):
+        return np.frombuffer(generator.get_state().asnumpy().tobytes(), dtype=np.int64)[1]
+
+    generator = ms.Generator().manual_seed(42)
+    weights = ms.Tensor([0.1, 0.2, 0.3, 0.4], ms.float32)
+    mint.multinomial(weights, 2, True, generator=generator).asnumpy()
+    assert read_offset(generator) == 4
+    saved = generator.get_state()
+    perm = mint.randperm(7, generator=generator).asnumpy()
+    assert read_offset(generator) == 16
+    indices = mint.multinomial(weights, 2, False, generator=generator).asnumpy()
+    assert read_offset(generator) == 20
+
+    generator.set_state(saved)
+    np.testing.assert_array_equal(mint.randperm(7, generator=generator).asnumpy(), perm)
+    np.testing.assert_array_equal(mint.multinomial(weights, 2, False, generator=generator).asnumpy(), indices)
+    assert read_offset(generator) == 20
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
+@pytest.mark.parametrize('device', [None, 'Ascend:0'])
+def test_multinomial_generator_graph_pynative_state(device):
+    """
+    Feature: Generator resource shared between Graph and PyNative.
+    Description: Capture a generator, execute twice, and replay in PyNative.
+    Expectation: Compilation does not consume state; each execution consumes once.
+    """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    generator = ms.Generator(device=device).manual_seed(42)
+    weights = ms.Tensor(np.arange(1, 33, dtype=np.float32))
+
+    @jit(jit_level="O0")
+    def graph_sample(x):
+        return mint.multinomial(x, 12, True, generator=generator)
+
+    start = generator.get_state()
+    first = graph_sample(weights).asnumpy()
+    second = graph_sample(weights).asnumpy()
+    end = generator.get_state().asnumpy()
+    generator.set_state(start)
+    np.testing.assert_array_equal(mint.multinomial(weights, 12, True, generator=generator).asnumpy(), first)
+    np.testing.assert_array_equal(mint.multinomial(weights, 12, True, generator=generator).asnumpy(), second)
+    np.testing.assert_array_equal(generator.get_state().asnumpy(), end)
+
+    # Reusing an already compiled graph after restoration must use the new state.
+    generator.set_state(start)
+    np.testing.assert_array_equal(graph_sample(weights).asnumpy(), first)
+    np.testing.assert_array_equal(mint.multinomial(weights, 12, True, generator=generator).asnumpy(), second)
+    np.testing.assert_array_equal(generator.get_state().asnumpy(), end)
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
+def test_multinomial_generator_independence_and_unused_output():
+    """
+    Feature: Generator identity and graph side effects.
+    Description: Two generators in one graph, including an unused random output.
+    Expectation: Both resources advance independently and match eager execution.
+    """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    first = ms.Generator(device="Ascend:0").manual_seed(42)
+    second = first.clone_state()
+    weights = ms.Tensor(np.arange(1, 33, dtype=np.float32))
+
+    @jit(jit_level="O0")
+    def graph_sample(x):
+        mint.multinomial(x, 8, True, generator=first)
+        return mint.multinomial(x, 8, True, generator=second)
+
+    output = graph_sample(weights).asnumpy()
+    np.testing.assert_array_equal(first.get_state().asnumpy(), second.get_state().asnumpy())
+    next_output = mint.multinomial(weights, 8, True, generator=first).asnumpy()
+    second.manual_seed(42)
+    np.testing.assert_array_equal(mint.multinomial(weights, 8, True, generator=second).asnumpy(), output)
+    np.testing.assert_array_equal(mint.multinomial(weights, 8, True, generator=second).asnumpy(), next_output)
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
+def test_multinomial_generator_device_error_preserves_state():
+    """
+    Feature: Generator device validation.
+    Description: Pass a CPU generator to the Ascend operator.
+    Expectation: Reject the device before consuming random state.
+    """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    generator = ms.Generator(device="CPU").manual_seed(42)
+    start = generator.get_state().asnumpy()
+    weights = ms.Tensor([1., 2., 3.], ms.float32)
+    with pytest.raises(ValueError, match="Ascend Generator"):
+        mint.multinomial(weights, 2, True, generator=generator).asnumpy()
+    np.testing.assert_array_equal(generator.get_state().asnumpy(), start)
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
+def test_multinomial_generator_dynamic_rows():
+    """
+    Feature: Dynamic-shape graph consumes RNG using execution-time dimensions.
+    Description: Cross the 65535-distribution launch boundary without recompiling.
+    Expectation: State and outputs match PyNative for both shapes.
+    """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    generator = ms.Generator(device="Ascend:0").manual_seed(42)
+
+    @jit(input_signature=(ms.Tensor(shape=[None, 2], dtype=ms.float32),), jit_level="O0")
+    def graph_sample(x):
+        return mint.multinomial(x, 2, True, generator=generator)
+
+    for rows in (2, 65536):
+        weights = ms.Tensor(np.tile(np.array([1., 2.], np.float32), (rows, 1)))
+        start = generator.get_state()
+        actual = graph_sample(weights).asnumpy()
+        end = generator.get_state().asnumpy()
+        generator.set_state(start)
+        expected = mint.multinomial(weights, 2, True, generator=generator).asnumpy()
+        np.testing.assert_array_equal(actual, expected)
+        np.testing.assert_array_equal(generator.get_state().asnumpy(), end)
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
+def test_multinomial_generator_async_order():
+    """
+    Feature: Ordering between random operators sharing a Generator.
+    Description: Queue Multinomial, Randperm, and Multinomial without reading outputs.
+    Expectation: The queued sequence and synchronized replay consume the same state.
+    """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    generator = ms.Generator().manual_seed(42)
+    weights = ms.Tensor(np.arange(1, 33, dtype=np.float32))
+    first = mint.multinomial(weights, 12, True, generator=generator)
+    permutation = mint.randperm(17, generator=generator)
+    last = mint.multinomial(weights, 12, False, generator=generator)
+    end = generator.get_state().asnumpy()
+    generator.manual_seed(42)
+    np.testing.assert_array_equal(mint.multinomial(weights, 12, True, generator=generator).asnumpy(), first.asnumpy())
+    np.testing.assert_array_equal(mint.randperm(17, generator=generator).asnumpy(), permutation.asnumpy())
+    np.testing.assert_array_equal(mint.multinomial(weights, 12, False, generator=generator).asnumpy(), last.asnumpy())
+    np.testing.assert_array_equal(generator.get_state().asnumpy(), end)
 
 
 @pytest.mark.parametrize('mode', ['pynative', 'KBK'])
@@ -103,3 +276,20 @@ def test_multinomial_bfloat16(mode):
         output = (jit(multinomial_forward_func, jit_level="O0"))(ms.Tensor(x, dtype=ms.bfloat16), 6, True)
 
     assert output.asnumpy().shape == (2, 6)
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
+@pytest.mark.parametrize('invalid', [7, object()])
+def test_multinomial_public_generator_type(invalid):
+    """
+    Feature: Public Generator validation.
+    Description: Pass an integer or unrelated object to generator.
+    Expectation: TypeError before attribute access or random-state consumption.
+    """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    x = ms.Tensor([1., 2.], ms.float32)
+    state = ms.get_rng_state().asnumpy().copy()
+    with pytest.raises(TypeError):
+        mint.multinomial(x, 1, generator=invalid)
+        ms.runtime.synchronize()
+    np.testing.assert_array_equal(state, ms.get_rng_state().asnumpy())

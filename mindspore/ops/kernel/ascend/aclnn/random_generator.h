@@ -37,10 +37,43 @@ inline uint64_t RandomIncrement(const tensor::TensorPtr &tensor, std::optional<u
   return RandomIncrement(tensor->shape(), tensor->stride(), tensor->data_type(), range);
 }
 
+inline uint64_t MultinomialIncrement(const ShapeVector &shape, int64_t samples, bool replacement) {
+  // Match op-plugin Multinomial and RandomUtil's Philox launch geometry.
+  constexpr uint64_t kMaxDistributionsPerLaunch = 65535;
+  constexpr uint64_t kThreadsPerBlock = 256;
+  constexpr uint64_t kMaxBlocks = 624;
+  constexpr uint64_t kPhiloxBlockSize = 4;
+  if (shape.size() != 1 && shape.size() != 2) {
+    MS_EXCEPTION(ValueError) << "Multinomial input must have rank 1 or 2.";
+  }
+  if (samples <= 0 || shape.back() <= 0 || (!replacement && samples > shape.back())) {
+    MS_EXCEPTION(ValueError) << "Invalid Multinomial sample count or category count.";
+  }
+  if (shape.size() == 2 && shape[0] < 0) {
+    MS_EXCEPTION(ValueError) << "Multinomial requires a concrete input shape at execution.";
+  }
+  if (!ascend_soc::IsAclnnOnly()) {
+    return 12;
+  }
+  uint64_t rows = shape.size() == 2 ? static_cast<uint64_t>(shape[0]) : 1;
+  if (replacement && samples != 1) {
+    return ((rows + kMaxDistributionsPerLaunch - 1) / kMaxDistributionsPerLaunch) * kPhiloxBlockSize;
+  }
+  if (rows > std::numeric_limits<uint64_t>::max() / static_cast<uint64_t>(shape.back())) {
+    MS_EXCEPTION(ValueError) << "Multinomial input element count overflows uint64.";
+  }
+  uint64_t elements = rows * static_cast<uint64_t>(shape.back());
+  if (elements == 0) {
+    return 0;
+  }
+  uint64_t grid = std::min<uint64_t>((elements - 1) / kThreadsPerBlock + 1, kMaxBlocks);
+  return ((elements - 1) / (kThreadsPerBlock * grid * kPhiloxBlockSize) + 1) * kPhiloxBlockSize;
+}
+
 inline std::shared_ptr<device::ascend::AscendGeneratorImpl> ResolveAscendGenerator(
-    const std::optional<random::GeneratorPtr> &generator, uint32_t device_id) {
-  auto handle = generator.has_value() ? generator.value() :
-    random::GetDefaultGenerator("Ascend", static_cast<int32_t>(device_id));
+  const std::optional<random::GeneratorPtr> &generator, uint32_t device_id) {
+  auto handle =
+    generator.has_value() ? generator.value() : random::GetDefaultGenerator("Ascend", static_cast<int32_t>(device_id));
   MS_EXCEPTION_IF_NULL(handle);
   auto impl = std::dynamic_pointer_cast<device::ascend::AscendGeneratorImpl>(handle->impl());
   if (impl == nullptr) MS_EXCEPTION(ValueError) << "Expected an Ascend Generator.";

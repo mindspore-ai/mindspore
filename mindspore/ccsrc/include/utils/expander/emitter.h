@@ -1028,8 +1028,8 @@ class COMMON_EXPORT Emitter {
     return Emit("InplaceFillScalar", {input, value});
   }
   virtual NodePtr MultinomialExt(const NodePtr &input, const NodePtr &num_samples, const NodePtr &replacement,
-                                 const NodePtr &seed, const NodePtr &offset) {
-    return Emit("MultinomialExt", {input, num_samples, replacement, seed, offset});
+                                 const NodePtr &generator) {
+    return Emit("MultinomialExt", {input, num_samples, replacement, generator});
   }
   virtual NodePtr MishGradExt(const NodePtr &dout, const NodePtr &x) { return Emit("MishGradExt", {dout, x}); }
   virtual NodePtr ReduceMax(const NodePtr &x, const NodePtr &axis, const NodePtr &keep_dims) {

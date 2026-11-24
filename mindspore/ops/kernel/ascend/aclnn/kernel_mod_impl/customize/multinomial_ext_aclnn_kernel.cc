@@ -14,36 +14,37 @@
  * limitations under the License.
  */
 #include "kernel/ascend/aclnn/kernel_mod_impl/customize/multinomial_ext_aclnn_kernel.h"
-#include <algorithm>
-#include <vector>
-#include <memory>
-#include <functional>
-#include "ir/tensor.h"
-#include "kernel/ascend/acl_ir/op_api_convert.h"
-#include "abstract/ops/primitive_infer_map.h"
+#include "kernel/ascend/aclnn/random_generator.h"
 
-namespace mindspore {
-namespace kernel {
-namespace multinomial_ext {
-
-void MultinomialExtAscend::GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs,
-                                            const std::vector<KernelTensor *> &outputs) {
-  num_samples_ = device::ascend::ConvertKernelTensor<int64_t>(inputs[kIndex1]);
-  replacement_ = device::ascend::ConvertKernelTensor<bool>(inputs[kIndex2]);
-  seed_ = static_cast<int64_t>(device::ascend::ConvertKernelTensor<int64_t>(inputs[kIndex3]));
-  offset_ = static_cast<int64_t>(device::ascend::ConvertKernelTensor<int64_t>(inputs[kIndex4]));
-  GetWorkspaceForResize(inputs[kIndex0], num_samples_, replacement_, seed_, offset_, outputs[kIndex0]);
-}
-
+namespace mindspore::kernel {
 bool MultinomialExtAscend::Launch(const std::vector<KernelTensor *> &inputs,
                                   const std::vector<KernelTensor *> &workspace,
                                   const std::vector<KernelTensor *> &outputs, void *stream_ptr) {
   MS_EXCEPTION_IF_NULL(stream_ptr);
-  RunOp(stream_ptr, workspace, inputs[kIndex0], num_samples_, replacement_, seed_, offset_, outputs[kIndex0]);
+  const auto samples = inputs.at(1)->GetValueWithCheck<int64_t>();
+  const auto replacement = inputs.at(2)->GetValueWithCheck<bool>();
+  auto handle = inputs.at(3)->GetValue();
+  std::optional<random::GeneratorPtr> generator;
+  if (!handle->isa<None>()) {
+    generator = handle->cast<random::GeneratorPtr>();
+  }
+  MS_EXCEPTION_IF_NULL(device_context_);
+  auto gen = ResolveAscendGenerator(generator, device_context_->device_context_key().device_id_);
+  auto increment = MultinomialIncrement(inputs.at(0)->GetShapeVector(), samples, replacement);
+  auto state = gen->PhiloxEngineInputs(increment);
+  // Create the executor with the state reserved for this execution, including static graphs.
+  uint64_t hash_id = 0;
+  auto [size, executor, release, hash, cache] =
+    GEN_EXECUTOR_BOOST(op_type_, hash_id, inputs.at(0), samples, replacement, state.seed, state.offset, outputs.at(0));
+  if (size == 0) {
+    RUN_OP_API_ASYNC(op_type_, nullptr, 0, executor, stream_ptr, release);
+  } else {
+    auto *workspace_context =
+      device::DeviceContextManager::GetInstance().GetOrCreateDeviceContext(device_context_->device_context_key());
+    auto memory = std::make_shared<kernel::MemBlock>(workspace_context, size, stream_ptr);
+    RUN_OP_API_ASYNC(op_type_, memory->ptr_, size, executor, stream_ptr, release);
+  }
   return true;
 }
-
 MS_ACLNN_KERNEL_FACTORY_REG(MultinomialExt, MultinomialExtAscend);
-}  // namespace multinomial_ext
-}  // namespace kernel
-}  // namespace mindspore
+}  // namespace mindspore::kernel

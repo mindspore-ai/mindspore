@@ -16,6 +16,7 @@
 
 from __future__ import absolute_import
 import numpy as np
+import mindspore
 
 from mindspore import context
 from mindspore.ops import operations as P
@@ -30,8 +31,8 @@ from mindspore.graph.api import _function_forbid_reuse
 from mindspore.ops.auto_generate import randperm
 from mindspore.common.generator import Generator, default_generator
 from mindspore.ops.auto_generate import UniformExt, NormalTensorTensor, \
-    NormalTensorFloat, NormalFloatTensor, NormalFloatFloat, RandExt, RandLikeExt, MultinomialExt, \
-    Randn, RandnLike, RandInt, RandIntLike, RandpermExt, InplaceRandom, InplaceNormal
+    NormalTensorFloat, NormalFloatTensor, NormalFloatFloat, RandExt, RandLikeExt, \
+    Randn, RandnLike, RandInt, RandIntLike, RandpermExt, InplaceRandom, InplaceNormal, MultinomialExt
 from mindspore.ops.auto_generate.gen_ops_prim import inplace_uniform_op, inplace_exponential_op
 from mindspore.ops._utils.utils import create_meta_tensor, is_meta_creation
 
@@ -1667,11 +1668,10 @@ def multinomial_ext(input, num_samples, replacement=False, *, generator=None):
         [[0 0 0 0 0 0 0 0 1 0]
          [1 1 1 1 1 0 1 1 1 1]]
     """
-    if generator is None:
-        generator = default_generator
-    seed, offset = generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    return multinomial_ext_(input, num_samples, replacement, seed, offset)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'multinomial_ext', 'generator' must be a mindspore.Generator or None.")
+    rng = None if generator is None else generator._handle  # pylint: disable=protected-access
+    return multinomial_ext_(input, num_samples, replacement, rng)
 
 
 def _check_shape(input_shape):

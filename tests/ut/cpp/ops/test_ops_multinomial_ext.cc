@@ -21,44 +21,44 @@ namespace {
 std::vector<GeneralInferParam> prepare_params() {
   GeneralInferParamGenerator generator;
   generator
-    .FeedInputArgs({InferInfoParam{ShapeVector{2, 3}, kNumberTypeFloat32},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt8, CreateScalar<int64_t>(1)},
-                    InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(True)},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(2)},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(100)},
-                    })
+    .FeedInputArgs({
+      InferInfoParam{ShapeVector{2, 3}, kNumberTypeFloat32},
+      InferInfoParam{ShapeVector{}, kNumberTypeInt8, CreateScalar<int64_t>(1)},
+      InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(True)},
+      InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone},
+    })
     .FeedExpectedOutput({{2, 1}}, {kNumberTypeInt64});
   generator
-    .FeedInputArgs({InferInfoParam{ShapeVector{2, -1}, kNumberTypeFloat32},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt16, CreateScalar<int64_t>(1)},
-                    InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(False)},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt32, CreateScalar<int64_t>(2)},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt32, CreateScalar<int64_t>(100)},
-                    })
+    .FeedInputArgs({
+      InferInfoParam{ShapeVector{2, -1}, kNumberTypeFloat32},
+      InferInfoParam{ShapeVector{}, kNumberTypeInt16, CreateScalar<int64_t>(1)},
+      InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(False)},
+      InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone},
+    })
     .FeedExpectedOutput({{2, 1}}, {kNumberTypeInt64});
   generator
-    .FeedInputArgs({InferInfoParam{ShapeVector{-1, -1}, kNumberTypeFloat32},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt32, CreateScalar<int64_t>(1)},
-                    InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(True)},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(2)},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(100)},
-                    })
+    .FeedInputArgs({
+      InferInfoParam{ShapeVector{-1, -1}, kNumberTypeFloat32},
+      InferInfoParam{ShapeVector{}, kNumberTypeInt32, CreateScalar<int64_t>(1)},
+      InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(True)},
+      InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone},
+    })
     .FeedExpectedOutput({{-1, 1}}, {kNumberTypeInt64});
   generator
-    .FeedInputArgs({InferInfoParam{ShapeVector{-1, -1}, kNumberTypeFloat32},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt32, kValueAny},
-                    InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(True)},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(2)},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(100)},
-                    })
+    .FeedInputArgs({
+      InferInfoParam{ShapeVector{-1, -1}, kNumberTypeFloat32},
+      InferInfoParam{ShapeVector{}, kNumberTypeInt32, kValueAny},
+      InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(True)},
+      InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone},
+    })
     .FeedExpectedOutput({{-1, -1}}, {kNumberTypeInt64});
   generator
-    .FeedInputArgs({InferInfoParam{ShapeVector{-2}, kNumberTypeFloat32},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(1)},
-                    InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(False)},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt32, CreateScalar<int64_t>(2)},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt32, CreateScalar<int64_t>(100)},
-                    })
+    .FeedInputArgs({
+      InferInfoParam{ShapeVector{-2}, kNumberTypeFloat32},
+      InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(1)},
+      InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(False)},
+      InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone},
+    })
     .FeedExpectedOutput({{-2}}, {kNumberTypeInt64});
   return generator.Generate();
 }

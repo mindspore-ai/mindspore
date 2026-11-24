@@ -1,4 +1,3 @@
-#operator multinomial_ext
 multinomial_ext:
     args:
         input:
@@ -8,13 +7,15 @@ multinomial_ext:
             type_cast: tensor
         replacement:
             dtype: bool
-        seed:
-            dtype: tensor
-        offset:
-            dtype: tensor
+        generator:
+            dtype: generator
+            default: None
     returns:
-        output: 
+        output:
             dtype: tensor
+    non-differentiable: True
+    labels:
+        side_effect_mem: True
     function:
         disable: True
     class:
@@ -23,4 +24,4 @@ multinomial_ext:
         enable: True
         Ascend: MultinomialExtAscend
         GPU: None
-
+        CPU: None
