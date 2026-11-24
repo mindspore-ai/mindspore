@@ -2504,9 +2504,8 @@ NodePtr FuncBuilder::LogSoftmaxGrad(const NodePtr &logits, const NodePtr &grad, 
   return NativeFunc::LogSoftmaxGrad(logits, grad, axis);
 }
 
-NodePtr FuncBuilder::RandInt(const NodePtr &low, const NodePtr &high, const NodePtr &shape, const NodePtr &seed,
-                             const NodePtr &offset, const NodePtr &dtype, const NodePtr &device) {
-  return NativeFunc::RandInt(low, high, shape, seed, offset, dtype, device);
+NodePtr FuncBuilder::RandInt(const NodePtr &low, const NodePtr &high, const NodePtr &shape, const NodePtr &generator, const NodePtr &dtype, const NodePtr &device) {
+  return NativeFunc::RandInt(low, high, shape, generator, dtype, device);
 }
 
 NodePtr FuncBuilder::Frac(const NodePtr &input) { return NativeFunc::Frac(input); }

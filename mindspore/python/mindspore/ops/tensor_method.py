@@ -2357,3 +2357,13 @@ def tensor_rng_randn(*size, generator=None, dtype=None, device=None, pin_memory=
     """Declare the generated randn factory signature."""
     raise RuntimeError("mint.randn is supported on Ascend only.")
 
+
+def tensor_randint_high(high, size, *, generator=None, dtype=None, device=None):
+    """Declare the upper-bound-only randint overload."""
+    raise RuntimeError("mint.randint is supported on Ascend only.")
+
+
+def tensor_randint_bounds(low, high, size, *, generator=None, dtype=None, device=None):
+    """Declare the two-bound randint overload."""
+    raise RuntimeError("mint.randint is supported on Ascend only.")
+

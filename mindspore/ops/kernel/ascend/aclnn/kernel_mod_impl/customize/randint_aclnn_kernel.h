@@ -29,17 +29,15 @@ class RandIntAscend : public AclnnKernelMod {
  public:
   RandIntAscend() : AclnnKernelMod(std::move("aclnnInplaceRandom")) {}
   ~RandIntAscend() = default;
+  std::vector<size_t> GetLaunchIgnoredInputAddressIdx() const override { return {3}; }
   bool Launch(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &workspace,
               const std::vector<KernelTensor *> &outputs, void *stream_ptr) override;
   void GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &outputs) override;
 
  protected:
-  int64_t seed_{0};
-  int64_t offset_{0};
   int64_t from_{0};
   int64_t to_{1};
   size_t input_idx_shift_{0};
-  DEFINE_GET_WORKSPACE_FOR_RESIZE()
 };
 
 class RandIntLikeAscend : public RandIntAscend {

@@ -688,8 +688,7 @@ class FuncBuilder : public BpropBuilder {
                                        const NodePtr &locations_trans, const NodePtr &weight,
                                        const NodePtr &grad_output) override;
   NodePtr LogSoftmaxGrad(const NodePtr &logits, const NodePtr &grad, const NodePtr &axis) override;
-  NodePtr RandInt(const NodePtr &low, const NodePtr &high, const NodePtr &shape, const NodePtr &seed,
-                  const NodePtr &offset, const NodePtr &dtype, const NodePtr &device) override;
+  NodePtr RandInt(const NodePtr &low, const NodePtr &high, const NodePtr &shape, const NodePtr &generator, const NodePtr &dtype, const NodePtr &device) override;
   NodePtr Frac(const NodePtr &input) override;
   NodePtr ArgMaxExt(const NodePtr &input, const NodePtr &dim, const NodePtr &keepdim) override;
   NodePtr UniqueConsecutive(const NodePtr &input, const NodePtr &return_inverse, const NodePtr &return_counts,

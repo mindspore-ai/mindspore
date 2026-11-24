@@ -20,6 +20,7 @@ import mindspore
 
 from mindspore._c_expression import _rand_instance
 from mindspore._c_expression import _randn_instance
+from mindspore._c_expression import _randint_instance
 from mindspore._c_expression import _normal_instance
 from mindspore import context
 from mindspore.ops import operations as P
@@ -938,7 +939,7 @@ def randn_like_ext(input, *, generator=None, dtype=None, device=None):
 
 
 @_function_forbid_reuse
-def randint_ext(*args, generator=None, dtype=None, device=None):
+def randint_ext(*args, generator=None, **kwargs):
     r"""
     randint(low=0, high, size, *, generator=None, dtype=None, device=None) -> Tensor
 
@@ -977,15 +978,9 @@ def randint_ext(*args, generator=None, dtype=None, device=None):
         >>> print(ops.function.random_func.randint_ext(0, 5, (2, 3)).shape)
         (2, 3)
     """
-    if not generator:
-        generator = default_generator
-    seed, offset = generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    args = list(args)
-    if len(args) == 2:
-        args = [0] + args
-    args += [seed, offset]
-    return randint_(*args, dtype=dtype, device=device)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'randint_ext', 'generator' must be a mindspore.Generator or None.")
+    return _randint_instance(*args, generator=generator, **kwargs)
 
 
 @_function_forbid_reuse

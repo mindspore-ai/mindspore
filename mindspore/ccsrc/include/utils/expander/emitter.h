@@ -1653,9 +1653,8 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr LogSoftmaxGrad(const NodePtr &logits, const NodePtr &grad, const NodePtr &axis) {
     return Emit("LogSoftmaxGrad", {logits, grad, axis});
   }
-  virtual NodePtr RandInt(const NodePtr &low, const NodePtr &high, const NodePtr &shape, const NodePtr &seed,
-                          const NodePtr &offset, const NodePtr &dtype, const NodePtr &device) {
-    return Emit("RandInt", {low, high, shape, seed, offset, dtype, device});
+  virtual NodePtr RandInt(const NodePtr &low, const NodePtr &high, const NodePtr &shape, const NodePtr &generator, const NodePtr &dtype, const NodePtr &device) {
+    return Emit("RandInt", {low, high, shape, generator, dtype, device});
   }
   virtual NodePtr Frac(const NodePtr &input) { return Emit("Frac", {input}); }
   virtual NodePtr ArgMaxExt(const NodePtr &input, const NodePtr &dim, const NodePtr &keepdim) {
