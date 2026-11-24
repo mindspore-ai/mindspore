@@ -833,7 +833,8 @@ NodePtr FuncBuilder::ClampScalar(const NodePtr &input, const NodePtr &min, const
   return NativeFunc::ClampScalar(input, min, max);
 }
 
-NodePtr FuncBuilder::InplaceRandom(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &generator) {
+NodePtr FuncBuilder::InplaceRandom(const NodePtr &input, const NodePtr &from_, const NodePtr &to,
+                                   const NodePtr &generator) {
   return NativeFunc::InplaceRandom(input, from_, to, generator);
 }
 
@@ -853,7 +854,8 @@ NodePtr FuncBuilder::SplitTensor(const NodePtr &input, const NodePtr &split_size
   return NativeFunc::SplitTensor(input, split_size, dim);
 }
 
-NodePtr FuncBuilder::InplaceUniform(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &generator) {
+NodePtr FuncBuilder::InplaceUniform(const NodePtr &input, const NodePtr &from_, const NodePtr &to,
+                                    const NodePtr &generator) {
   return NativeFunc::InplaceUniform(input, from_, to, generator);
 }
 
@@ -1174,8 +1176,8 @@ NodePtr FuncBuilder::BroadcastToView(const NodePtr &input, const NodePtr &shape)
   return NativeFunc::BroadcastToView(input, shape);
 }
 
-NodePtr FuncBuilder::RandLikeExt(const NodePtr &tensor, const NodePtr &generator,
-                                 const NodePtr &dtype, const NodePtr &device) {
+NodePtr FuncBuilder::RandLikeExt(const NodePtr &tensor, const NodePtr &generator, const NodePtr &dtype,
+                                 const NodePtr &device) {
   return NativeFunc::RandLikeExt(tensor, generator, dtype, device);
 }
 
@@ -1329,7 +1331,8 @@ NodePtr FuncBuilder::Slice(const NodePtr &input, const NodePtr &begin, const Nod
   return NativeFunc::Slice(input, begin, size);
 }
 
-NodePtr FuncBuilder::RandIntLike(const NodePtr &input, const NodePtr &low, const NodePtr &high, const NodePtr &generator, const NodePtr &dtype, const NodePtr &device) {
+NodePtr FuncBuilder::RandIntLike(const NodePtr &input, const NodePtr &low, const NodePtr &high,
+                                 const NodePtr &generator, const NodePtr &dtype, const NodePtr &device) {
   return NativeFunc::RandIntLike(input, low, high, generator, dtype, device);
 }
 
@@ -1775,7 +1778,8 @@ NodePtr FuncBuilder::BitwiseOrScalar(const NodePtr &input, const NodePtr &other)
   return NativeFunc::BitwiseOrScalar(input, other);
 }
 
-NodePtr FuncBuilder::InplaceNormal(const NodePtr &input, const NodePtr &mean, const NodePtr &std, const NodePtr &generator) {
+NodePtr FuncBuilder::InplaceNormal(const NodePtr &input, const NodePtr &mean, const NodePtr &std,
+                                   const NodePtr &generator) {
   return NativeFunc::InplaceNormal(input, mean, std, generator);
 }
 
@@ -2500,7 +2504,8 @@ NodePtr FuncBuilder::LogSoftmaxGrad(const NodePtr &logits, const NodePtr &grad, 
   return NativeFunc::LogSoftmaxGrad(logits, grad, axis);
 }
 
-NodePtr FuncBuilder::RandInt(const NodePtr &low, const NodePtr &high, const NodePtr &shape, const NodePtr &generator, const NodePtr &dtype, const NodePtr &device) {
+NodePtr FuncBuilder::RandInt(const NodePtr &low, const NodePtr &high, const NodePtr &shape, const NodePtr &generator,
+                             const NodePtr &dtype, const NodePtr &device) {
   return NativeFunc::RandInt(low, high, shape, generator, dtype, device);
 }
 
@@ -3000,8 +3005,8 @@ NodePtr FuncBuilder::InplaceExponential(const NodePtr &input, const NodePtr &lam
 }
 
 NodePtr FuncBuilder::Dropout2dExt(const NodePtr &input, const NodePtr &p, const NodePtr &training,
-                                  const NodePtr &inplace, const NodePtr &seed, const NodePtr &offset) {
-  return NativeFunc::Dropout2dExt(input, p, training, inplace, seed, offset);
+                                  const NodePtr &inplace, const NodePtr &generator) {
+  return NativeFunc::Dropout2dExt(input, p, training, inplace, generator);
 }
 
 NodePtr FuncBuilder::GmmBackwardFusion(const NodePtr &grad, const NodePtr &weight, const NodePtr &group_list,

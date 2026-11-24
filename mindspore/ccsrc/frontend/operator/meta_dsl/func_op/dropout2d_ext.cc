@@ -44,13 +44,13 @@ void CheckDropout2dExtInputs(const PrimitivePtr &primitive, const AbstractBasePt
   }
 
   const auto &input_shape = input_args[kIndex0]->GetShape()->GetShapeVector();
-  if (!IsDynamicRank(input_shape) && (input_shape.size() == kDim3 || input_shape.size() == kDim4)) {
+  if (!IsDynamicRank(input_shape) && (input_shape.size() != kDim3 && input_shape.size() != kDim4)) {
     MS_LOG(WARNING) << "For Dropout2dExt, " << input_shape.size() << "-D input which is not recommended. "
                     << "Please use Dropout instead.";
   }
 }
 
-BeginFunction(Dropout2dExt, input, p, training, inplace, seed, offset) {
+BeginFunction(Dropout2dExt, input, p, training, inplace, generator) {
   auto input_shape = Shape(input);
   auto input_rank = Rank(input);
   auto input_dtype = DTypeId(input);
@@ -83,8 +83,9 @@ BeginFunction(Dropout2dExt, input, p, training, inplace, seed, offset) {
     auto noise_shape = If(is_dynamic, dynamic_noise_shape, static_noise_shape);
     auto empty = Call(Prim(NewEmpty), input, noise_shape, Value(kNone), Value(kNone));
     auto noise_p = Call(Prim(ScalarSub), Value<float>(1.0), p);
-    auto bernoulli_out = Call(Prim(InplaceBernoulliScalar), empty, noise_p, seed, offset);
-    auto noise = Call(Prim(InplaceDivs), bernoulli_out, noise_p);
+    auto bernoulli_out = Call(Prim(InplaceBernoulliScalar), empty, noise_p, generator);
+    auto divisor = Call(Prim(ScalarCast), noise_p, Value(static_cast<int64_t>(kNumberTypeFloat64)));
+    auto noise = Call(Prim(InplaceDivs), bernoulli_out, divisor);
 
     auto return_output = [&]() {
       auto output = Call(Prim(Mul), input, noise);

@@ -1844,8 +1844,7 @@ def dropout2d_ext(input, p=0.5, training=True, inplace=False):
         >>> print(output.shape)
         (2, 1, 2, 3)
     """
-    seed, offset = default_generator._step(generator_step_)  # pylint: disable=protected-access
-    return dropout2d_ext_op(input, p, training, inplace, seed, offset)
+    return dropout2d_ext_op(input, p, training, inplace, None)
 
 
 def dropout3d(input, p=0.5, training=True):

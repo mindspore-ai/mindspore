@@ -354,7 +354,8 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr ClampScalar(const NodePtr &input, const NodePtr &min, const NodePtr &max) {
     return Emit("ClampScalar", {input, min, max});
   }
-  virtual NodePtr InplaceRandom(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &generator) {
+  virtual NodePtr InplaceRandom(const NodePtr &input, const NodePtr &from_, const NodePtr &to,
+                                const NodePtr &generator) {
     return Emit("InplaceRandom", {input, from_, to, generator});
   }
   virtual NodePtr ClampTensor(const NodePtr &input, const NodePtr &min, const NodePtr &max) {
@@ -723,7 +724,8 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr Slice(const NodePtr &input, const NodePtr &begin, const NodePtr &size) {
     return Emit("Slice", {input, begin, size});
   }
-  virtual NodePtr RandIntLike(const NodePtr &input, const NodePtr &low, const NodePtr &high, const NodePtr &generator, const NodePtr &dtype, const NodePtr &device) {
+  virtual NodePtr RandIntLike(const NodePtr &input, const NodePtr &low, const NodePtr &high, const NodePtr &generator,
+                              const NodePtr &dtype, const NodePtr &device) {
     return Emit("RandIntLike", {input, low, high, generator, dtype, device});
   }
   virtual NodePtr AsStrided(const NodePtr &input, const NodePtr &size, const NodePtr &stride,
@@ -1649,7 +1651,8 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr LogSoftmaxGrad(const NodePtr &logits, const NodePtr &grad, const NodePtr &axis) {
     return Emit("LogSoftmaxGrad", {logits, grad, axis});
   }
-  virtual NodePtr RandInt(const NodePtr &low, const NodePtr &high, const NodePtr &shape, const NodePtr &generator, const NodePtr &dtype, const NodePtr &device) {
+  virtual NodePtr RandInt(const NodePtr &low, const NodePtr &high, const NodePtr &shape, const NodePtr &generator,
+                          const NodePtr &dtype, const NodePtr &device) {
     return Emit("RandInt", {low, high, shape, generator, dtype, device});
   }
   virtual NodePtr Frac(const NodePtr &input) { return Emit("Frac", {input}); }
@@ -2075,8 +2078,8 @@ class COMMON_EXPORT Emitter {
     return Emit("InplaceExponential", {input, lambd, generator});
   }
   virtual NodePtr Dropout2dExt(const NodePtr &input, const NodePtr &p, const NodePtr &training, const NodePtr &inplace,
-                               const NodePtr &seed, const NodePtr &offset) {
-    return Emit("Dropout2dExt", {input, p, training, inplace, seed, offset});
+                               const NodePtr &generator) {
+    return Emit("Dropout2dExt", {input, p, training, inplace, generator});
   }
   virtual NodePtr GmmBackwardFusion(const NodePtr &grad, const NodePtr &weight, const NodePtr &group_list,
                                     const NodePtr &group_list_type) {

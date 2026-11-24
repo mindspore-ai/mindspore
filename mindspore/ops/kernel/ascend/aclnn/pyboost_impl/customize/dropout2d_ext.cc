@@ -18,6 +18,7 @@
 #include <algorithm>
 
 #include "mindspore/ops/ops_utils/op_constants.h"
+#include "mindspore/ops/ops_utils/op_utils.h"
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
 #include "mindspore/ccsrc/include/pynative/utils/pyboost/functions/auto_generate/functions.h"
 
@@ -26,16 +27,16 @@ namespace kernel {
 namespace pyboost {
 tensor::TensorPtr Dropout2dExtAscendCustomize(const tensor::TensorPtr &input, const FP32ImmPtr &p,
                                               const BoolImmPtr &training, const BoolImmPtr &inplace,
-                                              const tensor::TensorPtr &seed, const tensor::TensorPtr &offset) {
+                                              const std::optional<random::GeneratorPtr> &generator) {
   auto training_ = training->value();
   auto inplace_ = inplace->value();
-  auto p_ = static_cast<double>(p->value());
+  auto p_ = ops::GetDoubleValueFromScalar(p);
   if (MS_UNLIKELY(p_ < 0 || p_ > 1)) {
     MS_EXCEPTION(ValueError) << "For Dropout2d, 'p' must be in [0, 1], but got " << p_;
   }
 
   auto input_shape = input->shape();
-  if (input_shape.size() != kDim3 || input_shape.size() != kDim4) {
+  if (input_shape.size() != kDim3 && input_shape.size() != kDim4) {
     MS_LOG(WARNING) << "For Dropout2d, " << input_shape.size() << "-D input which is not recommended. "
                     << "Please use Dropout instead.";
   }
@@ -68,8 +69,8 @@ tensor::TensorPtr Dropout2dExtAscendCustomize(const tensor::TensorPtr &input, co
   auto empty =
     new_empty(input, MakeValue<std::vector<int64_t>>(noise_shape)->cast<ValueTuplePtr>(), std::nullopt, std::nullopt);
   auto noise_p = std::make_shared<FP32Imm>(static_cast<float>(1 - p_));
-  auto bernoulli_out = inplace_bernoulli_scalar(empty, noise_p, seed, offset);
-  auto noise = inplace_divs(bernoulli_out, noise_p);
+  auto bernoulli_out = inplace_bernoulli_scalar(empty, noise_p, generator);
+  auto noise = inplace_divs(bernoulli_out, std::make_shared<FP64Imm>(1.0 - p_));
 
   if (inplace_) {
     (void)inplace_mul(input, noise);

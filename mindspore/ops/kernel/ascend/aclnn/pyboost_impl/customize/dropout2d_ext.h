@@ -18,6 +18,8 @@
 #define MINDSPORE_MINDSPORE_CCSRC_PLUGIN_DEVICE_ASCEND_KERNEL_PYBOOST_CUSTOMIZE_DROPOUT2D_EXT_H_
 
 #include <memory>
+#include <optional>
+#include "ir/generator.h"
 
 #include "ir/tensor.h"
 
@@ -26,7 +28,7 @@ namespace kernel {
 namespace pyboost {
 tensor::TensorPtr Dropout2dExtAscendCustomize(const tensor::TensorPtr &input, const FP32ImmPtr &p,
                                               const BoolImmPtr &training, const BoolImmPtr &inplace,
-                                              const tensor::TensorPtr &seed, const tensor::TensorPtr &offset);
+                                              const std::optional<random::GeneratorPtr> &generator);
 }  // namespace pyboost
 }  // namespace kernel
 }  // namespace mindspore
