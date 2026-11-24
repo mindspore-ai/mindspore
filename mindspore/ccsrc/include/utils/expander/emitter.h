@@ -2072,9 +2072,8 @@ class COMMON_EXPORT Emitter {
     return Emit("MoeTokenUnpermute", {permuted_tokens, sorted_indices, probs, padded_mode, restore_shape});
   }
   virtual NodePtr Any(const NodePtr &input) { return Emit("Any", {input}); }
-  virtual NodePtr InplaceExponential(const NodePtr &input, const NodePtr &lambd, const NodePtr &seed,
-                                     const NodePtr &offset) {
-    return Emit("InplaceExponential", {input, lambd, seed, offset});
+  virtual NodePtr InplaceExponential(const NodePtr &input, const NodePtr &lambd, const NodePtr &generator) {
+    return Emit("InplaceExponential", {input, lambd, generator});
   }
   virtual NodePtr Dropout2dExt(const NodePtr &input, const NodePtr &p, const NodePtr &training, const NodePtr &inplace,
                                const NodePtr &seed, const NodePtr &offset) {

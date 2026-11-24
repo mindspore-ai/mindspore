@@ -2229,7 +2229,11 @@ REG_BPROP_BUILDER("UniformExt").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBod
           ib->Value(kNone)};
 });
 
-REG_BPROP_BUILDER("InplaceExponential").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(ReturnZeros);
+REG_BPROP_BUILDER("InplaceExponential").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(BODYFUNC(ib) {
+  auto x = ib->GetInput(i0);
+  return {ib->Zeros(ib->Shape(x), ib->Value(static_cast<int64_t>(ib->GetDtypeId(x)))), ib->OutZeros(ib->GetInput(i1)),
+          ib->Value(kNone)};
+});
 
 REG_BPROP_BUILDER("InplaceUniform").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(BODYFUNC(ib) {
   return {ib->Zeros(ib->Shape(ib->GetInput(i0)), ib->Value(static_cast<int64_t>(ib->GetDtypeId(ib->GetInput(i0))))),

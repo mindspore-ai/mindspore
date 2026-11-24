@@ -34,7 +34,6 @@ from mindspore.common.seed import _get_graph_seed
 from mindspore.common.tensor import Tensor
 from mindspore.graph.api import _function_forbid_reuse
 from mindspore.ops.auto_generate import randperm
-from mindspore.common.generator import Generator, default_generator
 from mindspore.ops.auto_generate import UniformExt, NormalTensorTensor, \
     NormalTensorFloat, NormalFloatTensor, NormalFloatFloat, RandExt, RandLikeExt, \
     Randn, RandnLike, RandInt, RandIntLike, RandpermExt, InplaceRandom, InplaceNormal, MultinomialExt
@@ -64,7 +63,6 @@ randn_like_ = RandnLike()
 randint_ = RandInt()
 randint_like_ = RandIntLike()
 inplace_random_ = InplaceRandom()
-generator_step_ = Tensor(12, mstype.int64)
 
 
 @constexpr
@@ -329,10 +327,10 @@ def exponential_(input, lambd=1, *, generator=None):
     r"""
     exponential
     """
-    if generator is None:
-        generator = default_generator
-    seed, offset = generator._step(generator_step_)  # pylint: disable=protected-access
-    return inplace_exponential_op(input, lambd, seed, offset)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'exponential_', 'generator' must be a mindspore.Generator or None.")
+    rng = None if generator is None else generator._handle  # pylint: disable=protected-access
+    return inplace_exponential_op(input, lambd, rng)
 
 
 @constexpr

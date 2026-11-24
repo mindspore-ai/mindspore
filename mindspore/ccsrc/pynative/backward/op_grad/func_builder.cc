@@ -2996,9 +2996,8 @@ NodePtr FuncBuilder::MoeTokenUnpermute(const NodePtr &permuted_tokens, const Nod
 
 NodePtr FuncBuilder::Any(const NodePtr &input) { return NativeFunc::Any(input); }
 
-NodePtr FuncBuilder::InplaceExponential(const NodePtr &input, const NodePtr &lambd, const NodePtr &seed,
-                                        const NodePtr &offset) {
-  return NativeFunc::InplaceExponential(input, lambd, seed, offset);
+NodePtr FuncBuilder::InplaceExponential(const NodePtr &input, const NodePtr &lambd, const NodePtr &generator) {
+  return NativeFunc::InplaceExponential(input, lambd, generator);
 }
 
 NodePtr FuncBuilder::Dropout2dExt(const NodePtr &input, const NodePtr &p, const NodePtr &training,

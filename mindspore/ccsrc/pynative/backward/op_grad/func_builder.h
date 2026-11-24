@@ -882,8 +882,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr MoeTokenUnpermute(const NodePtr &permuted_tokens, const NodePtr &sorted_indices, const NodePtr &probs,
                             const NodePtr &padded_mode, const NodePtr &restore_shape) override;
   NodePtr Any(const NodePtr &input) override;
-  NodePtr InplaceExponential(const NodePtr &input, const NodePtr &lambd, const NodePtr &seed,
-                             const NodePtr &offset) override;
+  NodePtr InplaceExponential(const NodePtr &input, const NodePtr &lambd, const NodePtr &generator) override;
   NodePtr Dropout2dExt(const NodePtr &input, const NodePtr &p, const NodePtr &training, const NodePtr &inplace,
                        const NodePtr &seed, const NodePtr &offset) override;
   NodePtr GmmBackwardFusion(const NodePtr &grad, const NodePtr &weight, const NodePtr &group_list,

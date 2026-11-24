@@ -5,10 +5,9 @@ inplace_exponential:
             dtype: tensor
         lambd:
             dtype: number
-        seed:
-            dtype: tensor
-        offset:
-            dtype: tensor
+        generator:
+            dtype: generator
+            default: None
     args_signature:
         rw_write: input
     returns:
