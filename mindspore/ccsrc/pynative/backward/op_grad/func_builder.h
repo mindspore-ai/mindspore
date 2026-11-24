@@ -626,8 +626,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr MaxPoolGradWithMask(const NodePtr &x, const NodePtr &grad, const NodePtr &mask, const NodePtr &kernel_size,
                               const NodePtr &strides, const NodePtr &pads, const NodePtr &dilation,
                               const NodePtr &ceil_mode, const NodePtr &argmax_type) override;
-  NodePtr UniformExt(const NodePtr &tensor, const NodePtr &a, const NodePtr &b, const NodePtr &seed,
-                     const NodePtr &offset) override;
+  NodePtr UniformExt(const NodePtr &tensor, const NodePtr &a, const NodePtr &b, const NodePtr &generator) override;
   NodePtr GridSampler2D(const NodePtr &input_x, const NodePtr &grid, const NodePtr &interpolation_mode,
                         const NodePtr &padding_mode, const NodePtr &align_corners) override;
   NodePtr RemainderTensorTensor(const NodePtr &input, const NodePtr &other) override;

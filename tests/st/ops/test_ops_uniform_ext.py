@@ -13,6 +13,7 @@
 # limitations under the License.
 # ============================================================================
 
+"""Regression tests for ops uniform ext."""
 import numpy as np
 import pytest
 
@@ -21,7 +22,6 @@ from mindspore import Tensor
 from mindspore.ops.operations.random_ops import UniformExt
 from mindspore.nn import Cell
 
-from tests.st.ops.test_tools.test_op import TEST_OP
 from tests.mark_utils import arg_mark
 
 rtol = 1e-3
@@ -31,9 +31,10 @@ class UniformExtCell(Cell):
     def __init__(self):
         super().__init__()
         self.uniform = UniformExt()
+        self.generator = mindspore.Generator()
 
-    def construct(self, x, from_, to, seed, offset):
-        return self.uniform(x, from_, to, seed, offset)
+    def construct(self, x, from_, to):
+        return self.uniform(x, from_, to, self.generator._handle)  # pylint: disable=protected-access
 
 
 @arg_mark(plat_marks=['platform_ascend'], level_mark='level1', card_mark='onecard', mem_peak=2048.00)
@@ -56,23 +57,16 @@ def test_basic(context_mode):
     from_ = 90.0
     to = 100.0
 
-    seed1 = Tensor(41, dtype=mindspore.int64)
-    offset1 = Tensor(0, dtype=mindspore.int64)
-    # seed1 and offset1 would be modified in pyboost, so a copy is needed
-    seed1_2 = Tensor(41, dtype=mindspore.int64)
-    offset1_2 = Tensor(0, dtype=mindspore.int64)
-
-    seed2 = Tensor(42, dtype=mindspore.int64)
-    offset2 = Tensor(3, dtype=mindspore.int64)
-    seed2_2 = Tensor(42, dtype=mindspore.int64)
-    offset2_2 = Tensor(3, dtype=mindspore.int64)
-
-    output1 = uniform_cell(mindspore.tensor(x), from_, to, seed1, offset1).numpy()
-    expect1 = uniform_cell(mindspore.tensor(x), from_,
-                           to, seed1_2, offset1_2).numpy()
-    output2 = uniform_cell(mindspore.tensor(x), from_, to, seed2, offset2).numpy()
-    expect2 = uniform_cell(mindspore.tensor(x), from_,
-                           to, seed2_2, offset2_2).numpy()
+    uniform_cell.generator.manual_seed(41)
+    state1 = uniform_cell.generator.get_state()
+    output1 = uniform_cell(mindspore.tensor(x), from_, to).numpy()
+    uniform_cell.generator.set_state(state1)
+    expect1 = uniform_cell(mindspore.tensor(x), from_, to).numpy()
+    uniform_cell.generator.manual_seed(42)
+    state2 = uniform_cell.generator.get_state()
+    output2 = uniform_cell(mindspore.tensor(x), from_, to).numpy()
+    uniform_cell.generator.set_state(state2)
+    expect2 = uniform_cell(mindspore.tensor(x), from_, to).numpy()
     np.testing.assert_allclose(output1, expect1, rtol=rtol)
 
     mean1 = output1.mean()
@@ -100,8 +94,8 @@ def test_basic(context_mode):
 @arg_mark(plat_marks=['platform_ascend'], level_mark='level1', card_mark='onecard', mem_peak=2048.00)
 def test_op():
     """
-    Feature: TEST_OP
-    Description: TEST_OP
+    Feature: UniformExt with dynamic shape and Generator state.
+    Description: Restore state outside Graph and compare consecutive eager samples.
     Expectation: Success
     """
     x1 = random_input((10, 10))
@@ -110,20 +104,20 @@ def test_op():
     from_ = 90.0
     to = 100.0
 
-    seed1 = Tensor(41, dtype=mindspore.int64)
-    offset1 = Tensor(0, dtype=mindspore.int64)
-
-    seed2 = Tensor(42, dtype=mindspore.int64)
-    offset2 = Tensor(3, dtype=mindspore.int64)
-
-    TEST_OP(UniformExtCell(),
-            [[mindspore.Tensor(x1), from_, to, seed1, offset1],
-             [mindspore.Tensor(x2), from_, to, seed2, offset2]],
-            disable_mode=['GRAPH_MODE_GE'],
-            disable_case=['EmptyTensor', 'ViewTensor'],
-            case_config={'disable_input_check': True,
-                         'disable_grad': True},
-            inplace_update=True)
+    net = UniformExtCell()
+    net.set_inputs(Tensor(shape=None, dtype=mindspore.float32), from_, to)
+    for x in (x1, x2):
+        tensor = Tensor(x)
+        mindspore.set_context(mode=mindspore.GRAPH_MODE, jit_level="O0")
+        start = net.generator.get_state()
+        first = net(tensor, from_, to).asnumpy()
+        second = net(tensor, from_, to).asnumpy()
+        end = net.generator.get_state().asnumpy()
+        net.generator.set_state(start)
+        mindspore.set_context(mode=mindspore.PYNATIVE_MODE)
+        np.testing.assert_array_equal(net(tensor, from_, to).asnumpy(), first)
+        np.testing.assert_array_equal(net(tensor, from_, to).asnumpy(), second)
+        np.testing.assert_array_equal(net.generator.get_state().asnumpy(), end)
 
 
 def random_input(shape):

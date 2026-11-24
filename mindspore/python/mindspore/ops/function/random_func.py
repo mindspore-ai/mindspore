@@ -189,11 +189,10 @@ def uniform_ext(tensor, a, b, generator=None):
         >>> print(result.shape)
         (4, 2)
     """
-    if generator is None:
-        generator = default_generator
-    seed, offset = generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    return uniform_ext_(tensor, a, b, seed, offset)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'uniform_ext', 'generator' must be a mindspore.Generator or None.")
+    rng = None if generator is None else generator._handle  # pylint: disable=protected-access
+    return uniform_ext_(tensor, a, b, rng)
 
 
 @_function_forbid_reuse

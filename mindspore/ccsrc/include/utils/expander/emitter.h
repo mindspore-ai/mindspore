@@ -1524,9 +1524,8 @@ class COMMON_EXPORT Emitter {
                                       const NodePtr &dilation, const NodePtr &ceil_mode, const NodePtr &argmax_type) {
     return Emit("MaxPoolGradWithMask", {x, grad, mask, kernel_size, strides, pads, dilation, ceil_mode, argmax_type});
   }
-  virtual NodePtr UniformExt(const NodePtr &tensor, const NodePtr &a, const NodePtr &b, const NodePtr &seed,
-                             const NodePtr &offset) {
-    return Emit("UniformExt", {tensor, a, b, seed, offset});
+  virtual NodePtr UniformExt(const NodePtr &tensor, const NodePtr &a, const NodePtr &b, const NodePtr &generator) {
+    return Emit("UniformExt", {tensor, a, b, generator});
   }
   virtual NodePtr GridSampler2D(const NodePtr &input_x, const NodePtr &grid, const NodePtr &interpolation_mode,
                                 const NodePtr &padding_mode, const NodePtr &align_corners) {

@@ -2321,9 +2321,8 @@ NodePtr FuncBuilder::MaxPoolGradWithMask(const NodePtr &x, const NodePtr &grad, 
   return NativeFunc::MaxPoolGradWithMask(x, grad, mask, kernel_size, strides, pads, dilation, ceil_mode, argmax_type);
 }
 
-NodePtr FuncBuilder::UniformExt(const NodePtr &tensor, const NodePtr &a, const NodePtr &b, const NodePtr &seed,
-                                const NodePtr &offset) {
-  return NativeFunc::UniformExt(tensor, a, b, seed, offset);
+NodePtr FuncBuilder::UniformExt(const NodePtr &tensor, const NodePtr &a, const NodePtr &b, const NodePtr &generator) {
+  return NativeFunc::UniformExt(tensor, a, b, generator);
 }
 
 NodePtr FuncBuilder::GridSampler2D(const NodePtr &input_x, const NodePtr &grid, const NodePtr &interpolation_mode,

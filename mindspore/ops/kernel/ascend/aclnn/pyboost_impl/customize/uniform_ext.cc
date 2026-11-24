@@ -16,6 +16,8 @@
 
 #include "kernel/ascend/aclnn/pyboost_impl/customize/uniform_ext.h"
 #include <memory>
+#include "kernel/ascend/aclnn/random_generator.h"
+#include "ir/generator.h"
 #include "plugin/ascend/res_manager/stream_manager/ascend_stream_manager.h"
 #include "include/pynative/utils/pyboost/tensor_memory.h"
 #include "include/pynative/utils/pyboost/infer_output.h"
@@ -44,16 +46,18 @@ double GetScalarValue(const std::shared_ptr<Scalar> &scalar) {
 }  // namespace
 
 tensor::TensorPtr UniformExtAscendCustomize(const TensorPtr &tensor_tensor, const ScalarPtr &a, const ScalarPtr &b,
-                                            const TensorPtr &seed, const TensorPtr &offset) {
+                                            const std::optional<random::GeneratorPtr> &generator) {
   MS_LOG(DEBUG) << "UniformExt call start";
-  auto output = InferOutput<1>(prim::kPrimUniformExt, tensor_tensor, a, b, seed, offset);
+  auto output = InferOutput<1>(prim::kPrimUniformExt, tensor_tensor, a, b, generator);
 
   double a_imm = GetScalarValue(a);
   double b_imm = GetScalarValue(b);
 
-  auto [seed_imm, offset_imm] = GetGeneratorState(seed, offset);
   TensorToDevice(tensor_tensor);
   TensorMalloc(output);
+  auto gen = ResolveAscendGenerator(generator, CurrentDeviceContext::get()->device_context_key().device_id_);
+  EnsurePytorchRandomModeInitialized();
+  auto [seed_imm, offset_imm] = gen->PhiloxEngineInputs(RandomIncrement(output));
   DISPATCH_ACLNN(aclnnInplaceUniform, output, a_imm, b_imm, static_cast<uint64_t>(seed_imm),
                  static_cast<uint64_t>(offset_imm));
   return output;

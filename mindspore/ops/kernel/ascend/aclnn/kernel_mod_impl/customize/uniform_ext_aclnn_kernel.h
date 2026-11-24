@@ -29,17 +29,14 @@ class UniformExtAscend : public AclnnKernelMod {
  public:
   UniformExtAscend() : AclnnKernelMod(std::move("aclnnInplaceUniform")) {}
   ~UniformExtAscend() = default;
+  std::vector<size_t> GetLaunchIgnoredInputAddressIdx() const override { return {3}; }
   bool Launch(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &workspace,
               const std::vector<KernelTensor *> &outputs, void *stream_ptr) override;
   void GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &outputs) override;
 
  private:
-  DEFINE_GET_WORKSPACE_FOR_RESIZE()
-
   double a_{0};
   double b_{0};
-  uint64_t seed_{0};
-  uint64_t offset_{0};
 };
 }  // namespace uniform_ext
 }  // namespace kernel
