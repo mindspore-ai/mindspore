@@ -979,8 +979,8 @@ class COMMON_EXPORT Emitter {
     return Emit("InplaceIndexCopy", {input, dim, index, tensor});
   }
   virtual NodePtr InplaceStopGradient(const NodePtr &input) { return Emit("InplaceStopGradient", {input}); }
-  virtual NodePtr BernoulliExt(const NodePtr &input, const NodePtr &seed, const NodePtr &offset) {
-    return Emit("BernoulliExt", {input, seed, offset});
+  virtual NodePtr BernoulliExt(const NodePtr &input, const NodePtr &generator) {
+    return Emit("BernoulliExt", {input, generator});
   }
   virtual NodePtr InplaceDiv(const NodePtr &input, const NodePtr &other) { return Emit("InplaceDiv", {input, other}); }
   virtual NodePtr Log1p(const NodePtr &input) { return Emit("Log1p", {input}); }

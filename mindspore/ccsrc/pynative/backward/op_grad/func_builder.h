@@ -365,7 +365,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr InplaceIndexCopy(const NodePtr &input, const NodePtr &dim, const NodePtr &index,
                            const NodePtr &tensor) override;
   NodePtr InplaceStopGradient(const NodePtr &input) override;
-  NodePtr BernoulliExt(const NodePtr &input, const NodePtr &seed, const NodePtr &offset) override;
+  NodePtr BernoulliExt(const NodePtr &input, const NodePtr &generator) override;
   NodePtr InplaceDiv(const NodePtr &input, const NodePtr &other) override;
   NodePtr Log1p(const NodePtr &input) override;
   NodePtr SubScalar(const NodePtr &input, const NodePtr &other, const NodePtr &alpha) override;

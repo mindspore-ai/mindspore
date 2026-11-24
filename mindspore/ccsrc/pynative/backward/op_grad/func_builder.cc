@@ -1646,8 +1646,8 @@ NodePtr FuncBuilder::InplaceIndexCopy(const NodePtr &input, const NodePtr &dim, 
 
 NodePtr FuncBuilder::InplaceStopGradient(const NodePtr &input) { return NativeFunc::InplaceStopGradient(input); }
 
-NodePtr FuncBuilder::BernoulliExt(const NodePtr &input, const NodePtr &seed, const NodePtr &offset) {
-  return NativeFunc::BernoulliExt(input, seed, offset);
+NodePtr FuncBuilder::BernoulliExt(const NodePtr &input, const NodePtr &generator) {
+  return NativeFunc::BernoulliExt(input, generator);
 }
 
 NodePtr FuncBuilder::InplaceDiv(const NodePtr &input, const NodePtr &other) {

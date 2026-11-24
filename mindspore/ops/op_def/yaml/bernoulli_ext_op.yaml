@@ -3,10 +3,9 @@ bernoulli_ext:
     args:
         input:
             dtype: tensor
-        seed:
-            dtype: tensor
-        offset:
-            dtype: tensor
+        generator:
+            dtype: generator
+            default: None
     returns:
         output:
             dtype: tensor
@@ -15,3 +14,6 @@ bernoulli_ext:
     dispatch:
         enable: True
         Ascend: BernoulliExtAscend
+
+    labels:
+        side_effect_mem: True

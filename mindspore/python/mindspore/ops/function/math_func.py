@@ -5020,10 +5020,10 @@ def bernoulli_ext(input, *, generator=None):
          [ 0. 0. 0.]
          [ 0. 0. 0.]]
     """
-    if generator is None:
-        generator = default_generator
-    seed, offset = generator._step(generator_step_)  # pylint: disable=protected-access
-    return bernoulli_ext_(input, seed, offset)
+    if generator is not None and not isinstance(generator, ms.Generator):
+        raise TypeError("For 'bernoulli_ext', 'generator' must be a mindspore.Generator or None.")
+    rng = None if generator is None else generator._handle  # pylint: disable=protected-access
+    return bernoulli_ext_(input, rng)
 
 
 def bernoulli_(input, p=0.5, *, generator=None):

@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+#include "kernel/ascend/aclnn/random_generator.h"
+#include "ir/generator.h"
 #include "kernel/ascend/aclnn/pyboost_impl/customize/bernoulli_ext.h"
 #include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
 #include "include/pynative/utils/pyboost/tensor_memory.h"
@@ -24,13 +26,17 @@
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
-tensor::TensorPtr BernoulliExtAscendCustomize(const TensorPtr &input_tensor, const TensorPtr &seed,
-                                              const TensorPtr &offset) {
-  auto output = InferOutput<1>(prim::kPrimBernoulliExt, input_tensor, seed, offset);
+tensor::TensorPtr BernoulliExtAscendCustomize(const TensorPtr &input_tensor,
+                                              const std::optional<random::GeneratorPtr> &generator) {
+  auto output = InferOutput<1>(prim::kPrimBernoulliExt, input_tensor, generator);
 
-  auto [seed_imm, offset_imm] = GetGeneratorState(seed, offset);
   TensorToDevice(input_tensor);
   TensorMalloc(output);
+  if (input_tensor->DataSize() == 0) {
+    return output;
+  }
+  auto gen = ResolveAscendGenerator(generator, CurrentDeviceContext::get()->device_context_key().device_id_);
+  auto [seed_imm, offset_imm] = gen->PhiloxEngineInputs(12);
   DISPATCH_ACLNN(aclnnInplaceBernoulliTensor, output, input_tensor, seed_imm, offset_imm);
   return output;
 }
