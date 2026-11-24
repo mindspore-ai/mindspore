@@ -17,6 +17,7 @@
 #ifndef MINDSPORE_MINDSPORE_OPS_KERNEL_FUNCTIONS_AUTO_GENERATE_AUTO_GRAD_OP_REG_H_
 #define MINDSPORE_MINDSPORE_OPS_KERNEL_FUNCTIONS_AUTO_GENERATE_AUTO_GRAD_OP_REG_H_
 
+#include "ir/generator.h"
 #include <functional>
 #include <any>
 #include <unordered_map>

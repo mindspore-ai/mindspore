@@ -13,35 +13,49 @@
 # limitations under the License.
 # ============================================================================
 """Generator"""
-from mindspore.common.parameter import Parameter
-from mindspore.common import Tensor
-from mindspore.common import dtype as mstype
-from mindspore.ops.operations._inner_ops import Generator as GeneratorOp
-from mindspore.ops.operations._sequence_ops import TensorToScalar
-from mindspore.ops.vm_impl_registry import vm_impl_registry as vm_impl_getters
-from mindspore._c_expression import _random_seeded_generator
+from mindspore import context
+from mindspore.ops.operations._inner_ops import Generator as GeneratorOp, GeneratorSetState
+from mindspore.ops.primitive import constexpr
+from mindspore._c_expression import (DeviceManagerConf, _create_generator, _get_default_generator,
+                                     _manual_seed_all_generators)
 
 
-# pylint: disable=unused-argument
-@vm_impl_getters.register(GeneratorOp)
-def vm_impl_generator(self):
-    """
-    Generate vm_impl function for Generator.
-
-    The default_generator is initialized and called during import.
-    For this reason a vm_impl is required for ut compilation.
-    """
-    def vm_impl(cmd, inputs):
-        return 0
-    return vm_impl
+_step_generator = GeneratorOp().set_device("CPU")
+_set_state_generator = GeneratorSetState().set_device("CPU")
 
 
-STEP = 0
-SEED = 1
-GET_STATE = 2
-SET_STATE = 3
-MANUAL_SEED = 4
-INITIAL_SEED = 5
+def _generator_device(device=None):
+    """Resolve and validate the Generator device binding."""
+    conf = DeviceManagerConf.get_instance()
+    current_name = conf.get_device_target() if conf.is_device_enable() else context.get_context("device_target")
+    current_index = conf.get_device_id() if conf.is_device_enable() else context.get_context("device_id")
+    if device is None:
+        return current_name, 0 if current_name == "CPU" else current_index
+    if not isinstance(device, str):
+        raise TypeError("Generator device must be a string or None.")
+    parts = device.split(":")
+    if len(parts) > 2 or parts[0] not in ("CPU", "GPU", "Ascend"):
+        raise ValueError("Generator device must be CPU, GPU, or Ascend, optionally followed by :index.")
+    name = parts[0]
+    index = int(parts[1]) if len(parts) == 2 else (0 if name == "CPU" else current_index)
+    if index < 0 or (name == "CPU" and index != 0):
+        raise ValueError("Invalid Generator device index.")
+    return name, index
+
+
+@constexpr(reuse_result=False)
+def _current_default_handle():
+    # Resolve a resource identity for legacy Graph consumers; never consume state.
+    name, index = _generator_device()
+    return _get_default_generator(name, index)
+
+
+def _check_seed(seed):  # pylint: disable=redefined-outer-name
+    if not isinstance(seed, int):
+        raise TypeError("Seed must be an integer.")
+    if not -(1 << 63) <= seed < (1 << 64):
+        raise ValueError("Seed must be in [-2**63, 2**64 - 1].")
+    return seed & ((1 << 64) - 1)
 
 
 def jit_class(cls):
@@ -53,11 +67,24 @@ def jit_class(cls):
 @jit_class
 class Generator:
     """
-    A generator that manages the state of random numbers and provides seed and offset for random functions.
-    When the seed and offset are fixed, random functions generate the same random sequence.
+    A device-bound generator that owns backend random state.
+    Restoring its state replays the same sequence of supported random operations.
 
     .. note::
-        Graph mode does not support the use of multiple generators at the same time for now.
+        Ascend random operators using Generator arguments support capturing generators
+        in graph closures and Cell members, sharing their state with PyNative execution.
+        These include multinomial, uniform, normal, rand, randn, randint, randperm,
+        bernoulli and the corresponding in-place sampling operators.
+        Dropout public functions and Cells do not expose a Generator argument;
+        their internal calls use the execution device's default Generator.
+        Legacy seed-based operators continue to use the compatibility step interface.
+        State restoration also supports compiled graphs. Graph capture/replay and
+        seed/query commands inside a compiled graph are not covered by this support.
+
+    Args:
+        device (str, optional): Device of this generator, for example ``"Ascend:0"``.
+            ``None`` binds the generator to the current MindSpore device at construction.
+            Default: ``None``.
 
     Supported Platforms:
         ``Ascend`` ``GPU`` ``CPU``
@@ -76,87 +103,60 @@ class Generator:
         5
     """
 
-    def __init__(self):
-        self._seed = Parameter(Tensor(0, mstype.int64), requires_grad=False)
-        self._offset = Parameter(
-            Tensor(0, mstype.int64), requires_grad=False)
+    def __init__(self, device=None):
+        name, index = _generator_device(device)
+        self._handle = _create_generator(name, index)
 
-        self._generator = GeneratorOp(self._seed, self._offset).set_device("CPU") # pylint: disable=too-many-function-args
-        self._generator.add_prim_attr("manual_seed", False)
-        self._to_scalar = TensorToScalar()
+    @property
+    def device(self):
+        """The concrete device selected when this generator was created."""
+        return f"{self._handle.device}:{self._handle.device_id}"
+
+    def clone_state(self):
+        """Return an independent generator with the same device and state."""
+        result = object.__new__(Generator)
+        result._handle = self._handle.clone()  # pylint: disable=protected-access
+        return result
 
     def set_state(self, state):
-        """
-        Set the generator state.
-
-        Args:
-            state (Tensor): Target state of the generator.
-        """
-        self._generator(SET_STATE, (self._seed, self._offset, state))
+        """Restore a state tensor produced by this backend's get_state()."""
+        _set_state_generator(self._handle, state)
 
     def get_state(self):
-        """
-        Get the generator state.
+        """Return an independent snapshot of the backend's random state."""
+        return self._handle.get_state()
 
-        Returns:
-            Tensor, the generator state.
-        """
-        return self._generator(GET_STATE, (self._seed, self._offset))[2]
-
-    def seed(self):  # pylint: disable=redefined-outer-name
-        """
-        Seed the generator with a random number.
-
-        Returns:
-            int, the randomly generated seed.
-        """
-        current_seed = self._generator(
-            SEED, (self._seed, self._offset))[0]
-        return self._to_scalar(current_seed)
+    def seed(self):
+        """Set a random seed and return it."""
+        return self._handle.seed()
 
     def manual_seed(self, seed):  # pylint: disable=redefined-outer-name
-        """
-        Set the generator seed.
-
-        Args:
-            seed (int): The seed value for the generator.
-
-        Returns:
-            Generator, the generator instance.
-        """
-        if not isinstance(seed, int):
-            raise TypeError("Seed must be an integer.")
-        seed = Tensor(seed, mstype.int64)
-        self._generator(MANUAL_SEED, (self._seed, self._offset, seed))
-        self._generator.add_prim_attr("manual_seed", True)
+        """Set the seed, reset this generator's state and return this generator."""
+        self._handle.manual_seed(_check_seed(seed))
         return self
 
     def initial_seed(self):
-        """
-        Return the initial seed of the generator.
-
-        Returns:
-            int, the initial seed of the generator.
-        """
-        current_seed = self._generator(
-            INITIAL_SEED, (self._seed, self._offset))[0]
-        return self._to_scalar(current_seed)
-
+        """Return this generator's current seed."""
+        return self._handle.initial_seed()
 
     def _step(self, step):
-        """
-        Return current seed and offset, and update offset for the next call.
-
-        Args:
-            step (Tensor): Update offset by step.
-
-        Returns:
-            Current seed and offset.
-        """
-        return self._generator(STEP, (self._seed, self._offset, step,))[:2]
+        """Compatibility entry for legacy seed/offset consumers."""
+        return _step_generator(self._handle, step)
 
 
-default_generator = _random_seeded_generator()
+@jit_class
+class _DefaultGenerator(Generator):
+    """A view of the current device's registered default; owns no RNG state."""
+    def __init__(self):  # pylint: disable=super-init-not-called
+        # This view resolves the registered default and must not allocate a new handle.
+        pass
+
+    @property
+    def _handle(self):
+        return _current_default_handle()
+
+
+default_generator = _DefaultGenerator()
 
 
 def seed():  # pylint: disable=redefined-outer-name
@@ -179,13 +179,13 @@ def seed():  # pylint: disable=redefined-outer-name
 
 def manual_seed(seed):  # pylint: disable=redefined-outer-name
     """
-    Set the default generator seed.
+    Set the seed for existing and lazily created backend default generators.
 
     Args:
         seed (int): The seed value for the default generator.
 
     Returns:
-        int, the seed value set for the default generator.
+        Generator, the current device's default generator.
 
     Supported Platforms:
         ``Ascend`` ``GPU`` ``CPU``
@@ -196,7 +196,8 @@ def manual_seed(seed):  # pylint: disable=redefined-outer-name
         >>> print(initial_seed())
         13
     """
-    return default_generator.manual_seed(seed)
+    _manual_seed_all_generators(_check_seed(seed))
+    return default_generator
 
 
 def initial_seed():
@@ -220,7 +221,7 @@ def initial_seed():
 
 def get_rng_state():
     """
-    Get the state of the default generator.
+    Get the state of the current device's default generator.
 
     Returns:
         Tensor, the generator state.
@@ -237,7 +238,7 @@ def get_rng_state():
 
 def set_rng_state(state):  # pylint: disable=redefined-outer-name
     """
-    Set the state of the default generator.
+    Set the state of the current device's default generator.
 
     Args:
         state (Tensor): The target state of the default generator.

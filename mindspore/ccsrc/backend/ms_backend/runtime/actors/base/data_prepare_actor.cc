@@ -17,7 +17,7 @@
 #include "backend/ms_backend/runtime/actors/base/data_prepare_actor.h"
 #include <algorithm>
 #include <set>
-
+#include "ir/generator.h"
 #include "include/utils/callback.h"
 #include "ir/anf.h"
 #include "ir/tensor_new.h"
@@ -1220,7 +1220,7 @@ void DataPrepareActor::PrepareDataForValueNode(const ValueNodePtr &node, const A
     PrepareDataForSequenceAndScalarValue(node, 0, front_node, device_context, context);
   } else if (node_value->isa<StringImm>()) {
     PrepareDataForStringValue(node, 0, front_node, device_context, context);
-  } else if (node_value->isa<None>() || node_value->isa<Type>()) {
+  } else if (node_value->isa<None>() || node_value->isa<Type>() || node_value->isa<random::Generator>()) {
     MS_LOG(DEBUG) << "No need to prepare data for None or type value node:" << node->DebugString();
   } else {
     MS_LOG(WARNING) << "Not support the value type: " << node->fullname_with_scope();

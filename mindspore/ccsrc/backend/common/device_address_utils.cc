@@ -16,7 +16,6 @@
  */
 
 #include "include/backend/common/device_address_utils.h"
-
 #include <algorithm>
 #include <functional>
 #include <string>
@@ -24,6 +23,7 @@
 #include <vector>
 #include <memory>
 #include <numeric>
+#include "ir/generator.h"
 #include "ops/op_def.h"
 #include "primitive/sequence_ops.h"
 #include "primitive/framework_ops.h"
@@ -91,6 +91,13 @@ KernelTensorPtr CreateKernelTensorForScalarAndString(const DeviceContext *device
       device::GetDeviceNameByType(device_context->device_context_key().device_type_),
       device_context->device_context_key().device_id_);
     kernel_tensor->set_stream_id(AnfAlgo::GetStreamId(value_node));
+  } else if (node_value->isa<random::Generator>()) {
+    kernel_tensor = AnfAlgo::CreateOutputKernelTensorWithDeviceInfo(
+      {value_node, 0}, nullptr, 0, kOpFormat_DEFAULT, kObjectTypeGenerator, ShapeVector(),
+      device::GetDeviceNameByType(device_context->device_context_key().device_type_),
+      device_context->device_context_key().device_id_);
+    kernel_tensor->SetValue(node_value);
+    kernel_tensor->UpdateFlag(device::kDeviceAddressFlagIgnoreDevicePtr);
   } else if (node_value->isa<None>()) {
     kernel_tensor = AnfAlgo::CreateOutputKernelTensorWithDeviceInfo(
       {value_node, 0}, nullptr, 0, kOpFormat_DEFAULT, kTypeNone->type_id(), ShapeVector(),

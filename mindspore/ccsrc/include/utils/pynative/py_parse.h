@@ -29,11 +29,13 @@
 #include "ir/anf.h"
 #include "ir/dtype/op_dtype.h"
 #include "ir/tensor.h"
+#include "ir/generator.h"
 
 namespace py = pybind11;
 namespace mindspore {
 namespace py_parse {
 COMMON_EXPORT ValuePtr ConvertPyObjectTensor(PyObject *obj);
+COMMON_EXPORT random::GeneratorPtr ConvertGenerator(const py::object &obj);
 COMMON_EXPORT ValuePtr ConvertTensor(const py::object &obj);
 COMMON_EXPORT tensor::TensorPtr ConvertTensorValue(const py::object &obj);
 COMMON_EXPORT tensor::TensorPtr ConvertPyObjectTensorValue(PyObject *obj);

@@ -4285,8 +4285,6 @@ REG_BPROP_BUILDER("KLDiv").SetUnusedInputs({i4}).SetBody((BODYFUNC(ib) {
   return {dx, ib->OutZeros(target), ib->OutZeros(reduction), ib->OutZeros(log_target)};
 }));
 
-REG_BPROP_BUILDER("Generator").SetBody(ReturnZeros);
-
 REG_BPROP_BUILDER("LightningIndexer").FreeUselessValues_IO({i5}, {i1}).SetBody((BODYFUNC(ib) {
   auto query = ib->GetInput(i0);
   auto key = ib->GetInput(i1);

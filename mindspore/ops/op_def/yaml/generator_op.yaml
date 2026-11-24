@@ -1,16 +1,14 @@
-#operator generator
+# Internal legacy seed/offset step; state is owned by the Generator resource.
 generator:
     args:
-        cmd:
-            dtype: int
-        inputs:
-            dtype: tuple[tensor]
+        generator:
+            dtype: generator
+        step:
+            dtype: tensor
     returns:
-        seed: 
+        seed:
             dtype: tensor
-        offset: 
-            dtype: tensor
-        state: 
+        offset:
             dtype: tensor
     labels:
         side_effect_mem: True

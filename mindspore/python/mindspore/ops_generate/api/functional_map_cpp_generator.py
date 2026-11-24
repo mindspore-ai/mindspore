@@ -60,6 +60,7 @@ class FunctionalMapCppGenerator(BaseGenerator):
                                 "to_rates": ["tuple[int]", "list[int]", "int"]}
 
         self.prompt_type_map = {"any": "any",
+                                "generator": "Generator",
                                 "int": "int",
                                 "float": "float",
                                 "str": "str",

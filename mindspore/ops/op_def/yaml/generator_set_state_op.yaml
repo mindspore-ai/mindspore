@@ -1,0 +1,16 @@
+# Restore an opaque backend Generator state without replacing resource identity.
+generator_set_state:
+    args:
+        generator:
+            dtype: generator
+        state:
+            dtype: tensor
+    returns:
+        token:
+            dtype: tensor
+    labels:
+        side_effect_mem: True
+    function:
+        disable: True
+    dispatch:
+        enable: False

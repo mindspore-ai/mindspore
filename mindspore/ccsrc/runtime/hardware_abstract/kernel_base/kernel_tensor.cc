@@ -335,7 +335,7 @@ void KernelTensor::SetShapeVector(const ShapeVector &shape_vector) {
     return;
   }
 
-  if (host_info_->type_id_ == kMetaTypeNone) {
+  if (host_info_->type_id_ == kMetaTypeNone || host_info_->type_id_ == kObjectTypeGenerator) {
     return;
   }
   MS_LOG(EXCEPTION) << "Unsupported type for setting shape vector: " << TypeIdLabel(host_info_->type_id_);
@@ -343,6 +343,9 @@ void KernelTensor::SetShapeVector(const ShapeVector &shape_vector) {
 
 void KernelTensor::SetShapeVector(ShapeVector &&shape_vector) {
   CheckHostInfoValid();
+  if (host_info_->type_id_ == kObjectTypeGenerator) {
+    return;
+  }
   if (host_info_->type_id_ == kObjectTypeTensorType) {
     shape_vector_ = shape_vector;
     MS_EXCEPTION_IF_NULL(shape_);
@@ -537,6 +540,9 @@ ValuePtr KernelTensor::GetValue() const {
   std::lock_guard<std::mutex> lock(host_info_->value_mutex_);
 
   // There is a origin value in KernelTensor(maybe come from a ValueNode).
+  if (dtype_id() == kObjectTypeGenerator) {
+    return value_;
+  }
   if (dtype_id() == kMetaTypeNone) {
     return kNone;
   }

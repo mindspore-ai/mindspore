@@ -46,7 +46,7 @@ from mindspore.ops.operations.random_ops import (
     UniformCandidateSampler)
 from mindspore.ops.primitive import PrimitiveWithCheck, PrimitiveWithInfer, prim_attr_register, Primitive, \
     _check_contains_variable
-from mindspore._c_expression import GeneratorImpl
+from mindspore._c_expression import _generator_step, _generator_set_state
 from mindspore._c_expression import TensorPy as Tensor_
 from mindspore._c_expression import typing, HookType
 from mindspore._c_expression import pyboost_cell_backward_hook
@@ -77,26 +77,25 @@ string_getitem = Primitive("string_getitem")
 
 
 class Generator(Primitive):
-    r"""
-    Manage the state of random number generation.
+    """Advance a Generator resource for legacy seed/offset consumers."""
 
-    Inputs:
-        - **cmd** (int) : operation to be executed.
-        - **inputs** (tuple[tensor]) : inputs for the operation.
-
-    Outputs:
-        - **seed** (Tensor): Seed for the random number generation algorithm.
-        - **offset** (Tensor): Offset of the random number sequence.
-        - **state** (Tensor): State tensor, can be used to restore current state.
-    """
-
-    def __init__(self, seed, offset):
+    def __init__(self):
         super().__init__("Generator")
         self.add_prim_attr("side_effect_mem", True)
-        self._generator_impl = GeneratorImpl(seed, offset)
 
-    def __call__(self, cmd, inputs):
-        return self._generator_impl(cmd, inputs)
+    def __call__(self, generator, step):
+        return _generator_step(generator, step)
+
+
+class GeneratorSetState(Primitive):
+    """Restore backend state as an execution-time resource side effect."""
+
+    def __init__(self):
+        super().__init__("GeneratorSetState")
+        self.add_prim_attr("side_effect_mem", True)
+
+    def __call__(self, generator, state):
+        return _generator_set_state(generator, state)
 
 
 class Quant(PrimitiveWithInfer):

@@ -140,6 +140,9 @@ bool ValidateArgsType(const AbstractBasePtr &abs_arg, OP_DTYPE type_arg) {
     case OP_DTYPE::DT_TENSOR: {
       return abs_arg->isa<abstract::AbstractTensor>();
     }
+    case OP_DTYPE::DT_GENERATOR: {
+      return abs_type->type_id() == kObjectTypeGenerator;
+    }
     case OP_DTYPE::DT_TYPE: {
       return abs_arg->isa<abstract::AbstractType>() && abs_type->isa<Type>();
     }

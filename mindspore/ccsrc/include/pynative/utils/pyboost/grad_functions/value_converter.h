@@ -22,6 +22,7 @@
 #include <vector>
 #include "ir/tensor.h"
 #include "ir/value.h"
+#include "ir/generator.h"
 #include "include/backend/visible.h"
 
 namespace mindspore::runtime {
@@ -44,6 +45,10 @@ class PYBOOST_API ValueConverter {
       MS_LOG(EXCEPTION) << "Get input type " << input->ToString() << ", but want to get " << typeid(T).name();
     }
     return GetValue<U>(t);
+  }
+  static random::GeneratorPtr ToGenerator(const ValuePtr &input) { return Convert<random::GeneratorPtr>(input); }
+  static std::optional<random::GeneratorPtr> ToGeneratorOptional(const ValuePtr &input) {
+    return ConvertOptional<random::GeneratorPtr>(input);
   }
   static Int64ImmPtr ToInt(const ValuePtr &input);
   static FP32ImmPtr ToFloat(const ValuePtr &input);

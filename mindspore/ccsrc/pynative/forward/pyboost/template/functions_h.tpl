@@ -19,6 +19,7 @@
 
 #include <optional>
 #include "ir/tensor.h"
+#include "ir/generator.h"
 #include "include/backend/visible.h"
 #include "include/pynative/utils/pyboost/comm_handle.h"
 
