@@ -569,8 +569,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr BincountExt(const NodePtr &input, const NodePtr &weights, const NodePtr &minlength) override;
   NodePtr SeluGrad(const NodePtr &gradient, const NodePtr &result) override;
   NodePtr StackExt(const NodePtr &tensors, const NodePtr &dim) override;
-  NodePtr NormalTensorTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                             const NodePtr &offset) override;
+  NodePtr NormalTensorTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &generator) override;
   NodePtr ReduceAll(const NodePtr &input, const NodePtr &axis, const NodePtr &keep_dims) override;
   NodePtr DropoutDoMaskExt(const NodePtr &input, const NodePtr &mask, const NodePtr &p) override;
   NodePtr UpsampleBicubic2DGrad(const NodePtr &dy, const NodePtr &input_size, const NodePtr &output_size,

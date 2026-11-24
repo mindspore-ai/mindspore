@@ -31,13 +31,14 @@ struct NormalTensorTensorOpParams {
   TypePtr mean_type;
   ShapeVector std_shape;
   TypePtr std_type;
-  ValuePtr seed_;
-  ValuePtr offset_;
   ShapeVector output_shape;
   TypePtr output_type;
 };
 class TestNormalTensorTensor : public TestOps, public testing::WithParamInterface<NormalTensorTensorOpParams> {};
 
+/// Feature: normal_tensor_tensor shape and dtype inference.
+/// Description: Infer parameterized static and dynamic inputs with an optional Generator.
+/// Expectation: The inferred shape and dtype match each expected result.
 TEST_P(TestNormalTensorTensor, normal_dyn_shape) {
   auto primitive = std::make_shared<Primitive>("NormalTensorTensor");
   ASSERT_NE(primitive, nullptr);
@@ -50,12 +51,7 @@ TEST_P(TestNormalTensorTensor, normal_dyn_shape) {
   ASSERT_NE(std, nullptr);
   input_args.push_back(std::move(std));
 
-  auto seed_ = param.seed_->ToAbstract();
-  ASSERT_NE(seed_, nullptr);
-  input_args.push_back(std::move(seed_));
-  auto offset_ = param.offset_->ToAbstract();
-  ASSERT_NE(offset_, nullptr);
-  input_args.push_back(std::move(offset_));
+  input_args.push_back(kNone->ToAbstract());
 
   auto infer_impl = std::make_shared<NormalTensorTensorFuncImpl>();
   ASSERT_NE(infer_impl, nullptr);
@@ -74,10 +70,7 @@ TEST_P(TestNormalTensorTensor, normal_dyn_shape) {
 
 INSTANTIATE_TEST_CASE_P(
   TestNormalTensorTensorGroup, TestNormalTensorTensor,
-  testing::Values(
-    NormalTensorTensorOpParams{
-      {2, 2}, kFloat16, {2, 2}, kFloat16, CreateScalar<float>(1.0), CreateScalar<float>(1.0), {2, 2}, kFloat16},
-    NormalTensorTensorOpParams{
-      {2, 2}, kFloat32, {2, 2}, kFloat32, CreateScalar<float>(1.0), CreateScalar<float>(1.0), {2, 2}, kFloat32}));
+  testing::Values(NormalTensorTensorOpParams{{2, 2}, kFloat16, {2, 2}, kFloat16, {2, 2}, kFloat16},
+                  NormalTensorTensorOpParams{{2, 2}, kFloat32, {2, 2}, kFloat32, {2, 2}, kFloat32}));
 }  // namespace ops
 }  // namespace mindspore

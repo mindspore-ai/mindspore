@@ -2174,9 +2174,8 @@ NodePtr FuncBuilder::SeluGrad(const NodePtr &gradient, const NodePtr &result) {
   return NativeFunc::SeluGrad(gradient, result);
 }
 
-NodePtr FuncBuilder::NormalTensorTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                                        const NodePtr &offset) {
-  return NativeFunc::NormalTensorTensor(mean, std, seed, offset);
+NodePtr FuncBuilder::NormalTensorTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &generator) {
+  return NativeFunc::NormalTensorTensor(mean, std, generator);
 }
 
 NodePtr FuncBuilder::ReduceAll(const NodePtr &input, const NodePtr &axis, const NodePtr &keep_dims) {

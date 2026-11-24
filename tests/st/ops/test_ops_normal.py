@@ -21,8 +21,8 @@ from mindspore.graph.api import _pynative_executor
 from mindspore.ops.auto_generate import NormalTensorTensor, NormalTensorFloat, \
     NormalFloatTensor, NormalFloatFloat
 from tests.st.utils import test_utils
-from tests.st.ops.test_tools.test_op import TEST_OP
 from tests.mark_utils import arg_mark
+from tests.st.ops.test_tools.test_op import TEST_OP
 
 generator = Generator()
 seed_ = ms.Tensor(1, ms.int64)
@@ -44,9 +44,33 @@ def generate_expect_backward_output():
     return 0
 
 
+def check_generator_dynamic_replay(fn, cases):
+    """Reset outside the compiled call: the RNG resource is intentionally stateful."""
+    class DynamicSample(ms.nn.Cell):
+        def construct(self, *args):
+            return fn(*args)
+
+    net = DynamicSample()
+    signature = tuple(ms.Tensor(shape=None, dtype=x.dtype) if isinstance(x, ms.Tensor)
+                      else ms.mutable(x) for x in cases[0])
+    net.set_inputs(*signature)
+    for inputs in cases:
+        args = tuple(x if isinstance(x, ms.Tensor) else ms.mutable(x) for x in inputs)
+        ms.set_context(mode=ms.GRAPH_MODE, jit_level="O0")
+        state = generator.get_state()
+        first = net(*args).asnumpy().copy()
+        second = net(*args).asnumpy().copy()
+        end = generator.get_state().asnumpy()
+        generator.set_state(state)
+        ms.set_context(mode=ms.PYNATIVE_MODE)
+        np.testing.assert_array_equal(fn(*args).asnumpy(), first)
+        np.testing.assert_array_equal(fn(*args).asnumpy(), second)
+        np.testing.assert_array_equal(generator.get_state().asnumpy(), end)
+
+
 @test_utils.run_with_cell
-def normal_tensor_tensor_forward_func(mean, std, seed, offset):
-    return normal_tensor_tensor_op(mean, std, seed, offset)
+def normal_tensor_tensor_forward_func(mean, std):
+    return normal_tensor_tensor_op(mean, std, generator._handle)
 
 
 @test_utils.run_with_cell
@@ -65,8 +89,8 @@ def normal_float_float_forward_func(mean, std, size, seed, offset):
 
 
 @test_utils.run_with_cell
-def normal_backward_func(mean, std, seed, offset):
-    return ms.grad(normal_tensor_tensor_forward_func, (0))(mean, std, seed, offset)
+def normal_backward_func(mean, std):
+    return ms.grad(normal_tensor_tensor_forward_func, (0))(mean, std)
 
 
 @arg_mark(plat_marks=['platform_ascend'], level_mark='level1', card_mark='onecard', mem_peak=1024.00)
@@ -79,7 +103,7 @@ def test_ops_normal_backward():
     mean = generate_random_input((10, 10))
     std = generate_random_input((10, 10))
     output = normal_backward_func(
-        ms.Tensor(mean), ms.Tensor(std), seed_, offset_)
+        ms.Tensor(mean), ms.Tensor(std))
     expect = generate_expect_backward_output()
     np.testing.assert_allclose(output.asnumpy(), expect, rtol=1e-3)
 
@@ -93,7 +117,7 @@ def test_normal_tensor_tensor_forward():
     """
     mean = ms.Tensor(generate_random_input((10, 10)))
     std = ms.Tensor(generate_random_input((10, 10)))
-    output = normal_tensor_tensor_forward_func(mean, std, seed_, offset_)
+    output = normal_tensor_tensor_forward_func(mean, std)
     assert output.shape == (10, 10)
 
 
@@ -140,22 +164,18 @@ def test_normal_float_float_forward():
 @arg_mark(plat_marks=['platform_ascend'], level_mark='level1', card_mark='onecard', mem_peak=2048.01)
 def test_normal_tensor_tensor_dynamic_shape_testop():
     """
-    Feature: Test NormalTensorTensor with dynamic shape in graph mode using TEST_OP.
+    Feature: Test NormalTensorTensor with dynamic shape and explicit Generator replay.
     Description: call NormalTensorTensor with valid input.
     Expectation: return the correct value.
     """
-    def normal_tensor_tensor(mean, std, seed, offset):
-        return normal_tensor_tensor_op(mean, std, seed, offset)
+    def normal_tensor_tensor(mean, std):
+        return normal_tensor_tensor_op(mean, std, generator._handle)
 
     x1 = generate_random_input((10, 10))
     x2 = generate_random_input((10, 10))
-    TEST_OP(normal_tensor_tensor,
-            [[ms.Tensor(x1), ms.Tensor(x1), seed_, offset_],
-             [ms.Tensor(x2), ms.Tensor(x2), seed2_, offset2_]],
-            disable_mode=['GRAPH_MODE_GE'],
-            disable_case=['EmptyTensor'],
-            case_config={'disable_input_check': True},
-            inplace_update=True)
+    check_generator_dynamic_replay(normal_tensor_tensor,
+            [[ms.Tensor(x1), ms.Tensor(x1)],
+             [ms.Tensor(x2), ms.Tensor(x2)]])
 
 
 @arg_mark(plat_marks=['platform_ascend'], level_mark='level1', card_mark='onecard', mem_peak=2048.0)

@@ -1418,9 +1418,8 @@ class COMMON_EXPORT Emitter {
     return Emit("SeluGrad", {gradient, result});
   }
   virtual NodePtr StackExt(const NodePtr &tensors, const NodePtr &dim) { return Emit("StackExt", {tensors, dim}); }
-  virtual NodePtr NormalTensorTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                                     const NodePtr &offset) {
-    return Emit("NormalTensorTensor", {mean, std, seed, offset});
+  virtual NodePtr NormalTensorTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &generator) {
+    return Emit("NormalTensorTensor", {mean, std, generator});
   }
   virtual NodePtr ReduceAll(const NodePtr &input, const NodePtr &axis, const NodePtr &keep_dims) {
     return Emit("ReduceAll", {input, axis, keep_dims});

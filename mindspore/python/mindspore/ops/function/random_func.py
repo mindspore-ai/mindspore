@@ -494,20 +494,22 @@ def normal_ext(mean=0.0, std=1.0, size=None, generator=None):
         >>> print(output.shape)
         (2, 4)
     """
-    if generator is None:
-        generator = default_generator
-    seed, offset = generator._step(  # pylint: disable=protected-access
-        generator_step_)
-
     is_mean_tensor = isinstance(mean, Tensor)
     is_std_tensor = isinstance(std, Tensor)
 
     if is_mean_tensor and is_std_tensor:
-        return normal_tensor_tensor_op(mean, std, seed, offset)
+        rng = None if generator is None else generator._handle  # pylint: disable=protected-access
+        return normal_tensor_tensor_op(mean, std, rng)
     if is_mean_tensor and not is_std_tensor:
+        g = default_generator if generator is None else generator
+        seed, offset = g._step(generator_step_)  # pylint: disable=protected-access
         return normal_tensor_float_op(mean, std, seed, offset)
     if not is_mean_tensor and is_std_tensor:
+        g = default_generator if generator is None else generator
+        seed, offset = g._step(generator_step_)  # pylint: disable=protected-access
         return normal_float_tensor_op(mean, std, seed, offset)
+    g = default_generator if generator is None else generator
+    seed, offset = g._step(generator_step_)  # pylint: disable=protected-access
     return normal_float_float_op(mean, std, size, seed, offset)
 
 
