@@ -608,9 +608,9 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr BroadcastToView(const NodePtr &input, const NodePtr &shape) {
     return Emit("BroadcastToView", {input, shape});
   }
-  virtual NodePtr RandLikeExt(const NodePtr &tensor, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype,
+  virtual NodePtr RandLikeExt(const NodePtr &tensor, const NodePtr &generator, const NodePtr &dtype,
                               const NodePtr &device) {
-    return Emit("RandLikeExt", {tensor, seed, offset, dtype, device});
+    return Emit("RandLikeExt", {tensor, generator, dtype, device});
   }
   virtual NodePtr InplaceExp(const NodePtr &input) { return Emit("InplaceExp", {input}); }
   virtual NodePtr BitwiseAndTensor(const NodePtr &input, const NodePtr &other) {

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include "ir/generator.h"
 #include "include/pynative/utils/pyboost/functions/composite/rand_like_ext.h"
 #include "include/pynative/utils/pyboost/functions/composite/empty_like.h"
 #include "include/pynative/utils/pyboost/functions/composite/composite_utils.h"
@@ -37,9 +38,9 @@ bool IsRandLikeExtFloatType(TypeId output_type) {
 }
 }  // namespace
 
-tensor::TensorPtr rand_like_ext(const tensor::TensorPtr &tensor_tensor, const tensor::TensorPtr &seed,
-                                const tensor::TensorPtr &offset, const std::optional<Int64ImmPtr> &dtype,
-                                const std::optional<Int64ImmPtr> &device) {
+tensor::TensorPtr rand_like_ext(const tensor::TensorPtr &tensor_tensor,
+                                const std::optional<random::GeneratorPtr> &generator,
+                                const std::optional<Int64ImmPtr> &dtype, const std::optional<Int64ImmPtr> &device) {
   auto output_type = GetDataType(tensor_tensor, dtype);
   if (!IsRandLikeExtFloatType(output_type)) {
     MS_EXCEPTION(TypeError) << "For 'rand_like_ext', the 'dtype' must be a float type, but got "
@@ -51,7 +52,7 @@ tensor::TensorPtr rand_like_ext(const tensor::TensorPtr &tensor_tensor, const te
     return output_empty;
   }
   tensor::TensorPtr output =
-    inplace_uniform(output_empty, std::make_shared<FP32Imm>(0.), std::make_shared<FP32Imm>(1.), seed, offset);
+    inplace_uniform(output_empty, std::make_shared<FP32Imm>(0.), std::make_shared<FP32Imm>(1.), generator);
   return output;
 }
 }  // namespace pyboost

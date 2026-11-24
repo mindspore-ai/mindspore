@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+#include "kernel/ascend/aclnn/random_generator.h"
+#include "ir/generator.h"
 #include "kernel/ascend/aclnn/pyboost_impl/customize/rand_like_ext.h"
 #include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
 #include "include/pynative/utils/pyboost/functions/composite/composite_utils.h"
@@ -25,17 +27,20 @@
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
-tensor::TensorPtr RandLikeExtAscendCustomize(const tensor::TensorPtr &tensor_tensor, const tensor::TensorPtr &seed,
-                                             const tensor::TensorPtr &offset, const std::optional<Int64ImmPtr> &dtype,
+tensor::TensorPtr RandLikeExtAscendCustomize(const tensor::TensorPtr &tensor_tensor,
+                                             const std::optional<random::GeneratorPtr> &generator,
+                                             const std::optional<Int64ImmPtr> &dtype,
                                              const std::optional<Int64ImmPtr> &device) {
   CheckLikeRandomDeviceSupported("rand_like_ext", tensor_tensor, device);
-  auto output = InferOutput<1>(prim::kPrimRandLikeExt, tensor_tensor, seed, offset, dtype, device);
+  auto output = InferOutput<1>(prim::kPrimRandLikeExt, tensor_tensor, generator, dtype, device);
 
-  auto [seed_imm, offset_imm] = GetGeneratorState(seed, offset);
   TensorToDevice(tensor_tensor);
   TensorMalloc(output);
   constexpr double from_imm = 0.0;
   constexpr double to_imm = 1.0;
+  auto gen = ResolveAscendGenerator(generator, CurrentDeviceContext::get()->device_context_key().device_id_);
+  EnsurePytorchRandomModeInitialized();
+  auto [seed_imm, offset_imm] = gen->PhiloxEngineInputs(RandomIncrement(output));
   DISPATCH_ACLNN(aclnnInplaceUniform, output, from_imm, to_imm, seed_imm, offset_imm);
   return output;
 }

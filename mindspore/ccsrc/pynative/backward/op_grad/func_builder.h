@@ -202,7 +202,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr BCEWithLogitsLoss(const NodePtr &input, const NodePtr &target, const NodePtr &weight,
                             const NodePtr &posWeight, const NodePtr &reduction) override;
   NodePtr BroadcastToView(const NodePtr &input, const NodePtr &shape) override;
-  NodePtr RandLikeExt(const NodePtr &tensor, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype,
+  NodePtr RandLikeExt(const NodePtr &tensor, const NodePtr &generator, const NodePtr &dtype,
                       const NodePtr &device) override;
   NodePtr InplaceExp(const NodePtr &input) override;
   NodePtr BitwiseAndTensor(const NodePtr &input, const NodePtr &other) override;
