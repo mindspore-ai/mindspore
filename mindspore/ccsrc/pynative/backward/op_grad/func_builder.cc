@@ -1280,9 +1280,8 @@ NodePtr FuncBuilder::InplaceDivMod(const NodePtr &input, const NodePtr &other, c
   return NativeFunc::InplaceDivMod(input, other, rounding_mode);
 }
 
-NodePtr FuncBuilder::NormalFloatTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                                       const NodePtr &offset) {
-  return NativeFunc::NormalFloatTensor(mean, std, seed, offset);
+NodePtr FuncBuilder::NormalFloatTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &generator) {
+  return NativeFunc::NormalFloatTensor(mean, std, generator);
 }
 
 NodePtr FuncBuilder::SplitTensorView(const NodePtr &input, const NodePtr &split_size, const NodePtr &dim) {

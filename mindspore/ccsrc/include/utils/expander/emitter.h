@@ -686,9 +686,8 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr InplaceDivMod(const NodePtr &input, const NodePtr &other, const NodePtr &rounding_mode) {
     return Emit("InplaceDivMod", {input, other, rounding_mode});
   }
-  virtual NodePtr NormalFloatTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                                    const NodePtr &offset) {
-    return Emit("NormalFloatTensor", {mean, std, seed, offset});
+  virtual NodePtr NormalFloatTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &generator) {
+    return Emit("NormalFloatTensor", {mean, std, generator});
   }
   virtual NodePtr SplitTensorView(const NodePtr &input, const NodePtr &split_size, const NodePtr &dim) {
     return Emit("SplitTensorView", {input, split_size, dim});

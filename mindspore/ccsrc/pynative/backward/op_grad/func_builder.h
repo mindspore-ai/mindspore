@@ -236,8 +236,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr SelectExtView(const NodePtr &input, const NodePtr &dim, const NodePtr &index) override;
   NodePtr InplaceMaskedFillTensor(const NodePtr &input, const NodePtr &mask, const NodePtr &value) override;
   NodePtr InplaceDivMod(const NodePtr &input, const NodePtr &other, const NodePtr &rounding_mode) override;
-  NodePtr NormalFloatTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                            const NodePtr &offset) override;
+  NodePtr NormalFloatTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &generator) override;
   NodePtr SplitTensorView(const NodePtr &input, const NodePtr &split_size, const NodePtr &dim) override;
   NodePtr ReflectionPad2DGrad(const NodePtr &grad_output, const NodePtr &input, const NodePtr &padding) override;
   NodePtr Sign(const NodePtr &input) override;
