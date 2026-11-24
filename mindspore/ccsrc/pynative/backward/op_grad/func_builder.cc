@@ -2473,9 +2473,8 @@ NodePtr FuncBuilder::L1LossExt(const NodePtr &input, const NodePtr &target, cons
 
 NodePtr FuncBuilder::Min(const NodePtr &input) { return NativeFunc::Min(input); }
 
-NodePtr FuncBuilder::InplaceBernoulliScalar(const NodePtr &input, const NodePtr &p, const NodePtr &seed,
-                                            const NodePtr &offset) {
-  return NativeFunc::InplaceBernoulliScalar(input, p, seed, offset);
+NodePtr FuncBuilder::InplaceBernoulliScalar(const NodePtr &input, const NodePtr &p, const NodePtr &generator) {
+  return NativeFunc::InplaceBernoulliScalar(input, p, generator);
 }
 
 NodePtr FuncBuilder::FloorDivScalar(const NodePtr &input, const NodePtr &other) {

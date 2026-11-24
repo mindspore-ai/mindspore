@@ -2020,7 +2020,7 @@ def tensor_gelu(input, *, approximate):
     return gelu(input, approximate)
 
 
-def tensor_bernoulli_(input, p, seed, offset):
+def tensor_bernoulli_(input, p, generator=None):
     raise RuntimeError("'bernoulli_' is not supported on this device.")
 
 
@@ -2396,4 +2396,3 @@ def tensor_random_to(input, to, *, generator=None):
 def tensor_random_from(input, from_, to, *, generator=None):
     """Fallback declaration for the from/to random_ overload."""
     raise RuntimeError("Tensor.random_ is supported on Ascend only.")
-

@@ -16,6 +16,7 @@
 #include "kernel/ascend/aclnn/kernel_mod_impl/customize/inplace_bernoulli_scalar_aclnn_kernel.h"
 #include <memory>
 #include <vector>
+#include "kernel/ascend/aclnn/random_generator_kernel.h"
 #include "ir/tensor.h"
 #include "kernel/ascend/acl_ir/acl_helper.h"
 #include "abstract/ops/primitive_infer_map.h"
@@ -25,18 +26,21 @@ namespace kernel {
 namespace inplace_bernoulli_scalar {
 
 void InplaceBernoulliScalarAclnnKernelMod::GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs,
-                                                            const std::vector<KernelTensor *> &outputs) {
-  p_scalar_ = device::ascend::ConvertKernelTensor<ScalarPtr>(inputs[kIndex1]);
-  seed_value_ = device::ascend::ConvertKernelTensor<int64_t>(inputs[kIndex2]);
-  offset_value_ = device::ascend::ConvertKernelTensor<int64_t>(inputs[kIndex3]);
-  GetWorkspaceForResize(inputs[kIndex0], p_scalar_, seed_value_, offset_value_);
-}
+                                                            const std::vector<KernelTensor *> &outputs) {}
 
 bool InplaceBernoulliScalarAclnnKernelMod::Launch(const std::vector<KernelTensor *> &inputs,
                                                   const std::vector<KernelTensor *> &workspace,
                                                   const std::vector<KernelTensor *> &outputs, void *stream_ptr) {
+  p_scalar_ = device::ascend::ConvertKernelTensor<ScalarPtr>(inputs[kIndex1]);
+
   MS_EXCEPTION_IF_NULL(stream_ptr);
-  RunOp(stream_ptr, workspace, inputs[kIndex0], p_scalar_, seed_value_, offset_value_);
+  if (inputs[kIndex0]->size() == 0) {
+    return true;
+  }
+  auto gen = KernelGenerator(inputs.at(2), device_context_->device_context_key().device_id_);
+  EnsurePytorchRandomModeInitialized();
+  auto state = gen->PhiloxEngineInputs(RandomIncrement(inputs[kIndex0]));
+  LAUNCH_RANDOM_OP(op_type_, device_context_, stream_ptr, inputs[kIndex0], p_scalar_, state.seed, state.offset);
   return true;
 }
 MS_ACLNN_KERNEL_FACTORY_REG(InplaceBernoulliScalar, InplaceBernoulliScalarAclnnKernelMod);

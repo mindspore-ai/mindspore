@@ -1629,9 +1629,8 @@ class COMMON_EXPORT Emitter {
     return Emit("L1LossExt", {input, target, reduction});
   }
   virtual NodePtr Min(const NodePtr &input) { return Emit("Min", {input}); }
-  virtual NodePtr InplaceBernoulliScalar(const NodePtr &input, const NodePtr &p, const NodePtr &seed,
-                                         const NodePtr &offset) {
-    return Emit("InplaceBernoulliScalar", {input, p, seed, offset});
+  virtual NodePtr InplaceBernoulliScalar(const NodePtr &input, const NodePtr &p, const NodePtr &generator) {
+    return Emit("InplaceBernoulliScalar", {input, p, generator});
   }
   virtual NodePtr FloorDivScalar(const NodePtr &input, const NodePtr &other) {
     return Emit("FloorDivScalar", {input, other});

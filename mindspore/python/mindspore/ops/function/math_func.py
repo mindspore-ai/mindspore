@@ -32,7 +32,6 @@ from mindspore import log as logger
 from mindspore import ops
 from mindspore.common import dtype as mstype
 from mindspore.common._decorator import deprecated
-from mindspore.common.generator import default_generator
 from mindspore.ops import operations as P
 from mindspore.ops import composite as C
 from mindspore.ops.composite.multitype_ops import _constexpr_utils as const_utils
@@ -220,7 +219,6 @@ tensor_sub = P.Sub()
 xdivy_ = P.Xdivy()
 tensor_div_ = P.Div()
 tensor_divmod_ = DivMod()
-generator_step_ = Tensor(12, mstype.int64)
 tuple_to_tensor_ = TupleToTensor()
 
 #####################################

@@ -676,8 +676,7 @@ class FuncBuilder : public BpropBuilder {
                              const NodePtr &reduction) override;
   NodePtr L1LossExt(const NodePtr &input, const NodePtr &target, const NodePtr &reduction) override;
   NodePtr Min(const NodePtr &input) override;
-  NodePtr InplaceBernoulliScalar(const NodePtr &input, const NodePtr &p, const NodePtr &seed,
-                                 const NodePtr &offset) override;
+  NodePtr InplaceBernoulliScalar(const NodePtr &input, const NodePtr &p, const NodePtr &generator) override;
   NodePtr FloorDivScalar(const NodePtr &input, const NodePtr &other) override;
   NodePtr FullLike(const NodePtr &input, const NodePtr &fill_value, const NodePtr &dtype) override;
   NodePtr Empty(const NodePtr &size, const NodePtr &dtype, const NodePtr &device, const NodePtr &pin_memory) override;

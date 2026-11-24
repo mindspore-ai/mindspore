@@ -76,7 +76,8 @@ out = MultinomialExt()(input, samples, replacement, generator._handle)
 | 算子 | A5 路径及消费规则 |
 | --- | --- |
 | Uniform、Normal、Rand/Randn、有界 Random/RandInt | 原 ACLNN 接口，按实际生成张量的布局计算消费量 |
-| Bernoulli、Randperm | 对应 ACLNN，参考路径请求 10、按 Philox 实际推进 12 |
+| Tensor 概率 Bernoulli、Randperm | 对应 ACLNN，非空输入请求 10、按 Philox 实际推进 12；空 Bernoulli 不推进 |
+| 标量概率 Bernoulli | 按固定 PTA e356d2ca60 / op-plugin 9f8981728 的更新，A5 按 numel 动态计算，较老芯片推进 12；空输入不推进 |
 | Multinomial | 无放回或单样本按输入元素数；有放回多样本按分布行分批，每批最多 65535 行，推进 4 |
 | Exponential | 非 float64 用 aclnnSimThreadExponential；float64 按 PTA 的 Uniform、减法、取负、log、除法及最小正值修正组合；lambda=inf 清零且不推进状态 |
 
