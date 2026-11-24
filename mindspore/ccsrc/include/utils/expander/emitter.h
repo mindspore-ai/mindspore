@@ -354,9 +354,8 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr ClampScalar(const NodePtr &input, const NodePtr &min, const NodePtr &max) {
     return Emit("ClampScalar", {input, min, max});
   }
-  virtual NodePtr InplaceRandom(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &seed,
-                                const NodePtr &offset) {
-    return Emit("InplaceRandom", {input, from_, to, seed, offset});
+  virtual NodePtr InplaceRandom(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &generator) {
+    return Emit("InplaceRandom", {input, from_, to, generator});
   }
   virtual NodePtr ClampTensor(const NodePtr &input, const NodePtr &min, const NodePtr &max) {
     return Emit("ClampTensor", {input, min, max});

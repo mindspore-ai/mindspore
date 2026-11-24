@@ -1062,7 +1062,7 @@ def random_(input, from_=0, to=None, *, generator=None):
 
     Raises:
         TypeError: If `from_` or `to` is not integer.
-        ValueError: If `from_` >= `to`.
+        RuntimeError: If `from_` >= `to` or a bound is outside the dtype limits.
 
     Supported Platforms:
         ``Ascend``
@@ -1076,11 +1076,10 @@ def random_(input, from_=0, to=None, *, generator=None):
         >>> print(ops.function.random_func.random_(a, from_, to).shape)
         (2, 3)
     """
-    if not generator:
-        generator = default_generator
-    seed, offset = generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    return inplace_random_(input, from_, to, seed, offset)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'random_', 'generator' must be a mindspore.Generator or None.")
+    rng = None if generator is None else generator._handle  # pylint: disable=protected-access
+    return inplace_random_(input, from_, to, rng)
 
 
 @_function_forbid_reuse

@@ -833,9 +833,8 @@ NodePtr FuncBuilder::ClampScalar(const NodePtr &input, const NodePtr &min, const
   return NativeFunc::ClampScalar(input, min, max);
 }
 
-NodePtr FuncBuilder::InplaceRandom(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &seed,
-                                   const NodePtr &offset) {
-  return NativeFunc::InplaceRandom(input, from_, to, seed, offset);
+NodePtr FuncBuilder::InplaceRandom(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &generator) {
+  return NativeFunc::InplaceRandom(input, from_, to, generator);
 }
 
 NodePtr FuncBuilder::ClampTensor(const NodePtr &input, const NodePtr &min, const NodePtr &max) {

@@ -2382,3 +2382,18 @@ def tensor_rng_randperm(n, *, generator=None, dtype=None, device=None, pin_memor
     """Declare the generated permutation factory signature."""
     raise RuntimeError("mint.randperm is supported on Ascend only.")
 
+
+def tensor_random_default(input, *, generator=None):
+    """Fallback declaration for the default-range random_ overload."""
+    raise RuntimeError("Tensor.random_ is supported on Ascend only.")
+
+
+def tensor_random_to(input, to, *, generator=None):
+    """Fallback declaration for the upper-bound random_ overload."""
+    raise RuntimeError("Tensor.random_ is supported on Ascend only.")
+
+
+def tensor_random_from(input, from_, to, *, generator=None):
+    """Fallback declaration for the from/to random_ overload."""
+    raise RuntimeError("Tensor.random_ is supported on Ascend only.")
+

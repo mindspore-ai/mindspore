@@ -3426,6 +3426,11 @@ def norm(A, ord=None, dim=None, keepdim=False, *, dtype=None):
     return F.norm(A, ord, dim, keepdim, dtype=dtype)
 
 
+def random_(input, from_=0, to=None, *, generator=None):
+    """Refer to :func:`mindspore.Tensor.random_`."""
+    return F.random_(input, from_, to, generator=generator)
+
+
 def normal_(input, mean=0, std=1, *, generator=None):
     """
     Update the `input` tensor in place by generating random numbers sampled from the normal

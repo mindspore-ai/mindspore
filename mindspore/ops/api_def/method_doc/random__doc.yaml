@@ -1,0 +1,42 @@
+random_:
+  description: |
+    random_(from=0, to=None, *, generator=None) -> Tensor
+
+    Fills this tensor in-place with integer values sampled from a discrete uniform distribution.
+    A floating-point tensor also receives integer values in its floating-point dtype.
+    With one bound, samples lie in :math:`[0, to)`. With two bounds, samples lie in
+    :math:`[from, to)`. When no bounds are supplied, the range is determined by the dtype.
+    For floating-point dtypes, the default upper bound follows their integer precision.
+
+    .. note::
+        A single positional argument specifies the upper bound. For example, ``input.random_(10)``
+        samples from :math:`[0, 10)`. If a lower bound is explicitly supplied, `to` must also be
+        supplied and may be ``None``. Since ``from`` is a Python keyword, pass it by name using
+        dictionary expansion, for example ``input.random_(**{"from": 3, "to": None})``.
+
+    Args:
+        from (int, optional): Lower bound of the sampling interval. Default: ``0``.
+        to (Union[int, None], optional): Exclusive upper bound. If ``None``, the upper bound is
+            determined by the input dtype. Default: ``None``.
+
+    Keyword Args:
+        generator (:class:`mindspore.Generator`, optional): Pseudorandom number generator.
+            Default: ``None``, uses the execution device's default generator.
+
+    Returns:
+        Tensor, the input tensor updated in-place, with the same shape and dtype.
+
+    Raises:
+        TypeError: If the argument types or combination are invalid.
+        RuntimeError: If `from` is greater than or equal to `to`, or a bound is outside the dtype limits.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> x = ms.Tensor([0, 0, 0], ms.int32)
+        >>> generator = ms.Generator(device="Ascend:0").manual_seed(42)
+        >>> output = x.random_(3, 4, generator=generator)
+        >>> print(output)
+        [3 3 3]

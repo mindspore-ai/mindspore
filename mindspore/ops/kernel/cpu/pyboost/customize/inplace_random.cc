@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include "ir/generator.h"
 #include "mindspore/ops/kernel/cpu/pyboost/customize/inplace_random.h"
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
 
@@ -22,20 +23,8 @@ namespace kernel {
 namespace pyboost {
 tensor::TensorPtr InplaceRandomCPUCustomize(const std::shared_ptr<OpRunner> &op, const TensorPtr &tensor_tensor,
                                             const Int64ImmPtr from, const std::optional<Int64ImmPtr> &to,
-                                            const TensorPtr &seed, const TensorPtr &offset) {
-  OpRunner::InferOpOutput(op, tensor_tensor, from, to, seed, offset);
-  PyBoostUtils::PrepareOpInputs(op->device_context(), op->stream_id(), tensor_tensor, seed, offset);
-  op->set_outputs({tensor_tensor});
-  PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([op, tensor_tensor, from, to, seed, offset]() {
-    auto device_context = op->device_context();
-    PyBoostUtils::MallocOpInputs(device_context, tensor_tensor, seed, offset);
-    const auto &input_address_info = PyBoostUtils::GetAddressInfo(device_context, op->stream_id(), op->input_abs(),
-                                                                  tensor_tensor, from, to, seed, offset);
-    const auto &output_address_info =
-      PyBoostUtils::GetAddressInfo(device_context, op->stream_id(), {op->output_abs()}, op->outputs());
-    PyBoostUtils::LaunchKernel(op->primitive(), device_context, input_address_info, output_address_info);
-  }));
-  return tensor_tensor;
+                                            const std::optional<random::GeneratorPtr> &generator) {
+  MS_EXCEPTION(RuntimeError) << "inplace_random is not supported on CPU.";
 }
 }  // namespace pyboost
 }  // namespace kernel

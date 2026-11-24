@@ -1,0 +1,22 @@
+random_:
+- op_yaml: inplace_random_default_op.yaml
+  py_method: tensor_random_default
+  kwonlyargs: generator
+  Ascend: pyboost
+  CPU: py_method
+  GPU: py_method
+  interface: tensor
+- op_yaml: inplace_random_to_op.yaml
+  py_method: tensor_random_to
+  kwonlyargs: generator
+  Ascend: pyboost
+  CPU: py_method
+  GPU: py_method
+  interface: tensor
+- op_yaml: inplace_random_from_op.yaml
+  py_method: tensor_random_from
+  kwonlyargs: generator
+  Ascend: pyboost
+  CPU: py_method
+  GPU: py_method
+  interface: tensor

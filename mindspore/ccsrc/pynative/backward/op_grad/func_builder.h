@@ -76,8 +76,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr LerpScalar(const NodePtr &input, const NodePtr &end, const NodePtr &weight) override;
   NodePtr Atanh(const NodePtr &input) override;
   NodePtr ClampScalar(const NodePtr &input, const NodePtr &min, const NodePtr &max) override;
-  NodePtr InplaceRandom(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &seed,
-                        const NodePtr &offset) override;
+  NodePtr InplaceRandom(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &generator) override;
   NodePtr ClampTensor(const NodePtr &input, const NodePtr &min, const NodePtr &max) override;
   NodePtr Kthvalue(const NodePtr &input, const NodePtr &k, const NodePtr &dim, const NodePtr &keepdim) override;
   NodePtr CumsumExt(const NodePtr &input, const NodePtr &dim, const NodePtr &dtype) override;
