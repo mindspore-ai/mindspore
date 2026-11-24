@@ -22,13 +22,8 @@ from mindspore.ops.auto_generate import NormalTensorTensor, NormalTensorFloat, \
     NormalFloatTensor, NormalFloatFloat
 from tests.st.utils import test_utils
 from tests.mark_utils import arg_mark
-from tests.st.ops.test_tools.test_op import TEST_OP
 
 generator = Generator()
-seed_ = ms.Tensor(1, ms.int64)
-offset_ = ms.Tensor(1, ms.int64)
-seed2_ = ms.Tensor(2, ms.int64)
-offset2_ = ms.Tensor(2, ms.int64)
 
 normal_tensor_tensor_op = NormalTensorTensor()
 normal_tensor_float_op = NormalTensorFloat()
@@ -70,22 +65,22 @@ def check_generator_dynamic_replay(fn, cases):
 
 @test_utils.run_with_cell
 def normal_tensor_tensor_forward_func(mean, std):
-    return normal_tensor_tensor_op(mean, std, generator._handle)
+    return normal_tensor_tensor_op(mean, std, generator._handle)  # pylint: disable=protected-access
 
 
 @test_utils.run_with_cell
 def normal_tensor_float_forward_func(mean, std):
-    return normal_tensor_float_op(mean, std, generator._handle)
+    return normal_tensor_float_op(mean, std, generator._handle)  # pylint: disable=protected-access
 
 
 @test_utils.run_with_cell
 def normal_float_tensor_forward_func(mean, std):
-    return normal_float_tensor_op(mean, std, generator._handle)
+    return normal_float_tensor_op(mean, std, generator._handle)  # pylint: disable=protected-access
 
 
 @test_utils.run_with_cell
-def normal_float_float_forward_func(mean, std, size, seed, offset):
-    return normal_float_float_op(mean, std, size, seed, offset)
+def normal_float_float_forward_func(mean, std, size):
+    return normal_float_float_op(mean, std, size, generator._handle)  # pylint: disable=protected-access
 
 
 @test_utils.run_with_cell
@@ -101,7 +96,7 @@ def test_ops_normal_backward():
     Expectation: expect correct result.
     """
     mean = generate_random_input((10, 10))
-    std = generate_random_input((10, 10))
+    std = np.abs(generate_random_input((10, 10)))
     output = normal_backward_func(
         ms.Tensor(mean), ms.Tensor(std))
     expect = generate_expect_backward_output()
@@ -116,7 +111,7 @@ def test_normal_tensor_tensor_forward():
     Expectation: expect correct result.
     """
     mean = ms.Tensor(generate_random_input((10, 10)))
-    std = ms.Tensor(generate_random_input((10, 10)))
+    std = ms.Tensor(np.abs(generate_random_input((10, 10))))
     output = normal_tensor_tensor_forward_func(mean, std)
     assert output.shape == (10, 10)
 
@@ -142,7 +137,7 @@ def test_normal_float_tensor_forward():
     Expectation: expect correct result.
     """
     mean = 1.0
-    std = ms.Tensor(generate_random_input((10, 10)))
+    std = ms.Tensor(np.abs(generate_random_input((10, 10))))
     output = normal_float_tensor_forward_func(mean, std)
     assert output.shape == (10, 10)
 
@@ -157,7 +152,7 @@ def test_normal_float_float_forward():
     mean = 1.0
     std = 1.0
     size = (10, 10)
-    output = normal_float_float_forward_func(mean, std, size, seed_, offset_)
+    output = normal_float_float_forward_func(mean, std, size)
     assert output.shape == (10, 10)
 
 
@@ -169,13 +164,13 @@ def test_normal_tensor_tensor_dynamic_shape_testop():
     Expectation: return the correct value.
     """
     def normal_tensor_tensor(mean, std):
-        return normal_tensor_tensor_op(mean, std, generator._handle)
+        return normal_tensor_tensor_op(mean, std, generator._handle)  # pylint: disable=protected-access
 
     x1 = generate_random_input((10, 10))
     x2 = generate_random_input((10, 10))
     check_generator_dynamic_replay(normal_tensor_tensor,
-            [[ms.Tensor(x1), ms.Tensor(x1)],
-             [ms.Tensor(x2), ms.Tensor(x2)]])
+            [[ms.Tensor(x1), ms.Tensor(np.abs(x1))],
+             [ms.Tensor(x2), ms.Tensor(np.abs(x2))]])
 
 
 @arg_mark(plat_marks=['platform_ascend'], level_mark='level1', card_mark='onecard', mem_peak=2048.0)
@@ -186,7 +181,7 @@ def test_normal_tensor_float_dynamic_shape_testop():
     Expectation: return the correct value.
     """
     def normal_tensor_float(mean, std):
-        return normal_tensor_float_op(mean, std, generator._handle)
+        return normal_tensor_float_op(mean, std, generator._handle)  # pylint: disable=protected-access
 
     x1 = generate_random_input((10, 10))
     x2 = generate_random_input((10, 10))
@@ -204,31 +199,28 @@ def test_normal_float_tensor_dynamic_shape_testop():
     Expectation: return the correct value.
     """
     def normal_float_tensor(mean, std):
-        return normal_float_tensor_op(mean, std, generator._handle)
+        return normal_float_tensor_op(mean, std, generator._handle)  # pylint: disable=protected-access
 
     x1 = generate_random_input((10, 10))
     x2 = generate_random_input((10, 10))
     check_generator_dynamic_replay(normal_float_tensor,
-            [[1.0, ms.Tensor(x1)],
-             [1.0, ms.Tensor(x2)]])
+            [[1.0, ms.Tensor(np.abs(x1))],
+             [1.0, ms.Tensor(np.abs(x2))]])
 
 
 @arg_mark(plat_marks=['platform_ascend'], level_mark='level1', card_mark='onecard', mem_peak=2048.0)
 def test_normal_float_float_dynamic_shape_testop():
     """
-    Feature: Test NormalFloatFloat with dynamic shape in graph mode using TEST_OP.
+    Feature: Test NormalFloatFloat with dynamic shape and explicit Generator replay.
     Description: call NormalFloatFloat with valid input.
     Expectation: return the correct value.
     """
-    def normal_float_float(mean, std, size, seed, offset):
-        return normal_float_float_op(mean, std, size, seed, offset)
+    def normal_float_float(mean, std, size):
+        return normal_float_float_op(mean, std, size, generator._handle)  # pylint: disable=protected-access
 
-    TEST_OP(normal_float_float,
-            [[1.0, 1.0, (2, 2), seed_, offset_],
-             [2.0, 2.0, (2, 2), seed2_, offset2_]],
-            disable_mode=['GRAPH_MODE_GE'],
-            case_config={'disable_input_check': True},
-            inplace_update=True)
+    check_generator_dynamic_replay(normal_float_float,
+            [[1.0, 1.0, (2, 2)],
+             [2.0, 2.0, (2, 2)]])
 
 
 @arg_mark(plat_marks=['platform_ascend'], level_mark='level1', card_mark='onecard', mem_peak=1024.0)
@@ -251,9 +243,9 @@ def test_mint_normal_func2():
     Expectation: return the correct value.
     """
     state = generator.get_state()
-    output1 = mint.normal(1.0, 1.0, (2, 2), generator)
+    output1 = mint.normal(1.0, 1.0, (2, 2), generator=generator)
     generator.set_state(state)
-    output2 = mint.normal(1.0, 1.0, (2, 2), generator)
+    output2 = mint.normal(1.0, 1.0, (2, 2), generator=generator)
     assert np.all(output1.asnumpy() == output2.asnumpy())
 
 
@@ -274,6 +266,8 @@ def test_mint_normal_func3():
 def normal_test_func(mean, std, size=None, *, gradient_position=()):
     @test_utils.run_with_cell
     def normal_func(mean, std, size):
+        if size is None:
+            return mint.normal(mean, std, generator=None)
         return mint.normal(mean, std, size, generator=None)
 
     @test_utils.run_with_cell
@@ -302,18 +296,19 @@ def test_mint_normal_func4(mode):
 
     # std < 0
     invalid_std = [-3, -3.3]
+    expected_error = RuntimeError if mode == 'pynative' else ValueError
     for std in invalid_std:
         mean = ms.Tensor(np.random.randn(2, 3))
-        with pytest.raises(ValueError):
+        with pytest.raises(expected_error):
             _ = normal_test_func(mean, std, gradient_position=(0,))
             if mode == 'pynative':
-                _pynative_executor.sync()
+                ms.runtime.synchronize()
 
         mean = 0.5
-        with pytest.raises(ValueError):
+        with pytest.raises(expected_error):
             _ = normal_test_func(mean, std, (2, 3))
             if mode == 'pynative':
-                _pynative_executor.sync()
+                ms.runtime.synchronize()
 
     with pytest.raises(TypeError):
         _ = normal_test_func(0, 0, 5) # size should be tuple or list
@@ -330,7 +325,7 @@ def test_mint_normal_func4(mode):
                 assert out.shape == (2, 3)
 
     for mean in python_numbers:
-        std = ms.Tensor(np.random.randn(2, 3))
+        std = ms.Tensor(np.abs(np.random.randn(2, 3)))
         out, grad = normal_test_func(mean, std, gradient_position=(1,))
         assert out.shape == (2, 3)
         assert grad.shape == (2, 3)

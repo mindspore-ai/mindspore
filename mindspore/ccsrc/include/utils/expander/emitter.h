@@ -1481,9 +1481,9 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr Threshold(const NodePtr &input, const NodePtr &threshold, const NodePtr &value) {
     return Emit("Threshold", {input, threshold, value});
   }
-  virtual NodePtr NormalFloatFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &size, const NodePtr &seed,
-                                   const NodePtr &offset) {
-    return Emit("NormalFloatFloat", {mean, std, size, seed, offset});
+  virtual NodePtr NormalFloatFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &size,
+                                   const NodePtr &generator) {
+    return Emit("NormalFloatFloat", {mean, std, size, generator, Value(kNone), Value(kNone), Value(false)});
   }
   virtual NodePtr BatchNormExt(const NodePtr &input, const NodePtr &weight, const NodePtr &bias,
                                const NodePtr &running_mean, const NodePtr &runnning_var, const NodePtr &training,

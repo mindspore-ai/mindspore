@@ -30,13 +30,14 @@ struct NormalFloatFloatOpParams {
   ValuePtr mean_float;
   ValuePtr std_float;
   ValuePtr size;
-  ValuePtr seed_;
-  ValuePtr offset_;
   ShapeVector output_shape;
   TypePtr output_type;
 };
 class TestNormalFloatFloat : public TestOps, public testing::WithParamInterface<NormalFloatFloatOpParams> {};
 
+/// Feature: normal_float_float shape and dtype inference.
+/// Description: Infer parameterized static and dynamic inputs with an optional Generator.
+/// Expectation: The inferred shape and dtype match each expected result.
 TEST_P(TestNormalFloatFloat, normal_dyn_shape) {
   auto primitive = std::make_shared<Primitive>("NormalFloatFloat");
   ASSERT_NE(primitive, nullptr);
@@ -54,12 +55,7 @@ TEST_P(TestNormalFloatFloat, normal_dyn_shape) {
   ASSERT_NE(size, nullptr);
   input_args.push_back(std::move(size));
 
-  auto seed_ = param.seed_->ToAbstract();
-  ASSERT_NE(seed_, nullptr);
-  input_args.push_back(std::move(seed_));
-  auto offset_ = param.offset_->ToAbstract();
-  ASSERT_NE(offset_, nullptr);
-  input_args.push_back(std::move(offset_));
+  input_args.push_back(kNone->ToAbstract());
 
   auto infer_impl = std::make_shared<NormalFloatFloatFuncImpl>();
   ASSERT_NE(infer_impl, nullptr);
@@ -76,13 +72,9 @@ TEST_P(TestNormalFloatFloat, normal_dyn_shape) {
   ASSERT_TRUE(*infer_type == *expect_type);
 }
 
-INSTANTIATE_TEST_CASE_P(TestNormalFloatFloatGroup, TestNormalFloatFloat,
-                        testing::Values(NormalFloatFloatOpParams{CreateScalar<float>(1.0),
-                                                                 CreateScalar<float>(1.0),
-                                                                 CreatePyIntTuple({2, 2}),
-                                                                 CreateScalar<float>(1.0),
-                                                                 CreateScalar<float>(1.0),
-                                                                 {2, 2},
-                                                                 kFloat32}));
+INSTANTIATE_TEST_CASE_P(
+  TestNormalFloatFloatGroup, TestNormalFloatFloat,
+  testing::Values(NormalFloatFloatOpParams{
+    CreateScalar<float>(1.0), CreateScalar<float>(1.0), CreatePyIntTuple({2, 2}), {2, 2}, kFloat32}));
 }  // namespace ops
 }  // namespace mindspore

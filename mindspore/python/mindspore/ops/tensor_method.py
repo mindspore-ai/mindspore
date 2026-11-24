@@ -2327,3 +2327,23 @@ def tensor_uniform_(input, from_=0, to=1, *, generator=None):
     """Declare the generated uniform_ binding; YAML spells the keyword as from."""
     raise RuntimeError("Tensor.uniform_ is supported on Ascend only.")
 
+
+def tensor_normal_tensor_tensor(mean_, std, *, generator=None):
+    """Declare the Tensor/Tensor Normal overload."""
+    raise RuntimeError("mint.normal is supported on Ascend only.")
+
+
+def tensor_normal_tensor_float(mean_, std=1.0, *, generator=None):
+    """Declare the Tensor/Scalar Normal overload."""
+    raise RuntimeError("mint.normal is supported on Ascend only.")
+
+
+def tensor_normal_float_tensor(mean_, std, *, generator=None):
+    """Declare the Scalar/Tensor Normal overload."""
+    raise RuntimeError("mint.normal is supported on Ascend only.")
+
+
+def tensor_normal_float_float(mean_, std, size, *, generator=None, dtype=None, device=None, pin_memory=False):
+    """Declare the scalar Normal factory overload."""
+    raise RuntimeError("mint.normal is supported on Ascend only.")
+

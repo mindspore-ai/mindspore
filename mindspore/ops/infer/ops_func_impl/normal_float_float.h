@@ -28,8 +28,8 @@ class OPS_API NormalFloatFloatFuncImpl : public OpFuncImpl {
  public:
   BaseShapePtr InferShape(const PrimitivePtr &primitive, const std::vector<AbstractBasePtr> &input_args) const override;
   TypePtr InferType(const PrimitivePtr &primitive, const std::vector<AbstractBasePtr> &input_args) const override;
-  // For aclnn GetWorkspace
-  std::set<int64_t> GetValueDependArgIndices() const override { return {kInputIndex3, kInputIndex4}; };
+  // Generator state is consumed only during execution.
+  std::set<int64_t> GetValueDependArgIndices() const override { return {kInputIndex2}; };
 };
 void NormalStdCheck(const PrimitivePtr &primitive, const AbstractBasePtr *std_abs);
 }  // namespace ops

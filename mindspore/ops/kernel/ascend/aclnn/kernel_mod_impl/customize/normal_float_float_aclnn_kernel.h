@@ -30,13 +30,12 @@ class NormalFloatFloatAscend : public AclnnKernelMod {
   NormalFloatFloatAscend() : AclnnKernelMod(std::move("aclnnNormalFloatFloat")) {}
 
   ~NormalFloatFloatAscend() = default;
+  std::vector<size_t> GetLaunchIgnoredInputAddressIdx() const override { return {3}; }
   bool Launch(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &workspace,
               const std::vector<KernelTensor *> &outputs, void *stream_ptr) override;
   void GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &outputs) override;
 
  private:
-  DEFINE_GET_WORKSPACE_FOR_RESIZE()
-
   float mean_;
   float std_;
   int64_t seed_;

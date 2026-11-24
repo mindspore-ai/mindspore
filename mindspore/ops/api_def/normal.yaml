@@ -1,0 +1,29 @@
+normal:
+  - op_yaml: normal_tensor_tensor_op.yaml
+    py_method: tensor_normal_tensor_tensor
+    kwonlyargs: generator
+    Ascend: pyboost
+    CPU: py_method
+    GPU: py_method
+    interface: function
+  - op_yaml: normal_tensor_float_op.yaml
+    py_method: tensor_normal_tensor_float
+    kwonlyargs: generator
+    Ascend: pyboost
+    CPU: py_method
+    GPU: py_method
+    interface: function
+  - op_yaml: normal_float_tensor_op.yaml
+    py_method: tensor_normal_float_tensor
+    kwonlyargs: generator
+    Ascend: pyboost
+    CPU: py_method
+    GPU: py_method
+    interface: function
+  - op_yaml: normal_float_float_op.yaml
+    py_method: tensor_normal_float_float
+    kwonlyargs: generator, dtype, device, pin_memory
+    Ascend: pyboost
+    CPU: py_method
+    GPU: py_method
+    interface: function

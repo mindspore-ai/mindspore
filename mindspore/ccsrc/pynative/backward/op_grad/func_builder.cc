@@ -2264,9 +2264,9 @@ NodePtr FuncBuilder::Threshold(const NodePtr &input, const NodePtr &threshold, c
   return NativeFunc::Threshold(input, threshold, value);
 }
 
-NodePtr FuncBuilder::NormalFloatFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &size, const NodePtr &seed,
-                                      const NodePtr &offset) {
-  return NativeFunc::NormalFloatFloat(mean, std, size, seed, offset);
+NodePtr FuncBuilder::NormalFloatFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &size,
+                                      const NodePtr &generator) {
+  return NativeFunc::NormalFloatFloat(mean, std, size, generator, Value(kNone), Value(kNone), Value(false));
 }
 
 NodePtr FuncBuilder::BatchNormExt(const NodePtr &input, const NodePtr &weight, const NodePtr &bias,

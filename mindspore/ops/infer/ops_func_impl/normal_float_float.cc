@@ -102,7 +102,17 @@ BaseShapePtr NormalFloatFloatFuncImpl::InferShape(const PrimitivePtr &primitive,
 
 TypePtr NormalFloatFloatFuncImpl::InferType(const PrimitivePtr &primitive,
                                             const std::vector<AbstractBasePtr> &input_args) const {
-  return std::make_shared<TensorType>(kFloat32);
+  TypeId dtype = kNumberTypeFloat32;
+  if (input_args.size() > kInputIndex4 && !input_args[kInputIndex4]->GetType()->isa<TypeNone>()) {
+    auto value = GetScalarValue<int64_t>(input_args[kInputIndex4]->GetValue());
+    if (value.has_value()) {
+      dtype = static_cast<TypeId>(value.value());
+    }
+  }
+  CheckAndConvertUtils::CheckTypeIdValid(
+    "dtype", dtype, {kNumberTypeFloat16, kNumberTypeFloat32, kNumberTypeFloat64, kNumberTypeBFloat16},
+    primitive->name());
+  return std::make_shared<TensorType>(TypeIdToType(dtype));
 }
 }  // namespace ops
 }  // namespace mindspore

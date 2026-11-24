@@ -18,6 +18,7 @@ from __future__ import absolute_import
 import numpy as np
 import mindspore
 
+from mindspore._c_expression import _normal_instance
 from mindspore import context
 from mindspore.ops import operations as P
 from mindspore.ops import functional as F
@@ -380,135 +381,58 @@ def normal_(input, mean=0, std=1, *, generator=None):
     return inplace_normal_(input, mean, std, rng)
 
 
-def normal_ext(mean=0.0, std=1.0, size=None, generator=None):
+def normal_ext(*args, generator=None, **kwargs):
     r"""
     normal(mean, std, *, generator=None) -> Tensor
 
-    Generates random numbers according to the standard Normal (or Gaussian) random number distribution.
+    Draws random numbers from a normal distribution. Tensor means and standard deviations
+    select the corresponding Tensor overload. When `size` is supplied, both `mean` and `std`
+    must be scalars; zero-dimensional scalar Tensors can also be converted to scalars.
 
     Args:
-        mean (Union[Tensor]): Mean value of each element, the shape of the `mean` tensor
-            should be the same as that of the `std` tensor.
-        std (Union[Tensor]): Standard deviation for each element, the shape of the `std` tensor
-            should be the same as that of the `mean` tensor. The value of `std` should be greater than or equal to 0.
+        mean (Union[Tensor, float]): Mean of the distribution. It is required in every overload.
+        std (Union[Tensor, float], optional): Non-negative standard deviation. Only the Tensor-mean,
+            scalar-std overload permits omission, using ``1.0``.
+        size (Union[tuple[int], list[int]]): Output shape. Required for the scalar-mean, scalar-std
+            overload and not accepted by the Tensor overloads.
 
     Keyword Args:
-        generator (generator, optional): MindSpore generator. Default: ``None``.
+        generator (:class:`mindspore.Generator`, optional): Pseudorandom number generator.
+            Default: ``None``, using the execution device's default Generator.
+        dtype (:class:`mindspore.dtype`, optional): Output dtype of the scalar factory overload.
+            Supports ``float16``, ``float32`` and ``float64``. Default: ``None``, selecting
+            ``mindspore.float32``. Not accepted by the Tensor overloads. The scalar factory's
+            ``bfloat16`` support depends on ACLNN and is unavailable on Ascend 910B with CANN 9.0.
+        device (str, optional): Output device of the scalar factory overload. Supports ``"Ascend"``,
+            ``"npu"`` and ``"meta"``. Default: ``None``, using the current device.
+        pin_memory (Union[bool, None], optional): Allocation option of the scalar factory overload.
+            Ascend outputs use unpinned device storage, following the PTA NPU allocation path.
+            Default: ``False``. ``None`` uses the same behavior as ``False``.
 
     Returns:
-        Outputs a tensor with the same shape as `mean`.
+        Tensor. Tensor overloads derive the shape and dtype from their Tensor inputs;
+        the scalar factory overload uses `size` and `dtype`.
 
     Raises:
-        TypeError: If `mean` or `std` is not Union[float, Tensor].
+        TypeError: If the arguments do not match an overload, or `generator` is neither a
+            Generator nor ``None``.
+        RuntimeError: If the scalar factory requests the unsupported CPU device.
+        RuntimeError: If a standard deviation is negative.
 
     Supported Platforms:
         ``Ascend``
 
     Examples:
-        >>> import mindspore
-        >>> import numpy as np
-        >>> from mindspore import ops
-        >>> from mindspore import Tensor
-        >>> mean = Tensor(np.array([1.0, 2.0, 3.0]), mindspore.float32)
-        >>> std = Tensor(np.array([1.0, 2.0, 3.0]), mindspore.float32)
-        >>> output = ops.function.random_func.normal_ext(mean, std)
+        >>> import mindspore as ms
+        >>> generator = ms.Generator(device="Ascend:0").manual_seed(42)
+        >>> output = ms.mint.normal(mean=0., std=1., size=(2, 3),
+        ...                         generator=generator, dtype=ms.float16, device="Ascend")
         >>> print(output.shape)
-        (3,)
-
-    .. function:: normal(mean, std) -> Tensor
-        :noindex:
-
-    Similar to the function above, but the means are shared among all drawn elements.
-
-    Args:
-        mean (float): Mean value of each element.
-        std (Tensor): Standard deviation for each element. The value of `std` should be greater
-            than or equal to 0.
-
-    Returns:
-        Outputs a tensor with the same shape as `std`.
-
-    Supported Platforms:
-        ``Ascend``
-
-    Examples:
-        >>> import mindspore
-        >>> import numpy as np
-        >>> from mindspore import ops
-        >>> from mindspore import Tensor
-        >>> mean = 1.
-        >>> std = Tensor(np.array([1.0, 2.0, 3.0]), mindspore.float32)
-        >>> output = ops.function.random_func.normal_ext(mean, std)
-        >>> print(output.shape)
-        (3,)
-
-    .. function:: normal(mean, std=1.0) -> Tensor
-        :noindex:
-
-    Similar to the function above, but the standard deviations are shared among all drawn elements.
-
-    Args:
-        mean (Tensor): Mean value of each element.
-        std (float, optional): Standard deviation for each element. The value of `std` should be greater
-            than or equal to 0. Default: ``1.0``.
-
-    Returns:
-        Outputs a tensor with the same shape as `mean`.
-
-    Supported Platforms:
-        ``Ascend``
-
-    Examples:
-        >>> import mindspore
-        >>> import numpy as np
-        >>> from mindspore import ops
-        >>> from mindspore import Tensor
-        >>> mean = Tensor(np.array([1.0, 2.0, 3.0]), mindspore.float32)
-        >>> output = ops.function.random_func.normal_ext(mean, 1.0)
-        >>> print(output.shape)
-        (3,)
-
-    .. function:: normal(mean, std, size) -> Tensor
-        :noindex:
-
-    Similar to the function above, but the means and standard deviations are shared among all drawn elements. The
-    result tensor has size given by `size`.
-
-    Args:
-        mean (float): Mean value of each element.
-        std (float): Standard deviation for each element.
-        size (tuple): output shape.
-
-    Returns:
-        Outputs a tensor. The shape is specified as `size`.
-
-    Supported Platforms:
-        ``Ascend``
-
-    Examples:
-        >>> import mindspore
-        >>> import numpy as np
-        >>> from mindspore import ops
-        >>> from mindspore import Tensor
-        >>> output = ops.function.random_func.normal_ext(1.0, 2.0, (2, 4))
-        >>> print(output.shape)
-        (2, 4)
+        (2, 3)
     """
-    is_mean_tensor = isinstance(mean, Tensor)
-    is_std_tensor = isinstance(std, Tensor)
-
-    if is_mean_tensor and is_std_tensor:
-        rng = None if generator is None else generator._handle  # pylint: disable=protected-access
-        return normal_tensor_tensor_op(mean, std, rng)
-    if is_mean_tensor and not is_std_tensor:
-        rng = None if generator is None else generator._handle  # pylint: disable=protected-access
-        return normal_tensor_float_op(mean, std, rng)
-    if not is_mean_tensor and is_std_tensor:
-        rng = None if generator is None else generator._handle  # pylint: disable=protected-access
-        return normal_float_tensor_op(mean, std, rng)
-    g = default_generator if generator is None else generator
-    seed, offset = g._step(generator_step_)  # pylint: disable=protected-access
-    return normal_float_float_op(mean, std, size, seed, offset)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'normal_ext', 'generator' must be a mindspore.Generator or None.")
+    return _normal_instance(*args, generator=generator, **kwargs)
 
 
 @_function_forbid_reuse

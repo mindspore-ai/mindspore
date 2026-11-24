@@ -599,8 +599,7 @@ class FuncBuilder : public BpropBuilder {
                     const NodePtr &padding, const NodePtr &dilation, const NodePtr &groups) override;
   NodePtr Sigmoid(const NodePtr &input) override;
   NodePtr Threshold(const NodePtr &input, const NodePtr &threshold, const NodePtr &value) override;
-  NodePtr NormalFloatFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &size, const NodePtr &seed,
-                           const NodePtr &offset) override;
+  NodePtr NormalFloatFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &size, const NodePtr &generator) override;
   NodePtr BatchNormExt(const NodePtr &input, const NodePtr &weight, const NodePtr &bias, const NodePtr &running_mean,
                        const NodePtr &runnning_var, const NodePtr &training, const NodePtr &momentum,
                        const NodePtr &epsilon) override;
