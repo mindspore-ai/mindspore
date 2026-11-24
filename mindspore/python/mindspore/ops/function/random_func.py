@@ -891,7 +891,7 @@ def randn_ext(*args, generator=None, **kwargs):
 
 
 @_function_forbid_reuse
-def randn_like_ext(input, *, dtype=None, device=None):
+def randn_like_ext(input, *, generator=None, dtype=None, device=None):
     r"""
     Returns a new tensor filled with numbers from the standard normal distribution
     based on the given dtype and shape of the input tensor.
@@ -903,6 +903,8 @@ def randn_like_ext(input, *, dtype=None, device=None):
         input (Tensor): Input Tensor to specify the output shape and its default dtype.
 
     Keyword Args:
+        generator (:class:`mindspore.Generator`, optional): A pseudorandom number generator.
+            Default: ``None``, uses the execution device's default generator.
         dtype (:class:`mindspore.dtype`, optional): Designated Tensor dtype, it must be float type. If ``None``,
             the same dtype of `input` will be applied. Default: ``None`` .
         device (str, optional): The specified device of the output tensor. ``"Ascend"``, ``"npu"`` and ``"meta"`` are
@@ -913,6 +915,7 @@ def randn_like_ext(input, *, dtype=None, device=None):
         based on the given shape and dtype.
 
     Raises:
+        TypeError: If `generator` is neither a Generator nor ``None``.
         RuntimeError: If `input` device is ``"CPU"``, and `device` is ``None`` .
         RuntimeError: If `device` is ``"CPU"``.
         ValueError: If `device` is ``"GPU"``.
@@ -924,12 +927,14 @@ def randn_like_ext(input, *, dtype=None, device=None):
         >>> import mindspore as ms
         >>> from mindspore import Tensor, ops
         >>> a = Tensor([[2, 3, 4], [1, 2, 3]])
-        >>> print(ops.function.random_func.randn_like_ext(a, dtype=ms.float32).shape)
+        >>> generator = ms.Generator(device="Ascend:0").manual_seed(42)
+        >>> print(ms.mint.randn_like(a, generator=generator, dtype=ms.float32).shape)
         (2, 3)
     """
-    seed, offset = default_generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    return randn_like_(input, seed, offset, dtype, device)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'mint.randn_like', 'generator' must be a mindspore.Generator or None.")
+    rng = None if generator is None else generator._handle  # pylint: disable=protected-access
+    return randn_like_(input, rng, dtype, device)
 
 
 @_function_forbid_reuse

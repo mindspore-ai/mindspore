@@ -1272,9 +1272,9 @@ class COMMON_EXPORT Emitter {
                             const NodePtr &padding, const NodePtr &dilation, const NodePtr &groups) {
     return Emit("Conv2DExt", {input, weight, bias, stride, padding, dilation, groups});
   }
-  virtual NodePtr RandnLike(const NodePtr &input, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype,
+  virtual NodePtr RandnLike(const NodePtr &input, const NodePtr &generator, const NodePtr &dtype,
                             const NodePtr &device) {
-    return Emit("RandnLike", {input, seed, offset, dtype, device});
+    return Emit("RandnLike", {input, generator, dtype, device});
   }
   virtual NodePtr Conv3DPadding(const NodePtr &input, const NodePtr &weight, const NodePtr &bias, const NodePtr &stride,
                                 const NodePtr &padding, const NodePtr &dilation, const NodePtr &groups) {

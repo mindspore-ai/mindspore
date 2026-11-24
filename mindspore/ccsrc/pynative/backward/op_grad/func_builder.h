@@ -504,7 +504,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr NeScalar(const NodePtr &input, const NodePtr &other) override;
   NodePtr Conv2DExt(const NodePtr &input, const NodePtr &weight, const NodePtr &bias, const NodePtr &stride,
                     const NodePtr &padding, const NodePtr &dilation, const NodePtr &groups) override;
-  NodePtr RandnLike(const NodePtr &input, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype,
+  NodePtr RandnLike(const NodePtr &input, const NodePtr &generator, const NodePtr &dtype,
                     const NodePtr &device) override;
   NodePtr Conv3DPadding(const NodePtr &input, const NodePtr &weight, const NodePtr &bias, const NodePtr &stride,
                         const NodePtr &padding, const NodePtr &dilation, const NodePtr &groups) override;

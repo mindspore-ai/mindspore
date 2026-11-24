@@ -61,7 +61,12 @@ REG_BPROP_BUILDER("RandLikeExt").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBo
   return {ib->OutZeros(ib->GetInput(i0)), ib->Value(kNone), ib->OutZeros(ib->GetInput(i2)),
           ib->OutZeros(ib->GetInput(i3))};
 });
-REG_BPROP_BUILDER("RandnLike").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(ReturnZeros);
+REG_BPROP_BUILDER("RandnLike").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(BODYFUNC(ib) {
+  return {ib->OutZeros(ib->GetInput(i0)),
+          ib->Value(kNone),
+          ib->OutZeros(ib->GetInput(i2)),
+          ib->OutZeros(ib->GetInput(i3))};
+});
 REG_BPROP_BUILDER("RandIntLike").SetUnusedInputs({i0, i1, i2, i3, i4, i5, i6}).SetBody(ReturnZeros);
 REG_BPROP_BUILDER("GeneratorSetState").SetUnusedInputs({i0, i1, i2, i3}).SetBody(BODYFUNC(ib) {
   return {ib->Value(kNone), ib->OutZeros(ib->GetInput(i1))};

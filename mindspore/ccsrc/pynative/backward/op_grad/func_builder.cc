@@ -2026,9 +2026,9 @@ NodePtr FuncBuilder::Conv2DExt(const NodePtr &input, const NodePtr &weight, cons
   return NativeFunc::Conv2DExt(input, weight, bias, stride, padding, dilation, groups);
 }
 
-NodePtr FuncBuilder::RandnLike(const NodePtr &input, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype,
+NodePtr FuncBuilder::RandnLike(const NodePtr &input, const NodePtr &generator, const NodePtr &dtype,
                                const NodePtr &device) {
-  return NativeFunc::RandnLike(input, seed, offset, dtype, device);
+  return NativeFunc::RandnLike(input, generator, dtype, device);
 }
 
 NodePtr FuncBuilder::Conv3DPadding(const NodePtr &input, const NodePtr &weight, const NodePtr &bias,

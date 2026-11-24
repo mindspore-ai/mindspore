@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include "ir/generator.h"
 #include "include/pynative/utils/pyboost/functions/composite/randn_like.h"
 #include "include/pynative/utils/pyboost/functions/composite/empty_like.h"
 #include "include/pynative/utils/pyboost/functions/composite/composite_utils.h"
@@ -37,9 +38,8 @@ bool IsRandnLikeFloatType(TypeId output_type) {
 }
 }  // namespace
 
-tensor::TensorPtr randn_like(const tensor::TensorPtr &input, const tensor::TensorPtr &seed,
-                             const tensor::TensorPtr &offset, const std::optional<Int64ImmPtr> &dtype,
-                             const std::optional<Int64ImmPtr> &device) {
+tensor::TensorPtr randn_like(const tensor::TensorPtr &input, const std::optional<random::GeneratorPtr> &generator,
+                             const std::optional<Int64ImmPtr> &dtype, const std::optional<Int64ImmPtr> &device) {
   auto output_type = GetDataType(input, dtype);
   if (!IsRandnLikeFloatType(output_type)) {
     MS_EXCEPTION(TypeError) << "For 'randn_like_ext', the 'dtype' must be a float type, but got "
@@ -50,7 +50,7 @@ tensor::TensorPtr randn_like(const tensor::TensorPtr &input, const tensor::Tenso
       output_empty->device_address()->GetDeviceType() == device::DeviceType::kMeta) {
     return output_empty;
   }
-  return inplace_normal(output_empty, std::make_shared<FP32Imm>(0.), std::make_shared<FP32Imm>(1.), seed, offset);
+  return inplace_normal(output_empty, std::make_shared<FP32Imm>(0.), std::make_shared<FP32Imm>(1.), generator);
 }
 }  // namespace pyboost
 }  // namespace kernel
