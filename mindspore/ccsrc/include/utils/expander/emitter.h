@@ -370,7 +370,8 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr SplitTensor(const NodePtr &input, const NodePtr &split_size, const NodePtr &dim) {
     return Emit("SplitTensor", {input, split_size, dim});
   }
-  virtual NodePtr InplaceUniform(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &generator) {
+  virtual NodePtr InplaceUniform(const NodePtr &input, const NodePtr &from_, const NodePtr &to,
+                                 const NodePtr &generator) {
     return Emit("InplaceUniform", {input, from_, to, generator});
   }
   virtual NodePtr RotaryPositionEmbeddingGrad(const NodePtr &dy, const NodePtr &cos, const NodePtr &sin,
@@ -501,9 +502,8 @@ class COMMON_EXPORT Emitter {
     return Emit("AvgPool3DGradExt",
                 {grad, input, kernel_size, stride, padding, ceil_mode, count_include_pad, divisor_override});
   }
-  virtual NodePtr RandExt(const NodePtr &shape, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype,
-                          const NodePtr &device) {
-    return Emit("RandExt", {shape, seed, offset, dtype, device});
+  virtual NodePtr RandExt(const NodePtr &shape, const NodePtr &generator, const NodePtr &dtype, const NodePtr &device) {
+    return Emit("RandExt", {shape, generator, dtype, device, Value(false)});
   }
   virtual NodePtr GreaterEqualScalar(const NodePtr &input, const NodePtr &other) {
     return Emit("GreaterEqualScalar", {input, other});
@@ -1075,7 +1075,8 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr BitwiseOrScalar(const NodePtr &input, const NodePtr &other) {
     return Emit("BitwiseOrScalar", {input, other});
   }
-  virtual NodePtr InplaceNormal(const NodePtr &input, const NodePtr &mean, const NodePtr &std, const NodePtr &generator) {
+  virtual NodePtr InplaceNormal(const NodePtr &input, const NodePtr &mean, const NodePtr &std,
+                                const NodePtr &generator) {
     return Emit("InplaceNormal", {input, mean, std, generator});
   }
   virtual NodePtr CountNonZero(const NodePtr &input, const NodePtr &dim) { return Emit("CountNonZero", {input, dim}); }

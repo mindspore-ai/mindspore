@@ -48,7 +48,10 @@ REG_BPROP_BUILDER("InplaceZero").SetUnusedInputs({i0, i1, i2}).SetBody(BODYFUNC(
 
 REG_BPROP_BUILDER("InvertPermutation").SetUnusedInputs({i0, i1, i2}).SetBody(ReturnZeros);
 
-REG_BPROP_BUILDER("RandExt").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(ReturnZeros);
+REG_BPROP_BUILDER("RandExt").SetUnusedInputs({i0, i1, i2, i3, i4, i5, i6}).SetBody(BODYFUNC(ib) {
+  return {ib->OutZeros(ib->GetInput(i0)), ib->Value(kNone), ib->OutZeros(ib->GetInput(i2)),
+          ib->OutZeros(ib->GetInput(i3)), ib->OutZeros(ib->GetInput(i4))};
+});
 REG_BPROP_BUILDER("Randn").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(ReturnZeros);
 REG_BPROP_BUILDER("RandInt").SetUnusedInputs({i0, i1, i2, i3, i4, i5, i6}).SetBody(ReturnZeros);
 REG_BPROP_BUILDER("RandLikeExt").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(ReturnZeros);

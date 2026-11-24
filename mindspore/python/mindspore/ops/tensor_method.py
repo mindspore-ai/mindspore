@@ -2347,3 +2347,8 @@ def tensor_normal_float_float(mean_, std, size, *, generator=None, dtype=None, d
     """Declare the scalar Normal factory overload."""
     raise RuntimeError("mint.normal is supported on Ascend only.")
 
+
+def tensor_rng_rand(*size, generator=None, dtype=None, device=None, pin_memory=False):
+    """Declare the generated rand factory signature."""
+    raise RuntimeError("mint.rand is supported on Ascend only.")
+

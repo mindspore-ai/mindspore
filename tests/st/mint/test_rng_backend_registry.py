@@ -23,6 +23,7 @@ import mindspore as ms
 from mindspore import mint
 from mindspore.common.generator import default_generator
 from mindspore._c_expression import _get_default_generator
+from mindspore.ops import auto_generate as P
 from tests.mark_utils import arg_mark
 
 
@@ -99,8 +100,65 @@ def state_words(generator):
     return np.frombuffer(generator.get_state().asnumpy().tobytes(), np.uint64)
 
 
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
+def test_default_public_primitive_and_graph_share_state():
+    """
+    Feature: One default Generator per device.
+    Description: Interleave public and direct Primitive calls, then replay after manual_seed.
+    Expectation: Exact agreement with one explicit Generator and stable default identity.
+    """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    primitive = P.RandExt()
+    handle = default_generator._handle  # pylint: disable=protected-access
+    assert handle is _get_default_generator('Ascend', 0)
+    explicit = ms.Generator('Ascend:0').manual_seed(42)
+    expected = [mint.rand((128,), generator=explicit).asnumpy() for _ in range(3)]
+    def direct():
+        return primitive((128,), None, ms.float32, 'Ascend')
+    compiled = ms.jit(direct, jit_level='O0')
+    ms.manual_seed(42)
+    actual = [mint.rand((128,)).asnumpy(), direct().asnumpy(), compiled().asnumpy()]
+    for value, reference in zip(actual, expected):
+        np.testing.assert_array_equal(value, reference)
+    np.testing.assert_array_equal(default_generator.get_state().asnumpy(), explicit.get_state().asnumpy())
+    ms.manual_seed(42)
+    assert default_generator._handle is handle  # pylint: disable=protected-access
+    np.testing.assert_array_equal(compiled().asnumpy(), expected[0])
+    np.testing.assert_array_equal(mint.rand((128,)).asnumpy(), expected[1])
 
 
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
+def test_backend_construction_clone_and_reject_wrong_device():
+    """
+    Feature: Backend-owned explicit Generator.
+    Description: Bind the current device, clone, restore and check device mismatch.
+    Expectation: Independent state and backend validation.
+    """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    generator = ms.Generator().manual_seed(42)
+    assert generator.device == 'Ascend:0'
+    assert not hasattr(generator, '_seed')
+    assert not hasattr(generator, '_offset')
+    saved = generator.get_state()
+    reference = mint.rand((128,), generator=generator).asnumpy()
+    assert np.frombuffer(saved.asnumpy().tobytes(), np.uint64)[1] == 0
+    advanced = generator.get_state().asnumpy().copy()
+    clone = generator.clone_state()
+    generator.manual_seed(7)
+    assert clone.initial_seed() == 42
+    np.testing.assert_array_equal(clone.get_state().asnumpy(), advanced)
+    generator.set_state(saved)
+    np.testing.assert_array_equal(mint.rand((128,), generator=generator).asnumpy(), reference)
+    cpu = ms.Generator('CPU').manual_seed(91)
+    assert cpu.device == 'CPU:0'
+    with pytest.raises(ValueError, match='Ascend Generator'):
+        mint.rand((128,), generator=cpu).asnumpy()
+    bad = ms.Tensor(np.array([42, 3], np.uint64).view(np.uint8))
+    with pytest.raises(ValueError, match='multiple of 4'):
+        generator.set_state(bad)
+    ms.manual_seed(13)
+    assert cpu.initial_seed() == 91
+    assert generator.initial_seed() == 42
 
 
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=4.0)

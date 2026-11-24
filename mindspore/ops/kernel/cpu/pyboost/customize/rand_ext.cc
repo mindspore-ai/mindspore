@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include "ir/generator.h"
 #include "mindspore/ops/kernel/cpu/pyboost/customize/rand_ext.h"
 #include "include/pynative/utils/pyboost/functions/composite/rand_ext.h"
 
@@ -21,10 +22,10 @@ namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr RandExtCPUCustomize(const std::shared_ptr<OpRunner> &op, const ValueTuplePtr &shape,
-                                      const tensor::TensorPtr &seed, const tensor::TensorPtr &offset,
-                                      const std::optional<Int64ImmPtr> &dtype,
-                                      const std::optional<Int64ImmPtr> &device) {
-  auto out = rand_ext(shape, seed, offset, dtype, device);
+                                      const std::optional<random::GeneratorPtr> &generator,
+                                      const std::optional<Int64ImmPtr> &dtype, const std::optional<Int64ImmPtr> &device,
+                                      const std::optional<BoolImmPtr> &pin_memory) {
+  auto out = rand_ext(shape, generator, dtype, device, pin_memory);
   op->set_outputs({out});
   return out;
 }

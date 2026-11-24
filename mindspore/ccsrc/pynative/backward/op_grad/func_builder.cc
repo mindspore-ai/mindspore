@@ -1019,9 +1019,9 @@ NodePtr FuncBuilder::AvgPool3DGradExt(const NodePtr &grad, const NodePtr &input,
                                       divisor_override);
 }
 
-NodePtr FuncBuilder::RandExt(const NodePtr &shape, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype,
+NodePtr FuncBuilder::RandExt(const NodePtr &shape, const NodePtr &generator, const NodePtr &dtype,
                              const NodePtr &device) {
-  return NativeFunc::RandExt(shape, seed, offset, dtype, device);
+  return NativeFunc::RandExt(shape, generator, dtype, device, Value(false));
 }
 
 NodePtr FuncBuilder::GreaterEqualScalar(const NodePtr &input, const NodePtr &other) {
