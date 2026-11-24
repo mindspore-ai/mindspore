@@ -2224,14 +2224,10 @@ REG_BPROP_BUILDER("UniformExt").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBod
 REG_BPROP_BUILDER("InplaceExponential").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(ReturnZeros);
 
 REG_BPROP_BUILDER("InplaceUniform").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(BODYFUNC(ib) {
-  const auto &x = ib->GetInput(i0);
-  const auto &from = ib->GetInput(i1);
-  const auto &to = ib->GetInput(i2);
-  const auto &seed = ib->GetInput(i3);
-  const auto &offset = ib->GetInput(i4);
-  const auto &dout = ib->GetInput(i6);
-  auto dx = ib->Zeros(ib->Shape(dout), ib->Value(static_cast<int64_t>(ib->GetDtypeId(x))));
-  return {dx, ib->OutZeros(from), ib->OutZeros(to), ib->OutZeros(seed), ib->OutZeros(offset)};
+  return {ib->Zeros(ib->Shape(ib->GetInput(i0)), ib->Value(static_cast<int64_t>(ib->GetDtypeId(ib->GetInput(i0))))),
+          ib->OutZeros(ib->GetInput(i1)),
+          ib->OutZeros(ib->GetInput(i2)),
+          ib->Value(kNone)};
 });
 
 REG_BPROP_BUILDER("ScatterAddExt").FreeUselessValues_IO({i0, i3}, {}).SetBody(BODYFUNC(ib) {

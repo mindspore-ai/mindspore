@@ -2321,3 +2321,9 @@ def tensor_foreach_inplace_mul_tensor(self, other):
 def tensor_foreach_inplace_copy(self, src, non_blocking=False):
     """For details, please refer to :func:`mindspore.mint._foreach_copy_`."""
     raise NotImplementedError('_foreach_copy_ only supports Ascend PyNative mode.')
+
+
+def tensor_uniform_(input, from_=0, to=1, *, generator=None):
+    """Declare the generated uniform_ binding; YAML spells the keyword as from."""
+    raise RuntimeError("Tensor.uniform_ is supported on Ascend only.")
+

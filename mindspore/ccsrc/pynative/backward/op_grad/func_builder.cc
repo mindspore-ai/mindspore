@@ -854,9 +854,8 @@ NodePtr FuncBuilder::SplitTensor(const NodePtr &input, const NodePtr &split_size
   return NativeFunc::SplitTensor(input, split_size, dim);
 }
 
-NodePtr FuncBuilder::InplaceUniform(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &seed,
-                                    const NodePtr &offset) {
-  return NativeFunc::InplaceUniform(input, from_, to, seed, offset);
+NodePtr FuncBuilder::InplaceUniform(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &generator) {
+  return NativeFunc::InplaceUniform(input, from_, to, generator);
 }
 
 NodePtr FuncBuilder::RotaryPositionEmbeddingGrad(const NodePtr &dy, const NodePtr &cos, const NodePtr &sin,

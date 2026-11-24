@@ -4505,10 +4505,7 @@ def uniform_(input, from_=0, to=1, *, generator=None):
     .. warning::
         This is an experimental API that is subject to change or deletion.
     """
-    if generator is None:
-        generator = default_generator
-    seed, offset = generator._step(generator_step_)  # pylint: disable=protected-access
-    return inplace_uniform_op(input, from_, to, seed, offset)
+    return F.uniform_(input, from_, to, generator=generator)
 
 
 def exponential_(input, lambd=1, *, generator=None):

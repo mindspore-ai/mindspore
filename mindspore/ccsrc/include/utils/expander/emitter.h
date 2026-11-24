@@ -370,9 +370,8 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr SplitTensor(const NodePtr &input, const NodePtr &split_size, const NodePtr &dim) {
     return Emit("SplitTensor", {input, split_size, dim});
   }
-  virtual NodePtr InplaceUniform(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &seed,
-                                 const NodePtr &offset) {
-    return Emit("InplaceUniform", {input, from_, to, seed, offset});
+  virtual NodePtr InplaceUniform(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &generator) {
+    return Emit("InplaceUniform", {input, from_, to, generator});
   }
   virtual NodePtr RotaryPositionEmbeddingGrad(const NodePtr &dy, const NodePtr &cos, const NodePtr &sin,
                                               const NodePtr &dx, const NodePtr &mode) {

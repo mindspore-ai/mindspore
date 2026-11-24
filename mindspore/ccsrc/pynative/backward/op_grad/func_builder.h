@@ -82,8 +82,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr Kthvalue(const NodePtr &input, const NodePtr &k, const NodePtr &dim, const NodePtr &keepdim) override;
   NodePtr CumsumExt(const NodePtr &input, const NodePtr &dim, const NodePtr &dtype) override;
   NodePtr SplitTensor(const NodePtr &input, const NodePtr &split_size, const NodePtr &dim) override;
-  NodePtr InplaceUniform(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &seed,
-                         const NodePtr &offset) override;
+  NodePtr InplaceUniform(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &generator) override;
   NodePtr RotaryPositionEmbeddingGrad(const NodePtr &dy, const NodePtr &cos, const NodePtr &sin, const NodePtr &dx,
                                       const NodePtr &mode) override;
   NodePtr KLDiv(const NodePtr &input, const NodePtr &target, const NodePtr &reduction,

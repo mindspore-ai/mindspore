@@ -33,7 +33,8 @@ from mindspore.common.generator import Generator, default_generator
 from mindspore.ops.auto_generate import UniformExt, NormalTensorTensor, \
     NormalTensorFloat, NormalFloatTensor, NormalFloatFloat, RandExt, RandLikeExt, \
     Randn, RandnLike, RandInt, RandIntLike, RandpermExt, InplaceRandom, InplaceNormal, MultinomialExt
-from mindspore.ops.auto_generate.gen_ops_prim import inplace_uniform_op, inplace_exponential_op
+from mindspore.ops.auto_generate.gen_ops_prim import inplace_exponential_op
+from mindspore._c_expression import _uniform__instance
 from mindspore.ops._utils.utils import create_meta_tensor, is_meta_creation
 
 inplace_normal_ = InplaceNormal()
@@ -196,20 +197,22 @@ def uniform_ext(tensor, a, b, generator=None):
 
 
 @_function_forbid_reuse
-def uniform_(input, from_=0, to=1, *, generator=None):
+def uniform_(*args, generator=None, **kwargs):
     r"""
+    uniform_(input, from=0, to=1, *, generator=None) -> Tensor
+
     Update the `input` tensor in place by generating random numbers sampled from uniform distribution in the half-open
-    interval :math:`[from\_, to)`.
+    interval :math:`[from, to)`.
 
     .. math::
-        P(x)= \frac{1}{to - from\_}
+        P(x)= \frac{1}{to - from}
 
     .. warning::
         This is an experimental API that is subject to change or deletion.
 
     Args:
         input (Tensor): The origin input tensor.
-        from_ (Union[number.Number, Tensor], optional): The lower bound of the uniform distribution, it can be a scalar
+        from (Union[number.Number, Tensor], optional): The lower bound of the uniform distribution, it can be a scalar
             value or a tensor of any dimension with a single element. Default: ``0``.
         to (Union[number.Number, Tensor], optional): The upper bound of the uniform distribution, it can be a scalar
             value or a tensor of any dimension with a single element. Default: ``1``.
@@ -218,6 +221,10 @@ def uniform_(input, from_=0, to=1, *, generator=None):
         generator (:class:`mindspore.Generator`, optional): a pseudorandom number generator.
             Default: ``None``, uses the default pseudorandom number generator.
 
+    .. note::
+        ``from`` is a Python keyword. To pass the lower bound by name, use dictionary expansion,
+        for example ``input.uniform_(**{"from": -1., "to": 2.})``. The spelling ``from_`` is not accepted.
+
     Returns:
         Tensor, with the same shape and dtype as `input` tensor.
 
@@ -225,10 +232,10 @@ def uniform_(input, from_=0, to=1, *, generator=None):
         TypeError: If `input` is not a Tensor.
         TypeError: If dtype of `input` is not one of: bool, int8, int16, int32, int64, uint8, float16, float32, float64,
             bfloat16.
-        TypeError: If `from_` or `to` is neither a number nor a Tensor.
+        TypeError: If `from` or `to` is neither a number nor a Tensor.
         TypeError: If dtype of `from` or `to` is not one of: bool, int8, int16, int32, int64, uint8, float32, float64.
-        ValueError: If `from_` or `to` is Tensor but contains multiple elements.
-        RuntimeError: If `from_` is larger than `to`.
+        ValueError: If `from` or `to` is Tensor but contains multiple elements.
+        RuntimeError: If `from` is larger than `to`.
 
     Examples:
         >>> import mindspore
@@ -240,17 +247,9 @@ def uniform_(input, from_=0, to=1, *, generator=None):
         >>> print(result.shape)
         (4, 2)
     """
-    if generator is None:
-        generator = default_generator
-    if isinstance(input, Tensor) and input.is_meta:
-        if not isinstance(generator, Generator):
-            raise TypeError("For 'uniform_', generator must be a Generator or None.")
-        # Meta kernels only infer metadata; these independent placeholders are not RNG state.
-        seed = Tensor(0, mstype.int64)
-        offset = Tensor(0, mstype.int64)
-        return inplace_uniform_op(input, from_, to, seed, offset)
-    seed, offset = generator._step(generator_step_)  # pylint: disable=protected-access
-    return inplace_uniform_op(input, from_, to, seed, offset)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'uniform_', 'generator' must be a mindspore.Generator or None.")
+    return _uniform__instance(*args, generator=generator, **kwargs)
 
 
 @_function_forbid_reuse

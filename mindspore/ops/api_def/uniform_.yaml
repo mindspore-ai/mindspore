@@ -1,0 +1,8 @@
+uniform_:
+  op_yaml: inplace_uniform_from_op.yaml
+  py_method: tensor_uniform_
+  kwonlyargs: generator
+  Ascend: pyboost
+  CPU: py_method
+  GPU: py_method
+  interface: tensor, function

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include "ir/generator.h"
 #include "mindspore/ops/kernel/cpu/pyboost/customize/inplace_uniform.h"
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
 
@@ -21,21 +22,9 @@ namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr InplaceUniformCPUCustomize(const std::shared_ptr<OpRunner> &op, const TensorPtr &input_tensor,
-                                             const ScalarPtr &from, const ScalarPtr &to, const TensorPtr &seed,
-                                             const TensorPtr &offset) {
-  OpRunner::InferOpOutput(op, input_tensor, from, to, seed, offset);
-  PyBoostUtils::PrepareOpInputs(op->device_context(), op->stream_id(), input_tensor, seed, offset);
-  op->set_outputs({input_tensor});
-  PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([op, input_tensor, from, to, seed, offset]() {
-    auto device_context = op->device_context();
-    PyBoostUtils::MallocOpInputs(device_context, input_tensor, seed, offset);
-    const auto &input_address_info = PyBoostUtils::GetAddressInfo(device_context, op->stream_id(), op->input_abs(),
-                                                                  input_tensor, from, to, seed, offset);
-    const auto &output_address_info =
-      PyBoostUtils::GetAddressInfo(device_context, op->stream_id(), {op->output_abs()}, op->outputs());
-    PyBoostUtils::LaunchKernel(op->primitive(), device_context, input_address_info, output_address_info);
-  }));
-  return input_tensor;
+                                             const ScalarPtr &from, const ScalarPtr &to,
+                                             const std::optional<random::GeneratorPtr> &generator) {
+  MS_EXCEPTION(RuntimeError) << "inplace_uniform is not supported on CPU.";
 }
 }  // namespace pyboost
 }  // namespace kernel

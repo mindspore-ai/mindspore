@@ -29,8 +29,8 @@ class InplaceUniformFuncImpl : public OpFuncImpl {
   ShapeArray InferShape(const PrimitivePtr &primitive, const InferInfoPtrList &input_infos) const override;
   std::vector<TypeId> InferType(const PrimitivePtr &primitive, const InferInfoPtrList &input_infos) const override;
   bool GeneralInferRegistered() const override { return true; };
-  // For aclnn GetWorkspace
-  std::set<int64_t> GetValueDependArgIndices() const override { return {kIndex3, kIndex4}; };
+  // Generator state is consumed only during execution.
+  std::set<int64_t> GetValueDependArgIndices() const override { return {}; };
 };
 using InplaceUniformFuncImplPtr = std::shared_ptr<InplaceUniformFuncImpl>;
 }  // namespace mindspore::ops
