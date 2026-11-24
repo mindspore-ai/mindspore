@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+#include "kernel/ascend/aclnn/random_generator.h"
+#include "ir/generator.h"
 #include "kernel/ascend/aclnn/pyboost_impl/customize/randn.h"
 #include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
 #include "include/pynative/utils/pyboost/functions/composite/composite_utils.h"
@@ -25,15 +27,21 @@
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
-tensor::TensorPtr RandnAscendCustomize(const ValueTuplePtr &shape, const tensor::TensorPtr &seed,
-                                       const tensor::TensorPtr &offset, const std::optional<Int64ImmPtr> &dtype,
-                                       const std::optional<Int64ImmPtr> &device) {
+tensor::TensorPtr RandnAscendCustomize(const ValueTuplePtr &shape, const std::optional<random::GeneratorPtr> &generator,
+                                       const std::optional<Int64ImmPtr> &dtype,
+                                       const std::optional<Int64ImmPtr> &device,
+                                       const std::optional<BoolImmPtr> &pin_memory) {
   CheckRandomDeviceSupported("randn", device);
-  auto output = InferOutput<1>(prim::kPrimRandn, shape, seed, offset, dtype, device);
-  auto [seed_imm, offset_imm] = GetGeneratorState(seed, offset);
+  auto output = InferOutput<1>(prim::kPrimRandn, shape, generator, dtype, device, pin_memory);
+  if (pin_memory.has_value() && pin_memory.value()->value()) {
+    HandlePinMemory({output}, device::DeviceType::kAscend);
+  }
   TensorMalloc(output);
   constexpr float mean = 0.0;
   constexpr float std = 1.0;
+  auto gen = ResolveAscendGenerator(generator, CurrentDeviceContext::get()->device_context_key().device_id_);
+  EnsurePytorchRandomModeInitialized();
+  auto [seed_imm, offset_imm] = gen->PhiloxEngineInputs(RandomIncrement(output));
   DISPATCH_ACLNN(aclnnInplaceNormal, output, mean, std, seed_imm, offset_imm);
   return output;
 }

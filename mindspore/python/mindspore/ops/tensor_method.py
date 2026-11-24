@@ -2352,3 +2352,8 @@ def tensor_rng_rand(*size, generator=None, dtype=None, device=None, pin_memory=F
     """Declare the generated rand factory signature."""
     raise RuntimeError("mint.rand is supported on Ascend only.")
 
+
+def tensor_rng_randn(*size, generator=None, dtype=None, device=None, pin_memory=False):
+    """Declare the generated randn factory signature."""
+    raise RuntimeError("mint.randn is supported on Ascend only.")
+

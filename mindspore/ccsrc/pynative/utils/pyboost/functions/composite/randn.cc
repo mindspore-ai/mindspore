@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include "ir/generator.h"
 #include "include/pynative/utils/pyboost/functions/composite/randn.h"
 #include "include/pynative/utils/pyboost/functions/composite/empty.h"
 #include "include/pynative/utils/pyboost/functions/composite/composite_utils.h"
@@ -22,14 +23,15 @@
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
-tensor::TensorPtr randn(const ValueTuplePtr &shape, const tensor::TensorPtr &seed, const tensor::TensorPtr &offset,
-                        const std::optional<Int64ImmPtr> &dtype, const std::optional<Int64ImmPtr> &device) {
-  tensor::TensorPtr output_empty = empty(shape, dtype, device);
+tensor::TensorPtr randn(const ValueTuplePtr &shape, const std::optional<random::GeneratorPtr> &generator,
+                        const std::optional<Int64ImmPtr> &dtype, const std::optional<Int64ImmPtr> &device,
+                        const std::optional<BoolImmPtr> &pin_memory) {
+  tensor::TensorPtr output_empty = empty(shape, dtype, device, pin_memory.value_or(std::make_shared<BoolImm>(false)));
   if (output_empty->device_address() != nullptr &&
       output_empty->device_address()->GetDeviceType() == device::DeviceType::kMeta) {
     return output_empty;
   }
-  return inplace_normal(output_empty, std::make_shared<FP32Imm>(0.), std::make_shared<FP32Imm>(1.), seed, offset);
+  return inplace_normal(output_empty, std::make_shared<FP32Imm>(0.), std::make_shared<FP32Imm>(1.), generator);
 }
 }  // namespace pyboost
 }  // namespace kernel

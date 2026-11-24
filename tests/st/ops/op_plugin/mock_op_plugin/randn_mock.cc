@@ -27,9 +27,10 @@ extern "C" {
 // Test the case when the input is tuple scalar
 int Randn(int nparam, void **params, int *ndims, int64_t **shapes, const char **dtypes, void *stream, void *extra) {
   std::cout << "op_plugin mock: Randn called" << std::endl;
-  constexpr int expected_nparam = 6;
+  constexpr int expected_nparam = 6;  // shape, Generator, dtype, device, pin_memory, output.
   if (nparam != expected_nparam || params == nullptr || ndims == nullptr || shapes == nullptr) {
-    std::cout << "Invalid parameters for randn operator" << std::endl;
+    std::cout << "Invalid parameters for randn operator: expected " << expected_nparam << ", got " << nparam
+              << std::endl;
     return -1;
   }
 

@@ -19,6 +19,7 @@ import numpy as np
 import mindspore
 
 from mindspore._c_expression import _rand_instance
+from mindspore._c_expression import _randn_instance
 from mindspore._c_expression import _normal_instance
 from mindspore import context
 from mindspore.ops import operations as P
@@ -844,13 +845,16 @@ def rand_like_ext(input, *, generator=None, dtype=None, device=None):
 
 
 @_function_forbid_reuse
-def randn_ext(*size, generator=None, dtype=None, device=None):
+def randn_ext(*args, generator=None, **kwargs):
     r"""
+    randn(*size, generator=None, dtype=None, device=None, pin_memory=False) -> Tensor
+
     Returns a new tensor filled with numbers from the standard normal distribution
     based on the given shape and dtype.
 
     Args:
         size (Union[int, tuple(int), list(int)]): Shape of the new tensor, e.g. :math:`(2, 3)` or :math:`2`.
+            A tuple or list can also be passed as ``size=``.
 
     Keyword Args:
         generator (:class:`mindspore.Generator`, optional): A pseudorandom number generator.
@@ -859,6 +863,10 @@ def randn_ext(*size, generator=None, dtype=None, device=None):
             `mindspore.float32` will be applied. Default: ``None`` .
         device (str, optional): The specified device of the output tensor. ``"Ascend"``, ``"npu"`` and ``"meta"`` are
             supported. If `device = None`, the value set by :func:`mindspore.set_device` will be used. Default ``None``.
+
+        pin_memory (Union[bool, None], optional): Whether to allocate pinned host memory. Only CPU tensors
+            can be pinned; ``True`` with an Ascend output raises RuntimeError.
+            Default: ``False``. ``None`` uses the same behavior as ``False``.
 
     Returns:
         Tensor, filled with numbers from the standard normal distribution
@@ -877,13 +885,9 @@ def randn_ext(*size, generator=None, dtype=None, device=None):
         >>> print(ops.function.random_func.randn_ext(2, 3).shape)
         (2, 3)
     """
-    if not generator:
-        generator = default_generator
-    seed, offset = generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    if size and isinstance(size[0], (tuple, list)):
-        size = size[0]
-    return randn_(size, seed, offset, dtype, device)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'randn_ext', 'generator' must be a mindspore.Generator or None.")
+    return _randn_instance(*args, generator=generator, **kwargs)
 
 
 @_function_forbid_reuse

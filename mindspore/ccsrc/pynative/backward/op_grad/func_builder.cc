@@ -1357,9 +1357,9 @@ NodePtr FuncBuilder::FmodScalar(const NodePtr &input, const NodePtr &other) {
   return NativeFunc::FmodScalar(input, other);
 }
 
-NodePtr FuncBuilder::Randn(const NodePtr &shape, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype,
+NodePtr FuncBuilder::Randn(const NodePtr &shape, const NodePtr &generator, const NodePtr &dtype,
                            const NodePtr &device) {
-  return NativeFunc::Randn(shape, seed, offset, dtype, device);
+  return NativeFunc::Randn(shape, generator, dtype, device, Value(false));
 }
 
 NodePtr FuncBuilder::BitwiseXorScalar(const NodePtr &input, const NodePtr &other) {

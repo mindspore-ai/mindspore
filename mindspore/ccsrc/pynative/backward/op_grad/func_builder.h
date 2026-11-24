@@ -262,7 +262,7 @@ class FuncBuilder : public BpropBuilder {
                                  const NodePtr &argmax_type) override;
   NodePtr RemainderTensorScalar(const NodePtr &input, const NodePtr &other) override;
   NodePtr FmodScalar(const NodePtr &input, const NodePtr &other) override;
-  NodePtr Randn(const NodePtr &shape, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype,
+  NodePtr Randn(const NodePtr &shape, const NodePtr &generator, const NodePtr &dtype,
                 const NodePtr &device) override;
   NodePtr BitwiseXorScalar(const NodePtr &input, const NodePtr &other) override;
   NodePtr UpsampleTrilinear3D(const NodePtr &x, const NodePtr &output_size, const NodePtr &scales,
