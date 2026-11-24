@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+#include "kernel/ascend/aclnn/random_generator.h"
+#include "ir/generator.h"
 #include "kernel/ascend/aclnn/pyboost_impl/customize/randint_like.h"
 #include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
 #include "include/pynative/utils/pyboost/functions/composite/composite_utils.h"
@@ -26,17 +28,21 @@ namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr RandIntLikeAscendCustomize(const tensor::TensorPtr &tensor_tensor, const Int64ImmPtr low,
-                                             const Int64ImmPtr high, const tensor::TensorPtr &seed,
-                                             const tensor::TensorPtr &offset, const std::optional<Int64ImmPtr> &dtype,
+                                             const Int64ImmPtr high,
+                                             const std::optional<random::GeneratorPtr> &generator,
+                                             const std::optional<Int64ImmPtr> &dtype,
                                              const std::optional<Int64ImmPtr> &device) {
   CheckLikeRandomDeviceSupported("randint_like_ext", tensor_tensor, device);
-  auto output = InferOutput<1>(prim::kPrimRandIntLike, tensor_tensor, low, high, seed, offset, dtype, device);
-  auto [seed_imm, offset_imm] = GetGeneratorState(seed, offset);
+  auto output = InferOutput<1>(prim::kPrimRandIntLike, tensor_tensor, low, high, generator, dtype, device);
   auto low_imm = GetValueWithCheck<int64_t>(low);
   auto high_imm = GetValueWithCheck<int64_t>(high);
 
   TensorMalloc(output);
 
+  auto gen = ResolveAscendGenerator(generator, CurrentDeviceContext::get()->device_context_key().device_id_);
+  EnsurePytorchRandomModeInitialized();
+  auto [seed_imm, offset_imm] =
+    gen->PhiloxEngineInputs(RandomIncrement(output, static_cast<uint64_t>(high_imm) - static_cast<uint64_t>(low_imm)));
   DISPATCH_ACLNN(aclnnInplaceRandom, output, low_imm, high_imm, seed_imm, offset_imm);
   return output;
 }

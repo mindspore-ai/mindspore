@@ -2367,3 +2367,13 @@ def tensor_randint_bounds(low, high, size, *, generator=None, dtype=None, device
     """Declare the two-bound randint overload."""
     raise RuntimeError("mint.randint is supported on Ascend only.")
 
+
+def tensor_randint_like_high(input, high, *, generator=None, dtype=None, device=None):
+    """Declare the upper-bound-only randint_like overload."""
+    raise RuntimeError("mint.randint_like is supported on Ascend only.")
+
+
+def tensor_randint_like_bounds(input, low, high, *, generator=None, dtype=None, device=None):
+    """Declare the two-bound randint_like overload."""
+    raise RuntimeError("mint.randint_like is supported on Ascend only.")
+

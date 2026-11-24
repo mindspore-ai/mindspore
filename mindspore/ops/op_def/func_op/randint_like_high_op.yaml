@@ -1,0 +1,32 @@
+randint_like_high:
+  args:
+    input:
+      dtype: tensor
+    high:
+      dtype: int
+    generator:
+      dtype: generator
+      default: None
+    dtype:
+      dtype: TypeId
+      arg_handler: dtype_to_type_id
+      default: None
+    device:
+      dtype: int
+      arg_handler: str_to_enum
+      default: None
+  returns:
+    output:
+      dtype: tensor
+  class:
+    name: RandIntLikeHigh
+  function:
+    disable: True
+  composite: True
+  bprop_expander: False
+  labels:
+    side_effect_mem: True
+  dispatch:
+    enable: True
+    Ascend: None
+    CPU: None

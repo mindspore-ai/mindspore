@@ -725,9 +725,8 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr Slice(const NodePtr &input, const NodePtr &begin, const NodePtr &size) {
     return Emit("Slice", {input, begin, size});
   }
-  virtual NodePtr RandIntLike(const NodePtr &input, const NodePtr &low, const NodePtr &high, const NodePtr &seed,
-                              const NodePtr &offset, const NodePtr &dtype, const NodePtr &device) {
-    return Emit("RandIntLike", {input, low, high, seed, offset, dtype, device});
+  virtual NodePtr RandIntLike(const NodePtr &input, const NodePtr &low, const NodePtr &high, const NodePtr &generator, const NodePtr &dtype, const NodePtr &device) {
+    return Emit("RandIntLike", {input, low, high, generator, dtype, device});
   }
   virtual NodePtr AsStrided(const NodePtr &input, const NodePtr &size, const NodePtr &stride,
                             const NodePtr &storage_offset) {

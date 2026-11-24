@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include "ir/generator.h"
 #include "include/pynative/utils/pyboost/functions/composite/randint_like.h"
 #include "include/pynative/utils/pyboost/functions/composite/empty_like.h"
 #include "include/pynative/utils/pyboost/functions/composite/composite_utils.h"
@@ -23,14 +24,14 @@ namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr randint_like(const tensor::TensorPtr &tensor_tensor, const Int64ImmPtr low, const Int64ImmPtr high,
-                               const tensor::TensorPtr &seed, const tensor::TensorPtr &offset,
+                               const std::optional<random::GeneratorPtr> &generator,
                                const std::optional<Int64ImmPtr> &dtype, const std::optional<Int64ImmPtr> &device) {
   tensor::TensorPtr output_empty = empty_like(tensor_tensor, dtype, device, std::make_shared<BoolImm>(false));
   if (output_empty->device_address() != nullptr &&
       output_empty->device_address()->GetDeviceType() == device::DeviceType::kMeta) {
     return output_empty;
   }
-  tensor::TensorPtr output = inplace_random(output_empty, low, high, seed, offset);
+  tensor::TensorPtr output = inplace_random(output_empty, low, high, generator);
   return output;
 }
 }  // namespace pyboost

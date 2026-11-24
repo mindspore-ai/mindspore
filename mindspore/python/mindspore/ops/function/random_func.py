@@ -21,6 +21,7 @@ import mindspore
 from mindspore._c_expression import _rand_instance
 from mindspore._c_expression import _randn_instance
 from mindspore._c_expression import _randint_instance
+from mindspore._c_expression import _randint_like_instance
 from mindspore._c_expression import _normal_instance
 from mindspore import context
 from mindspore.ops import operations as P
@@ -984,9 +985,9 @@ def randint_ext(*args, generator=None, **kwargs):
 
 
 @_function_forbid_reuse
-def randint_like_ext(*args, dtype=None, device=None):
+def randint_like_ext(*args, generator=None, **kwargs):
     r"""
-    randint_like(input, low=0, high, *, dtype=None, device=None) -> Tensor
+    randint_like(input, low=0, high, *, generator=None, dtype=None, device=None) -> Tensor
 
     Returns a new tensor filled with integer numbers from the uniform distribution over an interval :math:`[low, high)`
     based on the given dtype and shape of the input tensor.
@@ -1000,6 +1001,8 @@ def randint_like_ext(*args, dtype=None, device=None):
         high (int): The upper bound of the generated random number
 
     Keyword Args:
+        generator (:class:`mindspore.Generator`, optional): A pseudorandom number generator.
+            Default: ``None``, uses the execution device's default generator.
         dtype (:class:`mindspore.dtype`, optional): Designated tensor dtype. If ``None``,
             the same dtype of `input` will be applied. Default: ``None`` .
         device (str, optional): The specified device of the output tensor. ``"Ascend"``, ``"npu"`` and ``"meta"`` are
@@ -1010,6 +1013,7 @@ def randint_like_ext(*args, dtype=None, device=None):
         the interval :math:`[low, high)`.
 
     Raises:
+        TypeError: If `generator` is neither a Generator nor ``None``.
         TypeError: If `low` or `high` is not an integer.
         RuntimeError: If `input` device is ``"CPU"``, and `device` is ``None`` .
         RuntimeError: If `device` is ``"CPU"`` .
@@ -1024,16 +1028,13 @@ def randint_like_ext(*args, dtype=None, device=None):
         >>> a = Tensor([[2, 3, 4], [1, 2, 3]]).to('Ascend')
         >>> low = 0
         >>> high = 5
-        >>> print(ops.function.random_func.randint_like_ext(a, low, high, dtype=ms.int32).shape)
+        >>> generator = ms.Generator(device="Ascend:0").manual_seed(42)
+        >>> print(ms.mint.randint_like(a, low, high, generator=generator, dtype=ms.int32).shape)
         (2, 3)
     """
-    seed, offset = default_generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    args = list(args)
-    if len(args) == 2:
-        args = [args[0], 0, args[1]]
-    args += [seed, offset]
-    return randint_like_(*args, dtype=dtype, device=device)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'randint_like_ext', 'generator' must be a mindspore.Generator or None.")
+    return _randint_like_instance(*args, generator=generator, **kwargs)
 
 
 @_function_forbid_reuse

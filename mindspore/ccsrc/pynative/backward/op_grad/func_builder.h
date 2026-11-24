@@ -254,8 +254,7 @@ class FuncBuilder : public BpropBuilder {
                            const NodePtr &output_mask) override;
   NodePtr DivMod(const NodePtr &input, const NodePtr &other, const NodePtr &rounding_mode) override;
   NodePtr Slice(const NodePtr &input, const NodePtr &begin, const NodePtr &size) override;
-  NodePtr RandIntLike(const NodePtr &input, const NodePtr &low, const NodePtr &high, const NodePtr &seed,
-                      const NodePtr &offset, const NodePtr &dtype, const NodePtr &device) override;
+  NodePtr RandIntLike(const NodePtr &input, const NodePtr &low, const NodePtr &high, const NodePtr &generator, const NodePtr &dtype, const NodePtr &device) override;
   NodePtr MaxPoolGradWithIndices(const NodePtr &x, const NodePtr &grad, const NodePtr &argmax,
                                  const NodePtr &kernel_size, const NodePtr &strides, const NodePtr &pads,
                                  const NodePtr &dilation, const NodePtr &ceil_mode,
