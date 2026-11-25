@@ -1,0 +1,23 @@
+# operator npu_rms_norm_backward
+npu_rms_norm_backward:
+  args:
+    dy:
+      dtype: tensor
+    input:
+      dtype: tensor
+    gamma:
+      dtype: tensor
+    rstd:
+      dtype: tensor
+  returns:
+    dx:
+      dtype: tensor
+    dgamma:
+      dtype: tensor
+  function:
+    disable: True
+  dispatch:
+    enable: True
+    Ascend: NpuRmsNormBackwardAscend
+    CPU: None
+    GPU: None
