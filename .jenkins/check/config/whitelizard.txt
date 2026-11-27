@@ -382,3 +382,84 @@ mindspore/mindspore/python/mindspore/parallel/checkpoint_transform.py:transform_
 mindspore/mindspore/python/mindspore/parallel/checkpoint_transform.py:load_distributed_checkpoint
 mindspore/mindspore/python/mindspore/ops/operations/manually_defined/ops_def.py:flash_attention_score
 mindspore/mindspore/python/mindspore/ops/operations/manually_defined/ops_def.py:fused_infer_attention_score
+
+# MSAdapter in-tree migration baseline (CI #11452, commit 72c5d1465f6).
+# Provenance, scope and review policy: msadapter_lizard_baseline.md.
+# File/function entries only; keep the project-wide CCN/NLOC limits unchanged.
+# Reassess or remove the entry when changing an exempt function.
+
+# Upstream structure retained.
+mindspore/mindspore/python/mindspore/msa_thirdparty/apex/optimizers/fused_adam.py:step
+mindspore/mindspore/python/mindspore/msa_thirdparty/apex/optimizers/fused_sgd.py:step
+mindspore/mindspore/python/mindspore/msa_thirdparty/torch_npu/testing/testcase.py:_assertTensorsEqual._assertEqual
+mindspore/mindspore/python/mindspore/msadapter/distributed/_composable/fsdp/_fsdp_param.py:_init_sharded_param
+mindspore/mindspore/python/mindspore/msadapter/distributed/_shard/sharding_spec/chunk_sharding_spec_ops/embedding_bag.py:_validate_embedding_bag_param
+mindspore/mindspore/python/mindspore/msadapter/distributed/_state_dict_utils.py:_iterate_state_dict
+mindspore/mindspore/python/mindspore/msadapter/distributed/_tools/sac_estimator.py:display_sac_tradeoff_stats
+mindspore/mindspore/python/mindspore/msadapter/distributed/_tools/sac_ilp.py:sac_milp
+mindspore/mindspore/python/mindspore/msadapter/distributed/algorithms/ddp_comm_hooks/powerSGD_hook.py:batched_powerSGD_hook
+mindspore/mindspore/python/mindspore/msadapter/distributed/algorithms/ddp_comm_hooks/powerSGD_hook.py:powerSGD_hook
+mindspore/mindspore/python/mindspore/msadapter/distributed/checkpoint/optimizer.py:load_sharded_optimizer_state_dict
+mindspore/mindspore/python/mindspore/msadapter/distributed/checkpoint/state_dict.py:_verify_options
+mindspore/mindspore/python/mindspore/msadapter/distributed/checkpoint/state_dict_loader.py:load
+mindspore/mindspore/python/mindspore/msadapter/distributed/distributed_c10d.py:split_group
+mindspore/mindspore/python/mindspore/msadapter/distributed/elastic/multiprocessing/__init__.py:start_processes
+mindspore/mindspore/python/mindspore/msadapter/distributed/fsdp/_exec_order_utils.py:_check_order
+mindspore/mindspore/python/mindspore/msadapter/distributed/fsdp/_flat_param.py:_init_flat_param_and_metadata
+mindspore/mindspore/python/mindspore/msadapter/distributed/fsdp/_flat_param.py:_writeback_orig_params
+mindspore/mindspore/python/mindspore/msadapter/distributed/fsdp/_optim_utils.py:_allgather_orig_param_states
+mindspore/mindspore/python/mindspore/msadapter/distributed/fsdp/_optim_utils.py:_convert_all_state_info
+mindspore/mindspore/python/mindspore/msadapter/distributed/fsdp/_optim_utils.py:_flatten_optim_state
+mindspore/mindspore/python/mindspore/msadapter/distributed/fsdp/_optim_utils.py:_flatten_optim_state_dict
+mindspore/mindspore/python/mindspore/msadapter/distributed/fsdp/_optim_utils.py:_optim_state_dict
+mindspore/mindspore/python/mindspore/msadapter/distributed/fsdp/_state_dict_utils.py:_common_unshard_post_state_dict_hook
+mindspore/mindspore/python/mindspore/msadapter/distributed/fsdp/fully_sharded_data_parallel.py:clip_grad_norm_
+mindspore/mindspore/python/mindspore/msadapter/distributed/fsdp/fully_sharded_data_parallel.py:rekey_optim_state_dict
+mindspore/mindspore/python/mindspore/msadapter/distributed/fsdp/fully_sharded_data_parallel.py:set_state_dict_type
+mindspore/mindspore/python/mindspore/msadapter/distributed/optim/named_optimizer.py:load_state_dict
+mindspore/mindspore/python/mindspore/msadapter/distributed/pipelining/_IR.py:_from_traced
+mindspore/mindspore/python/mindspore/msadapter/distributed/pipelining/schedules.py:_get_1f1b_rank_ops
+mindspore/mindspore/python/mindspore/msadapter/distributed/pipelining/schedules.py:_simulate_comms_compute
+mindspore/mindspore/python/mindspore/msadapter/distributed/rpc/api.py:remote
+mindspore/mindspore/python/mindspore/msadapter/distributed/rpc/functions.py:async_execution
+mindspore/mindspore/python/mindspore/msadapter/distributed/run.py:get_args_parser
+mindspore/mindspore/python/mindspore/msadapter/distributed/tensor/_api.py:distribute_module
+mindspore/mindspore/python/mindspore/msadapter/distributed/tensor/_api.py:distribute_tensor
+mindspore/mindspore/python/mindspore/msadapter/distributed/tensor/_dispatch.py:dispatch
+mindspore/mindspore/python/mindspore/msadapter/distributed/tensor/_ops/_common_rules.py:einop_rule
+mindspore/mindspore/python/mindspore/msadapter/distributed/tensor/_ops/_math_ops.py:layer_norm_bwd_strategy
+mindspore/mindspore/python/mindspore/msadapter/distributed/tensor/_ops/_math_ops.py:nll_loss_forward_strategy
+mindspore/mindspore/python/mindspore/msadapter/distributed/tensor/_redistribute.py:redistribute_local_tensor
+mindspore/mindspore/python/mindspore/msadapter/distributed/tensor/_sharding_prop.py:propagate_op_sharding_non_cached
+mindspore/mindspore/python/mindspore/msadapter/distributed/tensor/_utils.py:compute_local_shape_and_global_offset
+mindspore/mindspore/python/mindspore/msadapter/distributed/tensor/debug/_comm_mode.py:generate_json_dump.add_json_information
+mindspore/mindspore/python/mindspore/msadapter/distributed/tensor/examples/comm_mode_features_example.py:example_MLP_operation_tracing
+mindspore/mindspore/python/mindspore/msadapter/distributed/tensor/experimental/_attention.py:_templated_ring_attention
+mindspore/mindspore/python/mindspore/msadapter/distributed/tensor/experimental/_attention.py:_templated_ring_attention_backward
+mindspore/mindspore/python/mindspore/msadapter/nn/utils/parametrizations.py:orthogonal
+mindspore/mindspore/python/mindspore/msadapter/nn/utils/parametrize.py:register_parametrization
+mindspore/mindspore/python/mindspore/msadapter/utils/data/_utils/collate.py:collate
+mindspore/mindspore/python/mindspore/msadapter/utils/data/_utils/collate.py:default_convert
+mindspore/mindspore/python/mindspore/msadapter/utils/data/_utils/pin_memory.py:pin_memory
+
+# Upstream structure adapted.
+mindspore/mindspore/python/mindspore/msa_thirdparty/torch_npu/testing/testcase.py:assertRtolEqual._assertRtolEqual
+mindspore/mindspore/python/mindspore/msadapter/distributed/_composable/fsdp/fully_shard.py:fully_shard
+mindspore/mindspore/python/mindspore/msadapter/distributed/distributed_c10d.py:init_process_group
+mindspore/mindspore/python/mindspore/msadapter/nn/functional.py:multi_head_attention_forward
+mindspore/mindspore/python/mindspore/msadapter/nn/modules/module.py:__setattr__
+mindspore/mindspore/python/mindspore/msadapter/nn/modules/module.py:_call_impl
+mindspore/mindspore/python/mindspore/msadapter/nn/modules/module.py:_load_from_state_dict
+mindspore/mindspore/python/mindspore/msadapter/nn/utils/parametrizations.py:spectral_norm
+mindspore/mindspore/python/mindspore/msadapter/serialization.py:_legacy_load
+mindspore/mindspore/python/mindspore/msadapter/utils/data/datapipes/_typing.py:_issubtype_with_constraints
+
+# ATen algorithm port.
+mindspore/mindspore/python/mindspore/msadapter/ops/other.py:einsum
+mindspore/mindspore/python/mindspore/msadapter/ops/other.py:sumproduct_pair
+
+# MSA compatibility implementation.
+mindspore/mindspore/python/mindspore/msadapter/_tensor.py:diff
+mindspore/mindspore/python/mindspore/msadapter/nested/__init__.py:as_nested_tensor
+mindspore/mindspore/python/mindspore/msadapter/nested/_internal/nested_tensor.py:dense_tensor_to
+mindspore/mindspore/python/mindspore/msadapter/ops/array.py:_slice_helper

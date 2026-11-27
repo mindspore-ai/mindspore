@@ -345,6 +345,16 @@ install(
 )
 install(
     DIRECTORY
+        ${CMAKE_SOURCE_DIR}/mindspore/python/mindspore/msadapter
+        ${CMAKE_SOURCE_DIR}/mindspore/python/mindspore/msa_thirdparty
+    DESTINATION ${INSTALL_PY_DIR}
+    COMPONENT mindspore
+    PATTERN "__pycache__" EXCLUDE
+    PATTERN "*.pyc" EXCLUDE
+    PATTERN "*.pyo" EXCLUDE
+)
+install(
+    DIRECTORY
         ${CMAKE_SOURCE_DIR}/mindspore/python/mindspore/nn
         ${CMAKE_SOURCE_DIR}/mindspore/python/mindspore/_extends
         ${CMAKE_SOURCE_DIR}/mindspore/python/mindspore/parallel
