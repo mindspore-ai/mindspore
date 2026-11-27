@@ -37,19 +37,21 @@ class OpArg:
         is_type_id (bool): Indicates if the argument is a type identifier.
         as_init_arg (bool): Indicates if the argument is an initialization argument.
         default: The default value of the argument.
+        nullable: Whether an explicitly supplied None is accepted, independently of a default.
         inplace (str): The name of the inplace tensor if applicable.
         is_prim_init (bool): Indicates if the argument is a primitive initialization argument.
         arg_handler (str): A handler for the argument, if applicable.
     """
 
     def __init__(self, arg_name, arg_dtype, type_cast, is_type_id=False, as_init_arg=False, default=-1, inplace='',
-                 is_prim_init=False, arg_handler=''):
+                 is_prim_init=False, arg_handler='', nullable=False):
         self.arg_name = arg_name
         self.arg_dtype = arg_dtype
         self.type_cast = type_cast
         self.is_type_id = is_type_id
         self.as_init_arg = as_init_arg
         self.default = default
+        self.nullable = nullable or (as_init_arg and str(default) == "None")
         self.inplace = inplace
         self.is_prim_init = is_prim_init
         self.arg_handler = arg_handler
@@ -390,6 +392,9 @@ def get_op_args(op_name: str, op_data: dict) -> List[OpArg]:
             prim_init = True
         if 'type_cast' in args_dict[arg_name]:
             type_cast = set(cast_type.strip() for cast_type in args_dict[arg_name]['type_cast'].split(','))
+        nullable = args_dict[arg_name].get('nullable', False)
+        if not isinstance(nullable, bool):
+            raise TypeError(f"For {op_name}.{arg_name}, nullable must be bool, but got {nullable!r}.")
         arg_handler_key = 'arg_handler'
         arg_handler = args_dict[arg_name].get(arg_handler_key, '')
         if arg_handler_key in args_dict[arg_name] and args_dict[arg_name][arg_handler_key] == 'dtype_to_type_id':
@@ -410,7 +415,7 @@ def get_op_args(op_name: str, op_data: dict) -> List[OpArg]:
                 arg_handler = '_scalar_tensor_to_scalar'
 
         op_arg = OpArg(arg_name, arg_dtype, type_cast, is_type_id, as_init_arg, default,
-                       is_prim_init=prim_init, arg_handler=arg_handler)
+                       is_prim_init=prim_init, arg_handler=arg_handler, nullable=nullable)
         op_args.append(op_arg)
     return op_args
 

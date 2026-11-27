@@ -1247,6 +1247,10 @@ FunctionParameter::FunctionParameter(const std::string &fmt, bool is_kw_only) {
       continue;
     }
 
+    if (!substring.empty() && substring.back() == '?') {
+      allow_none_ = true;
+      substring.pop_back();
+    }
     if (first_type) {
       type_ = GetOpDtype(substring);
       first_valid_type_str = substring;
@@ -1771,7 +1775,7 @@ std::vector<std::string> ParamMatchInfo(PyObject *args, PyObject *kwargs,
       // borrow reference
       obj = PyTuple_GetItem(args, argpos);
     }
-    if (!obj || obj == Py_None) {
+    if (!obj || (obj == Py_None && !params[argpos].allow_none_)) {
       if (!params[argpos].optional_) {
         return {"    missing required argument: " + params[argpos].name_};
       }
@@ -1784,7 +1788,7 @@ std::vector<std::string> ParamMatchInfo(PyObject *args, PyObject *kwargs,
       ConvertPair convert_type({params[argpos].type_, params[argpos].type_});
       int error_idx = 0;
       if ((!is_kwd && params[argpos].kw_only_) || (obj == Py_None && !params[argpos].allow_none_) ||
-          !params[argpos].Check(obj, convert_type, error_idx)) {
+          (obj != Py_None && !params[argpos].Check(obj, convert_type, error_idx))) {
         guide_line += std::string(input_type_str.size(), '~');
       } else {
         guide_line += std::string(input_type_str.size(), ' ');

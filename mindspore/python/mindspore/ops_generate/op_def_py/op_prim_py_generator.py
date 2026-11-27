@@ -149,6 +149,7 @@ class OpPrimPyGenerator(BaseOpPrimPyGenerator):
         Returns:
             str: A string containing the body of the call method.
         """
+        nullable_args = {item.arg_name for item in op_proto.op_args if item.nullable}
         call_args_list_str = ""
         replace_node_dict = {}
         pyboost_call_args_list_str = ""
@@ -159,7 +160,7 @@ class OpPrimPyGenerator(BaseOpPrimPyGenerator):
             pyboost_args_with_handler = []
             for arg in inputs_args:
                 if arg in args_handlers:
-                    is_optional = inputs_default.get(arg) == "None"
+                    is_optional = arg in nullable_args
                     new_arg = _generate_arg_handler(
                         op_proto.op_class.name, arg, args_handlers[arg], is_optional)
                     replace_node_dict.update({arg: new_arg})
@@ -168,7 +169,7 @@ class OpPrimPyGenerator(BaseOpPrimPyGenerator):
                     args_with_handler.append(arg)
 
                 if arg in args_handlers and args_handlers[arg] not in pyboost_arg_handlers_black_list:
-                    is_optional = inputs_default.get(arg) == "None"
+                    is_optional = arg in nullable_args
                     new_arg = _generate_arg_handler(
                         op_proto.op_class.name, arg, args_handlers[arg], is_optional)
                     pyboost_args_with_handler.append(new_arg)
