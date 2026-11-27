@@ -245,7 +245,7 @@ class FunctionalMapCppGenerator(BaseGenerator):
             for cast_type in arg.type_cast:
                 arg_valid_types.append(cast_type)
 
-        if arg.as_init_arg and str(arg.default) == 'None':
+        if arg.nullable:
             arg_valid_types.append('None')
 
         arg_valid_types = self._parse_arg_type_list(func_api_name, arg_name, arg_valid_types)

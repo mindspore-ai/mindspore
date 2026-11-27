@@ -378,6 +378,11 @@ class OpTemplateParser:
             for cast_type in arg.type_cast:
                 arg_dtype += f'|{cast_type}'
 
+        # Keep legacy signatures stable; ? represents nullable independently of defaults.
+        if arg.nullable and not (arg.as_init_arg and str(arg.default) == "None"):
+            primary, *casts = arg_dtype.split("|")
+            arg_dtype = "|".join([primary + "?", *casts])
+
         # handle disable scalar tensor
         if disable_scalar_tensor and arg.arg_name in disable_scalar_tensor:
             arg_dtype += '|!tensor'
@@ -463,7 +468,7 @@ class OpTemplateParser:
                                                                 idx=idx,
                                                                 new_type=new_type)
 
-                if op_arg.default == "None":
+                if is_optional_param(op_arg):
                     arg_handler_str = self.arg_handler_optional_template.replace(idx=idx,
                                                                                  arg_handler_str=arg_handler_str)
                 arg_handler_processor.append(arg_handler_str)
