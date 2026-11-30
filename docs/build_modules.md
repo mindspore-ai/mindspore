@@ -38,6 +38,39 @@ PyTorch 的 `TORCH_DEVICE_BACKEND_AUTOLOAD=0` 开关仍生效；关闭后若要�
 两个发行包均登记同一个命令文件，卸载任意一方可能删除 `torch_npu_run`。
 此时需重新安装保留的发行包以恢复命令；Python 模块不共享文件，导入规则不受影响。
 
+## 启用 MSAdapter
+
+安装包含 MSA 的 MindSpore wheel 后，在程序入口、其他 Torch 相关导入之前启用：
+
+```python
+import mindspore.msadapter
+# 也可以使用：from mindspore import msadapter
+
+import torch
+from torch.nn import Linear
+```
+
+初始化会注册顶层 `msadapter` 包名和随包兼容模块的搜索路径，无需额外设置 `PYTHONPATH`
+或安装独立的 MSAdapter。两种 MSA 导入入口共用同一个模块，子模块也共用初始化结果。
+已安装但尚未导入的 PyTorch 不影响显式选择 MSA；已经导入 Torch 的进程需重新启动后再启用。
+单独 `import mindspore` 保持原有后端选择行为。
+
+Ascend 使用示例：
+
+```python
+import mindspore as ms
+
+ms.set_device("Ascend", device_id=0)
+ms.set_context(mode=ms.PYNATIVE_MODE)
+from mindspore import msadapter
+import torch
+
+x = torch.tensor([1., 2., 3.], requires_grad=True)
+y = (x * x).sum()
+y.backward()
+print(y.item(), x.grad)
+```
+
 ## 构建命令
 
 查看参数说明，或使用默认 MindSpore 参数 `-e ascend -V 910b` 构建：
