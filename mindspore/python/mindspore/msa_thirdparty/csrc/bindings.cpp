@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
-#include "pybind11/pybind11.h"
+#include "fla_npu/bindings.h"
 
-PYBIND11_MODULE(_ms_ops, module) { module.doc() = "MSAdapter third-party operator bindings."; }
+PYBIND11_MODULE(_ms_ops, module) {
+  auto fla_npu = module.def_submodule("fla_npu", "FLA NPU operator bindings.");
+  mindspore::msa::fla_npu::RegisterChunkKdaFwdFinalize(fla_npu);
+}

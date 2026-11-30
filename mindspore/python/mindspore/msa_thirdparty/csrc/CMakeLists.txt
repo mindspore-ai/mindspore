@@ -2,6 +2,7 @@
 # to this target and register them under their package's submodule in bindings.cpp.
 pybind11_add_module(msa_thirdparty NO_EXTRAS
     bindings.cpp
+    fla_npu/ascendc/chunk_kda_fwd_finalize.cpp
 )
 target_include_directories(msa_thirdparty PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}

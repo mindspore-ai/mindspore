@@ -1,10 +1,12 @@
 # MSAdapter third-party packages
 
 This directory ships compatibility packages inside the MindSpore wheel. The
-`cann_ops_transformer`, `cann_ops_nn`, `fla`, and `fla_npu` packages currently
-provide importable namespaces only. Importing them does not import MindSpore,
-PyTorch, torch-npu, Triton, or a native operator library. They do not declare
-upstream version numbers or export placeholder operators.
+`cann_ops_transformer`, `cann_ops_nn`, and `fla` packages currently provide
+importable namespaces only. `fla_npu.ops.ascendc` additionally implements
+`chunk_kda_fwd_finalize` through the installed upstream OPP. See its
+[package guide](fla_npu/README.md). Importing these namespaces does
+not import MindSpore, PyTorch, torch-npu, Triton, or a native operator library.
+They do not declare upstream version numbers or export placeholder operators.
 
 ## Import paths
 
@@ -51,7 +53,7 @@ An ordinary `import mindspore` does not activate these paths.
 
 The initial scope follows the `Xing4（运行核验）` column of
 `model_api_dependencies_audit.csv`. The names below are the target interfaces;
-none of these operators has been implemented in the namespace skeletons yet.
+only `fla_npu.ops.ascendc.chunk_kda_fwd_finalize` has been implemented so far.
 
 | Package | Interfaces observed in the successful Xing4 run |
 | --- | --- |
@@ -91,8 +93,7 @@ The C++ sources live under `csrc/<package>/`; add them to `csrc/CMakeLists.txt`
 and register them in the single `csrc/bindings.cpp` entry point. Each package
 uses a pybind submodule such as `_ms_ops.fla_npu` to keep operator names separate.
 
-Future Python operator functions import the shared loader on first use and
-access their registered submodule, for example:
+Python operator functions import the shared loader on first use:
 
 ```python
 from mindspore.msa_thirdparty._extension import load_extension
