@@ -35,7 +35,8 @@
       "third_party/patch",
       "config",
       ".claude",
-      "CLAUDE.md"
+      "CLAUDE.md",
+      "tests/msadapter"
     ],
     "ENVIRONMENT": "BASE"
   },
@@ -144,6 +145,7 @@
       "tests/device_utils.py",
       "tests/ops_common.py",
       "tests/st",
+      "tests/msadapter",
       "tests/vm_impl",
       "tests/perf_test"
     ],
@@ -296,6 +298,7 @@
       "tests/device_utils.py",
       "tests/ops_common.py",
       "tests/st",
+      "tests/msadapter",
       "tests/torch_npu",
       "tests/vm_impl",
       "tests/perf_test"
@@ -421,6 +424,7 @@
       "tests/device_utils.py",
       "tests/ops_common.py",
       "tests/st",
+      "tests/msadapter",
       "tests/vm_impl",
       "tests/perf_test"
     ],
@@ -538,6 +542,7 @@
       "tests/device_utils.py",
       "tests/ops_common.py",
       "tests/st",
+      "tests/msadapter",
       "tests/vm_impl",
       "tests/perf_test"
     ],

@@ -1,0 +1,157 @@
+"""Focused regression tests for the API-gap LibTorch adapters."""
+
+import os
+import sys
+from types import ModuleType
+from unittest import mock
+
+import numpy as np
+import mindspore
+
+import msadapter as torch
+from msadapter import configs
+import msadapter._tensor as tensor_impl
+
+
+def test_plugin_is_disabled_when_import_fails(caplog):
+    """
+    Feature: api gap libtorch adapters.
+    Description: Simulate a missing op-plugin while detecting plugin availability.
+    Expectation: Plugin support is disabled and a diagnostic is logged.
+    """
+    with mock.patch.dict(os.environ, {}, clear=True), \
+            mock.patch("builtins.__import__", side_effect=ImportError("ms_op_plugin missing")) as import_module:
+        assert configs._is_op_plugin_enabled() is False
+
+    assert import_module.call_count == 1
+    assert "ms_op_plugin is unavailable" in caplog.text
+
+
+def test_plugin_is_enabled_when_importable():
+    """
+    Feature: api gap libtorch adapters.
+    Description: Provide an importable mock op-plugin module.
+    Expectation: Plugin support is enabled.
+    """
+    fake_plugin = ModuleType("ms_op_plugin")
+    with mock.patch.dict(os.environ, {}, clear=True), \
+            mock.patch.dict(sys.modules, {"ms_op_plugin": fake_plugin}):
+        assert configs._is_op_plugin_enabled() is True
+
+
+def _run_in_both_pyboost_modes(test_body):
+    original = configs.use_pyboost()
+    try:
+        for enabled in (False, True):
+            configs.set_pyboost(enabled)
+            test_body()
+    finally:
+        configs.set_pyboost(original)
+
+
+def test_tensor_div_uses_operator_path_without_plugin():
+    """
+    Feature: api gap libtorch adapters.
+    Description: Divide a tensor with the op-plugin disabled.
+    Expectation: Division uses the operator path without converting to NumPy.
+    """
+    tensor = mock.Mock()
+    expected = object()
+
+    with mock.patch.object(tensor_impl, "HAS_OP_PLUGIN", False), \
+            mock.patch.object(tensor_impl.np, "divide") as numpy_divide, \
+            mock.patch("msadapter.ops.pointwise.div", return_value=expected) as operator_divide:
+        actual = tensor_impl.__truediv__(tensor, 4.0)
+
+    assert actual is expected
+    tensor.numpy.assert_not_called()
+    numpy_divide.assert_not_called()
+    operator_divide.assert_called_once_with(tensor, 4.0, rounding_mode=None, out=None)
+
+
+def test_tensor_div_uses_operator_path_when_plugin_is_available():
+    """
+    Feature: api gap libtorch adapters.
+    Description: Divide a CPU tensor with the op-plugin available.
+    Expectation: Division uses the operator path without converting to NumPy.
+    """
+    tensor = mock.Mock()
+    expected = object()
+
+    with mock.patch.object(tensor_impl, "HAS_OP_PLUGIN", True), \
+            mock.patch.object(tensor_impl.mindspore, "get_context", return_value="CPU"), \
+            mock.patch.object(tensor_impl.np, "divide") as numpy_divide, \
+            mock.patch("msadapter.ops.pointwise.div", return_value=expected) as operator_divide:
+        actual = tensor_impl.__truediv__(tensor, 4.0, rounding_mode=None, out=None)
+
+    assert actual is expected
+    numpy_divide.assert_not_called()
+    operator_divide.assert_called_once_with(tensor, 4.0, rounding_mode=None, out=None)
+
+
+def test_api_gap_tensor_semantics():
+    """
+    Feature: api gap libtorch adapters.
+    Description: Exercise promotion, scalar arithmetic, views and indexing in both PyBoost modes.
+    Expectation: Values, dtypes, shapes and alias behavior match the asserted results.
+    """
+    def run():
+        int32 = torch.tensor([1, 2], dtype=torch.int32)
+        int64 = torch.tensor([3, 4], dtype=torch.int64)
+        assert torch.cat((int32, int64)).dtype == torch.int64
+        assert torch.concatenate((int32, int32), axis=0).shape == (4,)
+
+        filled = torch.full((2, 3), np.int64(7))
+        assert filled.dtype == torch.int64
+        assert filled.shape == (2, 3)
+
+        value = torch.tensor([1.0], dtype=torch.float32)
+        assert (value + np.int64(2)).dtype == torch.float32
+        np.testing.assert_allclose((value + np.int64(2)).asnumpy(), [3.0])
+        np.testing.assert_allclose((value / 4.0).asnumpy(), [0.25])
+
+        real = torch.tensor([[1.0, 2.0]], dtype=torch.float32)
+        complex_ = torch.tensor([[1.0j], [2.0j]], dtype=torch.complex64)
+        product = torch.matmul(real, complex_)
+        assert product.dtype == torch.complex64
+
+        empty_mask = torch.tensor([[False, False], [False, False]])
+        indices = torch.where(empty_mask)
+        assert len(indices) == 2
+        assert all(index.shape == (0,) for index in indices)
+
+        sliced = torch.arange(6)[np.int64(1):np.int64(4)]
+        np.testing.assert_array_equal(sliced.asnumpy(), [1, 2, 3])
+
+    _run_in_both_pyboost_modes(run)
+
+
+def test_api_gap_composite_apis():
+    """
+    Feature: api gap libtorch adapters.
+    Description: Exercise einsum, arithmetic composites, clipping and padding in both PyBoost modes.
+    Expectation: Composite outputs match the reference values and shapes.
+    """
+    def run():
+        image = torch.arange(3 * 4 * 4, dtype=torch.float32).reshape(3, 4, 4)
+        unfolded = torch.nn.functional.unfold(image, kernel_size=(2, 2), stride=(2, 2))
+        assert unfolded.shape == (12, 4)
+
+        sequences = [
+            torch.tensor([1, 2], dtype=torch.bfloat16),
+            torch.tensor([3], dtype=torch.bfloat16),
+        ]
+        padded = torch.nn.utils.rnn.pad_sequence(sequences, batch_first=True)
+        assert padded.dtype == mindspore.bfloat16
+        assert padded.shape == (2, 2)
+        np.testing.assert_allclose(padded.astype(torch.float32).asnumpy(), [[1, 2], [3, 0]])
+
+        for length, periodic in ((0, True), (1, False), (8, True), (8, False)):
+            window = torch.hann_window(length, periodic=periodic, dtype=torch.float32)
+            expected = np.hanning(length + 1)[:-1] if periodic and length > 1 else np.hanning(length)
+            if length == 1:
+                expected = np.ones(1)
+            assert window.dtype == torch.float32
+            np.testing.assert_allclose(window.asnumpy(), expected.astype(np.float32), rtol=1e-5, atol=1e-6)
+
+    _run_in_both_pyboost_modes(run)

@@ -153,6 +153,17 @@ package_data = {
     ]
 }
 
+# Collect MSAdapter resources and modules in implicit namespace subpackages
+# without importing either frontend during the build.
+for msa_component in ('msadapter', 'msa_thirdparty'):
+    msa_package_dir = os.path.join(pkg_dir, 'mindspore', msa_component)
+    package_data['mindspore.' + msa_component] = [
+        os.path.relpath(os.path.join(directory, filename), msa_package_dir)
+        for directory, directories, filenames in os.walk(msa_package_dir)
+        if '__pycache__' not in directory.split(os.sep)
+        for filename in filenames if not filename.endswith(('.pyc', '.pyo'))
+    ]
+
 
 def update_permissions(path):
     """

@@ -71,3 +71,5 @@ https://mindspore.cn*/r2.4.0/*
 https://www.mindspore.cn*/r2.4.0/*
 https://www.mindspore.cn/docs/en/master/model_train/parallel/startup_method.html
 https://github.com/pytorch/pytorch/blob/v2.1.0/torch/optim/adamw.py
+# MSA hub.py formats the repository owner and name at runtime.
+https://api.github.com/repos/

@@ -65,6 +65,9 @@ class AddFuncNet(nn.Cell):
         return x
 
 
+@pytest.mark.skip(
+    reason="Temporarily disabled: native shutdown abort after PASSED (CI #11469, #11471)."
+)
 def test_switch_layer_funcs_can_be_eliminated():
     """
     Feature: Switch layer.
