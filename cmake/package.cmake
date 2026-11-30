@@ -357,6 +357,12 @@ install(
 if(TARGET _cmhc_pre)
     install(TARGETS _cmhc_pre LIBRARY DESTINATION ${INSTALL_PY_DIR}/msa_thirdparty COMPONENT mindspore)
 endif()
+if(TARGET msa_thirdparty)
+    install(TARGETS msa_thirdparty
+        LIBRARY DESTINATION ${INSTALL_PY_DIR}/msa_thirdparty
+        COMPONENT mindspore
+    )
+endif()
 install(
     DIRECTORY
         ${CMAKE_SOURCE_DIR}/mindspore/python/mindspore/nn

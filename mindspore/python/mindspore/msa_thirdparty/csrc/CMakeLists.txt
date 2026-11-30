@@ -1,0 +1,30 @@
+# All MSAdapter third-party bindings share one Python extension. Add operators
+# to this target and register them under their package's submodule in bindings.cpp.
+pybind11_add_module(msa_thirdparty NO_EXTRAS
+    bindings.cpp
+)
+target_include_directories(msa_thirdparty PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/mindspore/include
+    ${CMAKE_SOURCE_DIR}/mindspore/core/include
+    ${CMAKE_SOURCE_DIR}/mindspore/core/mindrt
+    ${CMAKE_SOURCE_DIR}/mindspore/core/mindrt/include
+    ${CMAKE_SOURCE_DIR}/mindspore/ccsrc
+    ${CMAKE_SOURCE_DIR}/mindspore/ops
+    ${CMAKE_SOURCE_DIR}/mindspore/ops/include
+    ${ASCEND_PATH}/include
+    ${ASCEND_PATH}/include/external
+)
+target_compile_definitions(msa_thirdparty PRIVATE CUSTOM_ASCEND_OP)
+target_link_libraries(msa_thirdparty PRIVATE
+    mindspore_core mindspore_ms_backend mindspore_pynative mindspore_pyboost
+    mindspore_ops_ascend mindspore_ascend ${ACL}
+)
+# The installed module lives in mindspore/msa_thirdparty. Resolve
+# MindSpore libraries relative to it, without embedding build-machine paths.
+set_target_properties(msa_thirdparty PROPERTIES
+    OUTPUT_NAME _ms_ops
+    BUILD_WITH_INSTALL_RPATH TRUE
+    INSTALL_RPATH "$ORIGIN/../lib;$ORIGIN/../lib/plugin;$ORIGIN/../lib/plugin/ascend"
+    INSTALL_RPATH_USE_LINK_PATH FALSE
+)
