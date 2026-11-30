@@ -26,6 +26,9 @@ build_mindspore()
     if [[ "X$ENABLE_COVERAGE" = "Xon" ]]; then
       CMAKE_ARGS="${CMAKE_ARGS} -DENABLE_COVERAGE=ON"
     fi
+    if [[ -n "${COVERAGE_FILTER_FILES}" ]]; then
+      CMAKE_ARGS="${CMAKE_ARGS} -DCOVERAGE_FILTER_FILES=${COVERAGE_FILTER_FILES}"
+    fi
     if [[ "X$RUN_TESTCASES" = "Xon" ]]; then
       CMAKE_ARGS="${CMAKE_ARGS} -DENABLE_TESTCASES=ON"
     fi
