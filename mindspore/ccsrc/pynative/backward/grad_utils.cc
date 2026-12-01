@@ -412,6 +412,12 @@ ValuePtr AutoGradUtil::MakeOutput(bool requires_grad, const std::vector<tensor::
 
 void AutoGradUtil::BumpVersion(const ValuePtr &value) {
   MS_EXCEPTION_IF_NULL(value);
+  if (value->isa<ValueSequence>()) {
+    for (const auto &element : value->cast<ValueSequencePtr>()->value()) {
+      BumpVersion(element);
+    }
+    return;
+  }
   auto tensor = value->cast<tensor::TensorPtr>();
   MS_EXCEPTION_IF_NULL(tensor);
   tensor->BumpVersion();
@@ -703,17 +709,25 @@ void AutoGradUtil::CacheOutputAbstract(const ValuePtr &v, const abstract::Abstra
   }
 }
 
-TensorPtr AutoGradUtil::CheckAndCloneInplaceInput(const PrimitivePtr &prim, ValuePtrList &&inputs) {
-  auto input_tensor = inputs[0]->cast<tensor::TensorPtr>();
-  MS_EXCEPTION_IF_NULL(input_tensor);
+ValuePtr AutoGradUtil::CheckAndCloneInplaceInput(const PrimitivePtr &prim, ValuePtrList &&inputs) {
   ValuePtr val = nullptr;
   if (!kernel::pyboost::OpRunStatus::Get().RequireGrad() ||
       !BpropExpander::IsCloneInplaceInput(BpropCallback(prim, &inputs, &val))) {
     return nullptr;
   }
   MS_LOG(DEBUG) << "Begin clone src value for op " << prim->name();
-  auto output = kernel::pyboost::clone(input_tensor);
-  return output;
+  if (inputs[0]->isa<ValueSequence>()) {
+    ValuePtrList clones;
+    for (const auto &value : inputs[0]->cast<ValueSequencePtr>()->value()) {
+      const auto tensor = value->cast<tensor::TensorPtr>();
+      MS_EXCEPTION_IF_NULL(tensor);
+      clones.push_back(kernel::pyboost::clone(tensor));
+    }
+    return std::make_shared<ValueTuple>(std::move(clones));
+  }
+  const auto input_tensor = inputs[0]->cast<tensor::TensorPtr>();
+  MS_EXCEPTION_IF_NULL(input_tensor);
+  return kernel::pyboost::clone(input_tensor);
 }
 
 ValuePtr AutoGradUtil::ShallowCopyAndDetach(const ValuePtr &value) {

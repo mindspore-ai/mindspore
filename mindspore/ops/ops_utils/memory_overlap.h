@@ -32,6 +32,7 @@ MS_CORE_API MemOverlap IsInternalOverlap(const TensorPtr &variable_tensor);
 
 /// \brief throw expcetion when there is overlap in tensor, used for tensor of inplace operator.
 MS_CORE_API void ThrowExpectionWhenInternalOverlap(const TensorPtr &variable_tensor);
+MS_CORE_API void ThrowExpectionWhenInternalOverlap(const ValueTuplePtr &variable_tensors);
 
 MS_CORE_API MemOverlapStatus GetOverlapStatus(const TensorPtr &a, const TensorPtr &b);
 MS_CORE_API void ThrowExpectionWhenPartialOverlap(const TensorPtr &a, const TensorPtr &b);
