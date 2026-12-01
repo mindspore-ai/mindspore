@@ -27,9 +27,7 @@ class CustomGraphCache {
  public:
   explicit CustomGraphCache(device::ascend::aclOpExecutor *executor, std::vector<void *> &&param,
                             std::vector<CustomSupportType> input_output_types)
-      : executor_(executor),
-        converted_params_(std::move(param)),
-        input_output_types_(std::move(input_output_types)) {}
+      : executor_(executor), converted_params_(std::move(param)), input_output_types_(std::move(input_output_types)) {}
   std::vector<ShapeVector> operator()(const device::ascend::ProcessCacheType &process_cache_type,
                                       const std::vector<std::vector<void *>> &address_list = {}) {
     static auto release_executor_func = device::ascend::OpApiDefaultResource::GetInstance().release_executor_func();
