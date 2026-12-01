@@ -166,7 +166,7 @@ class MultiThreadCache {
 
  private:
   std::mutex lock_;
-  CacheType cache_;
+  CacheType cache_{};
 };
 
 template <typename KeyType, typename ValueType, typename CacheType>
@@ -213,7 +213,7 @@ class NormalCache {
   const_iterator cend() const { return cache_.cend(); }
 
  private:
-  CacheType cache_;
+  CacheType cache_{};
 };
 
 class AsyncAbstract : public std::enable_shared_from_this<AsyncAbstract> {

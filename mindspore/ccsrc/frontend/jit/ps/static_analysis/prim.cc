@@ -377,6 +377,7 @@ static AbstractBasePtrList GetUnpackGraphSpecArgsList(const AbstractBasePtrList 
     MS_EXCEPTION_IF_NULL(args_abs_list[index]);
     if (args_abs_list[index]->isa<AbstractTuple>()) {
       const auto &arg_tuple = args_abs_list[index]->cast_ptr<AbstractTuple>();
+      MS_EXCEPTION_IF_NULL(arg_tuple);
       (void)std::transform(arg_tuple->elements().cbegin(), arg_tuple->elements().cend(),
                            std::back_inserter(graph_specialize_args), [](AbstractBasePtr abs) { return abs; });
     } else if (args_abs_list[index]->isa<AbstractDictionary>()) {
@@ -1715,7 +1716,9 @@ EvalResultPtr GetEvaluatedValueForNameSpace(const AbstractBasePtrList &args_abs_
   std::string data_id_str = TypeIdToString(data_type->type_id());
   if (check_override) {
     auto inner_fg_res = GenerateFuncGraphForOverriddenMethod(out_conf->node(), item_value, out_conf);
-    if (inner_fg_res != nullptr) return inner_fg_res;
+    if (inner_fg_res != nullptr) {
+      return inner_fg_res;
+    }
   }
   py::module mod = python_adapter::GetPyModule(parse::PYTHON_MOD_PARSE_MODULE);
   if (data_value->isa<parse::ClassType>()) {
@@ -3126,7 +3129,7 @@ class PyInterpretEvaluator final : public TransitionPrimEvaluator {
     constexpr int params_size = 3;
     auto args_size = std::count_if(args_abs_list.begin(), args_abs_list.end(),
                                    [](const AbstractBasePtr &arg) -> bool { return !arg->isa<AbstractMonad>(); });
-    if (params_size != args_size) {
+    if (args_size != params_size) {
       MS_LOG(INTERNAL_EXCEPTION) << "Unexpected params_size: " << params_size
                                  << ", not equal to arguments.size: " << args_abs_list.size();
     }

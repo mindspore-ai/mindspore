@@ -150,6 +150,7 @@ FuncGraphPtr UnpackCall::GenerateFuncGraph(const AbstractBasePtrList &args_abs_l
     MS_EXCEPTION_IF_NULL(args_abs_list[index]);
     if (args_abs_list[index]->isa<AbstractTuple>()) {
       auto arg_tuple = args_abs_list[index]->cast<AbstractTuplePtr>();
+      MS_EXCEPTION_IF_NULL(arg_tuple);
       AnfNodePtr para_tuple = res_graph->add_parameter();
       for (size_t i = 0; i < arg_tuple->size(); ++i) {
         elems.push_back(
@@ -157,6 +158,7 @@ FuncGraphPtr UnpackCall::GenerateFuncGraph(const AbstractBasePtrList &args_abs_l
       }
     } else if (args_abs_list[index]->isa<AbstractList>()) {
       auto arg_list = args_abs_list[index]->cast<AbstractListPtr>();
+      MS_EXCEPTION_IF_NULL(arg_list);
       AnfNodePtr para_list = res_graph->add_parameter();
       for (size_t i = 0; i < arg_list->size(); ++i) {
         elems.push_back(
@@ -164,11 +166,14 @@ FuncGraphPtr UnpackCall::GenerateFuncGraph(const AbstractBasePtrList &args_abs_l
       }
     } else if (args_abs_list[index]->isa<AbstractDictionary>()) {
       AbstractDictionaryPtr arg_dict = args_abs_list[index]->cast<AbstractDictionaryPtr>();
+      MS_EXCEPTION_IF_NULL(arg_dict);
       AnfNodePtr para_dict = res_graph->add_parameter();
       auto dict_elems = arg_dict->elements();
       (void)std::transform(
         dict_elems.cbegin(), dict_elems.cend(), std::back_inserter(elems),
         [res_graph, para_dict](const AbstractElementPair &item) {
+          MS_EXCEPTION_IF_NULL(item.first);
+          MS_EXCEPTION_IF_NULL(item.second);
           // Dict_elems's first element represents parameter names, which should be string type.
           auto key_value = GetValue<std::string>(item.first->BuildValue());
           auto dict_get_item =
