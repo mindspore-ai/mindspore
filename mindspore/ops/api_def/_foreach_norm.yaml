@@ -1,0 +1,7 @@
+_foreach_norm:
+  op_yaml: foreach_norm_op.yaml
+  py_method: tensor_foreach_norm
+  Ascend: pyboost
+  CPU: py_method
+  GPU: py_method
+  interface: function
