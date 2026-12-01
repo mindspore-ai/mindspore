@@ -157,6 +157,7 @@ Event = None
 _tensor_classes: set[type["msadapter.Tensor"]] = set()
 
 from msadapter.ops import *
+from msadapter.ops.tensor import create_tensor_on_device
 from msadapter._C.typed_tensor import *
 from msadapter._C import is_grad_enabled
 from msadapter.serialization import load, save
@@ -203,7 +204,13 @@ AUTO_CAST_ENABLED = {
 AUTO_CAST_CACHE_ENABLED = True
 
 def tensor(data, dtype=None, device=None, requires_grad=False, pin_memory=False):  # pylint: disable=redefined-outer-name
-    return Tensor(data, dtype=dtype, requires_grad=requires_grad)
+    """Create a tensor from data, optionally on the specified device."""
+    if device is None:
+        out = Tensor(data, dtype=dtype)
+    else:
+        out = create_tensor_on_device(data, dtype, device)
+    out.requires_grad = requires_grad
+    return out
 
 
 def relu_(data: msadapter.Tensor):

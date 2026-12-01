@@ -16,6 +16,7 @@
 from __future__ import absolute_import
 import mindspore
 from mindspore import ops
+from mindspore.ops._utils.utils import create_meta_tensor, is_meta_creation
 from mindspore.ops.primitive import constexpr
 from mindspore.common.tensor import Tensor
 from mindspore.ops.function.array_func import gather_ext as gather
@@ -1066,7 +1067,7 @@ def sum(input, dim=None, keepdim=False, *, dtype=None):
     return ops.auto_generate.sum_ext(input, dim, keepdim, dtype)
 
 
-def ones(size, *, dtype=None):
+def ones(size, *, dtype=None, device=None):
     r"""
     Creates a tensor filled with value ones.
 
@@ -1081,6 +1082,7 @@ def ones(size, *, dtype=None):
     Keyword Args:
         dtype (:class:`mindspore.dtype`, optional): The specified type of output tensor. If `dtype` is ``None`` ,
             `mindspore.float32` will be used. Default: ``None`` .
+        device (str, optional): The device where the tensor is created. Default: ``None`` .
 
     Returns:
         Tensor, whose dtype and size are defined by input.
@@ -1099,6 +1101,8 @@ def ones(size, *, dtype=None):
         [[1. 1.]
          [1. 1.]]
     """
+    if is_meta_creation("ones", device):
+        return create_meta_tensor(size, dtype if dtype is not None else mindspore.float32)
     return ops.auto_generate.ones(size, dtype)
 
 
@@ -1306,7 +1310,7 @@ def unique_consecutive(input, return_inverse=False, return_counts=False, dim=Non
     return ops.function.array_func.unique_consecutive(input, return_inverse, return_counts, dim)
 
 
-def zeros(size, *, dtype=None):
+def zeros(size, *, dtype=None, device=None):
     """
     Creates a tensor of shape `size` filled with zeros of type `dtype`.
 
@@ -1318,6 +1322,7 @@ def zeros(size, *, dtype=None):
     Keyword Args:
         dtype (:class:`mindspore.dtype`, optional): The specified type of output tensor. If `dtype` is ``None`` ,
             mindspore.float32 will be used. Default: ``None`` .
+        device (str, optional): The device where the tensor is created. Default: ``None`` .
 
     Returns:
         Tensor, whose dtype and size are defined by input.
@@ -1336,6 +1341,8 @@ def zeros(size, *, dtype=None):
         [[0. 0.]
          [0. 0.]]
     """
+    if is_meta_creation("zeros", device):
+        return create_meta_tensor(size, dtype if dtype is not None else mindspore.float32)
     return ops.auto_generate.zeros(size, dtype)
 
 

@@ -38,6 +38,7 @@ from mindspore.ops import composite as C
 from mindspore.ops.composite.multitype_ops import _constexpr_utils as const_utils
 from mindspore.ops.primitive import constexpr, _primexpr
 from mindspore.ops.operations._inner_ops import TileSize
+from mindspore.ops._utils.utils import create_meta_tensor, is_meta_creation
 from mindspore.ops.auto_generate import Cummin, BatchMatMul, BernoulliExt, lin_space_ext_op, BitwiseAndScalar, \
     BitwiseAndTensor, BitwiseOrScalar, BitwiseOrTensor, BitwiseXorScalar, BitwiseXorTensor, RemainderTensorTensor, \
     RemainderTensorScalar, RemainderScalarTensor, std_mean_op, var_mean_op, InplaceErfinv
@@ -2535,7 +2536,7 @@ def linspace(start, end, steps):
     return linspace_(start, end, steps)
 
 
-def linspace_ext(start, end, steps, *, dtype=None):
+def linspace_ext(start, end, steps, *, dtype=None, device=None):
     r"""
     Generate a one-dimensional tensor with `steps` elements, evenly distributed in the interval [start, end].
 
@@ -2571,6 +2572,12 @@ def linspace_ext(start, end, steps, *, dtype=None):
         >>> print(output)
         [-10.]
     """
+    if is_meta_creation("linspace", device):
+        steps_value = steps.item() if isinstance(steps, Tensor) else steps
+        shape = (int(steps_value),)
+        if isinstance(start, Tensor):
+            shape = tuple(start.shape) + shape
+        return create_meta_tensor(shape, dtype if dtype is not None else ms.float32)
     return lin_space_ext_op(start, end, steps, dtype)
 
 

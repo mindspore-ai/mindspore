@@ -33,6 +33,7 @@ from mindspore.ops.auto_generate import UniformExt, NormalTensorTensor, \
     NormalTensorFloat, NormalFloatTensor, NormalFloatFloat, RandExt, RandLikeExt, MultinomialExt, \
     Randn, RandnLike, RandInt, RandIntLike, RandpermExt, InplaceRandom, InplaceNormal
 from mindspore.ops.auto_generate.gen_ops_prim import inplace_uniform_op, inplace_exponential_op
+from mindspore.ops._utils.utils import create_meta_tensor, is_meta_creation
 
 inplace_normal_ = InplaceNormal()
 normal_tensor_tensor_op = NormalTensorTensor()
@@ -1358,7 +1359,7 @@ def randint_like(input, low, high, seed=None, *, dtype=None):
     return cast_(output, dtype)
 
 
-def randperm_ext(n, *, generator=None, dtype=mstype.int64):
+def randperm_ext(n, *, generator=None, dtype=mstype.int64, device=None):
     r"""
     Generates random permutation of integers from 0 to n-1.
 
@@ -1391,6 +1392,9 @@ def randperm_ext(n, *, generator=None, dtype=mstype.int64):
         >>> print(output.shape)
         (4,)
     """
+    if is_meta_creation("randperm", device):
+        n_value = n.item() if isinstance(n, Tensor) else n
+        return create_meta_tensor((int(n_value),), dtype if dtype is not None else mstype.int64)
     if not generator:
         generator = default_generator
     seed, offset = generator._step(  # pylint: disable=protected-access

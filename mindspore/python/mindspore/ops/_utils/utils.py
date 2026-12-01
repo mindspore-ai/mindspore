@@ -16,8 +16,10 @@
 """utils for operator"""
 from __future__ import absolute_import
 
+import numbers
 import re
 
+from mindspore._c_expression import DeviceManagerConf, _empty_instance, _empty_like_instance
 from mindspore.common.tensor import Tensor
 from mindspore import _checkparam as validator
 from mindspore.common import dtype as mstype
@@ -147,6 +149,84 @@ def generate_shape_index(out_shape, indices_shape, axis, batch_dims=0):
 def ms_arrange(x):
     out = list(range(x))
     return out
+
+
+_CREATION_DEVICE_MAP = {"Ascend": "Ascend", "npu": "Ascend", "CPU": "CPU", "cpu": "CPU", "meta": "meta"}
+
+
+def check_creation_device(op_name, device):
+    """Validate the device argument of tensor creation operators.
+
+    Creating on a real device different from the current backend is rejected instead of
+    silently creating the tensor on the wrong device. The meta device is handled by the
+    Python entry points through :func:`create_meta_tensor`.
+    """
+    if device is None:
+        return
+    if not isinstance(device, str):
+        raise TypeError(f"For '{op_name}', the 'device' should be a string, but got {type(device)}.")
+    target = _CREATION_DEVICE_MAP.get(device)
+    if target is None:
+        raise ValueError(f"For '{op_name}', the 'device' should be one of ['Ascend', 'npu', 'CPU', 'cpu', 'meta'], "
+                         f"but got '{device}'.")
+    if target == "meta":
+        return
+    current_target = DeviceManagerConf.get_instance().get_device_target()
+    if target != current_target:
+        raise RuntimeError(f"For '{op_name}', creating a tensor on '{device}' is not supported when the current "
+                           f"device is '{current_target}'.")
+
+
+def is_meta_creation(op_name, device, input_tensor=None):
+    """Validate `device` and tell whether the output must be created on the meta device.
+
+    A ``*_like`` operator that does not receive an explicit device inherits the device of
+    its input tensor.
+    """
+    check_creation_device(op_name, device)
+    if device == "meta":
+        return True
+    return device is None and input_tensor is not None and input_tensor.is_meta
+
+
+def _normalize_creation_shape(shape):
+    """Normalize the shape argument of a creation operator to a tuple of integers."""
+    if isinstance(shape, (list, tuple)):
+        return tuple(shape)
+    if isinstance(shape, numbers.Integral):
+        return (shape,)
+    return tuple(shape.tolist())
+
+
+def create_meta_tensor(shape, dtype):
+    """Create an empty tensor on the meta device.
+
+    The native ``empty`` operator already supports the ``device`` argument, so the creation
+    operators do not need to add a ``device`` input to their own primitives.
+    """
+    return _empty_instance(_normalize_creation_shape(shape), dtype=dtype, device="meta")
+
+
+def create_meta_tensor_like(input_tensor, dtype=None):
+    """Create an empty tensor on the meta device with the shape of `input_tensor`."""
+    return _empty_like_instance(input_tensor, dtype=dtype, device="meta")
+
+
+def creation_dtype_from_scalar(value):
+    """Return the dtype that creation operators infer for a scalar fill value.
+
+    It matches the Python-to-scalar conversion used by the pyboost operators: Python and
+    numpy floats are converted to float32, integers to int64 and booleans to bool.
+    """
+    if isinstance(value, Tensor):
+        return value.dtype
+    if isinstance(value, bool):
+        return mstype.bool_
+    if isinstance(value, numbers.Integral):
+        return mstype.int64
+    if isinstance(value, numbers.Real):
+        return mstype.float32
+    return mstype.float32
 
 
 def _parse_tcp_url_for_ipv4(url):
