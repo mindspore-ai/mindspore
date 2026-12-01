@@ -1751,6 +1751,7 @@ void FuncGraphSpecializer::ProcessCNodeEnd(const CNodePtr &cnode, const AnfNodeW
 // Process Switch App CNode in advance.
 // Including: Switch App CNode, Switch CNode, and Switch inputs CNodes(Partial CNode).
 bool FuncGraphSpecializer::ProcessSwitchAppCNode(const CNodePtr &cnode) {
+  MS_EXCEPTION_IF_NULL(cnode);
   auto new_switch_app_inputs = cnode->weak_inputs();
   if (new_switch_app_inputs.empty()) {
     MS_LOG(INTERNAL_EXCEPTION) << "Inputs of CNode is empty";
@@ -1761,6 +1762,7 @@ bool FuncGraphSpecializer::ProcessSwitchAppCNode(const CNodePtr &cnode) {
     return false;
   }
   const auto &switch_cnode = dyn_cast<CNode>(func);
+  MS_EXCEPTION_IF_NULL(switch_cnode);
   auto new_switch_inputs = switch_cnode->weak_inputs();
   if (new_switch_inputs.empty()) {
     MS_LOG(INTERNAL_EXCEPTION) << "Switch CNode input is empty";
@@ -2067,6 +2069,7 @@ SpecializeStatusCode FuncGraphSpecializer::AcquireUniqueEvalResult(
 
 static PrimitivePtr BuildPrimtiveValueWithAttributes(const PrimitivePtr &prim, const AttrValueMapPtr &attrs) {
   MS_EXCEPTION_IF_NULL(prim);
+  MS_EXCEPTION_IF_NULL(attrs);
   auto &prim_attrs = prim->attrs();
   bool is_attr_same = true;
   for (auto &item : *attrs) {

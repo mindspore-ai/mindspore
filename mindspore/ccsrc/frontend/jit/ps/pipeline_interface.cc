@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <iomanip>
 #include <functional>
+#include <vector>
 
 #include "pybind_api/pybind_patch.h"
 #include "pybind11/pybind11.h"
@@ -188,7 +189,11 @@ FuncGraphPtr LoadMindIR(const std::string &file_name, const char *dec_key, const
     MindIRLoader mindir_loader;
     func_graph = mindir_loader.LoadMindIR(model_string.c_str(), model_string.size());
   } else {
-    MindIRLoader mindir_loader(false, reinterpret_cast<const unsigned char *>(dec_key), key_len, dec_mode, false);
+    std::vector<unsigned char> dec_key_bytes;
+    if (dec_key != nullptr && key_len > 0) {
+      dec_key_bytes.assign(dec_key, dec_key + key_len);
+    }
+    MindIRLoader mindir_loader(false, dec_key_bytes.data(), dec_key_bytes.size(), dec_mode, false);
     func_graph = mindir_loader.LoadMindIR(file_name);
   }
 #ifdef ENABLE_DUMP_IR
