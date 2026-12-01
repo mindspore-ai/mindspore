@@ -14,14 +14,16 @@
  * limitations under the License.
  */
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
-#include "custom_op_api.h"
+#include "custom_op_api.h"  // NOLINT(build/include_subdir) -- public installed MindSpore SDK header
 #include "fla_npu/bindings.h"
 
 namespace {
@@ -54,9 +56,7 @@ class FinalizeRunner final : public ms::pynative::PyboostRunner {
         indices_(std::move(indices)) {}
 
   size_t CalcWorkspace() override {
-    for (const auto &input : inputs()) {
-      descriptors_.push_back(FinalizeTensor(input));
-    }
+    (void)std::transform(inputs().cbegin(), inputs().cend(), std::back_inserter(descriptors_), FinalizeTensor);
     descriptors_.push_back(FinalizeTensor(outputs()[0]));
     cu_descriptor_ = {ascend::ConvertType(cu_), [](ascend::aclIntArray *value) { ascend::Release(value); }};
     indices_descriptor_ = {ascend::ConvertType(indices_), [](ascend::aclIntArray *value) { ascend::Release(value); }};

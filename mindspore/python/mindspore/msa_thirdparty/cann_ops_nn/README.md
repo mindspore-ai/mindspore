@@ -1,6 +1,6 @@
 # cann_ops_nn 适配
 
-`import msadapter as torch` 激活顶层包路径后，可以使用：
+按 `msa_thirdparty/README.md` 的路径设置说明激活顶层包路径后，可以使用：
 
 ```python
 import mindspore as ms

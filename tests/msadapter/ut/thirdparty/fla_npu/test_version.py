@@ -64,13 +64,21 @@ def _import_adapter(tmp_path, providers):
 @pytest.mark.parametrize("tier", ["a2", "a3", "a5"])
 @pytest.mark.parametrize("version", ["26.10.0", "26.10.0+main.dev131fd3e", "26.10.0.post1", "26.11.0"])
 def test_supported_provider_version(tmp_path, tier, version):
-    """Exact minimum, HyperParallel local builds and newer versions import lazily."""
+    """
+    Feature: FLA provider version acceptance.
+    Description: Probe the minimum, local build and newer release versions for each chip distribution.
+    Expectation: Import succeeds without initializing either framework.
+    """
     report = _import_adapter(tmp_path, [(f"flash-linear-attention-npu-{tier}", version)])
     assert report["ok"]
 
 
 def test_missing_upstream_provider(tmp_path):
-    """The adapter's own fla_npu namespace does not count as an installed upstream wheel."""
+    """
+    Feature: Missing upstream provider detection.
+    Description: Import the adapter with no upstream distribution metadata.
+    Expectation: Import fails with installation guidance and no framework initialization.
+    """
     report = _import_adapter(tmp_path, [])
     assert not report["ok"]
     assert "requires an installed upstream FLA NPU wheel" in report["error"]
@@ -80,7 +88,11 @@ def test_missing_upstream_provider(tmp_path):
 
 @pytest.mark.parametrize("version", ["26.9.1", "26.2.0", "26.10.0rc1", "26.10.0.dev0"])
 def test_old_or_prerelease_provider(tmp_path, version):
-    """Use version ordering rather than string ordering; reject prereleases below the minimum."""
+    """
+    Feature: FLA provider version ordering.
+    Description: Probe old releases and prereleases below the minimum.
+    Expectation: Reject the provider and identify the installed and minimum versions.
+    """
     name = "flash-linear-attention-npu-a2"
     report = _import_adapter(tmp_path, [(name, version)])
     assert not report["ok"]
@@ -90,14 +102,22 @@ def test_old_or_prerelease_provider(tmp_path, version):
 
 @pytest.mark.parametrize("version", ["broken", None])
 def test_invalid_provider_metadata(tmp_path, version):
-    """Malformed or missing versions produce an actionable import failure."""
+    """
+    Feature: Invalid FLA provider metadata.
+    Description: Import with a malformed or missing distribution version.
+    Expectation: Reject the metadata with an actionable ImportError.
+    """
     report = _import_adapter(tmp_path, [("flash-linear-attention-npu-a2", version)])
     assert not report["ok"]
     assert "invalid installed version" in report["error"]
 
 
 def test_conflicting_chip_providers(tmp_path):
-    """A newer wheel cannot hide a second provider sharing the upstream package files."""
+    """
+    Feature: Conflicting FLA chip providers.
+    Description: Install two chip distribution metadata entries sharing fla_npu files.
+    Expectation: Reject conflicting providers and identify both distributions.
+    """
     providers = [("flash-linear-attention-npu-a2", "26.9.1"), ("flash-linear-attention-npu-a3", "26.11.0")]
     report = _import_adapter(tmp_path, providers)
     assert not report["ok"]
