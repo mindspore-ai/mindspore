@@ -57,6 +57,7 @@ class FuncBackwardNode : public BackwardNode {
   const HashMap<std::string, ValuePtr> &attrs() const { return attrs_; }
   void SetSavedInputs(const std::vector<ValuePtr> &saved_inputs) { saved_inputs_ = saved_inputs; }
   void SetSavedOutput(const ValuePtr &saved_output) { saved_output_ = saved_output; }
+  std::shared_ptr<FuncBackwardNode> CloneForInplaceView();
   void Release() override;
 
  protected:
@@ -161,10 +162,13 @@ class FakeBackwardNode : public BackwardNode {
 class CopySliceNode : public BackwardNode {
  public:
   CopySliceNode(std::string name, BackwardNodePtr inplace_op_func, FuncBuilderPtr emitter, size_t output_size,
-                const tensor::TensorPtr &base, const tensor::TensorPtr &output)
+                const tensor::TensorPtr &base, const tensor::TensorPtr &output, size_t inplace_output_index = 0,
+                size_t inplace_input_index = 0)
       : BackwardNode(std::move(name), output_size),
         inplace_func_(std::move(inplace_op_func)),
-        emitter_(std::move(emitter)) {
+        emitter_(std::move(emitter)),
+        inplace_output_index_(inplace_output_index),
+        inplace_input_index_(inplace_input_index) {
     base_ = TensorMeta(base->shape(), base->Dtype(), base->stride(), base->storage_offset());
     MS_EXCEPTION_IF_NULL(output->storage_info());
     output_ = TensorMeta(output->shape(), output->Dtype(), output->stride(), output->storage_offset());
@@ -173,11 +177,14 @@ class CopySliceNode : public BackwardNode {
   ~CopySliceNode() override = default;
   ValuePtrList CallBackward(const ValuePtrList &grads) override;
   ValuePtrList CallBackwardImpl(const NodePtr &grad_node);
+  void SetInplaceFunction(const BackwardNodePtr &function) { inplace_func_ = function; }
   void Release() override;
 
  private:
   BackwardNodePtr inplace_func_;
   FuncBuilderPtr emitter_;
+  size_t inplace_output_index_;
+  size_t inplace_input_index_;
   TensorMeta base_;
   TensorMeta output_;
 };
@@ -198,7 +205,8 @@ BackwardNodePtr SafeGetGradNodeImpl(const tensor::TensorPtr &tensor);
 // When view tensor encounter inplace op, we need use rebase variable to update base tensor gradient edge,
 // and update view tensor backward info.
 void RebaseVariable(const OpGradInfoPtr &op_grad_info, const BackwardNodePtr &func_node,
-                    const tensor::TensorPtr &output_tensor, size_t output_index);
+                    const tensor::TensorPtr &output_tensor, size_t output_index,
+                    std::vector<std::shared_ptr<CopySliceNode>> *view_nodes = nullptr);
 
 // Update next edges info for backward node.
 void UpdateNextEdges(const BackwardNodePtr &grad_node, const ValuePtrList &inputs);

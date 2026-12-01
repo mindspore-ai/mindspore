@@ -322,8 +322,7 @@ void ProcessNoDefaultViewRebase(const ViewAutoGradMetaDataPtr &view_meta, const 
   MS_LOG(EXCEPTION) << ss.str();
 }
 
-void CheckInplace(const OpGradInfoPtr &op_grad_info) {
-  auto output_tensor = op_grad_info->out_value->cast<tensor::TensorPtr>();
+void CheckInplace(const OpGradInfoPtr &op_grad_info, const tensor::TensorPtr &output_tensor) {
   MS_EXCEPTION_IF_NULL(output_tensor);
   auto view_meta = impl::GetViewAutogradMetaImpl(output_tensor);
   if (view_meta && view_meta->creation_type() != CreationType::kDefault) {
@@ -646,19 +645,31 @@ void ProcessFuncBackwardNode(const PrimitivePtr &prim, const expander::bprop::Bp
   UpdateVersion(op_grad_info, flatten_outputs);
 
   ValuePtr saved_output;
+  std::vector<std::shared_ptr<CopySliceNode>> view_nodes;
   if (op_grad_info->operator_type != OperatorType::kInplaceOp) {
     impl::SetVariable(flatten_outputs, grad_node);
     saved_output = GenerateSavedOutputValue(op_grad_info->out_value);
   } else {
-    CheckInplace(op_grad_info);
-    auto output_tensor = op_grad_info->out_value->cast<tensor::TensorPtr>();
-    MS_EXCEPTION_IF_NULL(output_tensor);
-    RebaseVariable(op_grad_info, grad_node, output_tensor, kIndex0);
-    MS_EXCEPTION_IF_NULL(grad_node);
-    bool is_view_inplace = impl::GetViewAutogradMetaImpl(output_tensor) != nullptr;
-    saved_output = ValueToSavedValue(output_tensor, kIndex0, true, is_view_inplace);
+    ValuePtrList saved_outputs;
+    for (size_t i = 0; i < flatten_outputs.size(); ++i) {
+      const auto output_tensor = flatten_outputs[i]->cast<tensor::TensorPtr>();
+      MS_EXCEPTION_IF_NULL(output_tensor);
+      CheckInplace(op_grad_info, output_tensor);
+      RebaseVariable(op_grad_info, grad_node, output_tensor, i,
+                     op_grad_info->out_value->isa<ValueSequence>() ? &view_nodes : nullptr);
+      const bool is_view_inplace = impl::GetViewAutogradMetaImpl(output_tensor) != nullptr;
+      saved_outputs.push_back(ValueToSavedValue(output_tensor, i, true, is_view_inplace));
+    }
+    saved_output = op_grad_info->out_value->isa<ValueSequence>()
+                     ? std::make_shared<ValueTuple>(std::move(saved_outputs))
+                     : saved_outputs.at(kIndex0);
   }
   grad_node->SetSavedOutput(saved_output);
+  // Each list view may call backward after a regular output has released its own saved values.
+  // Give its CopySlice node an independent owner of the completed saved input/output state.
+  for (const auto &view_node : view_nodes) {
+    view_node->SetInplaceFunction(grad_node->CloneForInplaceView());
+  }
 }
 
 void ProcessCustomBackwardNode(const PrimitivePtr &prim, const ValuePtrList &flatten_inputs,
@@ -887,7 +898,8 @@ BackwardNodePtr BuildGraphBackwardNode(const GradParamPtr &grad_param) {
 }
 
 void RebaseVariable(const OpGradInfoPtr &op_grad_info, const BackwardNodePtr &func_node,
-                    const tensor::TensorPtr &output_tensor, size_t output_index) {
+                    const tensor::TensorPtr &output_tensor, size_t output_index,
+                    std::vector<std::shared_ptr<CopySliceNode>> *view_nodes) {
   func_node->add_output_metadata(output_tensor);
   auto view_meta = impl::GetViewAutogradMetaImpl(output_tensor);
   if (view_meta != nullptr) {
@@ -896,12 +908,17 @@ void RebaseVariable(const OpGradInfoPtr &op_grad_info, const BackwardNodePtr &fu
     const auto &base_tensor = view_meta->view_info().base();
     const auto &device_target = DeviceManagerConf::GetInstance()->device_type();
     auto emitter = std::make_shared<FuncBuilder>("CopySlice", device_target, nullptr);
-    auto copy_slice =
-      BackwardNode::Create<CopySliceNode>("CopySlice", func_node, emitter, 1, base_tensor, output_tensor);
+    const bool tensor_list_inplace = op_grad_info->operator_type == OperatorType::kInplaceOp &&
+                                     op_grad_info->input_value[kIndex0]->isa<ValueSequence>();
+    const auto inplace_index = tensor_list_inplace ? output_index : kIndex0;
+    auto copy_slice = BackwardNode::Create<CopySliceNode>("CopySlice", func_node, emitter, 1, base_tensor,
+                                                          output_tensor, inplace_index, inplace_index);
     UpdateNextEdges(copy_slice, {base_tensor});
-    for (size_t i = 1; i < func_node->next_edges().size(); ++i) {
-      const auto &edge = func_node->next_edges()[i];
-      copy_slice->add_next_edge(edge);
+    auto next_edges = func_node->next_edges();
+    next_edges.at(inplace_index) = copy_slice->next_edges()[kIndex0];
+    copy_slice->set_next_edges(std::move(next_edges));
+    if (view_nodes != nullptr) {
+      view_nodes->push_back(copy_slice);
     }
     const auto &auto_grad_meta_data = base_tensor->auto_grad_meta_data();
     MS_EXCEPTION_IF_NULL(auto_grad_meta_data);
@@ -1037,6 +1054,18 @@ NodePtrList FuncBackwardNode::PreProcess(const ValuePtrList &dout, const FuncBui
 ValuePtrList FuncBackwardNode::PostProcess(const ValuePtrList &gradient_value) {
   auto flatten_gradients = CommonUtils::FlattenTensorSeqInValueSeq(gradient_value, false);
   return flatten_gradients;
+}
+
+std::shared_ptr<FuncBackwardNode> FuncBackwardNode::CloneForInplaceView() {
+  const auto device = DeviceManagerConf::GetInstance()->device_type();
+  auto emitter = std::make_shared<FuncBuilder>(name(), device, nullptr);
+  auto node = BackwardNode::Create<FuncBackwardNode>(name(), func_, emitter, attrs_, inputs_abs_,
+                                                     input_value_grad_type_, out_abs_, output_size());
+  node->SetSavedInputs(saved_inputs_);
+  node->SetSavedOutput(saved_output_);
+  node->set_next_edges(next_edges());
+  node->mutable_metadata() = mutable_metadata();
+  return node;
 }
 
 void FuncBackwardNode::Release() {
@@ -1202,13 +1231,24 @@ ValuePtrList CopySliceNode::CallBackwardImpl(const NodePtr &grad_node) {
                                         emitter_->Value(output_.strides()), emitter_->Value((int64_t)view_offset));
   auto clone_grad_slice = emitter_->Contiguous(grad_slice);
   // If the 0'th child node need grad, we need put the 0'th child node of inplace node in exec graph.
-  if (impl::CurrentAutoDiffEngine()->IsInExecGraph(next_edges()[kIndex0].grad_node)) {
-    impl::CurrentAutoDiffEngine()->AddNodeToExecGraph(inplace_func_->next_edges()[kIndex0].grad_node);
+  if (impl::CurrentAutoDiffEngine()->IsInExecGraph(next_edges()[inplace_input_index_].grad_node)) {
+    impl::CurrentAutoDiffEngine()->AddNodeToExecGraph(inplace_func_->next_edges()[inplace_input_index_].grad_node);
   }
-  auto res = inplace_func_->CallBackward({clone_grad_slice->Value()});
+  ValuePtrList douts;
+  for (size_t i = 0; i < inplace_func_->output_size(); ++i) {
+    if (i == inplace_output_index_) {
+      douts.push_back(clone_grad_slice->Value());
+    } else {
+      const auto &meta = inplace_func_->mutable_metadata().at(i);
+      douts.push_back(
+        emitter_->Zeros(emitter_->Value(meta.shape()), emitter_->Value(static_cast<int64_t>(meta.dtype()->type_id())))
+          ->Value());
+    }
+  }
+  auto res = inplace_func_->CallBackward(douts);
   ValuePtrList grad_inputs(res.size());
   for (size_t i = 0; i < res.size(); ++i) {
-    if (i == 0) {
+    if (i == inplace_input_index_) {
       NodePtr partial_grad;
       emitter_->Zeros(emitter_->Value(base_.shape()), emitter_->Value(static_cast<int64_t>(base_.dtype()->type_id())));
       // The result of inplace func may be nullptr, we need replace with zeros.
