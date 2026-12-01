@@ -9,9 +9,10 @@ The upstream `LICENSE` and `NOTICE` are retained. These original project test
 files have no overriding file-level license notice and use the upstream BSD
 3-Clause license. No CANN kernels or PyTorch Stable-ABI headers are copied here.
 
-The local test uses only the executor's CPU reference and input preprocessing.
-Its NPU/GPU entry points are preserved verbatim but are not called; the optional
-GPU script is not included. MSAdapter supplies the DUT in the test entry point.
+The paired test uses the executor's original input preprocessing and ATK JSON.
+The real installed fla_npu package and MSAdapter provide the two NPU call paths.
+CPU/GPU references are preserved verbatim for diagnostics; the optional GPU
+script is not included. The main paired gate does not compute a CPU golden.
 
 Update these two files together from a reviewed upstream revision and update
 `../../upstream.json`. Do not patch the vendored reference to make a DUT pass.

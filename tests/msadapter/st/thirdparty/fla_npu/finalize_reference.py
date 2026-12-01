@@ -65,7 +65,7 @@ def check_cpu_environment(pin):
             "python": sys.executable, "isolated": bool(sys.flags.isolated)}
 
 
-def prepare(output, pin, cases):
+def prepare(output, pin, cases, cpu_reference=True):
     """Use ATK's default case-id seed and the original executor preprocessing."""
     import torch
     from atk.case_generator.utils.plugins_register import init_registry
@@ -81,8 +81,9 @@ def prepare(output, pin, cases):
         data = next(OpsDataset([copy.deepcopy(case)], case["id"]))
         if len(data.args) != len(TENSORS + ATTRS):
             raise ValueError(f"Unexpected generated arguments for {case['id']}")
-        inputs = executor._prepare(dict(zip(TENSORS + ATTRS, data.args)))
-        executor._clear_aqk_upper_(inputs)
+        # The pinned executor owns these original input preprocessing helpers.
+        inputs = executor._prepare(dict(zip(TENSORS + ATTRS, data.args)))  # pylint: disable=protected-access
+        executor._clear_aqk_upper_(inputs)  # pylint: disable=protected-access
         arrays = {}
         for name in TENSORS:
             tensor = getattr(inputs, name)
@@ -91,13 +92,14 @@ def prepare(output, pin, cases):
             # FP32 is lossless transport for this operator's BF16 tensors.
             arrays[name] = tensor.float().numpy()
         # Matches FunctionApi.__call__: FP64 accumulation, FP32 golden payload.
-        golden = executor.run_cpu(inputs, high_precision=True).float()
-        if not torch.isfinite(golden).all():
+        golden = executor.run_cpu(inputs, high_precision=True).float() if cpu_reference else None
+        if golden is not None and not torch.isfinite(golden).all():
             raise ValueError(f"Non-finite upstream reference: {case['id']}")
         case_dir = output / str(case["id"])
         case_dir.mkdir()
         np.savez(case_dir / "inputs.npz", **arrays)
-        np.save(case_dir / "golden.npy", golden.numpy())
+        if golden is not None:
+            np.save(case_dir / "golden.npy", golden.numpy())
         write_json(case_dir / "attrs.json", {name: getattr(inputs, name) for name in ATTRS})
         rows.append({"id": case["id"], "name": case["name"], "seed": case["id"],
                      "tensor_sha256": {name: hashlib.sha256(value.tobytes()).hexdigest()
@@ -105,7 +107,7 @@ def prepare(output, pin, cases):
                      "shapes": {name: list(value.shape) for name, value in arrays.items()},
                      "input_dtype": "bfloat16", "transport_dtype": "float32",
                      "attrs_sha256": digest(case_dir / "attrs.json"),
-                     "golden_sha256": digest(case_dir / "golden.npy")})
+                     "golden_sha256": digest(case_dir / "golden.npy") if golden is not None else None})
     write_json(output / "inputs.json", rows)
 
 
@@ -130,7 +132,8 @@ def compare(output, cases):
             golden = torch.from_numpy(golden_array)
             comparator = AccuracyFactory.get_accuracy(case["standard"]["acc"])(CaseConfig(**case))
             row.update(comparator.compute_accuracy_result(actual, golden, "output_0.pt").model_dump())
-        except Exception as error:  # Record each failed/missing case; do not reduce the denominator.
+        except Exception as error:  # pylint: disable=broad-exception-caught
+            # Record failed/missing cases without reducing the denominator.
             row.update(result=False, error_info=f"{type(error).__name__}: {error}")
         rows.append(row)
     report = {"total": len(cases), "passed": sum(row["result"] is True for row in rows), "cases": rows}

@@ -65,8 +65,11 @@ at the front of `PYTHONPATH` can shadow standard-library modules.
 
 The primary comparison uses the upstream
 `tests/atk/chunk_kda_fwd_finalize/atk_chunk_kda_fwd_finalize.json` and its
-original executor. Preserve the original input generation, CPU reference,
-precision standard and case count when running it.
+original input preprocessing. The ATK gate compares MSAdapter outputs against
+the real installed fla_npu + torch_npu path on the same inputs, preserving the
+original comparison parameters and 200-case scope. CPU references remain optional
+diagnostics; they do not gate this paired test. Shared tools and invocation are
+documented in `tests/msadapter/st/thirdparty/README.md`.
 
 For source development, build the `msa_thirdparty` CMake target in a configured
 Ascend MindSpore build and use the installed/staged package. A Python-only

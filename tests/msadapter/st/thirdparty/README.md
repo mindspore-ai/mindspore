@@ -1,64 +1,79 @@
 # MSAdapter third-party operator tests
 
-Tests are grouped by public library, such as `fla_npu/`, `fla/`,
-`cann_ops_transformer/`, and `cann_ops_nn/`. Add each library's tests in its own
-directory; shared options belong in this directory's `conftest.py`.
-Currently the Finalize tests live in `fla_npu/`.
+Tests are grouped by public library (`cann_ops_nn/`, `fla_npu/`, and future
+`cann_ops_transformer/`), with shared paired ATK utilities in `common/`.
+Operator directories own their pinned upstream JSON, executor, licenses, parameter
+handling and public call binding. They do not duplicate process or artifact code.
 
-## Chunk KDA forward finalize
+## Paired ATK acceptance
 
-`fla_npu/test_chunk_kda_fwd_finalize.py` retains the 19 ordinary ST cases:
-16 numerical layout/variable-length/state-orientation cases, one numerical
-metadata/stream case, and two invalid-layout cases. Numerical checks use the
-existing independent NumPy reference and unchanged tolerances.
+Every third-party ATK entry generates its inputs once using the pinned ATK
+configuration and original preprocessing, then runs two isolated Python workers
+sequentially: the original third-party package with real PyTorch + torch_npu,
+and the MSAdapter package with MindSpore. Both use the same input payloads,
+attributes, device and native CANN/OPP provider. Neither worker imports the other
+framework. The adapter worker verifies its API and shared extension paths.
 
-`fla_npu/test_chunk_kda_fwd_finalize_atk.py` is one pytest entry that runs all
-200 cases from the vendored upstream JSON. It uses the original ATK input
-generator (default case-ID seed), original executor preprocessing and CPU
-reference, and original `mixed_tolerance_bm` comparator. CPU computation
-accumulates in FP64 and emits FP32 golden data, matching the upstream executor.
-There is no real torch_npu NPU baseline. The two suites retain separate counts
-and accuracy standards; one successful pytest ATK entry means 200 successful
-comparisons in `accuracy.json`.
+The comparison worker uses real CPU PyTorch and the pinned ATK comparator with
+the original case's parameters. The reference is the real torch_npu output,
+not a CPU formula. Low-precision reference outputs are widened losslessly to
+FP32 when required by ATK's comparator dtype pair; the DUT dtype is retained for
+threshold selection. Output dtype, shape and return structure must match.
+Errors, missing files, non-finite outputs and changed payload hashes fail the
+case. Two matching exceptions are never counted as an accuracy pass.
 
-### Environment and invocation
-
-The DUT Python must have an Ascend MindSpore build with the prebuilt shared
-`mindspore.msa_thirdparty._ms_ops`, MSAdapter aliases on its import path, and a
-compatible upstream fla_npu wheel providing the OPP. Use the project's
-`scripts/msadapter/set_thirdparty_path.sh` with that MindSpore package directory.
-The ATK test checks that the imported Finalize API belongs to MSAdapter.
-
-Use a separate reference Python with real CPU PyTorch and ATK. Exact tested
-versions and critical ATK source hashes are recorded in `fla_npu/upstream.json`;
-currently ATK 26.9.8, CPU PyTorch 2.13.0+cpu, and NumPy 1.26.4. The worker runs
-with Python isolation (`-I`), no adapter `PYTHONPATH`, and torch backend autoload
-disabled. A missing or mismatched dependency fails acceptance instead of skipping.
-
-From the MindSpore checkout, with `REFERENCE_PYTHON` set to that interpreter and
-`TEST_OUTPUT` set to an artifact directory outside the checkout:
+CPU reference implementations remain untouched as diagnostic assets. They are
+not executed by the paired ATK gate. Ordinary MS system tests keep their own
+independent references and assertions.
 
 ```bash
-DEVICE_ID=0 python -m pytest tests/msadapter/st/thirdparty/fla_npu -v \
-  --reference-python="$REFERENCE_PYTHON" \
-  --thirdparty-output="$TEST_OUTPUT" --thirdparty-chip=A2 \
-  --junitxml="$TEST_OUTPUT/finalize-A2.xml"
+DEVICE_ID=0 python -m pytest \
+  tests/msadapter/st/thirdparty/fla_npu/test_chunk_kda_fwd_finalize_atk.py \
+  --reference-python=/path/to/pinned-atk-python \
+  --torch-npu-python=/path/to/real-upstream-python \
+  --thirdparty-chip=A2 -v
 ```
 
-Use the same checkout and command on A5, changing the chip label, device and
-report filename. The chip label records the verified machine type; it does
-not detect hardware or select a different case subset. Do not use `-k` or
-`--ignore` for full acceptance. Ordinary ST can also be run alone by selecting
-its file, without the reference interpreter or ATK options.
+Use the same commands and assets on A5, changing only the chip label/device.
+The chip option records the target; it never filters cases. Required dependencies
+fail explicitly rather than skip. The reference interpreter needs the versions
+and ATK hashes in the operator's `upstream.json`. The upstream interpreter needs
+real PyTorch, torch_npu, ATK and the fixed upstream third-party package.
 
-Each ATK run creates a fresh artifact subdirectory containing losslessly
-transported BF16 inputs (stored as FP32 NPZ), attributes, FP32 CPU golden data,
-BF16 DUT outputs (stored as FP32 NPY), input hashes, execution results,
-per-case accuracy results, dependency/module provenance, timestamps and logs.
-No tensors or results are written into the source tree. Failed or missing DUT
-outputs remain in the 200-case denominator. Keep JUnit alongside these artifacts
-to retain ordinary ST failures as well as ATK initialization failures.
+`--thirdparty-output` optionally selects an artifact parent. Without it a new
+system temporary directory is created. Artifacts are not committed or deleted
+at the end of pytest, so a failed run remains inspectable until manually cleaned.
+Source/SDK development can explicitly supply `--msadapter-path` (directory
+containing msadapter) and `--msadapter-mindspore-path` (staged mindspore directory).
+These options affect only the adapter worker. Installed builds do not need them.
 
-Upstream JSON and executor are copied verbatim under `fla_npu/upstream/` with
-source commit and license notices. Changes to scope or reference are reviewed
-as test changes in the PR; PR prose only needs the test entry and results.
+## Shared utilities and artifacts
+
+- `common/runner.py`: fresh run directory, sequential isolated subprocesses,
+  fixed case scope, logs, timeouts and run receipt.
+- `common/artifacts.py`: input hashes and native dtype NPZ, BF16 uint16 payloads,
+  ATK `.pt` reference outputs, return structure and file integrity.
+- `common/worker.py`: phase execution, framework/API provenance, matching native
+  providers, per-case comparison and full-denominator summary.
+
+Each case directory contains `tensors.npz`, a `torch_npu/` directory with ATK
+`output_*.pt`, a `msadapter/` directory with `outputs.npz`, output metadata and
+`comparison.json`. `paired-cases.json` records attributes, dtypes, shapes and input
+hashes. `run.json`, the worker runtime/execution records and `summary.json` retain
+versions, loaded library hashes, case counts and per-output errors/bitwise checks.
+Nested returns preserve tuple/list/dict structure and scalar values.
+
+## Current scope
+
+- `fla_npu/test_chunk_kda_fwd_finalize_atk.py`: 200 original ATK cases using
+  `mixed_tolerance_bm`, paired against the original installed fla_npu API.
+- `cann_ops_nn/test_situ_glu.py`: 90 ATK cases using `single_bm`, plus 6 upstream
+  network cases and 24 view/branch/stream cases with the upstream dtype tolerances.
+  Contract/empty tests are separate from these numerical comparisons.
+- `fla_npu/test_chunk_kda_fwd_finalize.py`: 19 ordinary MS regression cases,
+  including numerical and invalid-input checks. This entry requires no ATK or
+  upstream torch_npu worker.
+
+The JSON files in the PR define case scope; PR prose reports outcomes, not a
+second per-case checklist. CPU diagnostic failures and paired accuracy results
+must be labeled separately in reports.
