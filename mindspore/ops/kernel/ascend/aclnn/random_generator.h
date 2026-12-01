@@ -64,7 +64,8 @@ inline uint64_t MultinomialIncrement(const ShapeVector &shape, int64_t samples, 
   }
   uint64_t elements = rows * static_cast<uint64_t>(shape.back());
   if (elements == 0) {
-    return 0;
+    // PTA reserves one Philox block even for an empty single-sample or no-replacement call.
+    return kPhiloxBlockSize;
   }
   uint64_t grid = std::min<uint64_t>((elements - 1) / kThreadsPerBlock + 1, kMaxBlocks);
   return ((elements - 1) / (kThreadsPerBlock * grid * kPhiloxBlockSize) + 1) * kPhiloxBlockSize;

@@ -35,6 +35,48 @@ def multinomial_forward_dyn_func(x, num_samples, replacement):
 
 
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
+@pytest.mark.parametrize('compiled', [False, True])
+@pytest.mark.parametrize('explicit_generator', [False, True])
+@pytest.mark.parametrize('replacement,num_samples', [(False, 1), (False, 2), (True, 1), (True, 2)])
+def test_multinomial_empty_batch_rng_replay(compiled, explicit_generator, replacement, num_samples):
+    """
+    Feature: Empty-batch Multinomial RNG consumption.
+    Description: Check two empty calls, the following random draw, and restored replay.
+    Expectation: State advances according to PTA on each chip and the sequence replays exactly.
+    """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    ms.manual_seed(1234)
+    generator = ms.Generator(device="Ascend:0").manual_seed(1234) if explicit_generator else None
+    get_state = generator.get_state if explicit_generator else ms.get_rng_state
+    set_state = generator.set_state if explicit_generator else ms.set_rng_state
+    is_a5 = ms.hal.get_device_name(0, 'Ascend').startswith('Ascend950')
+    increment = (0 if replacement and num_samples != 1 else 4) if is_a5 else 12
+    weights = ms.Tensor(np.empty((0, 3), np.float32))
+
+    def sample(x):
+        return mint.multinomial(x, num_samples, replacement, generator=generator)
+
+    sample_fn = jit(sample, jit_level="O0") if compiled else sample
+    start = get_state()
+    expected_state = start.asnumpy().copy()
+    for _ in range(2):
+        output = sample_fn(weights)
+        assert output.asnumpy().shape == (0, num_samples)
+        assert output.dtype == ms.int64
+        expected_state.view(np.uint64)[1] += increment
+        np.testing.assert_array_equal(get_state().asnumpy(), expected_state)
+    following = mint.rand((8,), generator=generator).asnumpy()
+    end = get_state().asnumpy().copy()
+
+    set_state(start)
+    for _ in range(2):
+        sample_fn(weights).asnumpy()
+    np.testing.assert_array_equal(get_state().asnumpy(), expected_state)
+    np.testing.assert_array_equal(mint.rand((8,), generator=generator).asnumpy(), following)
+    np.testing.assert_array_equal(get_state().asnumpy(), end)
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
 def test_multinomial_generator_mixed_replay():
     """
     Feature: A Generator shared by different random operators.
