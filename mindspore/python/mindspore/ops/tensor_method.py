@@ -2063,6 +2063,11 @@ def tensor_grouped_matmul_v5(x, weight, *, bias=None, scale=None, offset=None, a
 # pylint: enable=too-many-locals
 
 
+def tensor_foreach_norm(self, ord=2, dtype=None):
+    """For details, please refer to :func:`mindspore.mint._foreach_norm`."""
+    raise NotImplementedError('_foreach_norm only supports Ascend PyNative mode.')
+
+
 def tensor_grouped_dynamic_mx_quant(x, group_index, *, round_mode="rint", dst_type=23, blocksize=32,
                                     scale_alg=0, dst_type_max=0.0):
     r"""For details, please refer to :func:`mindspore.ops.auto_generate.grouped_dynamic_mx_quant`."""

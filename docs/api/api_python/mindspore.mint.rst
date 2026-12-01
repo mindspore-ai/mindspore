@@ -254,6 +254,7 @@ Reduction运算
     mindspore.mint.argmax
     mindspore.mint.argmin
     mindspore.mint.count_nonzero
+    mindspore.mint._foreach_norm
     mindspore.mint.logsumexp
     mindspore.mint.max
     mindspore.mint.mean

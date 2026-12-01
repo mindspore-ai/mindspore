@@ -4577,6 +4577,32 @@ REG_BPROP_BUILDER("NextAfter").SetUnusedInputs({i2}).SetBody(BODYFUNC(ib) {
   return {ib->Cast(dx1, dout_type), ib->Cast(dx2, dout_type)};
 });
 
+REG_BPROP_BUILDER("ForeachNorm").SetBody(BODYFUNC(ib) {
+  const auto &inputs = ib->GetInput(i0);
+  const auto &ord = ib->GetInput(i1);
+  const auto &dtype = ib->GetInput(i2);
+  const auto &outputs = ib->GetInput(i3);
+  const auto &dout = ib->GetInput(i4);
+  const auto sequence = inputs->abstract()->cast<abstract::AbstractSequencePtr>();
+  MS_EXCEPTION_IF_NULL(sequence);
+  const auto order_value = ord->BuildValue();
+  if (order_value->ContainsValueAny()) {
+    MS_EXCEPTION(ValueError) << "For gradient of `ForeachNorm`, `ord` must be constant!";
+  }
+  // VectorNormGrad consumes the order at expansion time, rather than as a runtime scalar kernel.
+  const auto order = ib->Value(GetScalarCastValue<float>("ForeachNorm", order_value));
+  NodePtrList gradients;
+  for (size_t i = 0; i < sequence->elements().size(); ++i) {
+    const auto input = ib->TupleGetItem(inputs, SizeToLong(i));
+    const auto output = ib->TupleGetItem(outputs, SizeToLong(i));
+    const auto sensitivity = ib->TupleGetItem(dout, SizeToLong(i));
+    // Higher derivatives need the saved division/power results before masking.
+    auto grad = VectorNormGrad(ib, input, order, ib->EmitValue(kNone), ib->Value(false), output, sensitivity, false);
+    gradients.push_back(ib->Cast(grad, ib->GetDtype(input)));
+  }
+  return {ib->MakeTuple(gradients), ib->OutZeros(ord), ib->OutZeros(dtype)};
+});
+
 REG_BPROP_BUILDER("LinalgVectorNorm").SetBody(BODYFUNC(ib) {
   const auto &input = ib->GetInput(i0);
   auto input_shape = ib->GetShape(input);

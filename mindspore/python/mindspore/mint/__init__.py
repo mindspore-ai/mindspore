@@ -42,6 +42,7 @@ from mindspore.ops.function.array_func import chunk_view as chunk
 from mindspore.ops.functional_overload import empty
 from mindspore.ops.functional_overload import empty_strided
 from mindspore.ops.functional_overload import empty_permuted
+from mindspore.ops.functional_overload import _foreach_norm
 from mindspore.ops.functional_overload import empty_like
 from mindspore.ops.function.math_func import isclose
 from mindspore.ops.auto_generate import abs
@@ -2131,7 +2132,8 @@ __all__ = [
     # 1105
     'npu_gelu',
     # 1106
-    'vdot'
+    'vdot',
+    '_foreach_norm'
 ]
 
 __all__.extend(functional.__all__)
