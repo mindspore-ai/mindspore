@@ -17,6 +17,8 @@ __version__ = "0.8.0"
 
 import os
 import sys
+import importlib.abc
+import importlib.machinery
 import importlib.metadata
 from enum import IntEnum
 from typing import Optional, Union
@@ -24,9 +26,71 @@ from typing import Optional, Union
 def _running_with_deploy():
     return False
 
+# Keep the legacy deployment hook available before importing Core.
+# pylint: disable=wrong-import-position
 import mindspore
 from mindspore import context
 from mindspore._c_expression import MSContext # pylint: disable=no-name-in-module, import-error
+# pylint: enable=wrong-import-position
+
+
+class _MSAdapterNamespaceAlias(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+    """Share canonical MSA submodules with imports through MindSpore's namespace."""
+
+    def __init__(self, module=None):
+        self._module = module
+        self._spec = module.__spec__ if module is not None else None
+
+    def find_spec(self, fullname, path=None, target=None):
+        del path, target
+        if not fullname.startswith("mindspore.msadapter."):
+            return None
+        module = importlib.import_module(fullname[len("mindspore."):])
+        return importlib.machinery.ModuleSpec(
+            fullname, type(self)(module), is_package=hasattr(module, "__path__")
+        )
+
+    def create_module(self, spec):
+        return self._module
+
+    def exec_module(self, module):
+        # Import machinery assigns the alias spec; retain the canonical loader.
+        module.__spec__ = self._spec
+
+    def module_repr(self, module):
+        """Support the legacy Loader interface used before Python 3.12."""
+        return f"<module {module.__name__!r}>"
+
+
+def _setup_package_imports():
+    """Expose the copied frontend without adding MindSpore itself to sys.path."""
+    module = sys.modules[__name__]
+    for name in ("msadapter", "mindspore.msadapter"):
+        existing = sys.modules.get(name)
+        if existing is not None and existing is not module:
+            raise ImportError("Another MSAdapter is already imported; start a new Python process.")
+
+    package_root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    compatibility_path = os.path.join(package_root, "msa_thirdparty")
+    torch_module = sys.modules.get("torch")
+    if torch_module is not None:
+        torch_file = getattr(torch_module, "__file__", None)
+        compatibility_torch = os.path.join(compatibility_path, "torch", "__init__.py")
+        if torch_file is None or os.path.realpath(torch_file) != os.path.realpath(compatibility_torch):
+            raise RuntimeError("Import mindspore.msadapter before torch; start a new Python process.")
+
+    sys.modules["msadapter"] = module
+    sys.modules["mindspore.msadapter"] = module
+    mindspore.msadapter = module
+    # Existing absolute and relative imports must use one canonical namespace.
+    module.__name__ = "msadapter"
+    module.__package__ = "msadapter"
+    if compatibility_path not in sys.path:
+        sys.path.insert(0, compatibility_path)
+    sys.meta_path.insert(0, _MSAdapterNamespaceAlias())
+
+
+_setup_package_imports()
 
 os.environ['RANK'] = os.getenv('RANK_ID', '0')
 os.environ['WORLD_SIZE'] = os.getenv('MS_WORKER_NUM', '1')
@@ -46,6 +110,8 @@ legacy_contiguous_format = contiguous_format = memory_format.contiguous_format
 channels_last = memory_format.channels_last
 channels_last_3d = memory_format.channels_last_3d
 
+# Canonical package registration and Torch proxy activation must precede these exports.
+# pylint: disable=wrong-import-position,wrong-import-order
 from mindspore.runtime import Stream
 from mindspore.ops.function import nn_func
 from mindspore.ops import auto_generate as gen
@@ -70,13 +136,16 @@ from msadapter.types import Device, device
 from msadapter import overrides
 
 class Generator(msGenerator):
-    def __init__(self, device='cpu'):
+    """Torch-compatible generator initialized through the Core operator API."""
+
+    # Core versions expose different generator constructors; preserve the adapter's initialization.
+    def __init__(self, device='cpu'):  # pylint: disable=super-init-not-called,redefined-outer-name
         self._seed = msadapter.nn.Parameter(Tensor(0, mindspore.int64), requires_grad=False)
         self._offset = msadapter.nn.Parameter(Tensor(0, mindspore.int64), requires_grad=False)
         try:
             self._generator = GeneratorOp(self._seed, self._offset).set_device("CPU")
         except TypeError:
-            self._generator = GeneratorOp().set_device("CPU")
+            self._generator = GeneratorOp().set_device("CPU")  # pylint: disable=no-value-for-parameter
         self._generator.add_prim_attr("manual_seed", False)
         self._to_scalar = TensorToScalar()
 
@@ -98,6 +167,7 @@ from msadapter import backends, _dynamo, _inductor, _jit_internal, profiler, ver
 from msadapter import _ops
 from msadapter.nn.functional import log_softmax, layer_norm
 from msadapter import compiler
+# pylint: enable=wrong-import-position,wrong-import-order
 
 long = int64
 int = int32
@@ -126,7 +196,7 @@ AUTO_CAST_ENABLED = {
 
 AUTO_CAST_CACHE_ENABLED = True
 
-def tensor(data, dtype=None, device=None, requires_grad=False, pin_memory=False):
+def tensor(data, dtype=None, device=None, requires_grad=False, pin_memory=False):  # pylint: disable=redefined-outer-name
     return Tensor(data, dtype=dtype, requires_grad=requires_grad)
 
 
@@ -143,9 +213,11 @@ def is_deterministic_algorithms_warn_only_enabled():
     return False
 
 def are_deterministic_algorithms_enabled():
-    return os.environ.get("TE_PARALLEL_COMPILER", 'false') == "1" and os.environ.get("HCCL_DETERMINISTIC", 'false') == "true"
+    return (os.environ.get("TE_PARALLEL_COMPILER", 'false') == "1"
+            and os.environ.get("HCCL_DETERMINISTIC", 'false') == "true")
 
-def set_autocast_dtype(device_type, dtype):
+def set_autocast_dtype(device_type, dtype):  # pylint: disable=redefined-outer-name
+    # pylint: disable-next=consider-iterating-dictionary
     assert device_type in AUTO_CAST_DTYE.keys(), f'{device_type} is not in {AUTO_CAST_DTYE.keys()}'
     AUTO_CAST_DTYE[device_type] = dtype
 
@@ -156,6 +228,7 @@ def is_autocast_enabled(device_type):
     return AUTO_CAST_ENABLED[device_type]
 
 def set_autocast_enabled(device_type, enabled):
+    # pylint: disable-next=consider-iterating-dictionary
     assert device_type in AUTO_CAST_ENABLED.keys(), f'{device_type} is not in {AUTO_CAST_ENABLED.keys()}'
     AUTO_CAST_ENABLED[device_type] = enabled
 
@@ -163,12 +236,9 @@ def is_autocast_cache_enabled():
     return AUTO_CAST_CACHE_ENABLED
 
 def set_autocast_cache_enabled(enabled):
-    AUTO_CAST_CACHE_ENABLED = enabled
+    AUTO_CAST_CACHE_ENABLED = enabled  # pylint: disable=unused-variable,redefined-outer-name
 
-def use_deterministic_algorithms(flag: bool):
-    context.set_context(deterministic='ON' if flag else 'OFF')
-
-def compile(fn=None, *args, **kwargs):
+def compile(fn=None, *args, **kwargs):  # pylint: disable=keyword-arg-before-vararg
     def wrap_func(fn):
         return fn
     if fn is not None:
@@ -177,6 +247,7 @@ def compile(fn=None, *args, **kwargs):
 
 def inplace_apply_func(tensor_list, inv_scale):
     for idx, _ in enumerate(tensor_list):
+        # pylint: disable-next=unnecessary-list-index-lookup
         tensor_list[idx].copy_(ops.mul(tensor_list[idx], inv_scale))
 
 def _amp_foreach_non_finite_check_and_unscale_(main_grads, found_inf, inv_scale):
@@ -203,7 +274,8 @@ def _register_device_module(device_type, module):
     # device_type = msadapter.device(device_type)
     m = sys.modules[__name__]
     if hasattr(m, device_type):
-        raise RuntimeError(f"The runtime module of '{device_type}' has already been registered with '{getattr(m, device_type)}'")
+        raise RuntimeError(
+            f"The runtime module of '{device_type}' has already been registered with '{getattr(m, device_type)}'")
     setattr(m, device_type, module)
     torch_module_name = '.'.join([__name__, device_type])
     sys.modules[torch_module_name] = module
@@ -211,10 +283,10 @@ def _register_device_module(device_type, module):
 def set_printoptions(precision):
     pass
 
-def get_device(tensor: msadapter.Tensor = None):
+def get_device(tensor: msadapter.Tensor = None):  # pylint: disable=redefined-outer-name
     return mindspore.get_current_device().device_id
 
-def get_device_module(device: Optional[Union[Device, str]] = None):
+def get_device_module(device: Optional[Union[Device, str]] = None):  # pylint: disable=redefined-outer-name
     """
     Returns the module associated with a given device(e.g., msadapter.device('cuda'), "mtia:0", "xpu", ...).
     If no device is given, return the module for the current accelerator or CPU if none is present.
@@ -228,7 +300,9 @@ def get_device_module(device: Optional[Union[Device, str]] = None):
     else:
         raise RuntimeError(f"Invalid value of device '{device}', expect msadapter.device, str, or None")
     if device_module_name != 'cuda':
-        raise RuntimeError(f"Device '{device_module_name}' does not have a corresponding module registered as 'msadapter.{device_module_name}'.")
+        raise RuntimeError(
+            f"Device '{device_module_name}' does not have a corresponding module "
+            f"registered as 'msadapter.{device_module_name}'.")
     return cuda
 
 def is_warn_always_enabled(*args, **kwargs):
@@ -260,13 +334,16 @@ def npu_apply_fused_adamw_v2(param: Tensor,
                              amsgrad: bool = False,
                              maximize: bool = False,
                              ):
+    """Apply the MindSpore AdamW operator to the supplied state tensors."""
     success = True
     state_step = state_step - 1
     adamw_opt = gen.AdamW()
     if max_exp_avg_sq is None:
-        adamw_opt(param, exp_avg, exp_avg_sq, exp_avg_sq, grad, state_step, lr, beta1, beta2, weight_decay, eps, amsgrad, maximize)
+        adamw_opt(param, exp_avg, exp_avg_sq, exp_avg_sq, grad, state_step,
+                  lr, beta1, beta2, weight_decay, eps, amsgrad, maximize)
     else:
-        adamw_opt(param, exp_avg, exp_avg_sq, max_exp_avg_sq, grad, state_step, lr, beta1, beta2, weight_decay, eps, amsgrad, maximize)
+        adamw_opt(param, exp_avg, exp_avg_sq, max_exp_avg_sq, grad, state_step,
+                  lr, beta1, beta2, weight_decay, eps, amsgrad, maximize)
     return success
 
 def _softmax_backward_data(grad_output, output, dim, input_dtype):
@@ -290,6 +367,7 @@ def _fused_adamw_(
     grad_scale=None,
     found_inf=None
 ):
+    """Apply fused AdamW to the first entries in the supplied state lists."""
     npu_apply_fused_adamw_v2(
         params[0],
         grads[0],
@@ -315,7 +393,7 @@ if not hasattr(cuda, 'CUDAGraph'):
 # transformers >= 4.49 在 intergations/moe.py 顶层直接调用多个torch.library.* 函数，
 # msadapter.library 未实现这些符号导致导入失败。
 # Megatron-LM 训练不走 transformers MoE/FP8 路径，此处全部注入 no-op 占位符。
-import msadapter.library as _ms_library
+import msadapter.library as _ms_library  # pylint: disable=wrong-import-position,wrong-import-order
 
 _NOOP_LIBRARY_ATTRS = [
     'custom_op',
@@ -347,7 +425,7 @@ if not hasattr(_ms_library, '__path__'):
 
 
 # =================== Fix: 批量补齐 transformers 新版 FP8 相关缺失符号（临时过渡）============
-import msadapter as _ms
+import msadapter as _ms  # pylint: disable=wrong-import-position,wrong-import-order,reimported
 
 # FP8 dtype 占位符（mindspore 不支持这些 dtype，仅作导入通过用）
 _FP8_DTYPES = [
