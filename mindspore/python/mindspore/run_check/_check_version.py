@@ -269,7 +269,7 @@ class AscendEnvChecker(EnvChecker):
 
     def __init__(self, library_path):
         self.library_path = library_path
-        self.version = ["8.2", "8.3", "8.5", "9.0", "9.1", "9.2"]
+        self.version = ["8.2", "8.3", "8.5", "9.0", "9.1", "9.2", "9.3"]
 
         # env
         self.path = os.getenv("PATH")
