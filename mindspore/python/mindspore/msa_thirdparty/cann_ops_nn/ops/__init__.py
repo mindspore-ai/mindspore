@@ -1,3 +1,5 @@
-"""Namespace for CANN neural-network operator adapters."""
+"""CANN neural-network operators."""
 
-__all__ = []
+from .activation import situ_glu
+
+__all__ = ["situ_glu"]

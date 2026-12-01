@@ -15,8 +15,11 @@
  */
 
 #include "fla_npu/bindings.h"
+#include "cann_ops_nn/bindings.h"
 
 PYBIND11_MODULE(_ms_ops, module) {
+  auto cann_ops_nn = module.def_submodule("cann_ops_nn", "CANN neural-network operator bindings.");
+  mindspore::msa::cann_ops_nn::RegisterSituGlu(cann_ops_nn);
   auto fla_npu = module.def_submodule("fla_npu", "FLA NPU operator bindings.");
   mindspore::msa::fla_npu::RegisterChunkKdaFwdFinalize(fla_npu);
 }

@@ -1,8 +1,9 @@
 # MSAdapter third-party packages
 
 This directory ships compatibility packages inside the MindSpore wheel. The
-`cann_ops_transformer`, `cann_ops_nn`, and `fla` packages currently provide
-importable namespaces only. `fla_npu.ops.ascendc` additionally implements
+`cann_ops_transformer` and `fla` packages currently provide importable namespaces only.
+`cann_ops_nn.situ_glu` implements the native SiTU GLU forward API; see its
+[package guide](cann_ops_nn/README.md). `fla_npu.ops.ascendc` additionally implements
 `chunk_kda_fwd_finalize` through the installed upstream OPP. See its
 [package guide](fla_npu/README.md). Importing these namespaces does
 not import MindSpore, PyTorch, torch-npu, Triton, or a native operator library.
@@ -13,7 +14,7 @@ They do not declare upstream version numbers or export placeholder operators.
 | Package | Available module paths |
 | --- | --- |
 | `cann_ops_transformer` | `cann_ops_transformer`, `cann_ops_transformer.ops` |
-| `cann_ops_nn` | `cann_ops_nn`, `cann_ops_nn.ops` |
+| `cann_ops_nn` | `cann_ops_nn`, `cann_ops_nn.ops`, `cann_ops_nn.ops.activation.situ_glu` |
 | `fla` | `fla`, `fla.modules`, `fla.modules.conv`, `fla.ops`, `fla.ops.kda` |
 | `fla_npu` | `fla_npu`, `fla_npu.ops`, `fla_npu.ops.ascendc` |
 
@@ -53,7 +54,7 @@ An ordinary `import mindspore` does not activate these paths.
 
 The initial scope follows the `Xing4（运行核验）` column of
 `model_api_dependencies_audit.csv`. The names below are the target interfaces;
-only `fla_npu.ops.ascendc.chunk_kda_fwd_finalize` has been implemented so far.
+`fla_npu.ops.ascendc.chunk_kda_fwd_finalize` and `cann_ops_nn.situ_glu` are implemented.
 
 | Package | Interfaces observed in the successful Xing4 run |
 | --- | --- |
