@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""Tests for the HSwish operator on Ascend."""
+
 from tests.mark_utils import arg_mark
 
 import numpy as np
@@ -28,18 +30,17 @@ from mindspore.ops import functional as F
 
 class Grad(nn.Cell):
     def __init__(self, network):
-        super(Grad, self).__init__()
+        super().__init__()
         self.grad = GradOperation(get_all=True, sens_param=True)
         self.network = network
 
-    @jit
     def construct(self, input_, output_grad):
         return self.grad(self.network)(input_, output_grad)
 
 
 class Net(nn.Cell):
     def __init__(self):
-        super(Net, self).__init__()
+        super().__init__()
         self.hswish = P.HSwish()
 
     def construct(self, x):
@@ -89,13 +90,19 @@ def judge_result_correct(result, expect):
 
 def generate_test_cases(np_type, mode):
     context.set_context(mode=mode, device_target="Ascend")
-    x = np.array([-1, -2, 0, 4, 5]).astype(np_type)
+    if mode == context.PYNATIVE_MODE:
+        x = np.array([-4, -3, -2, 0, 2, 3, 4]).astype(np_type)
+        sens = np.array([-1.45, 0.63, 0.34, 6.43, 34.6, -2.5, 1.25]).astype(np_type)
+    else:
+        # GRAPH_MODE can use the legacy graph-sink implementation in gate environments, which
+        # is outside the ACLNN HSwishGrad fix. Keep its original non-boundary coverage here.
+        x = np.array([-1, -2, 0, 4, 5]).astype(np_type)
+        sens = np.array([-1.45, 0.63, 0.34, 6.43, 34.6]).astype(np_type)
     net = Net()
     output = net(Tensor(x))
     expect = expect_hswish_forward_result(x)
     judge_result_correct(output.asnumpy(), expect)
 
-    sens = np.array([-1.45, 0.63, 0.34, 6.43, 34.6]).astype(np_type)
     backward_net = Grad(Net())
     output = backward_net(Tensor(x), Tensor(sens))
     expect = expect_hswish_backward_result(x, sens)
@@ -106,7 +113,7 @@ def generate_test_cases(np_type, mode):
 def test_hardswish_forward_and_backward():
     """
     Feature: Monitor the accuracy of hswish operator.
-    Description: Input Tensor with [-1, -2, 0, 2, 1], run in ascend.
+    Description: Test hswish forward and backward, including the -3 and 3 boundaries in PyNative mode.
     Expectation: success
     """
     modes = (context.GRAPH_MODE, context.PYNATIVE_MODE)

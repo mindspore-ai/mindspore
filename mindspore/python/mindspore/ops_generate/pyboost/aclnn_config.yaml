@@ -336,7 +336,7 @@ HSigmoid: 'aclnnHardsigmoid'
 HSigmoidGrad: 'aclnnHardsigmoidBackward'
 # 222
 HSwish: 'aclnnHardswish'
-HSwishGrad: 'aclnnHardswishBackward'
+HSwishGrad: 'aclnnHardswishBackwardV2'
 # 231
 MatrixInverseExt: 'aclnnInverse'
 # 238
