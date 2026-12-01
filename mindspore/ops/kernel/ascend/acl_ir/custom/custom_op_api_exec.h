@@ -16,6 +16,7 @@
 
 #ifndef MINDSPORE_OPS_KERNEL_ASCEND_ACL_IR_CUSTOM_CUSTOM_OP_API_EXEC_H_
 #define MINDSPORE_OPS_KERNEL_ASCEND_ACL_IR_CUSTOM_CUSTOM_OP_API_EXEC_H_
+#include <utility>
 #include <vector>
 #include "kernel/ascend/acl_ir/op_api_exec.h"
 #include "kernel/ascend/acl_ir/custom/custom_aclnn_utils.h"
@@ -26,7 +27,9 @@ class CustomGraphCache {
  public:
   explicit CustomGraphCache(device::ascend::aclOpExecutor *executor, std::vector<void *> &&param,
                             std::vector<CustomSupportType> input_output_types)
-      : executor_(executor), converted_params_(param), input_output_types_(input_output_types) {}
+      : executor_(executor),
+        converted_params_(std::move(param)),
+        input_output_types_(std::move(input_output_types)) {}
   std::vector<ShapeVector> operator()(const device::ascend::ProcessCacheType &process_cache_type,
                                       const std::vector<std::vector<void *>> &address_list = {}) {
     static auto release_executor_func = device::ascend::OpApiDefaultResource::GetInstance().release_executor_func();
@@ -64,7 +67,7 @@ class CustomGraphCache {
 class CustomReleaseCall {
  public:
   explicit CustomReleaseCall(std::vector<void *> &&param, std::vector<CustomSupportType> input_output_types)
-      : converted_params_(param), input_output_types_(input_output_types) {}
+      : converted_params_(std::move(param)), input_output_types_(std::move(input_output_types)) {}
   void operator()() {
     ReleaseConvertTypes(converted_params_);
     auto release_mem_func = device::ascend::OpApiDefaultResource::GetInstance().release_mem_func();

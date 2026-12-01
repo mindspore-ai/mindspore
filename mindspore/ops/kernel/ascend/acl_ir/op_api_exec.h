@@ -311,6 +311,7 @@ class ApiCachePool {
       mindspore::device::ascend::ConvertToOpApiFunc(converted_params, get_workspace_size_func_ptr);               \
     auto workspace_status = mindspore::device::ascend::call(get_workspace_size_func, converted_params);           \
     if (workspace_status != 0) {                                                                                  \
+      mindspore::device::ascend::ReleaseConvertTypes(converted_params);                                           \
       MS_LOG(EXCEPTION) << workspace_api_name << " call failed, please check!";                                   \
     }                                                                                                             \
     auto releas_call = mindspore::device::ascend::ReleaseCall(std::move(converted_params));                       \
