@@ -1,9 +1,12 @@
+"""MSAdapter compatibility test wrappers."""
 import os
 import pytest
+from tests.mark_utils import arg_mark
 from pathlib import Path
 
 
 def init_env(mode='megatron'):
+    """Configure subprocess import paths for the selected backend."""
     msadapter_path = Path.cwd().parents[3] / 'msadapter'
     msa_thirdparty_path = msadapter_path / 'msa_thirdparty'
     python_path_ori = os.getenv('PYTHONPATH').replace(msadapter_path.__str__(), '').replace(
@@ -18,12 +21,13 @@ def init_env(mode='megatron'):
 
 
 class TestCrossEntropyLoss:
+    """Run the TestCrossEntropyLoss API compatibility checks."""
     script_name = "run_cross_entropy_loss.py"
 
     # current path: msadapter/tests/ut/nn/test_loss_functions
 
+    @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard')
     @pytest.mark.usefixtures("msadapter_subprocess_env")
-    @pytest.mark.env_onecard
     def test_api_completeness(self):
         """
         Feature: TestCrossEntropyLoss.
@@ -41,12 +45,20 @@ class TestCrossEntropyLoss:
         ret = os.system(cmd)
         if ret != 0:
             os.system(f"cat {log_file}")
-            raise RuntimeError(f"run test script failed, please check log")
+            raise RuntimeError('run test script failed, please check log')
 
 
+class TestCrossEntropyLossExtra:
+    """Keep precision, performance and edge checks outside the basic CI group."""
+    script_name = TestCrossEntropyLoss.script_name
 
     @pytest.mark.env_onecard
     def test_precision_ms(self):
+        """
+        Feature: MSAdapter API compatibility.
+        Description: Run the configured script in the selected test mode.
+        Expectation: The script completes its checks and exits successfully.
+        """
         def test_precision_func(dtype):
             # test ms precision
             init_env('mindspore')
@@ -61,7 +73,7 @@ class TestCrossEntropyLoss:
             ret = os.system(cmd)
             if ret != 0:
                 os.system(f"cat {log_file}")
-                raise RuntimeError(f"run test script failed, please check log")
+                raise RuntimeError('run test script failed, please check log')
 
         test_precision_func("bfloat16")
         # test_precision_func("float16")    # not support for now
@@ -89,4 +101,4 @@ class TestCrossEntropyLoss:
         ret = os.system(cmd)
         if ret != 0:
             os.system(f"cat {log_file}")
-            raise RuntimeError(f"run test script failed, please check log")
+            raise RuntimeError('run test script failed, please check log')

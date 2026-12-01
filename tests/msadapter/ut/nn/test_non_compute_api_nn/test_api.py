@@ -1,12 +1,14 @@
+"""MSAdapter compatibility test wrappers."""
 import os
 import pytest
+from tests.mark_utils import arg_mark
 import time
 
 script_list = ('run_module_dict.py', 'run_module_list.py', 'run_sequential.py')
 
 
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard')
 @pytest.mark.usefixtures("msadapter_subprocess_env")
-@pytest.mark.env_onecard
 def test_api_completeness():
     """
     Feature: api.
@@ -23,5 +25,5 @@ def test_api_completeness():
         ret = os.system(cmd)
         if ret != 0:
             os.system(f"cat {log_file}")
-            raise RuntimeError(f"run test script failed, please check log")
+            raise RuntimeError('run test script failed, please check log')
         time.sleep(1)
