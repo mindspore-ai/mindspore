@@ -1,12 +1,13 @@
+"""MSAdapter compatibility test wrappers."""
 import os
 import pytest
-import time
+from tests.mark_utils import arg_mark
 
 script_list = ('run_tensor_to.py',)
 
 
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard')
 @pytest.mark.usefixtures("msadapter_subprocess_env")
-@pytest.mark.env_onecard
 def test_tensor_to():
     """
     Feature: tensor to.
@@ -24,4 +25,4 @@ def test_tensor_to():
         ret = os.system(cmd)
         if ret != 0:
             os.system(f"cat {log_file}")
-            raise RuntimeError(f"run test script failed, please check log")
+            raise RuntimeError('run test script failed, please check log')

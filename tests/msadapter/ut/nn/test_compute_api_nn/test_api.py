@@ -1,5 +1,7 @@
+"""MSAdapter compatibility test wrappers."""
 import os
 import pytest
+from tests.mark_utils import arg_mark
 import time
 
 script_list = ('run_adaptive_avg_pool1d.py', 'run_leakyrelu.py', 'run_relu.py', 'run_selu.py', 'run_silu.py',
@@ -8,8 +10,8 @@ script_list = ('run_adaptive_avg_pool1d.py', 'run_leakyrelu.py', 'run_relu.py', 
                'run_layernorm.py', 'run_mseloss.py', 'run_softplus.py', 'run_linear.py')
 
 
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard')
 @pytest.mark.usefixtures("msadapter_subprocess_env")
-@pytest.mark.env_onecard
 def test_api_completeness():
     """
     Feature: api.
@@ -27,7 +29,7 @@ def test_api_completeness():
         ret = os.system(cmd)
         if ret != 0:
             os.system(f"cat {log_file}")
-            raise RuntimeError(f"run test script failed, please check log")
+            raise RuntimeError('run test script failed, please check log')
         time.sleep(1)
 
 
@@ -49,7 +51,7 @@ def test_api_performance():
         ret = os.system(cmd)
         if ret != 0:
             os.system(f"cat {log_file}")
-            raise RuntimeError(f"run test script failed, please check log")
+            raise RuntimeError('run test script failed, please check log')
         time.sleep(1)
 
 
@@ -71,5 +73,5 @@ def test_api_precision():
         ret = os.system(cmd)
         if ret != 0:
             os.system(f"cat {log_file}")
-            raise RuntimeError(f"run test script failed, please check log")
+            raise RuntimeError('run test script failed, please check log')
         time.sleep(1)

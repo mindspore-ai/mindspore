@@ -1,9 +1,12 @@
+"""MSAdapter compatibility test wrappers."""
 import os
 import pytest
+from tests.mark_utils import arg_mark
 from pathlib import Path
 
 
 def init_env(mode='megatron'):
+    """Configure subprocess import paths for the selected backend."""
     msadapter_path = Path.cwd().parents[3] / 'msadapter'
     msa_thirdparty_path = msadapter_path / 'msa_thirdparty'
     python_path_ori = os.getenv('PYTHONPATH').replace(msadapter_path.__str__(), '').replace(
@@ -18,10 +21,11 @@ def init_env(mode='megatron'):
 
 
 class TestPad:
+    """Run the TestPad API compatibility checks."""
     script_name = "run_pad.py"
 
+    @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard')
     @pytest.mark.usefixtures("msadapter_subprocess_env")
-    @pytest.mark.env_onecard
     def test_api_completeness(self):
         """
         Feature: TestPad.

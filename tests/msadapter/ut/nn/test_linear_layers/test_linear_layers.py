@@ -1,9 +1,12 @@
+"""MSAdapter compatibility test wrappers."""
 import os
 import pytest
+from tests.mark_utils import arg_mark
 from pathlib import Path
 
 
 def init_env(mode='megatron'):
+    """Configure subprocess import paths for the selected backend."""
     msadapter_path = Path.cwd().parents[3] / 'msadapter'
     msa_thirdparty_path = msadapter_path / 'msa_thirdparty'
     python_path_ori = os.getenv('PYTHONPATH').replace(msadapter_path.__str__(), '').replace(
@@ -18,10 +21,11 @@ def init_env(mode='megatron'):
 
 
 class TestLinearLayers:
+    """Run the TestLinearLayers API compatibility checks."""
     script_name = "run_linear_layers.py"
 
+    @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard')
     @pytest.mark.usefixtures("msadapter_subprocess_env")
-    @pytest.mark.env_onecard
     def test_api_completeness(self):
         """
         Feature: TestLinearLayers.
@@ -38,8 +42,18 @@ class TestLinearLayers:
         ret = os.system(cmd)
         assert ret == 0, f'run test script failed, please check {log_file}'
 
+
+class TestLinearLayersExtra:
+    """Keep precision, performance and edge checks outside the basic CI group."""
+    script_name = TestLinearLayers.script_name
+
     @pytest.mark.env_onecard
     def test_performance_ms(self):
+        """
+        Feature: MSAdapter API compatibility.
+        Description: Run the configured script in the selected test mode.
+        Expectation: The script completes its checks and exits successfully.
+        """
         init_env('mindspore')
         log_file = 'test_linear_functions_performance_ms.log'
         cmd = (
@@ -52,4 +66,4 @@ class TestLinearLayers:
         ret = os.system(cmd)
         if ret != 0:
             os.system(f"cat {log_file}")
-            raise RuntimeError(f"run test script failed, please check log")
+            raise RuntimeError('run test script failed, please check log')
