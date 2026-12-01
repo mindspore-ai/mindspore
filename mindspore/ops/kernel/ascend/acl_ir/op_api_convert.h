@@ -28,6 +28,7 @@
 #include <regex>
 #include <utility>
 #include <tuple>
+#include <complex>
 #include "kernel/ascend/visible.h"
 #include "acl/acl_base.h"
 #include "ir/tensor.h"
@@ -40,6 +41,7 @@ namespace mindspore::device::ascend {
 typedef struct aclOpExecutor aclOpExecutor;
 typedef struct aclTensor aclTensor;
 typedef struct aclScalar aclScalar;
+typedef struct aclScalarList aclScalarList;
 typedef struct aclIntArray aclIntArray;
 typedef struct aclFloatArray aclFloatArray;
 typedef struct aclBoolArray aclBoolArray;
@@ -50,6 +52,7 @@ using _aclCreateTensor = aclTensor *(*)(const int64_t *view_dims, uint64_t view_
                                         const int64_t *stride, int64_t offset, aclFormat format,
                                         const int64_t *storage_dims, uint64_t storage_dims_num, void *tensor_data);
 using _aclCreateScalar = aclScalar *(*)(void *value, aclDataType data_type);
+using _aclCreateScalarList = aclScalarList *(*)(const aclScalar *const *value, uint64_t size);
 using _aclCreateIntArray = aclIntArray *(*)(const int64_t *value, uint64_t size);
 using _aclCreateFloatArray = aclFloatArray *(*)(const float *value, uint64_t size);
 using _aclCreateBoolArray = aclBoolArray *(*)(const bool *value, uint64_t size);
@@ -57,6 +60,7 @@ using _aclCreateTensorList = aclTensorList *(*)(const aclTensor *const *value, u
 // Destroy operator.
 using _aclDestroyTensor = int (*)(const aclTensor *tensor);
 using _aclDestroyScalar = int (*)(const aclScalar *scalar);
+using _aclDestroyScalarList = int (*)(const aclScalarList *scalars);
 using _aclDestroyIntArray = int (*)(const aclIntArray *array);
 using _aclDestroyFloatArray = int (*)(const aclFloatArray *array);
 using _aclDestroyBoolArray = int (*)(const aclBoolArray *array);
@@ -448,6 +452,10 @@ inline aclScalar *ConvertType(const ScalarPtr &value) {
   static OpApiTensorConverter converter;
   if (value->isa<BoolImm>()) {
     converter.ConvertValue(value, AttrDeclType<bool>(), &acl_scalar);
+  } else if (value->isa<Complex64Imm>()) {
+    converter.ConvertValue(value, AttrDeclType<std::complex<float>>(), &acl_scalar);
+  } else if (value->isa<Complex128Imm>()) {
+    converter.ConvertValue(value, AttrDeclType<std::complex<double>>(), &acl_scalar);
   } else if (value->isa<Int64Imm>()) {
     converter.ConvertValue(value, AttrDeclType<int64_t>(), &acl_scalar);
   } else if (value->isa<FP64Imm>()) {
@@ -479,6 +487,19 @@ inline aclScalar *ConvertType(const std::optional<ScalarPtr> &value) {
     return ConvertType(value.value());
   }
   return nullptr;
+}
+
+inline aclScalarList *ConvertType(const std::vector<ScalarPtr> &values) {
+  static const auto create_list = GET_OP_API_FUNC(aclCreateScalarList);
+  if (create_list == nullptr) {
+    MS_LOG(EXCEPTION) << "aclCreateScalarList is unavailable.";
+  }
+  std::vector<const aclScalar *> scalars;
+  scalars.reserve(values.size());
+  for (const auto &value : values) {
+    scalars.push_back(ConvertType(value));
+  }
+  return create_list(scalars.data(), scalars.size());
 }
 
 inline aclDataType ConvertType(TypeId type_id) { return AclConverter::ConvertType(type_id); }
@@ -761,6 +782,14 @@ inline void Release(aclTensor *p) {
   aclDestroyTensor(p);
 }
 
+inline void Release(aclScalarList *p) {
+  static const auto destroy_list = GET_OP_API_FUNC(aclDestroyScalarList);
+  if (destroy_list == nullptr) {
+    MS_LOG(EXCEPTION) << "aclDestroyScalarList is unavailable.";
+  }
+  destroy_list(p);
+}
+
 inline void Release(aclScalar *p) {
   static const auto aclDestroyScalar = GET_OP_API_FUNC(aclDestroyScalar);
   if (aclDestroyScalar == nullptr) {
@@ -863,7 +892,8 @@ std::vector<ShapeVector> FillShapeListFromTuple(const Tuple &t) {
   return shape_list;
 }
 
-inline void UpdateAddress(aclOpExecutor *executor, aclTensor *tensor, const std::vector<void *> &address, size_t *idx) {
+inline void UpdateAddress(aclOpExecutor *executor, aclTensor *tensor, const std::vector<void *> &address,
+                          size_t ir_index, size_t *tensor_index) {
   MS_EXCEPTION_IF_NULL(executor);
   static const auto aclSetTensorAddr = GET_OP_API_FUNC(aclSetTensorAddr);
   if (aclSetTensorAddr == nullptr) {
@@ -876,17 +906,19 @@ inline void UpdateAddress(aclOpExecutor *executor, aclTensor *tensor, const std:
     return;
   }
   if (address[0] == nullptr) {
-    MS_LOG(DEBUG) << "Optional input's address of index " << idx;
-    (*idx)++;
+    MS_LOG(DEBUG) << "Optional input's address of index " << ir_index;
+    (*tensor_index)++;
     return;
   }
-  aclSetTensorAddr(executor, *idx, tensor, address[0]);
-  MS_LOG(DEBUG) << "aclSetTensorAddr, idx " << *idx << " address " << address[0];
-  (*idx)++;
+  const auto ret = aclSetTensorAddr(executor, *tensor_index, tensor, address[0]);
+  if (ret != 0) {
+    MS_LOG(EXCEPTION) << "aclSetTensorAddr failed at tensor index " << *tensor_index << ", return " << ret;
+  }
+  (*tensor_index)++;
 }
 
 inline void UpdateAddress(aclOpExecutor *executor, aclTensorList *tensors, const std::vector<void *> &address,
-                          size_t *idx) {
+                          size_t ir_index, size_t *tensor_index) {
   MS_EXCEPTION_IF_NULL(executor);
   MS_EXCEPTION_IF_NULL(tensors);
   static const auto aclSetDynamicTensorAddr = GET_OP_API_FUNC(aclSetDynamicTensorAddr);
@@ -895,25 +927,30 @@ inline void UpdateAddress(aclOpExecutor *executor, aclTensorList *tensors, const
     return;
   }
   for (size_t i = 0; i < address.size(); ++i) {
-    aclSetDynamicTensorAddr(executor, *idx, i, tensors, address[i]);
-    MS_LOG(DEBUG) << "aclSetDynamicTensorAddr, idx " << *idx << ", i " << i << " address " << address[i];
+    const auto ret = aclSetDynamicTensorAddr(executor, ir_index, i, tensors, address[i]);
+    if (ret != 0) {
+      MS_LOG(EXCEPTION) << "aclSetDynamicTensorAddr failed at IR index " << ir_index << ", element " << i << ", return "
+                        << ret;
+    }
   }
-  (*idx)++;
+  *tensor_index += address.empty() ? 1 : address.size();
 }
 
 template <typename T>
-inline void UpdateAddress(aclOpExecutor *, T, const std::vector<void *> &c, size_t *idx) {
+inline void UpdateAddress(aclOpExecutor *, T, const std::vector<void *> &c, size_t, size_t *tensor_index) {
   if (!c.empty()) {
-    MS_LOG(DEBUG) << "UpdateAddress, optional tensor idx: " << *idx;
-    (*idx)++;
+    MS_LOG(DEBUG) << "UpdateAddress, optional tensor idx: " << *tensor_index;
+    (*tensor_index)++;
   }
 }
 
 template <typename Tuple, size_t... I>
 void CallUpdate(aclOpExecutor *executor, const std::vector<std::vector<void *>> &address_list, Tuple t,
                 std::index_sequence<I...>) {
-  size_t valid_index = 0;
-  (void)std::initializer_list<int>{(UpdateAddress(executor, std::get<I>(t), address_list[I], &valid_index), 0)...};
+  size_t tensor_index = 0;
+  // Dynamic lists use the original IR argument index (including scalar arguments).
+  // Ordinary tensors use the flattened tensor index, where a list occupies one index per element.
+  (void)std::initializer_list<int>{(UpdateAddress(executor, std::get<I>(t), address_list[I], I, &tensor_index), 0)...};
 }
 
 template <typename Tuple>

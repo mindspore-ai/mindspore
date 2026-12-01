@@ -280,6 +280,10 @@ class PYNATIVE_EXPORT Converter {
   std::optional<ValueTuplePtr> ToFloatListOptional(PyObject *python_args, size_t i);
   ScalarPtr ToScalar(PyObject *python_args, size_t i);
   std::optional<ScalarPtr> ToScalarOptional(PyObject *python_args, size_t i);
+  template <typename T>
+  ValueTuplePtr ToScalarList(PyObject *python_args, size_t i);
+  template <typename T>
+  std::optional<ValueTuplePtr> ToScalarListOptional(PyObject *python_args, size_t i);
   StringImmPtr ToString(PyObject *python_args, size_t i);
   std::optional<StringImmPtr> ToStringOptional(PyObject *python_args, size_t i);
   Int64ImmPtr ToDtype(PyObject *python_args, size_t i);

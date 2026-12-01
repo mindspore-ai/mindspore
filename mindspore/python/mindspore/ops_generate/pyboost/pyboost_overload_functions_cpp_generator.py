@@ -364,7 +364,16 @@ class PyboostOverloadFunctionsGenerator(BaseGenerator):
             op_parser = OpTemplateParser(func_proto.op_proto)
             op_pyboost_func_name = op_parser.get_pyboost_func_name()
             prim_name = f"prim::kPrim{func_proto.op_proto.op_class.name}"
-            return self.pyboost_return_template.replace(arg_handler_processor=arg_handler_processor_str,
+            return_template = self.pyboost_return_template
+            returns = func_proto.op_proto.op_returns
+            if len(returns) == 1 and returns[0].inplace and returns[0].arg_dtype in ('tuple[tensor]', 'list[tensor]'):
+                index = next(i for i, arg in enumerate(func_proto.op_proto.op_args)
+                             if arg.arg_name == returns[0].inplace)
+                return_template = Template(
+                    '(void)pyboost_call();\n'
+                    f'return py::reinterpret_borrow<py::object>(parse_args.arg_list_[{index}]);\n'
+                )
+            return return_template.replace(arg_handler_processor=arg_handler_processor_str,
                                                         class_name=func_proto.op_proto.op_class.name,
                                                         prim_name=prim_name,
                                                         op_name=func_proto.op_proto.op_name,
