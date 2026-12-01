@@ -52,6 +52,15 @@ void ThrowExpectionWhenInternalOverlap(const TensorPtr &variable_tensor) {
   }
 }
 
+void ThrowExpectionWhenInternalOverlap(const ValueTuplePtr &variable_tensors) {
+  MS_EXCEPTION_IF_NULL(variable_tensors);
+  for (const auto &value : variable_tensors->value()) {
+    const auto tensor = value->cast<TensorPtr>();
+    MS_EXCEPTION_IF_NULL(tensor);
+    ThrowExpectionWhenInternalOverlap(tensor);
+  }
+}
+
 namespace {
 const char *GetTensorData(const TensorPtr &tensor) {
   const auto tensor_begin = static_cast<const char *>(tensor->unsafe_data());
