@@ -242,9 +242,9 @@ struct GradientContext {
   struct CapturedGradient {
     CapturedGradient() = default;
     explicit CapturedGradient(bool need_capture_grad) : need_capture(need_capture_grad) {}
-    void SetGradient(const tensor::TensorPtr &tensor_grad) { grad = tensor_grad; }
+    void SetGradient(const ValuePtr &tensor_grad) { grad = tensor_grad; }
     void SetNeedCapture(bool need_capture_grad) { need_capture = need_capture_grad; }
-    tensor::TensorPtr grad{nullptr};
+    ValuePtr grad{nullptr};
     bool need_capture{false};
   };
   using CapturedGradientVec = std::vector<CapturedGradient>;
@@ -410,7 +410,7 @@ class AutoDiff : public AutoDiffInterface {
   /// Get grad from edge.
   /// \param input
   /// \return
-  TensorPtr GetTensorGrad(const Edge &input, bool is_run_grad_func);
+  ValuePtr GetTensorGrad(const Edge &input, bool is_run_grad_func);
   /// Get grad from tensor.
   /// \param val
   /// \param run_tensor_hook whether execute hook of leaf node which not in grad graph.

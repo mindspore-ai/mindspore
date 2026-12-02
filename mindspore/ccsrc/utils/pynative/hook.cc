@@ -65,6 +65,8 @@ void PyTensorBackwardNodePreHook::operator()(ValuePtrList *grad_outputs) {
   if (!ret.is_none()) {
     if (tensor::IsTensorPy(ret)) {
       (*grad_outputs)[output_idx_] = ConvertPyObjectToTensorWithSourcePyObj(ret);
+    } else if (py::isinstance<tensor::COOTensor>(ret)) {
+      (*grad_outputs)[output_idx_] = py::cast<tensor::COOTensorPtr>(ret);
     } else {
       MS_LOG(EXCEPTION) << "Tensor hook should be return Tensor, but get type: "
                         << py::str(ret.get_type().attr("__name__")).cast<std::string>() << ".";
@@ -98,9 +100,7 @@ void RetainGradHook::operator()(const ValuePtr &grad) {
   if (grad->isa<None>()) {
     return;
   }
-  const auto grad_tensor = grad->cast<tensor::TensorPtr>();
-  MS_EXCEPTION_IF_NULL(grad_tensor);
-  hook_fn_(grad_tensor);
+  hook_fn_(grad);
 }
 
 PyBackwardNodePostHook::PyBackwardNodePostHook(PyObject *hook_dict) : hook_dict_(hook_dict) { Py_INCREF(hook_dict); }

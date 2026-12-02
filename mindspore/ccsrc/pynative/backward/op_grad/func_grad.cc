@@ -58,6 +58,9 @@ ValuePtr Add(const ValuePtr &input, const ValuePtr &other, const FuncBuilderPtr 
   if (other->isa<None>()) {
     return input;
   }
+  if (input->isa<tensor::COOTensor>() || other->isa<tensor::COOTensor>()) {
+    return AutoGradUtil::Add(input, other);
+  }
   auto result = func_impl->Add(input, other);
   MS_EXCEPTION_IF_NULL(result);
   return result;
@@ -1163,13 +1166,18 @@ ValuePtrList LeafNode::CallBackward(const ValuePtrList &grads) {
   auto grad_meta = leaf_tensor->auto_grad_meta_data();
   MS_EXCEPTION_IF_NULL(grad_meta);
   const auto &grad = grad_meta->grad();
-  auto grad_tensor = grads[0]->cast<tensor::TensorPtr>();
-  MS_EXCEPTION_IF_NULL(grad_tensor);
+  MS_EXCEPTION_IF_NULL(grads[0]);
   if (grad == nullptr) {
-    grad_meta->set_grad(GenerateUniqueGradTensor(grad_tensor));
+    if (grads[0]->isa<tensor::COOTensor>()) {
+      grad_meta->set_grad(AutoGradUtil::Clone(grads[0]));
+    } else {
+      auto grad_tensor = grads[0]->cast<tensor::TensorPtr>();
+      MS_EXCEPTION_IF_NULL(grad_tensor);
+      grad_meta->set_grad(GenerateUniqueGradTensor(grad_tensor));
+    }
     return {};
   }
-  grad_meta->set_grad(AutoGradUtil::Add(grad, grads[0]->cast<tensor::TensorPtr>()));
+  grad_meta->set_grad(AutoGradUtil::Add(grad, grads[0]));
   return {};
 }
 
@@ -1421,7 +1429,7 @@ ValuePtr AutoDiff::GetInputGrads(const ValuePtrList &inputs, bool grad_all_input
   return std::make_shared<ValueTuple>(input_grads);
 }
 
-TensorPtr AutoDiff::GetTensorGrad(const Edge &input, bool is_run_grad_func) {
+ValuePtr AutoDiff::GetTensorGrad(const Edge &input, bool is_run_grad_func) {
   const auto &grad_node = input.grad_node;
   const auto iter = gradient_contexts_.find(grad_node.get());
   if (iter == gradient_contexts_.end()) {
@@ -1445,7 +1453,11 @@ ValuePtr AutoDiff::GetTensorGrad(const ValuePtr &val, bool is_run_grad_func) {
     Edge input = Edge(grad_node, tensor->auto_grad_meta_data()->output_index());
     auto res = GetTensorGrad(input, is_run_grad_func);
     if (is_run_grad_func) {
-      return AutoGradUtil::BuildSpecialValueGrad(val, res, func_impl_.get(), SpecialType::kZerosLikeType);
+      if (res != nullptr && res->isa<tensor::COOTensor>()) {
+        return res;
+      }
+      return AutoGradUtil::BuildSpecialValueGrad(val, res == nullptr ? nullptr : res->cast<tensor::TensorPtr>(),
+                                                 func_impl_.get(), SpecialType::kZerosLikeType);
     }
     return res;
   }
@@ -1493,9 +1505,8 @@ void AutoDiff::CaptureTensorGrads(const ValuePtrList &gradient_in,
                                   const std::unordered_map<BackwardNode *, GradientContext>::iterator &ctx_iter) {
   for (size_t i = 0; i < ctx_iter->second.captured_grad->size(); ++i) {
     if (ctx_iter->second.captured_grad->at(i).need_capture) {
-      auto tensor_grad = gradient_in[i]->cast<tensor::TensorPtr>();
-      MS_EXCEPTION_IF_NULL(tensor_grad);
-      ctx_iter->second.captured_grad->at(i).SetGradient(tensor_grad);
+      MS_EXCEPTION_IF_NULL(gradient_in[i]);
+      ctx_iter->second.captured_grad->at(i).SetGradient(gradient_in[i]);
     }
   }
 }

@@ -641,9 +641,9 @@ bool Tensor::retains_grad() { return grad_impl()->retains_grad(shared_from_base<
 
 void Tensor::retain_grad() { return grad_impl()->retain_grad(shared_from_base<Tensor>()); }
 
-TensorPtr Tensor::grad() { return grad_impl()->grad(shared_from_base<Tensor>()); }
+ValuePtr Tensor::grad() { return grad_impl()->grad(shared_from_base<Tensor>()); }
 
-void Tensor::set_grad(const TensorPtr &grad) { grad_impl()->set_grad(shared_from_base<Tensor>(), grad); }
+void Tensor::set_grad(const ValuePtr &grad) { grad_impl()->set_grad(shared_from_base<Tensor>(), grad); }
 
 bool Tensor::is_leaf() { return grad_impl()->is_leaf(shared_from_base<Tensor>()); }
 

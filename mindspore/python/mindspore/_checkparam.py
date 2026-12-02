@@ -1124,31 +1124,29 @@ def check_coo_tensor_input(indices, values, shape):
 
 
 def check_coo_tensor_shape(indices_shp, values_shp, coo_shp):
-    """Checks input tensors' shapes for COOTensor."""
+    """Check two-dimensional COO tensors, including one sparse row dimension."""
     if len(coo_shp) != 2:
         raise ValueError(f"For COOTensor, the length of 'shape' must be 2, but got {coo_shp}.")
+    for dim in coo_shp:
+        if not isinstance(dim, int):
+            raise TypeError(f"For COOTensor, the element type of 'shape' must be int, but got {type(dim)}")
+        if dim < 0:
+            raise ValueError(f"For COOTensor, shape dimensions must be nonnegative, but got {coo_shp}.")
     if (indices_shp == (0,)) and (values_shp == (0,)):
         return
-    shp_mul = 1
-    for sh in coo_shp:
-        if sh <= 0:
-            raise ValueError(f"For COOTensor, the element of 'shape' must be positive, but got {sh} in {coo_shp}.")
-        if not isinstance(sh, int):
-            raise TypeError(f"For COOTensor, the element type of 'shape' must be int, but got {type(sh)}")
-        shp_mul *= sh
-    if shp_mul < values_shp[0]:
-        raise ValueError(f"For COOTensor, shape is too small: ({shp_mul}) to hold all values({values_shp[0]}).")
-    if len(indices_shp) != 2:
-        raise ValueError(f"For COOTensor, 'indices' must be a 2-dimensional tensor, but got a {len(indices_shp)}" \
-                         f"-dimensional tensor.")
-    if len(values_shp) != 1:
-        raise ValueError(f"For COOTensor, 'values' must be a 1-dimensional tensor, but got a {len(values_shp)}" \
-                         f"-dimensional tensor.")
+    if len(indices_shp) != 2 or indices_shp[1] not in (1, 2):
+        raise ValueError(f"For COOTensor, indices must have shape (nnz, 1) or (nnz, 2), but got {indices_shp}.")
+    sparse_dims = indices_shp[1]
+    if len(values_shp) != 3 - sparse_dims:
+        raise ValueError(f"For COOTensor, values rank must equal 3 - sparse_dims, but got {values_shp}.")
     if indices_shp[0] != values_shp[0]:
-        raise ValueError(f"For COOTensor, 'indices.shape[0]' must be euqal to 'values.shape[0]', but got " \
-                         f"'indices.shape[0]' = {indices_shp[0]} and 'values.shape[0]' = {values_shp[0]}.")
-    if indices_shp[1] != 2:
-        raise ValueError(f"For COOTensor, 'indices.shape[1]' must be 2, but got {indices_shp[1]}.")
+        raise ValueError("For COOTensor, indices and values must have the same leading dimension.")
+    if tuple(values_shp[1:]) != tuple(coo_shp[sparse_dims:]):
+        raise ValueError("For COOTensor, values dense dimensions must match the trailing shape dimensions.")
+    if any(dim == 0 for dim in coo_shp[:sparse_dims]) and indices_shp[0] != 0:
+        raise ValueError("For COOTensor, empty sparse dimensions require an empty indices tensor.")
+    # Repeated coordinates are valid uncoalesced COO entries; nnz is not bounded
+    # by the number of dense elements.
 
 
 def check_coo_tensor_dtype(indices_dtype):

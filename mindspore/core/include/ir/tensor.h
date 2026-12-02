@@ -731,10 +731,10 @@ class MS_CORE_API Tensor : public MetaTensor {
 
   /// \brief Get grad of tensor.
   /// \return grad of tensor.
-  TensorPtr grad();
+  ValuePtr grad();
 
   /// \brief Set grad of tensor.
-  void set_grad(const TensorPtr &grad);
+  void set_grad(const ValuePtr &grad);
 
   /// \brief Set tensor is a leaf node.
   /// \return

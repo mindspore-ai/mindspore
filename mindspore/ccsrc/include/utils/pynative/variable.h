@@ -102,8 +102,8 @@ class COMMON_EXPORT AutoGradMetaData : public AutoGradMetaInterface {
   explicit AutoGradMetaData(const InputType input_type) : input_type_(input_type) {}
   explicit AutoGradMetaData(BackwardNodePtr grad_node, const InputType input_type = InputType::kConstant)
       : grad_node_(std::move(grad_node)), input_type_(input_type) {}
-  [[nodiscard]] const tensor::TensorPtr &grad() const override { return grad_; }
-  void set_grad(const tensor::TensorPtr &grad) override { grad_ = grad; }
+  [[nodiscard]] const ValuePtr &grad() const override { return grad_; }
+  void set_grad(const ValuePtr &grad) override { grad_ = grad; }
   [[nodiscard]] BackwardNodePtr UnsafeGetGradNodeImpl() const override { return grad_node_; }
   void set_grad_node(const BackwardNodePtr &grad_node) override { grad_node_ = grad_node; }
   [[nodiscard]] InputType input_type() const override { return input_type_; }
@@ -118,7 +118,7 @@ class COMMON_EXPORT AutoGradMetaData : public AutoGradMetaInterface {
   ~AutoGradMetaData() override = default;
 
  private:
-  tensor::TensorPtr grad_{nullptr};
+  ValuePtr grad_{nullptr};
   // grad_node for call grad fn.
   BackwardNodePtr grad_node_{nullptr};
   // Type of grad tensor
