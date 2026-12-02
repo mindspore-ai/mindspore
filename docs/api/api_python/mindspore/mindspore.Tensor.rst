@@ -95,6 +95,7 @@ mindspore.Tensor
     mindspore.Tensor.chunk
     mindspore.Tensor.clamp
     mindspore.Tensor.clamp_
+    mindspore.Tensor.clamp_min
     mindspore.Tensor.clip
     mindspore.Tensor.clone
     mindspore.Tensor.conj

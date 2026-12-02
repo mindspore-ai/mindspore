@@ -17,6 +17,7 @@
 #include "frontend/expander/grad/grad_utils.h"
 #include "primitive/array_op_name.h"
 #include "primitive/array_ops.h"
+#include "ops_utils/op_utils.h"
 
 namespace mindspore::expander::bprop {
 REG_BPROP_BUILDERS_BEGIN(GradClipOps)
@@ -104,10 +105,30 @@ REG_BPROP_BUILDER("ClampMin").SetUnusedInputs({i2}).SetBody(BODYFUNC(ib) {
   auto min = ib->GetInput(i1);
   auto dout = ib->GetInput(i3);
 
-  auto is_positive = ib->GreaterEqualScalar(x, min);
+  auto min_node = min;
+  if (!ib->IsGraphMode()) {
+    auto min_value = min->BuildValue();
+    if (min_value != nullptr && min_value->isa<Scalar>()) {
+      min_node = ib->Value(ops::FetchRealScalar(min_value->cast<ScalarPtr>()));
+    }
+  }
+  auto is_positive = ib->GreaterEqualScalar(ib->Cast(x, ib->GetDtype(dout)), min_node);
   auto zero = ib->ZerosLike(dout);
   auto dx = ib->Select(is_positive, dout, zero);
-  return {dx, ib->OutZeros(min)};
+  return {ib->Cast(dx, ib->GetDtype(x)), ib->OutZeros(min)};
+});
+
+REG_BPROP_BUILDER("ClampMinTensor").SetUnusedInputs({i2}).SetBody(BODYFUNC(ib) {
+  const auto &x = ib->GetInput(i0);
+  const auto &min = ib->GetInput(i1);
+  const auto &dout = ib->GetInput(i3);
+  auto cast_x = ib->Cast(x, ib->GetDtype(dout));
+  auto cast_min = ib->Cast(min, ib->GetDtype(dout));
+  auto zero = ib->ZerosLike(dout);
+  auto dx = ib->Select(ib->GreaterEqual(cast_x, cast_min), dout, zero);
+  auto dmin = ib->Select(ib->Less(cast_x, cast_min), dout, zero);
+  auto gradients = BinopGradCommon(ib, x, min, dx, dmin);
+  return {ib->Cast(gradients[i0], ib->GetDtype(x)), ib->Cast(gradients[i1], ib->GetDtype(min))};
 });
 
 static NodePtrList ClampScalarBprop(BpropBuilder *ib) {

@@ -8,9 +8,6 @@ clamp_min:
   returns:
     output:
         dtype: tensor
-  function:
-    disable: True
-  class:
-    disable: True
   dispatch:
     enable: True
+    Ascend: ClampMinAscend
