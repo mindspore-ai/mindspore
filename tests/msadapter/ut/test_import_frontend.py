@@ -188,3 +188,30 @@ assert msa.Generator is generator and len(sys.meta_path) == finder_count
 assert torch.Tensor is ms.Tensor
 """
     _run_python(tmp_path, code.replace("_TORCH_FIRST_", "import torch" if torch_first else ""))
+
+
+@pytest.mark.parametrize("entry", [
+    "msadapter.distributed.nn.functional",
+    "mindspore.msadapter.distributed.nn.functional",
+    "torch.distributed.nn.functional",
+])
+@pytest.mark.parametrize("rpc_first", [False, True], ids=["nn-first", "rpc-first"])
+def test_distributed_nn_binds_rpc(tmp_path, entry, rpc_first):
+    """
+    Feature: Distributed frontend imports without an implicit RPC prerequisite.
+    Description: Import distributed.nn through each alias in a fresh interpreter.
+    Expectation: Imports succeed in either order and exports follow RPC availability.
+    """
+    code = """
+from mindspore import msadapter as msa
+_RPC_FIRST_
+functional = importlib.import_module(_ENTRY_)
+rpc = importlib.import_module("msadapter.distributed.rpc")
+canonical = importlib.import_module("msadapter.distributed.nn.functional")
+assert msa.distributed.rpc is rpc
+assert functional.all_reduce is canonical.all_reduce
+assert hasattr(msa.distributed.nn, "RemoteModule") == bool(rpc.is_available())
+assert Path(rpc.__file__).resolve().is_relative_to(package_root / "msadapter")
+"""
+    preload = 'importlib.import_module("msadapter.distributed.rpc")' if rpc_first else ""
+    _run_python(tmp_path, code.replace("_RPC_FIRST_", preload).replace("_ENTRY_", repr(entry)))
