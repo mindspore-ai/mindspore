@@ -1,0 +1,56 @@
+# Native fused AdamW tensor-list update.
+fused_adamw_inplace:
+  args:
+    params:
+      dtype: tuple[tensor]
+      type_cast: list[tensor]
+    grads:
+      dtype: tuple[tensor]
+      type_cast: list[tensor]
+    exp_avgs:
+      dtype: tuple[tensor]
+      type_cast: list[tensor]
+    exp_avg_sqs:
+      dtype: tuple[tensor]
+      type_cast: list[tensor]
+    max_exp_avg_sqs:
+      dtype: tuple[tensor]
+      type_cast: list[tensor]
+    state_steps:
+      dtype: tuple[tensor]
+      type_cast: list[tensor]
+    lr:
+      dtype: float
+    beta1:
+      dtype: float
+    beta2:
+      dtype: float
+    weight_decay:
+      dtype: float
+    eps:
+      dtype: float
+    amsgrad:
+      dtype: bool
+    maximize:
+      dtype: bool
+    grad_scale:
+      dtype: tensor
+      default: None
+    found_inf:
+      dtype: tensor
+      default: None
+  args_signature:
+    rw_write: params, exp_avgs, exp_avg_sqs, max_exp_avg_sqs
+  labels:
+    side_effect_mem: True
+  returns:
+    output:
+      dtype: tuple[tensor]
+  class:
+    name: FusedAdamWInplace
+  function:
+    disable: True
+  dispatch:
+    enable: True
+    Ascend: FusedAdamWInplaceAscend
+  non-differentiable: True

@@ -15,6 +15,7 @@
 """mint module."""
 from __future__ import absolute_import
 import mindspore
+from mindspore.mint._fused_adamw import _fused_adamw_
 from mindspore import ops
 from mindspore.ops._utils.utils import create_meta_tensor, is_meta_creation
 from mindspore.ops.primitive import constexpr
@@ -1608,6 +1609,7 @@ def t(input):
 
 
 __all__ = [
+    '_fused_adamw_',
     'conv2d',
     'full',
     'ones_like',
