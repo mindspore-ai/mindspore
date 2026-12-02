@@ -58,7 +58,7 @@ uint32_t NthElement::Compute(CpuKernelContext &ctx) {
   DataType n_type = input_n->GetDataType();
   CUST_KERNEL_CHECK_FALSE(ctx, (n_type == DT_INT32), KERNEL_STATUS_PARAM_INVALID, "The type of input n must be int32.");
   CUST_KERNEL_CHECK_NULLPTR(ctx, input_n->GetData(), KERNEL_STATUS_PARAM_INVALID, "NthElement Get input n failed.");
-  int32_t *n_data = reinterpret_cast<int32_t *>(input_n->GetData());
+  int32_t *n_data = static_cast<int32_t *>(input_n->GetData());
   int32_t n = *n_data;
   CUST_KERNEL_CHECK_FALSE(ctx, (n >= 0), KERNEL_STATUS_PARAM_INVALID, "Input n must be non-negative but is [%d].", n);
 
@@ -103,8 +103,8 @@ uint32_t NthElement::Compute(CpuKernelContext &ctx) {
 template <typename T>
 uint32_t NthElement::NthElementCompute(Tensor *x, Tensor *y, const int32_t n, const int32_t last_dim,
                                        CpuKernelContext &ctx) {
-  T *x_addrs = reinterpret_cast<T *>(x->GetData());
-  T *y_addrs = reinterpret_cast<T *>(y->GetData());
+  T *x_addrs = static_cast<T *>(x->GetData());
+  T *y_addrs = static_cast<T *>(y->GetData());
 
   const uint64_t num_rows = y->NumElements();
   const uint64_t num = x->NumElements();

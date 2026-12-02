@@ -23,7 +23,7 @@ namespace ge {
 IMPLEMT_COMMON_INFERFUNC(ArgMaxInferShape) {
   // get all input desc
   const vector<string> depend_names = {"dimension"};
-  PREPARE_DYNAMIC_SHAPE(depend_names);
+  PREPARE_DYNAMIC_SHAPE(op, depend_names);
   static const int64_t x_input_idx = 0;
   static const int64_t y_output_idx = 0;
   auto input_desc = op.GetInputDesc(x_input_idx);

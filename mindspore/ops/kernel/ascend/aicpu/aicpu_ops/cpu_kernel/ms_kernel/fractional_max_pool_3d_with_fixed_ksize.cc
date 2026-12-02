@@ -123,10 +123,10 @@ std::vector<int> generate_intervals(Eigen::half random_sample, int input_size, i
 template <typename scalar_t, typename random_sample_t, typename argmax_t>
 uint32_t FractionalMaxPool3DWithFixedKsizeCpuKernel::FractionalMaxPool3DWithFixedKsizeOutCpuTemplate(
   CpuKernelContext &ctx) {
-  auto input_data = reinterpret_cast<scalar_t *>(ctx.Input(0)->GetData());
-  auto random_samples_data = reinterpret_cast<random_sample_t *>(ctx.Input(1)->GetData());
-  auto output_data = reinterpret_cast<scalar_t *>(ctx.Output(0)->GetData());
-  auto argmax_data = reinterpret_cast<argmax_t *>(ctx.Output(1)->GetData());
+  auto input_data = static_cast<scalar_t *>(ctx.Input(0)->GetData());
+  auto random_samples_data = static_cast<random_sample_t *>(ctx.Input(1)->GetData());
+  auto output_data = static_cast<scalar_t *>(ctx.Output(0)->GetData());
+  auto argmax_data = static_cast<argmax_t *>(ctx.Output(1)->GetData());
   int64_t input_dims = input_shape.size();
   int64_t random_samples_dims = random_samples_shape.size();
   std::string format = "NCDHW";

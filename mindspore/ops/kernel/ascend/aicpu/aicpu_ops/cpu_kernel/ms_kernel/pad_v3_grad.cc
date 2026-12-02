@@ -146,7 +146,7 @@ uint32_t PadV3GradCpuKernel::PadV3ReadPaddingsAndSetOutputShape(CpuKernelContext
   num_elem = ctx.Input(1)->NumElements();
   input_dim = ctx.Input(0)->GetTensorShape()->GetDims();
   const std::vector<int64_t> input_shape = ctx.Input(0)->GetTensorShape()->GetDimSizes();
-  auto paddings_ptr = reinterpret_cast<T *>(ctx.Input(1)->GetData());
+  auto paddings_ptr = static_cast<T *>(ctx.Input(1)->GetData());
   paddings = std::vector<int64_t>(num_elem, 0);
 
   if (num_elem == 1) {
@@ -288,8 +288,8 @@ uint32_t PadV3GradCpuKernel::PadV3GradCompute(CpuKernelContext &ctx) {
   for (size_t i = 0; i < input_shape.size() - output_shape.size(); i++) {
     output_shape.emplace_back(1);
   }
-  T *input = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  T *output = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  T *input = static_cast<T *>(ctx.Input(0)->GetData());
+  T *output = static_cast<T *>(ctx.Output(0)->GetData());
 
   output_w = output_shape.end()[-kwidth];
   output_h = output_shape.end()[-kheight];

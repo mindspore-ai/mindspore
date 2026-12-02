@@ -32,11 +32,10 @@
 #include "graph/operator_reg.h"
 #include "transfer_shape_according_to_format.h"
 #include "graph/tensor.h"
-#include "graph/operator.h"
 
 #include "op_log.h"
 
-const std::string ATTR_NAME_OP_INFER_DEPENDS = "_op_infer_depends";
+constexpr char ATTR_NAME_OP_INFER_DEPENDS[] = "_op_infer_depends";
 
 #define CHECK_KEY_IN_MAP(map, key, name, re_expr)                \
   if ((map).find(key) == (map).end()) {                          \
@@ -383,11 +382,11 @@ std::string to_string(const std::vector<int64_t> &shape);
 std::string to_string(const ge::Shape &shape);
 std::string to_string(const std::vector<std::pair<int64_t, int64_t>> &ranges);
 
-#define PREPARE_DYNAMIC_SHAPE(depend_names)          \
-  do {                                               \
-    if (!depend_names.empty()) {                     \
-      op.SetAttr("_op_infer_depends", depend_names); \
-    }                                                \
+#define PREPARE_DYNAMIC_SHAPE(op, depend_names)        \
+  do {                                                 \
+    if (!depend_names.empty()) {                       \
+      (op).SetAttr("_op_infer_depends", depend_names); \
+    }                                                  \
   } while (0)
 
 bool IsEmptyTensor(const std::vector<int64_t> &dims);

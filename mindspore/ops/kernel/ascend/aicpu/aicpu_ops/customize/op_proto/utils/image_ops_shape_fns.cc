@@ -94,7 +94,7 @@ graphStatus SetOutputToSizedImage(Operator &op, const int64_t batch_dim, const s
   }
 
   std::vector<std::string> input_infer_depends = {size_input_name};
-  PREPARE_DYNAMIC_SHAPE(input_infer_depends);
+  PREPARE_DYNAMIC_SHAPE(op, input_infer_depends);
   DataType data_type = DT_FLOAT;
   auto op_name = op.GetName();
   if (op_name == "ResizeBicubic") {

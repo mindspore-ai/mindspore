@@ -53,9 +53,9 @@ REGISTER_MS_CPU_KERNEL(Eig, EigCpuKernel);
 
 template <typename T, typename C>
 uint32_t EigCpuKernel::ComputeKernel(CpuKernelContext &ctx) {
-  auto xptr = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto valptr = reinterpret_cast<C *>(ctx.Output(0)->GetData());
-  auto vecptr = reinterpret_cast<C *>(ctx.Output(1)->GetData());
+  auto xptr = static_cast<T *>(ctx.Input(0)->GetData());
+  auto valptr = static_cast<C *>(ctx.Output(0)->GetData());
+  auto vecptr = static_cast<C *>(ctx.Output(1)->GetData());
   std::vector<int64_t> dims = ctx.Input(0)->GetTensorShape()->GetDimSizes();
   int64_t rank = ctx.Input(0)->GetTensorShape()->GetDims();
   int64_t x_dim = ctx.Input(0)->GetTensorShape()->GetDimSize(rank - 1);

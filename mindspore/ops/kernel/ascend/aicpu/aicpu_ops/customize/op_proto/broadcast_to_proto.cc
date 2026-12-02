@@ -31,7 +31,7 @@ static void CaclDims(const Tensor &data, std::vector<int64_t> &vec_dim) {
 // -------------------BroadcastTo-----------------------
 IMPLEMT_INFERFUNC(BroadcastTo, BroadcastToInferShape) {
   const vector<string> depend_names = {"shape"};
-  PREPARE_DYNAMIC_SHAPE(depend_names);
+  PREPARE_DYNAMIC_SHAPE(op, depend_names);
   Tensor data;
   if (op.GetInputConstData("shape", data) != GRAPH_SUCCESS) {
     OP_LOGI(TbeGetName(op).c_str(), "Get constValue failed of [shape]");

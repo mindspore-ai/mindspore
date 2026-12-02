@@ -22,10 +22,11 @@
 #include "utils/op_const.h"
 
 namespace ge {
-const std::string op_prefix = "Cust";
+constexpr char kOpPrefix[] = "Cust";
 std::string GetOpName(std::string op_name) {
-  if (!op_name.compare(0, op_prefix.size(), op_prefix)) {
-    op_name.erase(op_name.begin(), op_name.begin() + op_prefix.size());
+  constexpr size_t kPrefixLength = sizeof(kOpPrefix) - 1;
+  if (op_name.compare(0, kPrefixLength, kOpPrefix) == 0) {
+    op_name.erase(0, kPrefixLength);
   }
   return op_name;
 }
@@ -115,7 +116,7 @@ IMPLEMT_COMMON_INFERFUNC(FFTBaseInferShape) {
   auto input_shape = input_desc.GetShape().GetDims();
   vector<int64_t> output_shape(input_shape.begin(), input_shape.end());
   const vector<string> depend_names = {"n", "dim"};
-  PREPARE_DYNAMIC_SHAPE(depend_names);
+  PREPARE_DYNAMIC_SHAPE(op, depend_names);
 
   // infer output shape based on 'n' and 'dim'
   Tensor dim_tensor;
@@ -179,7 +180,7 @@ IMPLEMT_COMMON_INFERFUNC(DCTInferShape) {
   auto input_shape = input_desc.GetShape().GetDims();
   vector<int64_t> output_shape(input_shape.begin(), input_shape.end());
   const vector<string> depend_names = {"n", "axis"};
-  PREPARE_DYNAMIC_SHAPE(depend_names);
+  PREPARE_DYNAMIC_SHAPE(op, depend_names);
 
   // infer output shape based on 'n' and 'dim'
   Tensor dim_tensor;
@@ -228,7 +229,7 @@ IMPLEMT_COMMON_INFERFUNC(FFTNBaseInferShape) {
     return GRAPH_SUCCESS;
   }
   const vector<string> depend_names = {"s", "dim"};
-  PREPARE_DYNAMIC_SHAPE(depend_names);
+  PREPARE_DYNAMIC_SHAPE(op, depend_names);
 
   std::vector<int64_t> s_vec;
   std::vector<int64_t> dim_vec;
@@ -297,7 +298,7 @@ IMPLEMT_COMMON_INFERFUNC(DCTNInferShape) {
     return GRAPH_SUCCESS;
   }
   const vector<string> depend_names = {"s", "axes"};
-  PREPARE_DYNAMIC_SHAPE(depend_names);
+  PREPARE_DYNAMIC_SHAPE(op, depend_names);
 
   std::vector<int64_t> s_vec;
   std::vector<int64_t> dim_vec;
@@ -367,7 +368,7 @@ IMPLEMT_COMMON_INFERFUNC(FFTFreqInferShape) {
   TensorDesc output_desc = op.GetOutputDescByName("y");
   auto op_name = GetOpName(op.GetOpType());
   // infer type
-  const static std::unordered_map<int64_t, DataType> MSTypes2GETypes{
+  static const std::unordered_map<int64_t, DataType> MSTypes2GETypes{
     {30, DT_BOOL},  {32, DT_INT8},   {33, DT_INT16},  {34, DT_INT32},     {35, DT_INT64},
     {37, DT_UINT8}, {38, DT_UINT16}, {39, DT_UINT32}, {40, DT_UINT64},    {42, DT_FLOAT16},
     {43, DT_FLOAT}, {44, DT_DOUBLE}, {45, DT_BF16},   {48, DT_COMPLEX64}, {49, DT_COMPLEX128}};

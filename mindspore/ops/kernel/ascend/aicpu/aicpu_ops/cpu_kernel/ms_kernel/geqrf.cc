@@ -219,9 +219,9 @@ uint32_t GeqrfCpuKernel::DoCompute(CpuKernelContext &ctx) {
   CUST_KERNEL_CHECK_FALSE(ctx, !input0_dims.empty(), KERNEL_STATUS_PARAM_INVALID, "For Geqrf, input0_dims is empty.");
   const int32_t m = input0_dims[0];
   const int32_t n = input0_dims[1];
-  auto input_m = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto output_r = reinterpret_cast<T *>(ctx.Output(0)->GetData());
-  auto output_tau = reinterpret_cast<T *>(ctx.Output(1)->GetData());
+  auto input_m = static_cast<T *>(ctx.Input(0)->GetData());
+  auto output_r = static_cast<T *>(ctx.Output(0)->GetData());
+  auto output_tau = static_cast<T *>(ctx.Output(1)->GetData());
 
   double **A = new double *[m];
   for (int i = 0; i < m; i++) {
@@ -260,9 +260,9 @@ uint32_t GeqrfCpuKernel::DoComputeC(CpuKernelContext &ctx) {
   CUST_KERNEL_CHECK_FALSE(ctx, !input0_dims.empty(), KERNEL_STATUS_PARAM_INVALID, "For Geqrf, input0_dims is empty.");
   const int32_t m = input0_dims[0];
   const int32_t n = input0_dims[1];
-  auto input_m = reinterpret_cast<complex<T> *>(ctx.Input(0)->GetData());
-  auto output_r = reinterpret_cast<complex<T> *>(ctx.Output(0)->GetData());
-  auto output_tau = reinterpret_cast<complex<T> *>(ctx.Output(1)->GetData());
+  auto input_m = static_cast<complex<T> *>(ctx.Input(0)->GetData());
+  auto output_r = static_cast<complex<T> *>(ctx.Output(0)->GetData());
+  auto output_tau = static_cast<complex<T> *>(ctx.Output(1)->GetData());
 
   complex<T> **A = new complex<T> *[m];
   for (int i = 0; i < m; i++) {

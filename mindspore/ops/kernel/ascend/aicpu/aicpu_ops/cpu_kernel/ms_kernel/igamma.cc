@@ -103,9 +103,9 @@ uint32_t IgammaCpuKernel::IgammaCheck(CpuKernelContext &ctx) {
 
 template <typename T>
 uint32_t BcastCompute(CpuKernelContext &ctx, const Bcast &bcast) {
-  auto input_x1 = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto input_x2 = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto output_y = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto input_x1 = static_cast<T *>(ctx.Input(0)->GetData());
+  auto input_x2 = static_cast<T *>(ctx.Input(1)->GetData());
+  auto output_y = static_cast<T *>(ctx.Output(0)->GetData());
   int64_t data_num = ctx.Output(0)->NumElements();
 
   uint32_t min_core_num = 1;
@@ -190,9 +190,9 @@ void SpecialCompute(CpuKernelContext &ctx, BcastShapeType type, int64_t start, i
 
 template <typename T>
 uint32_t NoBcastCompute(CpuKernelContext &ctx) {
-  auto in0 = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto in1 = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto out = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto in0 = static_cast<T *>(ctx.Input(0)->GetData());
+  auto in1 = static_cast<T *>(ctx.Input(1)->GetData());
+  auto out = static_cast<T *>(ctx.Output(0)->GetData());
   int64_t in0_elements_nums = ctx.Input(0)->NumElements();
   int64_t in1_elements_nums = ctx.Input(1)->NumElements();
   int64_t data_num = ctx.Output(0)->NumElements();

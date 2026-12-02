@@ -52,9 +52,9 @@ uint32_t PolarCpuKernel::Compute(CpuKernelContext &ctx) {
 
 template <typename T>
 uint32_t PolarCpuKernel::PolarCompute(CpuKernelContext &ctx) {
-  auto abs = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto angle = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto output = reinterpret_cast<std::complex<T> *>(ctx.Output(0)->GetData());
+  auto abs = static_cast<T *>(ctx.Input(0)->GetData());
+  auto angle = static_cast<T *>(ctx.Input(1)->GetData());
+  auto output = static_cast<std::complex<T> *>(ctx.Output(0)->GetData());
   auto input_shape = ctx.Input(0)->GetTensorShape();
   int64_t elements = input_shape->NumElements();
   auto sharder_polar = [&](int64_t start, int64_t end) {

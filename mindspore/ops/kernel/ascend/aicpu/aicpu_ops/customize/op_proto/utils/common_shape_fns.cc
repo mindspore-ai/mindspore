@@ -19,8 +19,9 @@
  * \brief
  */
 #include "common_shape_fns.h"
-#include <vector>
+#include <cstring>
 #include <limits>
+#include <vector>
 #include "op_log.h"
 #include "error_util.h"
 #include "util.h"
@@ -503,7 +504,7 @@ static graphStatus GetShapeDataFromShapeTensor(Operator &op, const string &dst_n
   auto shape_data_desc = op.GetInputDesc(dst_name);
 
   std::vector<std::string> input_infer_depends = {dst_name};
-  PREPARE_DYNAMIC_SHAPE(input_infer_depends);
+  PREPARE_DYNAMIC_SHAPE(op, input_infer_depends);
 
   Shape shape_data_shape(shape_data_desc.GetShape());
   std::vector<int64_t> dims = shape_data_shape.GetDims();
@@ -520,36 +521,37 @@ static graphStatus GetShapeDataFromShapeTensor(Operator &op, const string &dst_n
     data.push_back(UNKNOWN_DIM_NUM);
     return GRAPH_SUCCESS;
   }
-  data.reserve(dim_value);
-  Tensor shape_tensor;
-  if (data_type == DT_INT32) {
-    if (op.GetInputConstData(dst_name.c_str(), shape_tensor) == GRAPH_SUCCESS) {
-      const auto *shape_data = reinterpret_cast<const int32_t *>(shape_tensor.GetData());
-      for (int64_t i = 0; i < dim_value; i++) {
-        data.push_back(static_cast<int64_t>(shape_data[i]));
-      }
-    } else {
-      OP_LOGI(op, "Input [%s] is not a const tensor.", dst_name.c_str());
-      for (int64_t i = 0; i < dim_value; i++) {
-        data.push_back(UNKNOWN_DIM);
-      }
-    }
-  } else if (data_type == DT_INT64) {
-    if (op.GetInputConstData(dst_name.c_str(), shape_tensor) == GRAPH_SUCCESS) {
-      const auto *shape_data = reinterpret_cast<const int64_t *>(shape_tensor.GetData());
-      for (int64_t i = 0; i < dim_value; i++) {
-        data.push_back(static_cast<int64_t>(shape_data[i]));
-      }
-    } else {
-      OP_LOGI(op, "Input [%s] is not a const tensor.", dst_name.c_str());
-      for (int64_t i = 0; i < dim_value; i++) {
-        data.push_back(UNKNOWN_DIM);
-      }
-    }
-  } else {
+  if (data_type != DT_INT32 && data_type != DT_INT64) {
     VECTOR_INFER_SHAPE_INNER_ERR_REPORT(
       op, ConcatString("invalid data type[", DTypeStr(data_type), "], should be DT_INT32 or DT_INT64"));
     return GRAPH_FAILED;
+  }
+
+  Tensor shape_tensor;
+  if (op.GetInputConstData(dst_name.c_str(), shape_tensor) != GRAPH_SUCCESS) {
+    OP_LOGI(op, "Input [%s] is not a const tensor.", dst_name.c_str());
+    data.assign(dim_value, UNKNOWN_DIM);
+    return GRAPH_SUCCESS;
+  }
+
+  const auto *shape_data = shape_tensor.GetData();
+  const auto element_size = data_type == DT_INT32 ? sizeof(int32_t) : sizeof(int64_t);
+  if (shape_data == nullptr || shape_tensor.GetSize() / element_size < static_cast<uint64_t>(dim_value)) {
+    VECTOR_INFER_SHAPE_INNER_ERR_REPORT(op, "Constant shape tensor has insufficient data");
+    return GRAPH_FAILED;
+  }
+  data.reserve(dim_value);
+  for (int64_t i = 0; i < dim_value; ++i) {
+    const auto *element = shape_data + i * element_size;
+    if (data_type == DT_INT32) {
+      int32_t dim;
+      std::memcpy(&dim, element, sizeof(dim));
+      data.push_back(dim);
+    } else {
+      int64_t dim;
+      std::memcpy(&dim, element, sizeof(dim));
+      data.push_back(dim);
+    }
   }
 
   return GRAPH_SUCCESS;

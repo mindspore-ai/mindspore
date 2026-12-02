@@ -16,6 +16,12 @@
 
 #include "parameterized_truncated_normal.h"
 
+#include <Eigen/Dense>
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <random>
+
 #if __has_include("context/common/cpu_kernel_utils.h")
 #include "context/common/cpu_kernel_utils.h"
 #else
@@ -24,12 +30,6 @@
 #include "utils/eigen_tensor.h"
 #include "utils/kernel_util.h"
 #include "random/utils.h"
-
-#include <Eigen/Dense>
-#include <algorithm>
-#include <cmath>
-#include <iostream>
-#include <random>
 
 using namespace std;
 
@@ -41,12 +41,6 @@ const uint32_t kStatesIndex = 6;
 const char *kParameterizedTruncatedNormal = "ParameterizedTruncatedNormal";
 using RNG_Engine = std::mt19937;
 static constexpr int kMaxIterations = 1000;
-
-#define BATCH_SIZE_CASE(DTYPE, TYPE, CTX)                   \
-  case (DTYPE): {                                           \
-    batch_size = int64_t(GetBatchSizeCheckDims<TYPE>(CTX)); \
-    break;                                                  \
-  }
 
 // override functions for half
 bool isinf(Eigen::half &data) { return Eigen::half_impl::isinf(data); }
@@ -328,8 +322,12 @@ uint32_t ParameterizedTruncatedNormalCpuKernel::ParameterizedTruncatedNormalChec
 
     int64_t batch_size = 0;
     switch (shape_datatype) {
-      BATCH_SIZE_CASE(DT_INT32, int32_t, ctx)
-      BATCH_SIZE_CASE(DT_INT64, int64_t, ctx)
+      case DT_INT32:
+        batch_size = static_cast<int64_t>(GetBatchSizeCheckDims<int32_t>(ctx));
+        break;
+      case DT_INT64:
+        batch_size = static_cast<int64_t>(GetBatchSizeCheckDims<int64_t>(ctx));
+        break;
       default:
         CUST_KERNEL_LOG_ERROR(ctx, "input0 data type [%u] not support.", shape_datatype);
         return KERNEL_STATUS_PARAM_INVALID;

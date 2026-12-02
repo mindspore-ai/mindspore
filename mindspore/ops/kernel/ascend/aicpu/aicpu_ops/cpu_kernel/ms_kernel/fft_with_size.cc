@@ -338,8 +338,8 @@ class FFTInnerComputer<T1, T2, signal_ndim, false, real_inverse> {
 template <typename T1, typename T2, int signal_ndim, bool is_real, bool real_inverse>
 uint32_t FFTWithSizeCpuKernel::FFTWithSizeCompute(CpuKernelContext &ctx, bool onesided, bool inverse,
                                                   std::string normalized, std::vector<int64_t> &checked_signal_size) {
-  auto input_x = reinterpret_cast<T1 *>(ctx.Input(0)->GetData());
-  auto output_y = reinterpret_cast<T2 *>(ctx.Output(0)->GetData());
+  auto input_x = static_cast<T1 *>(ctx.Input(0)->GetData());
+  auto output_y = static_cast<T2 *>(ctx.Output(0)->GetData());
   auto x_shape_ptr = ctx.Input(0)->GetTensorShape();
   auto y_shape_ptr = ctx.Output(0)->GetTensorShape();
   int32_t x_dims = x_shape_ptr->GetDims();
