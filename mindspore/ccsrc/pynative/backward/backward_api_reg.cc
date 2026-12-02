@@ -16,6 +16,7 @@
 #include "pybind11/pybind11.h"
 #include "pybind_api/gil_scoped_long_running.h"
 #include "include/utils/tensor_py.h"
+#include "include/utils/pynative/dispatch/ms_dispatch_py_obj.h"
 #include "mindspore/ccsrc/pynative/backward/op_grad/func_grad.h"
 #include "mindspore/ccsrc/pybind_api/pynative/pynative_api.h"
 #include "include/utils/pynative/variable.h"
@@ -91,7 +92,8 @@ std::vector<ValuePtr> ConvertPyTupleToTensorList(const py::tuple &tuple_args) {
     if (!tensor::IsTensorPy(obj)) {
       MS_LOG(EXCEPTION) << "Elements of tuple should be tensor, but got" << py::str(obj);
     }
-    auto tensor = tensor::ConvertToTensor(obj);
+    // Preserve source_py_obj for dispatch subclasses; plain tensors are returned unchanged.
+    auto tensor = ConvertPyObjectToTensorWithSourcePyObj(obj);
     (void)tensors.emplace_back(tensor);
   }
   return tensors;

@@ -786,6 +786,122 @@ def test_ms_dispatch_grad():
     assert RUN_OPS == ["Sin", "Cos", "Mul"]
 
 
+def test_ms_dispatch_backward_with_dtensor_sens():
+    """
+    Feature: Ms dispatch
+    Description: Pass a DTensor as the explicit grad tensors of run_backward.
+    Expectation: Backward succeeds and grads match the implicit C++ seed path.
+    """
+    prev_enable_grad = _pynative_executor.enable_grad()
+    prev_grad_flag = _pynative_executor.grad_flag()
+    _enable_grad_for_current_thread()
+    try:
+        # Baseline: grad_tensors=None, the seed is created inside C++ as a plain tensor.
+        x_baseline = _make_grad_tensor([2.0, 3.0])
+        w_baseline = _make_grad_tensor([0.5, -1.5])
+        loss_baseline, _ = _ms_dispatch_micro_loss(
+            x_baseline, w_baseline, MsDispatchSaveOutputFunction)
+        _run_backward(loss_baseline)
+
+        # Explicit DTensor seed: run_backward receives a tuple and enters
+        # ConvertPyTupleToTensorList with has_ms_dispatch() == true.
+        x = _make_grad_tensor([2.0, 3.0])
+        w = _make_grad_tensor([0.5, -1.5])
+        loss, _ = _ms_dispatch_micro_loss(x, w, MsDispatchSaveOutputFunction)
+        sens = DTensor(Tensor(1.0, ms.float32), Layout())
+        run_backward((loss,), (sens,), False, False, None,
+                     allow_unreachable=True, accumulate_grad=True)
+
+        _assert_allclose(_tensor_grad_numpy(x), _tensor_grad_numpy(x_baseline))
+        _assert_allclose(_tensor_grad_numpy(w), _tensor_grad_numpy(w_baseline))
+    finally:
+        _pynative_executor.set_enable_grad(prev_enable_grad)
+        _pynative_executor.set_grad_flag(prev_grad_flag)
+
+
+def test_ms_dispatch_backward_with_mixed_grad_tensors():
+    """
+    Feature: Ms dispatch
+    Description: Pass one plain Tensor and one DTensor as grad tensors for two outputs.
+    Expectation: Backward succeeds for both outputs and grads match the implicit seed path.
+    """
+    prev_enable_grad = _pynative_executor.enable_grad()
+    prev_grad_flag = _pynative_executor.grad_flag()
+    _enable_grad_for_current_thread()
+
+    def build_pair():
+        x = _make_grad_tensor([2.0, 3.0])
+        w = _make_grad_tensor([0.5, -1.5])
+        dispatch_loss, _ = _ms_dispatch_micro_loss(x, w, MsDispatchSaveOutputFunction)
+        plain_in = _make_grad_tensor([1.0, -2.0])
+        plain_loss = (plain_in * plain_in).sum()
+        return x, w, plain_in, dispatch_loss, plain_loss
+
+    try:
+        # Baseline: both outputs use the C++ implicit seed.
+        x_baseline, w_baseline, p_baseline, loss_dt_baseline, loss_p_baseline = build_pair()
+        run_backward((loss_dt_baseline, loss_p_baseline), None, False, False, None,
+                     allow_unreachable=True, accumulate_grad=True)
+
+        # Mixed: dispatch seed for the first output, plain seed for the second.
+        x, w, p, loss_dt, loss_p = build_pair()
+        dt_sens = DTensor(Tensor(1.0, ms.float32), Layout())
+        plain_sens = Tensor(1.0, ms.float32)
+        run_backward((loss_dt, loss_p), (dt_sens, plain_sens), False, False, None,
+                     allow_unreachable=True, accumulate_grad=True)
+
+        _assert_allclose(_tensor_grad_numpy(x), _tensor_grad_numpy(x_baseline))
+        _assert_allclose(_tensor_grad_numpy(w), _tensor_grad_numpy(w_baseline))
+        _assert_allclose(_tensor_grad_numpy(p), _tensor_grad_numpy(p_baseline))
+    finally:
+        _pynative_executor.set_enable_grad(prev_enable_grad)
+        _pynative_executor.set_grad_flag(prev_grad_flag)
+
+
+def test_ms_dispatch_backward_with_ones_like_dtensor_sens():
+    """
+    Feature: Ms dispatch
+    Description: Use a dispatch ones_like seed (the implicit backward seed form) as grad tensors.
+    Expectation: Backward receives the DTensor wrapper and produces the expected gradient.
+    """
+    prev_enable_grad = _pynative_executor.enable_grad()
+    prev_grad_flag = _pynative_executor.grad_flag()
+    _enable_grad_for_current_thread()
+
+    seen_types = []
+
+    class ScalarDispatchFunction(_Function):
+        @staticmethod
+        def forward(ctx, x):
+            ctx.save_for_backward(x)
+            return DTensor(x.sum(), Layout())
+
+        @staticmethod
+        def backward(ctx, grad_output):
+            seen_types.append(type(grad_output).__name__)
+            assert isinstance(grad_output, DTensor)
+            (saved_x,) = ctx.saved_tensors
+            return grad_output * mint.ones_like(saved_x)
+
+    try:
+        x = _make_grad_tensor([2.0, 3.0])
+        loss = ScalarDispatchFunction.apply(x)
+        assert isinstance(loss, DTensor)
+
+        # Same seed form as the implicit backward path: ones_like over a scalar DTensor.
+        sens = mint.ones_like(loss)
+        assert isinstance(sens, DTensor)
+
+        run_backward((loss,), (sens,), False, False, None,
+                     allow_unreachable=True, accumulate_grad=True)
+
+        assert seen_types == ["DTensor"]
+        _assert_allclose(_tensor_grad_numpy(x), np.ones(2, np.float32))
+    finally:
+        _pynative_executor.set_enable_grad(prev_enable_grad)
+        _pynative_executor.set_grad_flag(prev_grad_flag)
+
+
 class TestMsDispatchMode(MsDispatchMode):
     def __ms_dispatch__(self, func, args=(), kwargs=None):
         RUN_OPS.append(func.name)
