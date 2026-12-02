@@ -2149,6 +2149,12 @@ REG_BPROP_BUILDER("ForeachInplaceMulTensor")
     return {need_self ? ib->MakeTuple(dx) : ib->OutZeros(inputs), need_other ? dy : ib->OutZeros(other)};
   });
 
+REG_BPROP_BUILDER("ForeachInplaceCopy").SetUnusedInputs({i0, i1, i2, i3}).SetBody(BODYFUNC(ib) {
+  (void)ib;
+  MS_EXCEPTION(RuntimeError) << "derivative for _foreach_copy_ is not implemented";
+  return {};
+});
+
 REG_BPROP_BUILDER("InplaceMul")
   .FreeUselessValues(FreeTensorsOfInplaceMul)
   .CloneInplaceInput(CloneInplaceInputFuncForInplaceMul)

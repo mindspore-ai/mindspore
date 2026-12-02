@@ -1,0 +1,58 @@
+_foreach_copy_:
+  description: |
+    _foreach_copy_(self, src, non_blocking=False) -> Union[list[Tensor], tuple[Tensor]]
+
+    Copies each tensor in `src` into the corresponding tensor in `self`, in place.
+    Destination tensors keep their original shape, dtype and storage.
+
+    Note:
+        This interface supports Ascend PyNative mode and returns the original
+        `self` container with its original modified tensors. Its derivative is
+        not implemented, matching the fixed upstream foreach interface.
+        Host/device batch transfers use source byte lengths and destination capacities.
+        Use equal shapes and dtypes for those transfers. Synchronize the device
+        before reading an asynchronous device-to-host result.
+        Cross-dtype host/device slow copies involving float8_e4m3fn,
+        float8_e5m2, hifloat8 or int4 are unsupported: CPU dtype fallback
+        is not implemented. These calls are rejected before copying.
+        This restriction does not apply to
+        same-dtype copies, device-to-device copies or raw batch byte transfers.
+        Use contiguous CPU buffers for host transfers. Non-contiguous CPU
+        destinations and non-contiguous float8 CPU operands have additional
+        restrictions in the shared input conversion path; strided NPU buffers
+        can be used with contiguous CPU buffers.
+
+    Args:
+        self (Union[list[Tensor], tuple[Tensor]]): A nonempty destination sequence.
+            Supported Ascend dtypes include float16, float32, bfloat16, int32,
+            int64, float64 and bool. Host buffers use tensors on CPU explicitly.
+        src (Union[list[Tensor], tuple[Tensor]]): The source sequence, with the same
+            length as `self`. Device-to-device copies support dtype conversion
+            and broadcasting to the destination shape.
+        non_blocking (bool, optional): Whether a host/device copy may be submitted
+            asynchronously. This does not change a device-to-device copy's
+            asynchronous execution. Default: ``False``.
+
+    Returns:
+        Union[list[Tensor], tuple[Tensor]], the original `self` container.
+
+    Raises:
+        TypeError: If argument types do not match the public signature.
+        RuntimeError: If a sequence is empty, lengths differ, or a copy's
+            shape, dtype or device combination is unsupported.
+        RuntimeError: If a derivative of this operation is requested.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+        >>> values = [Tensor([0., 0.], ms.float32).move_to('Ascend')]
+        >>> source = [Tensor([1., 2.], ms.float32).move_to('Ascend')]
+        >>> output = mint._foreach_copy_(values, source)
+        >>> print(output is values)
+        True
+        >>> print(values[0].asnumpy())
+        [1. 2.]

@@ -53,6 +53,10 @@ aclrtMallocAlign32FunObj aclrtMallocAlign32_ = nullptr;
 aclrtMallocHostFunObj aclrtMallocHost_ = nullptr;
 aclrtMemcpyFunObj aclrtMemcpy_ = nullptr;
 aclrtMemcpyAsyncFunObj aclrtMemcpyAsync_ = nullptr;
+#if defined(CANN_VERSION_NUM) && CANN_VERSION_NUM >= 90200000
+aclrtMemcpyBatchFunObj aclrtMemcpyBatch_ = nullptr;
+aclrtMemcpyBatchAsyncFunObj aclrtMemcpyBatchAsync_ = nullptr;
+#endif
 aclrtMemsetFunObj aclrtMemset_ = nullptr;
 aclrtMemsetAsyncFunObj aclrtMemsetAsync_ = nullptr;
 aclrtProcessReportFunObj aclrtProcessReport_ = nullptr;
@@ -136,6 +140,10 @@ void LoadAclRtApiSymbol(const std::string &ascend_path) {
   aclrtMallocHost_ = DlsymAscendFuncObj(aclrtMallocHost, handler);
   aclrtMemcpy_ = DlsymAscendFuncObj(aclrtMemcpy, handler);
   aclrtMemcpyAsync_ = DlsymAscendFuncObj(aclrtMemcpyAsync, handler);
+#if defined(CANN_VERSION_NUM) && CANN_VERSION_NUM >= 90200000
+  aclrtMemcpyBatch_ = DlsymAscendFuncObj(aclrtMemcpyBatch, handler);
+  aclrtMemcpyBatchAsync_ = DlsymAscendFuncObj(aclrtMemcpyBatchAsync, handler);
+#endif
   aclrtMemset_ = DlsymAscendFuncObj(aclrtMemset, handler);
   aclrtMemsetAsync_ = DlsymAscendFuncObj(aclrtMemsetAsync, handler);
   aclrtProcessReport_ = DlsymAscendFuncObj(aclrtProcessReport, handler);
@@ -214,6 +222,10 @@ void LoadSimulationRtApi() {
   ASSIGN_SIMU(aclrtMallocHost);
   ASSIGN_SIMU(aclrtMemcpy);
   ASSIGN_SIMU(aclrtMemcpyAsync);
+#if defined(CANN_VERSION_NUM) && CANN_VERSION_NUM >= 90200000
+  ASSIGN_SIMU(aclrtMemcpyBatch);
+  ASSIGN_SIMU(aclrtMemcpyBatchAsync);
+#endif
   ASSIGN_SIMU(aclrtMemset);
   ASSIGN_SIMU(aclrtMemsetAsync);
   ASSIGN_SIMU(aclrtProcessReport);

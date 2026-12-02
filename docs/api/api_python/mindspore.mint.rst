@@ -85,6 +85,7 @@ Tensor
     :template: classtemplate.rst
 
     mindspore.mint._foreach_mul_
+    mindspore.mint._foreach_copy_
     mindspore.mint.arange
     mindspore.mint.empty
     mindspore.mint.empty_strided

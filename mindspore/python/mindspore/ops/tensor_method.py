@@ -2316,3 +2316,8 @@ def tensor_foreach_inplace_mul_list(self, other):
 def tensor_foreach_inplace_mul_tensor(self, other):
     """For details, please refer to :func:`mindspore.mint._foreach_mul_`."""
     raise NotImplementedError('_foreach_mul_ only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_inplace_copy(self, src, non_blocking=False):
+    """For details, please refer to :func:`mindspore.mint._foreach_copy_`."""
+    raise NotImplementedError('_foreach_copy_ only supports Ascend PyNative mode.')
