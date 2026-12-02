@@ -2030,6 +2030,125 @@ REG_BPROP_BUILDER("InplaceAddExt").SetUnusedInputs({i0, i1, i3}).SetBody(BODYFUN
   return {input_cast, other_cast, ib->OutZeros(alpha)};
 });
 
+REG_BPROP_BUILDER("ForeachInplaceMulScalar").SetUnusedInputs({i0, i2}).SetBody(BODYFUNC(ib) {
+  const auto &inputs = ib->GetInput(i0);
+  const auto &scalar = ib->GetInput(i1);
+  const auto &dout = ib->GetInput(i3);
+  const auto sequence = inputs->abstract()->cast<abstract::AbstractSequencePtr>();
+  MS_EXCEPTION_IF_NULL(sequence);
+  NodePtrList dx;
+  for (size_t i = 0; i < sequence->elements().size(); ++i) {
+    const auto input = ib->TupleGetItem(inputs, SizeToLong(i));
+    dx.push_back(ib->Cast(ib->Muls(ib->TupleGetItem(dout, SizeToLong(i)), scalar), ib->GetDtype(input)));
+  }
+  return {ib->MakeTuple(dx), ib->OutZeros(scalar)};
+});
+
+REG_BPROP_BUILDER("ForeachInplaceMulScalarList").SetUnusedInputs({i0, i2}).SetBody(BODYFUNC(ib) {
+  const auto &inputs = ib->GetInput(i0);
+  const auto &scalars = ib->GetInput(i1);
+  const auto &dout = ib->GetInput(i3);
+  const auto sequence = inputs->abstract()->cast<abstract::AbstractSequencePtr>();
+  MS_EXCEPTION_IF_NULL(sequence);
+  NodePtrList dx;
+  for (size_t i = 0; i < sequence->elements().size(); ++i) {
+    const auto input = ib->TupleGetItem(inputs, SizeToLong(i));
+    const auto scalar = ib->TupleGetItem(scalars, SizeToLong(i));
+    dx.push_back(ib->Cast(ib->Muls(ib->TupleGetItem(dout, SizeToLong(i)), scalar), ib->GetDtype(input)));
+  }
+  return {ib->MakeTuple(dx), ib->OutZeros(scalars)};
+});
+
+// Match InplaceMul's metadata-only saving for values not needed by a gradient.
+// The generic callback already handles TensorList values recursively.
+void FreeTensorsOfForeachInplaceMul(const PynativeCallback &cb) {
+  if (cb.IsNotRequiresGrad(i1)) {
+    cb.FreeInputDeviceAddress({i0});
+  }
+  if (cb.IsNotRequiresGrad(i0)) {
+    cb.FreeInputDeviceAddress({i1});
+  }
+}
+
+REG_BPROP_BUILDER("ForeachInplaceMulList")
+  .CloneInplaceInput(CloneInplaceInputFuncForInplaceMul)
+  .FreeUselessValues(FreeTensorsOfForeachInplaceMul)
+  .SetUnusedInputs({i2})
+  .SetBody(BODYFUNC(ib) {
+    const auto &inputs = ib->GetInput(i0);
+    const auto &others = ib->GetInput(i1);
+    const auto &dout = ib->GetInput(i3);
+    const auto sequence = inputs->abstract()->cast<abstract::AbstractSequencePtr>();
+    MS_EXCEPTION_IF_NULL(sequence);
+    const bool need_self = inputs->need_compute_grad_out();
+    const bool need_other = others->need_compute_grad_out();
+    NodePtrList dx;
+    NodePtrList dy;
+    for (size_t i = 0; i < sequence->elements().size(); ++i) {
+      const auto input = ib->TupleGetItem(inputs, SizeToLong(i));
+      const auto other = ib->TupleGetItem(others, SizeToLong(i));
+      const auto sensitivity = ib->TupleGetItem(dout, SizeToLong(i));
+      NodePtr dx_value = nullptr;
+      NodePtr dy_value = nullptr;
+      if (need_self) {
+        const auto other_conj = IsComplexType(ib->GetDtypeId(other)) ? ib->Conj(other) : other;
+        dx_value = ib->Mul(sensitivity, other_conj);
+      }
+      if (need_other) {
+        const auto input_conj = IsComplexType(ib->GetDtypeId(input)) ? ib->Conj(input) : input;
+        dy_value = ib->Mul(sensitivity, input_conj);
+      }
+      const auto gradients = BinopGradCommon(ib, input, other, dx_value, dy_value);
+      if (need_self) {
+        dx.push_back(ib->Cast(gradients[0], ib->GetDtype(input)));
+      }
+      if (need_other) {
+        dy.push_back(ib->Cast(gradients[1], ib->GetDtype(other)));
+      }
+    }
+    return {need_self ? ib->MakeTuple(dx) : ib->OutZeros(inputs),
+            need_other ? ib->MakeTuple(dy) : ib->OutZeros(others)};
+  });
+
+REG_BPROP_BUILDER("ForeachInplaceMulTensor")
+  .CloneInplaceInput(CloneInplaceInputFuncForInplaceMul)
+  .FreeUselessValues(FreeTensorsOfForeachInplaceMul)
+  .SetUnusedInputs({i2})
+  .SetBody(BODYFUNC(ib) {
+    const auto &inputs = ib->GetInput(i0);
+    const auto &other = ib->GetInput(i1);
+    const auto &dout = ib->GetInput(i3);
+    const auto sequence = inputs->abstract()->cast<abstract::AbstractSequencePtr>();
+    MS_EXCEPTION_IF_NULL(sequence);
+    const bool need_self = inputs->need_compute_grad_out();
+    const bool need_other = other->need_compute_grad_out();
+    NodePtrList dx;
+    NodePtr dy = nullptr;
+    for (size_t i = 0; i < sequence->elements().size(); ++i) {
+      const auto input = ib->TupleGetItem(inputs, SizeToLong(i));
+      const auto sensitivity = ib->TupleGetItem(dout, SizeToLong(i));
+      NodePtr dx_value = nullptr;
+      NodePtr dy_value = nullptr;
+      if (need_self) {
+        const auto other_conj = IsComplexType(ib->GetDtypeId(other)) ? ib->Conj(other) : other;
+        dx_value = ib->Mul(sensitivity, other_conj);
+      }
+      if (need_other) {
+        const auto input_conj = IsComplexType(ib->GetDtypeId(input)) ? ib->Conj(input) : input;
+        dy_value = ib->Mul(sensitivity, input_conj);
+      }
+      const auto gradients = BinopGradCommon(ib, input, other, dx_value, dy_value);
+      if (need_self) {
+        dx.push_back(ib->Cast(gradients[0], ib->GetDtype(input)));
+      }
+      if (need_other) {
+        const auto contribution = ib->Cast(gradients[1], ib->GetDtype(other));
+        dy = dy == nullptr ? contribution : ib->Add(dy, contribution);
+      }
+    }
+    return {need_self ? ib->MakeTuple(dx) : ib->OutZeros(inputs), need_other ? dy : ib->OutZeros(other)};
+  });
+
 REG_BPROP_BUILDER("InplaceMul")
   .FreeUselessValues(FreeTensorsOfInplaceMul)
   .CloneInplaceInput(CloneInplaceInputFuncForInplaceMul)

@@ -1,0 +1,24 @@
+foreach_inplace_mul_tensor:
+  args:
+    self:
+      dtype: tuple[tensor]
+      type_cast: list[tensor]
+    other:
+      dtype: tensor
+  args_signature:
+    rw_write: self
+  returns:
+    output:
+      dtype: tuple[tensor]
+      inplace: self
+  labels:
+    side_effect_mem: true
+  class:
+    disable: true
+  function:
+    disable: true
+  dispatch:
+    enable: true
+    Ascend: ForeachInplaceMulTensorAscend
+    CPU: None
+    GPU: None
