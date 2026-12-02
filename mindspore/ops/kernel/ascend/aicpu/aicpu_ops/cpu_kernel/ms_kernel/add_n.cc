@@ -47,10 +47,11 @@ namespace detail {
 template <typename T>
 inline std::uint32_t ParallelForAddN(CpuKernelContext &ctx, std::int64_t total, std::int64_t per_unit_size,
                                      const std::function<void(std::int64_t, std::int64_t)> &work) {
-  if (total > kAddNParallelNum)
+  if (total > kAddNParallelNum) {
     return aicpu::CpuKernelUtils::ParallelFor(ctx, total, per_unit_size, work);
-  else
+  } else {
     work(0, total);
+  }
   return KERNEL_STATUS_OK;
 }
 

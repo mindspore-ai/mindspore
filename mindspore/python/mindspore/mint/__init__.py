@@ -511,7 +511,8 @@ from mindspore.ops.auto_generate import npu_gelu
 from mindspore.ops.auto_generate import vdot
 
 
-def bucketize(input, boundaries, *, out_int32=False, right=False):
+# Preserve the public ``input`` keyword for mint API compatibility.
+def bucketize(input, boundaries, *, out_int32=False, right=False):  # pylint: disable=redefined-builtin
     """Return bucket indices for each input value."""
     if boundaries.ndim != 1:
         raise RuntimeError(f"boundaries tensor must be 1 dimension, but got dim({boundaries.ndim})")

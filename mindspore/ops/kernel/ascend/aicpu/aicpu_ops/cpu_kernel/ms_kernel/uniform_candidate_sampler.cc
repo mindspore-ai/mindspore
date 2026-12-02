@@ -126,7 +126,7 @@ uint32_t CandidateSamplerKernel::DoCompute(CpuKernelContext &ctx) {
   int ret2 = memcpy_s(reinterpret_cast<void *>(ctx.Output(1)->GetData()), true_count_size,
                       reinterpret_cast<void *>(&true_expected_count.front()), true_count_size);
   int ret3 =
-    memcpy_s(reinterpret_cast<void *>(ctx.Output(kIndex2)->GetData()), num_sampled_ * sizeof(float),
+    memcpy_s(ctx.Output(kIndex2)->GetData(), num_sampled_ * sizeof(float),
              reinterpret_cast<void *>(&sampled_expected_count.front()), sampled_expected_count.size() * sizeof(float));
   if (ret1 != EOK || ret2 != EOK || ret3 != EOK) {
     CUST_KERNEL_LOG_ERROR(ctx, "For 'CandidateSampler', memcpy_s failed.");

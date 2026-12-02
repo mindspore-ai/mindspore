@@ -44,7 +44,7 @@ uint32_t TruncatedNormalCpuKernel::DoCompute(CpuKernelContext &ctx) {
   Tensor *input = ctx.Input(0);
   Tensor *output = ctx.Output(0);
   auto input_data_nums = input->NumElements();
-  auto input_data = reinterpret_cast<T *>(input->GetData());
+  auto input_data = static_cast<T *>(input->GetData());
   auto output_type = output->GetDataType();
   auto output_nums = output->NumElements();
 
@@ -77,7 +77,7 @@ uint32_t TruncatedNormalCpuKernel::DoCompute(CpuKernelContext &ctx) {
       }
     }
   } else if (output_type == DT_FLOAT) {
-    auto output_data = reinterpret_cast<float_t *>(output->GetData());
+    auto output_data = static_cast<float_t *>(output->GetData());
     std::normal_distribution<float> dis(0, 1);
     for (int j = 0; j < output_nums;) {
       auto data = dis(rng_);
@@ -87,7 +87,7 @@ uint32_t TruncatedNormalCpuKernel::DoCompute(CpuKernelContext &ctx) {
       }
     }
   } else {
-    auto output_data = reinterpret_cast<double_t *>(output->GetData());
+    auto output_data = static_cast<double_t *>(output->GetData());
     std::normal_distribution<double> dis(0, 1);
     for (int j = 0; j < output_nums;) {
       auto data = dis(rng_);

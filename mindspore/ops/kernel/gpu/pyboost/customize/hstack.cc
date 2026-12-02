@@ -14,9 +14,8 @@
  * limitations under the License.
  */
 
-#include <memory>
-
 #include "kernel/gpu/pyboost/customize/hstack.h"
+#include <memory>
 #include "include/pynative/utils/pyboost/customize/hstack.h"
 
 namespace mindspore {

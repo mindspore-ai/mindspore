@@ -153,7 +153,7 @@ uint32_t FractionalMaxPool3DGradWithFixedKsizeCpuKernel::FractionalMaxPool3DGrad
   }
 
   auto output_size = ctx.Output(0)->GetDataSize();
-  auto output_addr = reinterpret_cast<char *>(ctx.Output(0)->GetData());
+  auto output_addr = static_cast<char *>(ctx.Output(0)->GetData());
   while (output_size > 0) {
     auto copy_size = std::min(output_size, static_cast<uint64_t>(INT32_MAX));
     auto ret = memset_s(output_addr, output_size, 0, copy_size);

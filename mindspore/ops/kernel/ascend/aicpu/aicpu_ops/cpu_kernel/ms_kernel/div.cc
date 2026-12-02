@@ -106,7 +106,7 @@ uint32_t DivCpuKernel::DivParamCheck(CpuKernelContext &ctx) {
 
 template <typename T>
 uint32_t DivCpuKernel::DivParamCheck_Zero(CpuKernelContext &ctx) {
-  auto input1 = reinterpret_cast<T *>(ctx.Input(1)->GetData());
+  auto input1 = static_cast<T *>(ctx.Input(1)->GetData());
   int64_t input1_elements_nums = ctx.Input(1)->NumElements();
   for (int64_t i = 0; i < input1_elements_nums; i++) {
     if (static_cast<double>(*(input1 + i)) == 0) {
@@ -193,9 +193,9 @@ uint32_t DivCpuKernel::SpecialCompute(CpuKernelContext &ctx, BcastShapeType type
 
 template <typename T>
 uint32_t DivCpuKernel::NoBcastComputeInt(CpuKernelContext &ctx) {
-  auto in0 = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto in1 = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto out = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto in0 = static_cast<T *>(ctx.Input(0)->GetData());
+  auto in1 = static_cast<T *>(ctx.Input(1)->GetData());
+  auto out = static_cast<T *>(ctx.Output(0)->GetData());
   int64_t in0_elements_nums = ctx.Input(0)->NumElements();
   int64_t in1_elements_nums = ctx.Input(1)->NumElements();
   int64_t data_num = ctx.Output(0)->NumElements();
@@ -222,9 +222,9 @@ uint32_t DivCpuKernel::NoBcastComputeInt(CpuKernelContext &ctx) {
 
 template <typename T>
 uint32_t DivCpuKernel::NoBcastCompute(CpuKernelContext &ctx) {
-  auto in0 = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto in1 = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto out = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto in0 = static_cast<T *>(ctx.Input(0)->GetData());
+  auto in1 = static_cast<T *>(ctx.Input(1)->GetData());
+  auto out = static_cast<T *>(ctx.Output(0)->GetData());
   int64_t in0_elements_nums = ctx.Input(0)->NumElements();
   int64_t in1_elements_nums = ctx.Input(1)->NumElements();
   int64_t data_num = ctx.Output(0)->NumElements();
@@ -251,9 +251,9 @@ uint32_t DivCpuKernel::NoBcastCompute(CpuKernelContext &ctx) {
 
 template <typename T>
 uint32_t DivCpuKernel::BcastComputeInt(CpuKernelContext &ctx, Bcast &bcast) {
-  auto in0 = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto in1 = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto out = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto in0 = static_cast<T *>(ctx.Input(0)->GetData());
+  auto in1 = static_cast<T *>(ctx.Input(1)->GetData());
+  auto out = static_cast<T *>(ctx.Output(0)->GetData());
   int64_t data_num = ctx.Output(0)->NumElements();
   if (data_num >= kParallelDataNum) {
     uint32_t min_core_num = 1;
@@ -273,11 +273,12 @@ uint32_t DivCpuKernel::BcastComputeInt(CpuKernelContext &ctx, Bcast &bcast) {
           T mod;
           mod = *(in0 + bcast.GetBroadcastXIndex(i)) % *(in1 + bcast.GetBroadcastYIndex(i));
           if (((*(in0 + bcast.GetBroadcastXIndex(i))) * (*(in1 + bcast.GetBroadcastYIndex(i))) < static_cast<T>(0)) &&
-              (mod != 0))
+              (mod != 0)) {
             *(out + i) =
               *(in0 + bcast.GetBroadcastXIndex(i)) / *(in1 + bcast.GetBroadcastYIndex(i)) - static_cast<T>(1);
-          else
+          } else {
             *(out + i) = *(in0 + bcast.GetBroadcastXIndex(i)) / *(in1 + bcast.GetBroadcastYIndex(i));
+          }
         }
       }
       return KERNEL_STATUS_OK;
@@ -293,10 +294,11 @@ uint32_t DivCpuKernel::BcastComputeInt(CpuKernelContext &ctx, Bcast &bcast) {
         T mod{0};
         mod = *(in0 + bcast.GetBroadcastXIndex(i)) % *(in1 + bcast.GetBroadcastYIndex(i));
         if (((*(in0 + bcast.GetBroadcastXIndex(i))) * (*(in1 + bcast.GetBroadcastYIndex(i))) < static_cast<T>(0)) &&
-            (mod != 0))
+            (mod != 0)) {
           *(out + i) = *(in0 + bcast.GetBroadcastXIndex(i)) / *(in1 + bcast.GetBroadcastYIndex(i)) - static_cast<T>(1);
-        else
+        } else {
           *(out + i) = *(in0 + bcast.GetBroadcastXIndex(i)) / *(in1 + bcast.GetBroadcastYIndex(i));
+        }
       }
     }
   }
@@ -305,9 +307,9 @@ uint32_t DivCpuKernel::BcastComputeInt(CpuKernelContext &ctx, Bcast &bcast) {
 
 template <typename T>
 uint32_t DivCpuKernel::BcastCompute(CpuKernelContext &ctx, Bcast &bcast) {
-  auto in0 = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto in1 = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto out = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto in0 = static_cast<T *>(ctx.Input(0)->GetData());
+  auto in1 = static_cast<T *>(ctx.Input(1)->GetData());
+  auto out = static_cast<T *>(ctx.Output(0)->GetData());
   int64_t data_num = ctx.Output(0)->NumElements();
   if (data_num >= kParallelDataNum) {
     uint32_t min_core_num = 1;

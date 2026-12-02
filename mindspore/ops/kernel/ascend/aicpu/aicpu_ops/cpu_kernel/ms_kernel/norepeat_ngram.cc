@@ -70,9 +70,9 @@ std::vector<int> calculate_banned_tokens(int *state_seq, const int &step,
 
 template <typename T>
 uint32_t NoRepeatNGramCpuKernel::ComputeKernel(CpuKernelContext &ctx, const int64_t &no_repeat_ngram_size) {
-  int *state_seq = reinterpret_cast<int *>(ctx.Input(0)->GetData());
-  T *log_probs_origin = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  T *log_probs = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  int *state_seq = static_cast<int *>(ctx.Input(0)->GetData());
+  T *log_probs_origin = static_cast<T *>(ctx.Input(1)->GetData());
+  T *log_probs = static_cast<T *>(ctx.Output(0)->GetData());
 
   size_t batch_size = ctx.Input(0)->GetTensorShape()->GetDimSize(0);
   size_t beam_width = ctx.Input(0)->GetTensorShape()->GetDimSize(1);

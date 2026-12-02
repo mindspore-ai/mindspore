@@ -147,8 +147,8 @@ abstract::ShapePtr MatrixDiagV3InferShape(const PrimitivePtr &primitive,
 
   std::vector<AbstractBasePtr> depend_args = {input_args[kInputIndex1], input_args[kInputIndex2],
                                               input_args[kInputIndex3]};
-  auto is_value_un_known = std::any_of(depend_args.begin(), depend_args.end(),
-                                       [&](const AbstractBasePtr &arg) { return IsValueUnKnown(arg); });
+  auto is_value_un_known =
+    std::any_of(depend_args.begin(), depend_args.end(), [](const AbstractBasePtr &arg) { return IsValueUnKnown(arg); });
   if (IsDynamic(x_shape) || IsDynamic(k_shape) || is_value_un_known) {
     // Since the real output shape relies on the value of 'k', 'num_cols' and 'num_rows',
     // the out_shape is set to {-2} meaning that even the dimension can not be determined.

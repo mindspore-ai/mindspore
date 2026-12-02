@@ -57,7 +57,7 @@ ShapeVector CalPadListForSameMode(const ShapeVector &dout_shape_norm, const Shap
   if (dout_shape_norm[kInputIndex2] != Shape::kShapeDimAny && x_size_v[kInputIndex2] != Shape::kShapeDimAny) {
     auto pad_needed_h =
       (dout_shape_norm[kInputIndex2] - 1) * stride_h + dilation_h * (kernel_h - 1) + 1 - x_size_v[kInputIndex2];
-    pad_needed_h = 0 > pad_needed_h ? 0 : pad_needed_h;
+    pad_needed_h = pad_needed_h < 0 ? 0 : pad_needed_h;
     pad_list[kIndex0] = pad_needed_h / pad_divisor;
     pad_list[kIndex1] = pad_needed_h - pad_list[kIndex0];
   }

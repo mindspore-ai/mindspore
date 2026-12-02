@@ -166,9 +166,9 @@ class InplaceOpCpuTypeFunc : public CpuKernelFunc {
 
   bool RunFunc(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &,
                const std::vector<KernelTensor *> &outputs) override {
-    auto *x = reinterpret_cast<T *>(inputs[0]->device_ptr());
-    const auto *v = reinterpret_cast<T *>(inputs[1]->device_ptr());
-    auto *output = reinterpret_cast<T *>(outputs[0]->device_ptr());
+    auto *x = static_cast<T *>(inputs[0]->device_ptr());
+    const auto *v = static_cast<T *>(inputs[1]->device_ptr());
+    auto *output = static_cast<T *>(outputs[0]->device_ptr());
     if (memcpy_s(output, outputs[0]->size(), x, inputs[0]->size()) != EOK) {
       MS_LOG(ERROR) << "Function memcpy_s failed in 'InplaceOp'.";
       return false;

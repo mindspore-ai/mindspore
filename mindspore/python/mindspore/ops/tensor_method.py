@@ -1246,12 +1246,17 @@ def deprecated_tensor_unbind(input, dim=0):
 
 
 # 117 unfold
+# Preserve the public ``input`` keyword used by tensor method dispatch.
+# pylint: disable=redefined-builtin
 def tensor_unfold(input, dimension, size, step):
+    r"""For details, please refer to :func:`mindspore.ops.auto_generate.tensor_unfold`."""
     return ops.auto_generate.tensor_unfold(input, dimension, size, step)
 
 
 def deprecated_tensor_unfold(input, kernel_size, dilation=1, padding=0, stride=1):
+    r"""For details, please refer to :func:`mindspore.ops.unfold`."""
     return F.unfold(input, kernel_size, dilation, padding, stride)
+# pylint: enable=redefined-builtin
 
 
 # 118 unique

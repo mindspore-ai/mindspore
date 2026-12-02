@@ -35,6 +35,7 @@ tensor::TensorPtr HstackCustomize(const ValueTuplePtr &tensors) {
     return input->shape().empty() ? reshape(input, std::vector<int64_t>{1}) : input;
   });
   const auto first = promoted.front()->cast<tensor::TensorPtr>();
+  MS_EXCEPTION_IF_NULL(first);
   const int64_t axis = first->shape().size() == 1 ? 0 : 1;
   return concat(std::make_shared<ValueTuple>(promoted), MakeValue<int64_t>(axis)->cast<Int64ImmPtr>());
 }

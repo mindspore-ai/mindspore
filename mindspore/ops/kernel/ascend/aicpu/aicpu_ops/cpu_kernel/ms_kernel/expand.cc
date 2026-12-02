@@ -109,8 +109,8 @@ uint32_t ExpandCpuKernel::ExpandCompute(CpuKernelContext &ctx) {
 
   switch (rank) {
     case 0: {
-      T v0 = *(reinterpret_cast<const T *>(calc_info.input_0->GetData()));
-      T *value_out = reinterpret_cast<T *>(calc_info.output->GetData());
+      T v0 = *(static_cast<const T *>(calc_info.input_0->GetData()));
+      T *value_out = static_cast<T *>(calc_info.output->GetData());
       *(value_out) = v0;
       return KERNEL_STATUS_OK;
     }

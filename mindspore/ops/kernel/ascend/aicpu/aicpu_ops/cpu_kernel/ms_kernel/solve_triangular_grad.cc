@@ -107,17 +107,17 @@ void mat_tri_view(T *mat_addr, size_t m, bool lower, bool unit_diagonal) {
 
 template <typename T_in, typename T_out, typename T_grad>
 uint32_t SolveTriangularGradCpuKernel::SolveTriangularGradCompute(CpuKernelContext &ctx) {
-  auto input_a_addr = reinterpret_cast<T_in *>(ctx.Input(kIndexA)->GetData());
-  auto input_x_addr = reinterpret_cast<T_out *>(ctx.Input(kIndexX)->GetData());
-  auto input_dx_addr = reinterpret_cast<T_out *>(ctx.Input(kIndexDX)->GetData());
-  auto output_da_addr = reinterpret_cast<T_grad *>(ctx.Output(kIndexDA)->GetData());
-  auto output_db_addr = reinterpret_cast<T_grad *>(ctx.Output(kIndexDB)->GetData());
+  auto input_a_addr = static_cast<T_in *>(ctx.Input(kIndexA)->GetData());
+  auto input_x_addr = static_cast<T_out *>(ctx.Input(kIndexX)->GetData());
+  auto input_dx_addr = static_cast<T_out *>(ctx.Input(kIndexDX)->GetData());
+  auto output_da_addr = static_cast<T_grad *>(ctx.Output(kIndexDA)->GetData());
+  auto output_db_addr = static_cast<T_grad *>(ctx.Output(kIndexDB)->GetData());
 
-  int64_t *trans_ptr = reinterpret_cast<int64_t *>(ctx.Input(kIndexTrans)->GetData());
+  int64_t *trans_ptr = static_cast<int64_t *>(ctx.Input(kIndexTrans)->GetData());
   int64_t trans = *trans_ptr;
-  bool *lower_ptr = reinterpret_cast<bool *>(ctx.Input(kIndexLower)->GetData());
+  bool *lower_ptr = static_cast<bool *>(ctx.Input(kIndexLower)->GetData());
   bool lower = *lower_ptr;
-  bool *unit_diagonal_ptr = reinterpret_cast<bool *>(ctx.Input(kIndexUnitDiagonal)->GetData());
+  bool *unit_diagonal_ptr = static_cast<bool *>(ctx.Input(kIndexUnitDiagonal)->GetData());
   bool unit_diagonal = *unit_diagonal_ptr;
 
   std::vector<int64_t> shape_a = ctx.Input(kIndexA)->GetTensorShape()->GetDimSizes();

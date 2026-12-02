@@ -577,12 +577,13 @@ CUST_IMPLEMT_INFERFUNC(SolveTriangular, SolveTriangularInfer) {
                                         [&b_type](const DataType &dtype) { return b_type == dtype; });
   bool is_type_to_float64 = std::any_of(type_to_float64.begin(), type_to_float64.end(),
                                         [&b_type](const DataType &dtype) { return b_type == dtype; });
-  if (is_type_to_float32)
+  if (is_type_to_float32) {
     x_type = DT_FLOAT;
-  else if (is_type_to_float64)
+  } else if (is_type_to_float64) {
     x_type = DT_DOUBLE;
-  else
+  } else {
     x_type = b_type;
+  }
   x_desc.SetDataType(x_type);
 
   // infer shape
@@ -609,10 +610,11 @@ CUST_IMPLEMT_INFERFUNC(SolveTriangularGrad, SolveTriangularGradInfer) {
   static const std::vector<DataType> type_to_float32 = {DT_INT16, DT_INT32, DT_INT64, DT_INT8, DT_FLOAT16};
   bool is_type_to_float32 = std::any_of(type_to_float32.begin(), type_to_float32.end(),
                                         [&a_type](const DataType &dtype) { return a_type == dtype; });
-  if (is_type_to_float32)
+  if (is_type_to_float32) {
     grad_type = DT_FLOAT;
-  else
+  } else {
     grad_type = a_type;
+  }
   da_desc.SetDataType(grad_type);
   db_desc.SetDataType(grad_type);
 
@@ -645,10 +647,11 @@ bool LstsqBroadCast(const std::vector<int64_t> &a_batch_dims, const std::vector<
     } else {
       int64_t max_dim = a_batch_dims[i] > b_batch_dims[i] ? a_batch_dims[i] : b_batch_dims[i];
       int64_t min_dim = a_batch_dims[i] < b_batch_dims[i] ? a_batch_dims[i] : b_batch_dims[i];
-      if (min_dim == 1 || min_dim == -1)
+      if (min_dim == 1 || min_dim == -1) {
         broadcast_batch_dims.emplace_back(max_dim);
-      else
+      } else {
         return false;
+      }
     }
   }
   return true;
@@ -776,7 +779,9 @@ CUST_IMPLEMT_INFERFUNC(LstsqV2, LstsqV2Infer) {
     bool calculate_singular_values = driver_value == Driver_GELSD || driver_value == Driver_GELSS;
     LstsqHandleOutShape(calculate_res, residual_dims, broadcast_batch_dims);
     LstsqHandleOutShape(calculate_rank, rank_dims, a_batch_dims);
-    if (calculate_res) residual_dims.emplace_back(k);
+    if (calculate_res) {
+      residual_dims.emplace_back(k);
+    }
     if (calculate_singular_values) {
       singular_values_dims = std::vector<int64_t>(a_batch_dims);
       singular_values_dims.emplace_back(m < n ? m : n);

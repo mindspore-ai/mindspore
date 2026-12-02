@@ -364,15 +364,12 @@ CUST_IMPLEMT_INFERFUNC(CropAndResize, CropAndResizeInfer) {
   int64_t crop_width = UNKNOWN_DIM;
   Tensor crop_size_tensor;
   if (op.GetInputConstData("crop_size", crop_size_tensor) == GRAPH_SUCCESS) {
-    if (crop_size_desc.GetDataType() == DT_INT32) {
-      auto size_data = reinterpret_cast<const int32_t *>(crop_size_tensor.GetData());
-      crop_height = static_cast<int64_t>(size_data[0]);
-      crop_width = static_cast<int64_t>(size_data[1]);
-    } else {
-      auto size_data = reinterpret_cast<const int64_t *>(crop_size_tensor.GetData());
-      crop_height = size_data[0];
-      crop_width = size_data[1];
+    std::vector<int64_t> crop_size;
+    if (!GetConstValue(op, crop_size_tensor, crop_size_desc.GetDataType(), crop_size)) {
+      return GRAPH_FAILED;
     }
+    crop_height = crop_size[0];
+    crop_width = crop_size[1];
   }
   std::vector<int64_t> y_dims;
   Format input_format = static_cast<ge::Format>(ge::GetPrimaryFormat(op.GetInputDesc(0).GetFormat()));

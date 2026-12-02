@@ -296,13 +296,11 @@ void CheckIndices(const std::vector<AbstractBasePtr> &input_args) {
     auto x1_indices_tensor_cpu = x1_indices_tensor->cpu();
     auto x1_shape_tensor_cpu = x1_shape_tensor->cpu();
     if (TypeId(x1_indices_tensor->data_type_c()) == kNumberTypeInt32) {
-      IndicesBoundCheck<int32_t>(reinterpret_cast<int32_t *>(x1_indices_tensor_cpu->data_c()),
-                                 x1_indices_tensor->DataSize(),
-                                 reinterpret_cast<int32_t *>(x1_shape_tensor_cpu->data_c()), "x1");
+      IndicesBoundCheck<int32_t>(static_cast<int32_t *>(x1_indices_tensor_cpu->data_c()), x1_indices_tensor->DataSize(),
+                                 static_cast<int32_t *>(x1_shape_tensor_cpu->data_c()), "x1");
     } else {
-      IndicesBoundCheck<int64_t>(reinterpret_cast<int64_t *>(x1_indices_tensor_cpu->data_c()),
-                                 x1_indices_tensor->DataSize(),
-                                 reinterpret_cast<int64_t *>(x1_shape_tensor_cpu->data_c()), "x1");
+      IndicesBoundCheck<int64_t>(static_cast<int64_t *>(x1_indices_tensor_cpu->data_c()), x1_indices_tensor->DataSize(),
+                                 static_cast<int64_t *>(x1_shape_tensor_cpu->data_c()), "x1");
     }
   }
   if ((input_args[kInputIndex3]->isa<abstract::AbstractTensor>() &&
@@ -324,13 +322,11 @@ void CheckIndices(const std::vector<AbstractBasePtr> &input_args) {
     auto x2_indices_tensor_cpu = x2_indices_tensor->cpu();
     auto x2_shape_tensor_cpu = x2_shape_tensor->cpu();
     if (TypeId(x2_indices_tensor->data_type_c()) == kNumberTypeInt32) {
-      IndicesBoundCheck<int32_t>(reinterpret_cast<int32_t *>(x2_indices_tensor_cpu->data_c()),
-                                 x2_indices_tensor->DataSize(),
-                                 reinterpret_cast<int32_t *>(x2_shape_tensor_cpu->data_c()), "x2");
+      IndicesBoundCheck<int32_t>(static_cast<int32_t *>(x2_indices_tensor_cpu->data_c()), x2_indices_tensor->DataSize(),
+                                 static_cast<int32_t *>(x2_shape_tensor_cpu->data_c()), "x2");
     } else {
-      IndicesBoundCheck<int64_t>(reinterpret_cast<int64_t *>(x2_indices_tensor_cpu->data_c()),
-                                 x2_indices_tensor->DataSize(),
-                                 reinterpret_cast<int64_t *>(x2_shape_tensor_cpu->data_c()), "x2");
+      IndicesBoundCheck<int64_t>(static_cast<int64_t *>(x2_indices_tensor_cpu->data_c()), x2_indices_tensor->DataSize(),
+                                 static_cast<int64_t *>(x2_shape_tensor_cpu->data_c()), "x2");
     }
   }
 }
@@ -440,11 +436,11 @@ abstract::TupleShapePtr SspaddmmInferShape(const PrimitivePtr &primitive,
     float real = 0;
     int32_t imag = 0;
     if (alpha_type_element->type_id() == kNumberTypeComplex64) {
-      auto value = reinterpret_cast<std::complex<float> *>(alpha_tensor_cpu->data_c());
+      auto value = static_cast<std::complex<float> *>(alpha_tensor_cpu->data_c());
       real = value[0].real();
       imag = value[0].imag();
     } else if (alpha_type_element->type_id() == kNumberTypeComplex128) {
-      auto value = reinterpret_cast<std::complex<double> *>(alpha_tensor_cpu->data_c());
+      auto value = static_cast<std::complex<double> *>(alpha_tensor_cpu->data_c());
       real = value[0].real();
       imag = value[0].imag();
     }

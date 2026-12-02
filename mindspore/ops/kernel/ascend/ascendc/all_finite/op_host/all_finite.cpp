@@ -18,8 +18,8 @@
 #include "tiling/platform/platform_ascendc.h"
 
 namespace optiling {
-#define CEIL_DIV(x, y) (((y) == 0) ? 0 : (((x) + (y)-1) / (y)))
-#define UP_ROUND(in, round) ((((in) + (round)-1) / (round)) * (round))
+#define CEIL_DIV(x, y) (((y) == 0) ? 0 : (((x) + (y) - 1) / (y)))
+#define UP_ROUND(in, round) ((((in) + (round) - 1) / (round)) * (round))
 void ElewiseTailCoreTiling(const uint32_t &aligned, const uint32_t &total_num, uint32_t &avg_block_count,
                            uint32_t &tail_block_count, uint32_t &core_num) {
   avg_block_count = CEIL_DIV(total_num, core_num);

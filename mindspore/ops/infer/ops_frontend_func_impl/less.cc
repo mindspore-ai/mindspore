@@ -75,9 +75,9 @@ void LessFinalDispatch(const tensor::TensorPtr &x1_tensor, const tensor::TensorP
 }
 #undef LESS_PROMOTE_CASE
 
-#define LESS_T2_CASE(TYPE, TYPE_C)                                               \
+#define LESS_T2_CASE(TYPE, TYPE_C, OP_NAME)                                      \
   case kNumberType##TYPE: {                                                      \
-    LessFinalDispatch<T1, TYPE_C>(x1_tensor, x2_tensor, result_tensor, op_name); \
+    LessFinalDispatch<T1, TYPE_C>(x1_tensor, x2_tensor, result_tensor, OP_NAME); \
     break;                                                                       \
   }
 
@@ -85,19 +85,19 @@ template <typename T1>
 void LessDispatchT2(const tensor::TensorPtr &x1_tensor, const tensor::TensorPtr &x2_tensor,
                     const tensor::TensorPtr &result_tensor, const std::string &op_name) {
   switch (x2_tensor->data_type()) {
-    LESS_T2_CASE(Float16, float16)
-    LESS_T2_CASE(Float32, float)
-    LESS_T2_CASE(Float64, double)
-    LESS_T2_CASE(Int8, int8_t)
-    LESS_T2_CASE(Int16, int16_t)
-    LESS_T2_CASE(Int32, int32_t)
-    LESS_T2_CASE(Int64, int64_t)
-    LESS_T2_CASE(UInt8, uint8_t)
-    LESS_T2_CASE(UInt16, uint16_t)
-    LESS_T2_CASE(UInt32, uint32_t)
-    LESS_T2_CASE(UInt64, uint64_t)
-    LESS_T2_CASE(BFloat16, bfloat16)
-    LESS_T2_CASE(Bool, bool)
+    LESS_T2_CASE(Float16, float16, op_name)
+    LESS_T2_CASE(Float32, float, op_name)
+    LESS_T2_CASE(Float64, double, op_name)
+    LESS_T2_CASE(Int8, int8_t, op_name)
+    LESS_T2_CASE(Int16, int16_t, op_name)
+    LESS_T2_CASE(Int32, int32_t, op_name)
+    LESS_T2_CASE(Int64, int64_t, op_name)
+    LESS_T2_CASE(UInt8, uint8_t, op_name)
+    LESS_T2_CASE(UInt16, uint16_t, op_name)
+    LESS_T2_CASE(UInt32, uint32_t, op_name)
+    LESS_T2_CASE(UInt64, uint64_t, op_name)
+    LESS_T2_CASE(BFloat16, bfloat16, op_name)
+    LESS_T2_CASE(Bool, bool, op_name)
     default:
       MS_LOG(EXCEPTION) << "For Less, the second input data type is not supported.";
   }

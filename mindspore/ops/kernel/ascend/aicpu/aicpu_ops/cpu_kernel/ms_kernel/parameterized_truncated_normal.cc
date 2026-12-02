@@ -237,7 +237,7 @@ uint32_t BatchGenerate(CpuKernelContext &ctx) {
   auto stdevs = reinterpret_cast<T_val *>(input_2->GetData());
   auto minvals = reinterpret_cast<T_val *>(input_3->GetData());
   auto maxvals = reinterpret_cast<T_val *>(input_4->GetData());
-  auto output_data = reinterpret_cast<T_val *>(output->GetData());
+  auto output_data = static_cast<T_val *>(output->GetData());
 
   // get random seed and setup generator
   std::mt19937 rng;

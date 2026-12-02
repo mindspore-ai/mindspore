@@ -89,8 +89,8 @@ uint32_t Expm1CpuKernel::Expm1Check(CpuKernelContext &ctx) {
 
 template <typename T>
 uint32_t Expm1CpuKernel::Expm1Compute(CpuKernelContext &ctx) {
-  auto input_x = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto output_y = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto input_x = static_cast<T *>(ctx.Input(0)->GetData());
+  auto output_y = static_cast<T *>(ctx.Output(0)->GetData());
   auto data_type = ctx.Input(0)->GetDataType();
   size_t data_num = ctx.Input(0)->NumElements();
   int64_t data_size = data_num * sizeof(T);
@@ -148,8 +148,8 @@ uint32_t Expm1CpuKernel::Expm1Compute2(CpuKernelContext &ctx) {
 
 template <typename T>
 uint32_t Expm1CpuKernel::Expm1Compute3(CpuKernelContext &ctx) {
-  auto input_x = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto output_y = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto input_x = static_cast<T *>(ctx.Input(0)->GetData());
+  auto output_y = static_cast<T *>(ctx.Output(0)->GetData());
   auto data_type = ctx.Input(0)->GetDataType();
   size_t data_num = ctx.Input(0)->NumElements();
   int64_t data_size = data_num * sizeof(T);

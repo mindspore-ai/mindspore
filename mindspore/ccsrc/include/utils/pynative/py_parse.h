@@ -41,7 +41,7 @@ COMMON_EXPORT tensor::TensorPtr ConvertPyObjectTensorValue(PyObject *obj);
 using OpDefConvertFunc = ValuePtr (*)(const py::object &);
 using ConverterMap = std::unordered_map<int32_t, OpDefConvertFunc>;
 COMMON_EXPORT const ConverterMap &GetConverters();
-COMMON_EXPORT void ReportGetConverterError(int32_t dtype);
+COMMON_EXPORT void ReportGetConverterError(int32_t dtype) NO_RETURN;
 COMMON_EXPORT OpDefConvertFunc GetConverterByType(int32_t dtype);
 
 constexpr int32_t kTypeShiftBits = 16;

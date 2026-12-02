@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <vector>
+#include "ops_utils/op_constants.h"
 #include "utils/shape_utils.h"
 
 namespace mindspore::ops {
@@ -34,12 +35,12 @@ ShapeArray QuantileExtFuncImpl::InferShape(const PrimitivePtr &primitive, const 
     return {{abstract::TensorShape::kShapeRankAny}};
   }
   ShapeVector output_shape;
-  if (input_infos[2]->IsNone()) {
+  if (input_infos[kIndex2]->IsNone()) {
     if (keepdim.value()) {
       output_shape.assign(input_shape.size(), 1);
     }
   } else {
-    const auto dim = input_infos[2]->GetScalarValue<int64_t>();
+    const auto dim = input_infos[kIndex2]->GetScalarValue<int64_t>();
     if (!dim.has_value()) {
       return {{abstract::TensorShape::kShapeRankAny}};
     }

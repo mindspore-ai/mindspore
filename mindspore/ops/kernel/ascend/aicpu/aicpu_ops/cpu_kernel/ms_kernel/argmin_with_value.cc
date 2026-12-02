@@ -44,8 +44,8 @@ uint32_t ExecArgMinWithValue(CpuKernelContext &ctx) {
   CUST_KERNEL_CHECK_NULLPTR(ctx, indice_tensor->GetData(), KERNEL_STATUS_PARAM_INVALID, "Get output 0 data failed.")
   CUST_KERNEL_CHECK_NULLPTR(ctx, values_tensor->GetData(), KERNEL_STATUS_PARAM_INVALID, "Get output 1 data failed.")
   const T *input = reinterpret_cast<T *>(input_tensor->GetData());
-  int32_t *indice = reinterpret_cast<int32_t *>(indice_tensor->GetData());
-  T *values = reinterpret_cast<T *>(values_tensor->GetData());
+  int32_t *indice = static_cast<int32_t *>(indice_tensor->GetData());
+  T *values = static_cast<T *>(values_tensor->GetData());
   // Process attrs
   auto input_shape = input_tensor->GetTensorShape()->GetDimSizes();
   int64_t input_shape_size = static_cast<int64_t>(input_shape.size());

@@ -47,8 +47,8 @@ uint32_t NonDeterministicIntsCpuKernel::DoCompute(CpuKernelContext &ctx) {
   Tensor *input = ctx.Input(0);
   Tensor *output = ctx.Output(0);
   auto input_nums = input->NumElements();
-  auto input_data = reinterpret_cast<T2 *>(input->GetData());
-  auto output_data = reinterpret_cast<T1 *>(output->GetData());
+  auto input_data = static_cast<T2 *>(input->GetData());
+  auto output_data = static_cast<T1 *>(output->GetData());
   auto output_nums = ctx.Output(0)->NumElements();
   auto max_data = std::numeric_limits<T1>::max();
   std::vector<int64_t> out_put_dims;

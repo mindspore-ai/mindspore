@@ -183,8 +183,8 @@ static const char kDynamicN[] = "N";
 AddressPtr UpdateKernelTensorAddress(KernelTensor *tensor, size_t split_num, size_t index) {
   MS_EXCEPTION_IF_NULL(tensor);
   auto offset = tensor->size() / split_num;
-  auto ori_device = reinterpret_cast<uint8_t *>(tensor->device_ptr());
-  return std::make_shared<mindspore::kernel::Address>(reinterpret_cast<void *>(ori_device + offset * index), offset);
+  auto ori_device = static_cast<uint8_t *>(tensor->device_ptr());
+  return std::make_shared<mindspore::kernel::Address>(ori_device + offset * index, offset);
 }
 
 size_t GetTupleSize(const KernelTensor *tensor) {

@@ -141,9 +141,9 @@ uint32_t GatherNdCpuKernel::GatherNdComputeRealKernel(CpuKernelContext &ctx) {
     remain_flat_size = dims_to_count[i];
   }
 
-  auto indices_data = reinterpret_cast<indices_type *>(ctx.Input(1)->GetData());
-  auto x_data = reinterpret_cast<data_type *>(ctx.Input(0)->GetData());
-  auto output_data = reinterpret_cast<data_type *>(ctx.Output(0)->GetData());
+  auto indices_data = static_cast<indices_type *>(ctx.Input(1)->GetData());
+  auto x_data = static_cast<data_type *>(ctx.Input(0)->GetData());
+  auto output_data = static_cast<data_type *>(ctx.Output(0)->GetData());
   auto output_size = ctx.Output(0)->GetDataSize();
 
   for (int64_t i = 0; i < n_slices; ++i) {

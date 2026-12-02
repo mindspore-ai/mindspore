@@ -905,6 +905,9 @@ def get_kl_div_loss_vmap_rule(prim, axis_size):
         prim = Primitive(prim)
 
     prim_reduction = prim.reduction
+    factor_op = P.Div()
+    kl_div_loss_op = None
+    reduce_op = None
     if prim_reduction == "mean":
         kl_div_loss_op = P.KLDivLoss("none")
         reduce_op = P.ReduceMean()
@@ -914,7 +917,6 @@ def get_kl_div_loss_vmap_rule(prim, axis_size):
     elif prim_reduction == "batchmean":
         kl_div_loss_op = P.KLDivLoss("none")
         reduce_op = P.ReduceSum()
-        factor_op = P.Div()
 
     def vmap_rule(x_bdim, target_bdim):
         is_all_none, result = vmap_general_preprocess(prim, x_bdim, target_bdim)
@@ -1935,7 +1937,7 @@ def get_grid_sampler_vmap_rule(prim, axis_size):
     elif prim_name == "GridSampler3D":
         non_batch_dim_index = -4
     else:
-        _raise_value_error(
+        return _raise_value_error(
             "The prim name must be `GridSampler2D` or `GridSampler3D`, but got {}.".format(prim_name))
 
     def vmap_rule(input_x_bdim, grid_bdim, interpolation_mode_bdim, padding_mode_bdim, align_corners_bdim):

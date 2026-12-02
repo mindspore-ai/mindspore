@@ -227,10 +227,10 @@ uint32_t GenerateEodMaskV2CpuKernel::ComputeKernel(CpuKernelContext &ctx) {
   Tensor *input_tensor = ctx.Input(0);
   auto input_shape = input_tensor->GetTensorShape()->GetDimSizes();
   auto ele_num = std::accumulate(input_shape.begin(), input_shape.end(), int64_t(1), std::multiplies<int64_t>());
-  auto input = reinterpret_cast<T *>(input_tensor->GetData());
+  auto input = static_cast<T *>(input_tensor->GetData());
 
   Tensor *ele_pos_tensor = ctx.Input(1);
-  ele_pos_ptr_ = reinterpret_cast<int64_t *>(ele_pos_tensor->GetData());
+  ele_pos_ptr_ = static_cast<int64_t *>(ele_pos_tensor->GetData());
 
   auto output_shape = ctx.Output(0)->GetTensorShape()->GetDimSizes();
   auto output_num = std::accumulate(output_shape.begin(), output_shape.end(), int64_t(1), std::multiplies<int64_t>());
@@ -239,7 +239,7 @@ uint32_t GenerateEodMaskV2CpuKernel::ComputeKernel(CpuKernelContext &ctx) {
                           ele_num, output_num);
     return KERNEL_STATUS_PARAM_INVALID;
   }
-  auto output = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto output = static_cast<T *>(ctx.Output(0)->GetData());
 
   // CopyData from input to output
   CUST_KERNEL_HANDLE_ERROR(ctx, CopyData(ctx, input, output, static_cast<size_t>(ele_num)),
@@ -252,7 +252,7 @@ uint32_t GenerateEodMaskV2CpuKernel::ComputeKernel(CpuKernelContext &ctx) {
 }
 
 uint32_t GenerateEodMaskV2CpuKernel::ParamCheck(CpuKernelContext &ctx) {
-  auto cur_step_ptr = reinterpret_cast<int64_t *>(ctx.Input(2)->GetData());
+  auto cur_step_ptr = static_cast<int64_t *>(ctx.Input(2)->GetData());
   cur_step_ = *cur_step_ptr;
 
   CUST_KERNEL_CHECK_NULLPTR(ctx, ctx.GetAttr("start"), KERNEL_STATUS_PARAM_INVALID, "Attr 'start' is necessary.");
@@ -280,10 +280,10 @@ uint32_t GenerateEodMaskV2CpuKernel::ParamCheck(CpuKernelContext &ctx) {
                             "Attr 'flip_probability' is necessary.");
   flip_probability_ = ctx.GetAttr("flip_probability")->GetFloat();
 
-  auto seed_ptr = reinterpret_cast<int64_t *>(ctx.Input(3)->GetData());
+  auto seed_ptr = static_cast<int64_t *>(ctx.Input(3)->GetData());
   seed_ = *seed_ptr;
 
-  auto offset_ptr = reinterpret_cast<int64_t *>(ctx.Input(4)->GetData());
+  auto offset_ptr = static_cast<int64_t *>(ctx.Input(4)->GetData());
   offset_ = *offset_ptr;
 
   auto ele_pos_shape = ctx.Input(1)->GetTensorShape()->GetDimSizes();

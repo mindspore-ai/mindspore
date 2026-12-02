@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "ops_utils/op_constants.h"
 #include "utils/shape_utils.h"
 
 namespace mindspore::ops {
@@ -58,7 +59,7 @@ ShapeArray PadSequenceFuncImpl::InferShape(const PrimitivePtr &primitive, const 
       MS_EXCEPTION(ValueError) << "For '" << primitive->name() << "', every sequence tensor must have rank >= 1.";
     }
     ShapeVector output(element_shape.size() + 1, abstract::TensorShape::kShapeDimAny);
-    std::copy(element_shape.begin() + 1, element_shape.end(), output.begin() + 2);
+    std::copy(element_shape.begin() + 1, element_shape.end(), output.begin() + kIndex2);
     return {output};
   }
 

@@ -41,11 +41,11 @@ const char *kLogSpace = "LogSpace";
 
 template <typename S, typename T>
 void KernelCompute(CpuKernelContext &ctx) {
-  auto *input_start_ = reinterpret_cast<S *>(ctx.Input(0)->GetData());
-  auto *input_end_ = reinterpret_cast<S *>(ctx.Input(1)->GetData());
+  auto *input_start_ = static_cast<S *>(ctx.Input(0)->GetData());
+  auto *input_end_ = static_cast<S *>(ctx.Input(1)->GetData());
   auto input_start = static_cast<double>(input_start_[0]);
   auto input_end = static_cast<double>(input_end_[0]);
-  auto output_y = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto output_y = static_cast<T *>(ctx.Output(0)->GetData());
   AttrValue *steps_data = ctx.GetAttr("steps");
   AttrValue *base_data = ctx.GetAttr("base");
   int64_t steps_value = 100;

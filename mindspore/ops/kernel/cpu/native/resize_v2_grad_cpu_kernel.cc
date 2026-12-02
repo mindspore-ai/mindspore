@@ -285,9 +285,16 @@ bool ResizeV2GradCpuKernelMod::LaunchKernelByLinear(const std::vector<kernel::Ke
   return true;
 }
 
+struct BicubicInterpolationPoint {
+  float t_x;
+  float t_y;
+  int64_t output_x;
+  int64_t output_y;
+};
+
 template <typename T>
 static void BicubicGeneralComputeHelper(T *in, float *out, std::vector<size_t> xyhw_data, float cubic_coeff_a,
-                                        std::vector<float> t_xy_data, std::vector<int64_t> out_xy_data) {
+                                        const BicubicInterpolationPoint &point) {
   float x_coeffs[kCoeffSize];
   float y_coeffs[kCoeffSize];
 
@@ -298,11 +305,11 @@ static void BicubicGeneralComputeHelper(T *in, float *out, std::vector<size_t> x
   size_t out_height = xyhw_data[kIndex4];
   size_t input_x = xyhw_data[kIndex5];
   size_t input_y = xyhw_data[kIndex6];
-  int64_t output_x = out_xy_data[kIndex0];
-  int64_t output_y = out_xy_data[kIndex1];
+  int64_t output_x = point.output_x;
+  int64_t output_y = point.output_y;
 
-  GetCubicCoefficients<float>(x_coeffs, t_xy_data[0], cubic_coeff_a);
-  GetCubicCoefficients<float>(y_coeffs, t_xy_data[1], cubic_coeff_a);
+  GetCubicCoefficients<float>(x_coeffs, point.t_x, cubic_coeff_a);
+  GetCubicCoefficients<float>(y_coeffs, point.t_y, cubic_coeff_a);
 
   for (size_t c = 0; c < channels; c++) {
     (void)c;
@@ -351,11 +358,7 @@ bool ResizeV2GradCpuKernelMod::LaunchKernelByCubic(const std::vector<kernel::Ker
 
       std::vector<size_t> xyhw_data = {channels_, in_width_, out_width_, in_height_, out_height_, input_x, input_y};
 
-      std::vector<int64_t> out_xy_data = {output_x, output_y};
-
-      std::vector<float> t_xy_data = {t_x, t_y};
-
-      BicubicGeneralComputeHelper(in, out, xyhw_data, kCubicCoeffA, t_xy_data, out_xy_data);
+      BicubicGeneralComputeHelper(in, out, xyhw_data, kCubicCoeffA, {t_x, t_y, output_x, output_y});
     }
   }
   for (size_t i = 0; i < channels_ * out_hw_size_; ++i) {

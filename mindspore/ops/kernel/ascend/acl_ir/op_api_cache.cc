@@ -220,6 +220,8 @@ void RefreshAddr(mindspore::kernel::KernelTensor *tensor) {
     MS_LOG(EXCEPTION) << "AddTensorAddrToCachedList not in " << device::ascend::GetOpApiLibName() << ", please check!";
   }
   AddTensorAddrToCachedList add_tensor_addr_to_cached_list_func =
+    // POSIX dynamic symbols require conversion from void* to the function pointer type.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     reinterpret_cast<AddTensorAddrToCachedList>(add_tensor_addr_to_cached_list);
   MS_EXCEPTION_IF_NULL(add_tensor_addr_to_cached_list_func);
 
