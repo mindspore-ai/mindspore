@@ -113,6 +113,7 @@ channels_last_3d = memory_format.channels_last_3d
 # Canonical package registration and Torch proxy activation must precede these exports.
 # pylint: disable=wrong-import-position,wrong-import-order
 from mindspore.runtime import Stream
+from mindspore.mint import _fused_adamw_
 from mindspore.ops.function import nn_func
 from mindspore.ops import auto_generate as gen
 from mindspore._c_expression import run_backward
@@ -349,40 +350,6 @@ def npu_apply_fused_adamw_v2(param: Tensor,
 def _softmax_backward_data(grad_output, output, dim, input_dtype):
     return grad_output
 
-def _fused_adamw_(
-    params=None,
-    grads=None,
-    exp_avgs=None,
-    exp_avg_sqs=None,
-    max_exp_avg_sqs=None,
-    state_steps=None,
-    *,
-    lr: float,
-    beta1: float,
-    beta2: float,
-    weight_decay: float,
-    eps: float,
-    amsgrad: bool,
-    maximize: bool,
-    grad_scale=None,
-    found_inf=None
-):
-    """Apply fused AdamW to the first entries in the supplied state lists."""
-    npu_apply_fused_adamw_v2(
-        params[0],
-        grads[0],
-        exp_avgs[0],
-        exp_avg_sqs[0],
-        max_exp_avg_sqs[0] if amsgrad else None,
-        state_steps[0],
-        lr,
-        beta1,
-        beta2,
-        weight_decay,
-        eps,
-        amsgrad,
-        maximize,
-    )
 
 
 if not hasattr(cuda, 'CUDAGraph'):
