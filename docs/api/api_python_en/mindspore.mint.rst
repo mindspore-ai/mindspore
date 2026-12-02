@@ -230,6 +230,7 @@ Pointwise Operations
     mindspore.mint.sqrt
     mindspore.mint.square
     mindspore.mint.sub
+    mindspore.mint.rsub
     mindspore.mint.t
     mindspore.mint.tan
     mindspore.mint.tanh
