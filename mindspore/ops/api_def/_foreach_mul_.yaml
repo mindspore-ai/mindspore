@@ -1,0 +1,25 @@
+_foreach_mul_:
+- op_yaml: foreach_inplace_mul_list_op.yaml
+  py_method: tensor_foreach_inplace_mul_list
+  Ascend: pyboost
+  CPU: py_method
+  GPU: py_method
+  interface: function
+- op_yaml: foreach_inplace_mul_scalar_list_op.yaml
+  py_method: tensor_foreach_inplace_mul_scalar_list
+  Ascend: pyboost
+  CPU: py_method
+  GPU: py_method
+  interface: function
+- op_yaml: foreach_inplace_mul_tensor_op.yaml
+  py_method: tensor_foreach_inplace_mul_tensor
+  Ascend: pyboost
+  CPU: py_method
+  GPU: py_method
+  interface: function
+- op_yaml: foreach_inplace_mul_scalar_op.yaml
+  py_method: tensor_foreach_inplace_mul_scalar
+  Ascend: pyboost
+  CPU: py_method
+  GPU: py_method
+  interface: function

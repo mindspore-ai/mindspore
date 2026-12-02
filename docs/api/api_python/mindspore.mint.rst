@@ -84,6 +84,7 @@ Tensor
     :nosignatures:
     :template: classtemplate.rst
 
+    mindspore.mint._foreach_mul_
     mindspore.mint.arange
     mindspore.mint.empty
     mindspore.mint.empty_like
