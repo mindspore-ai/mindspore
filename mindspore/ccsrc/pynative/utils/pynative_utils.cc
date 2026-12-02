@@ -21,6 +21,9 @@
 #include <algorithm>
 #include <vector>
 #include <set>
+#include <iomanip>
+#include <limits>
+#include <sstream>
 
 #include "ir/tensor_new.h"
 #include "primitive/sparse_ops.h"
@@ -197,6 +200,11 @@ std::string Common::GetIdByValue(const ValuePtr &v) {
   }
   if (v->isa<IntegerImm>()) {
     return "I" + std::to_string(v->cast<Int64ImmPtr>()->value());
+  }
+  if (v->isa<FP64Imm>()) {
+    std::ostringstream id;
+    id << "D" << std::setprecision(std::numeric_limits<double>::max_digits10) << v->cast<FP64ImmPtr>()->value();
+    return id.str();
   }
   if (v->isa<FloatImm>()) {
     return "F" + std::to_string(v->cast<FP32ImmPtr>()->value());
