@@ -2232,3 +2232,7 @@ def tensor_sqrt_(input):
     """Preserve Python object identity for the native in-place square root."""
     inplace_sqrt_op(input)
     return input
+
+
+def tensor_as_strided(input, size, stride, storage_offset=None):
+    return ops.auto_generate.as_strided(input, size, stride, storage_offset)
