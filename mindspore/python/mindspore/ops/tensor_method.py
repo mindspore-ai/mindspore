@@ -33,7 +33,7 @@ from mindspore.ops.auto_generate.gen_ops_prim import (
 from mindspore.ops.auto_generate.gen_ops_prim import (
     floor_div_op, floor_div_scalar_op, inplace_square_op
 )
-from mindspore.ops.auto_generate import (mul, muls, unflatten)
+from mindspore.ops.auto_generate import (mul, muls, rsub_scalar, rsub_tensor, unflatten)
 # 1 common import
 
 # 2 common import
@@ -1137,6 +1137,16 @@ def deprecated_tensor_std(self, axis=None, ddof=0, keepdims=False):
 
 
 # 103 sub
+def tensor_rsub_scalar(input, other, alpha=1):
+    """For details, please refer to :func:`mindspore.mint.rsub`."""
+    return rsub_scalar(input, other, alpha)
+
+
+def tensor_rsub_tensor(input, other, *, alpha=1):
+    """For details, please refer to :func:`mindspore.mint.rsub`."""
+    return rsub_tensor(input, other, alpha)
+
+
 def tensor_sub_ext(input, other, *, alpha=1):
     return sub_ext(input, other, alpha=alpha)
 
