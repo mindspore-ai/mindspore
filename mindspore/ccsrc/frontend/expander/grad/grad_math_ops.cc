@@ -15,6 +15,7 @@
  */
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -2014,9 +2015,17 @@ REG_BPROP_BUILDER("Muls").SetUnusedInputs({i0, i2}).SetBody(BODYFUNC(ib) {
   const auto &dout = ib->GetInput(i3);
   auto x_dtype = ib->GetDtype(x);
 
-  NodePtr bc_dx = nullptr;
-  bc_dx = ib->Muls(dout, alpha);
-  auto dx = bc_dx;
+  auto alpha_conj = alpha;
+  const auto alpha_value = alpha->BuildValue();
+  if (alpha_value->isa<Complex64Imm>()) {
+    alpha_conj = ib->Value(std::conj(GetValue<std::complex<float>>(alpha_value)));
+  } else if (alpha_value->isa<Complex128Imm>()) {
+    alpha_conj = ib->Value(std::conj(GetValue<std::complex<double>>(alpha_value)));
+  }
+  auto dx = ib->Muls(dout, alpha_conj);
+  if (!IsComplexType(ib->GetDtypeId(x)) && IsComplexType(ib->GetDtypeId(dx))) {
+    dx = ib->Real(dx);
+  }
   if (ib->GetDtypeId(dx) != x_dtype->type_id()) {
     dx = ib->Cast(dx, x_dtype);
   }

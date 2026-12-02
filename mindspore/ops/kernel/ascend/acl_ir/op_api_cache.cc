@@ -15,6 +15,7 @@
  */
 
 #include "kernel/ascend/acl_ir/op_api_cache.h"
+#include <complex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -155,6 +156,20 @@ void GatherInfo(const ScalarPtr &scalar) {
   } else if (scalar->isa<FP32Imm>()) {
     auto value = GetValue<float>(scalar);
     MemcpyToBuf(&value, sizeof(float));
+  } else if (scalar->isa<Complex64Imm>()) {
+    MemcpyToBuf("c64", 3);
+    const auto value = GetValue<std::complex<float>>(scalar);
+    const auto real = value.real();
+    const auto imag = value.imag();
+    MemcpyToBuf(&real, sizeof(real));
+    MemcpyToBuf(&imag, sizeof(imag));
+  } else if (scalar->isa<Complex128Imm>()) {
+    MemcpyToBuf("c128", 4);
+    const auto value = GetValue<std::complex<double>>(scalar);
+    const auto real = value.real();
+    const auto imag = value.imag();
+    MemcpyToBuf(&real, sizeof(real));
+    MemcpyToBuf(&imag, sizeof(imag));
   } else if (scalar->isa<Int32Imm>()) {
     auto value = GetValue<int32_t>(scalar);
     MemcpyToBuf(&value, sizeof(int32_t));
