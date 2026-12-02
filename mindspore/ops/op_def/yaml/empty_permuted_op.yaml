@@ -1,0 +1,32 @@
+# operator empty_permuted
+empty_permuted:
+    args:
+        size:
+            dtype: tuple[int]
+            type_cast: list[int]
+        physical_layout:
+            dtype: tuple[int]
+            type_cast: list[int]
+        dtype:
+            dtype: TypeId
+            arg_handler: dtype_to_type_id
+            default: None
+        device:
+            dtype: int
+            arg_handler: str_to_enum
+            default: None
+        pin_memory:
+            dtype: bool
+            default: False
+            nullable: True
+    returns:
+        output:
+            dtype: tensor
+    function:
+        disable: True
+    composite: True
+    dispatch:
+        enable: True
+        Ascend: EmptyPermutedAscend
+        CPU: EmptyPermutedCPU
+        GPU: None

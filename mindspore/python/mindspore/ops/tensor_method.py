@@ -2236,3 +2236,8 @@ def tensor_sqrt_(input):
 
 def tensor_as_strided(input, size, stride, storage_offset=None):
     return ops.auto_generate.as_strided(input, size, stride, storage_offset)
+
+
+def mint_empty_permuted(size, physical_layout, *, dtype=None, device=None, pin_memory=False):
+    """PyNative-only fallback for the generated empty_permuted API."""
+    raise NotImplementedError("mint.empty_permuted currently supports PyNative mode only.")
