@@ -1,0 +1,24 @@
+foreach_inplace_add_scalar:
+  args:
+    self:
+      dtype: tuple[tensor]
+      type_cast: list[tensor]
+    scalar:
+      dtype: number
+  args_signature:
+    rw_write: self
+  returns:
+    output:
+      dtype: tuple[tensor]
+      inplace: self
+  labels:
+    side_effect_mem: true
+  class:
+    disable: true
+  function:
+    disable: true
+  dispatch:
+    enable: true
+    Ascend: ForeachInplaceAddScalarAscend
+    CPU: None
+    GPU: None

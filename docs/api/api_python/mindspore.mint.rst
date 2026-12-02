@@ -167,6 +167,7 @@ Tensor
     mindspore.mint.acosh
     mindspore.mint.add
     mindspore.mint._foreach_add
+    mindspore.mint._foreach_add_
     mindspore.mint.arccos
     mindspore.mint.arccosh
     mindspore.mint.arcsin

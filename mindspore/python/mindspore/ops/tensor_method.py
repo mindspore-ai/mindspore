@@ -2276,3 +2276,23 @@ def tensor_foreach_add_list(self, other, *, alpha=1):
 def tensor_foreach_add_tensor(self, other, *, alpha=1):
     """For details, please refer to :func:`mindspore.mint._foreach_add`."""
     raise NotImplementedError('_foreach_add only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_inplace_add_scalar(self, scalar):
+    """For details, please refer to :func:`mindspore.mint._foreach_add_`."""
+    raise NotImplementedError('_foreach_add_ only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_inplace_add_scalar_list(self, scalars):
+    """For details, please refer to :func:`mindspore.mint._foreach_add_`."""
+    raise NotImplementedError('_foreach_add_ only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_inplace_add_list(self, other, *, alpha=1):
+    """For details, please refer to :func:`mindspore.mint._foreach_add_`."""
+    raise NotImplementedError('_foreach_add_ only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_inplace_add_tensor(self, other, *, alpha=1):
+    """For details, please refer to :func:`mindspore.mint._foreach_add_`."""
+    raise NotImplementedError('_foreach_add_ only supports Ascend PyNative mode.')

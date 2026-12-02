@@ -1,0 +1,27 @@
+foreach_inplace_add_tensor:
+  args:
+    self:
+      dtype: tuple[tensor]
+      type_cast: list[tensor]
+    other:
+      dtype: tensor
+    alpha:
+      dtype: number
+      default: 1
+  args_signature:
+    rw_write: self
+  returns:
+    output:
+      dtype: tuple[tensor]
+      inplace: self
+  labels:
+    side_effect_mem: true
+  class:
+    disable: true
+  function:
+    disable: true
+  dispatch:
+    enable: true
+    Ascend: ForeachInplaceAddTensorAscend
+    CPU: None
+    GPU: None
