@@ -2159,3 +2159,7 @@ def _tensor_sparse_flash_attention(query, key, value, sparse_indices, scale_valu
 def functional_hstack(tensors):
     """Keep the existing horizontal-stack implementation for Python dispatch."""
     return F.hstack(tensors)
+
+
+def tensor_as_strided(input, size, stride, storage_offset=None):
+    return ops.auto_generate.as_strided(input, size, stride, storage_offset)

@@ -17,6 +17,7 @@
 #define MINDSPORE_OPS_INCLUDE_VIEW_AS_STRIDED_STRIDES_CALC_H
 
 #include <vector>
+#include <optional>
 #include "view/view_strides_calculator.h"
 
 namespace mindspore {
@@ -24,7 +25,7 @@ namespace ops {
 OPS_API TensorStorageInfoPtrList AsStridedBasicTypeCalc(const mindspore::tensor::TensorPtr &input_tensor,
                                                         const std::vector<int64_t> &size,
                                                         const std::vector<int64_t> &stride,
-                                                        const int64_t &storage_offset);
+                                                        const std::optional<int64_t> &storage_offset);
 }  // namespace ops
 }  // namespace mindspore
 
