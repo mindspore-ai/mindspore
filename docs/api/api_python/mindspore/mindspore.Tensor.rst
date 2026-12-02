@@ -348,6 +348,7 @@ mindspore.Tensor
     mindspore.Tensor.split
     mindspore.Tensor.sqrt
     mindspore.Tensor.square
+    mindspore.Tensor.square_
     mindspore.Tensor.squeeze
     mindspore.Tensor.std
     mindspore.Tensor.storage

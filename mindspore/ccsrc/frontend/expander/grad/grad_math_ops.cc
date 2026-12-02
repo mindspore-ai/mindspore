@@ -3728,6 +3728,14 @@ REG_BPROP_BUILDER("Square").SetUnusedInputs({i1}).SetBody(BODYFUNC(ib) {
   return {dx};
 });
 
+REG_BPROP_BUILDER("InplaceSquare").SetUnusedInputs({i1}).CloneInplaceInput().SetBody(BODYFUNC(ib) {
+  const auto &x = ib->GetInput(i0);
+  const auto &dout = ib->GetInput(i2);
+  auto original = IsComplexType(ib->GetDtypeId(x)) ? ib->Conj(x) : x;
+  auto dx = ib->Mul(dout, ib->Muls(original, ib->Value<int64_t>(2)));
+  return {ib->Cast(dx, ib->GetDtype(x))};
+});
+
 REG_BPROP_BUILDER("SquaredDifference").SetUnusedInputs({i2}).SetBody(BODYFUNC(ib) {
   const auto &x = ib->GetInput(i0);
   const auto &y = ib->GetInput(i1);
