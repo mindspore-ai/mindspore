@@ -1980,17 +1980,13 @@ REG_BPROP_BUILDER("Mul").FreeUselessValues(FreeTensorsOfMul).SetBody(BODYFUNC(ib
   const auto &x = ib->GetInput(i0);
   const auto &y = ib->GetInput(i1);
   const auto &dout = ib->GetInput(i3);
-  auto x_dtype_id = ib->GetDtypeId(x);
-  if (x_dtype_id == kNumberTypeComplex64 || x_dtype_id == kNumberTypeComplex128) {
-    MS_EXCEPTION(TypeError) << "For 'Mul', gradient not support for complex type currently.";
-  }
   NodePtr bc_dx = nullptr;
   NodePtr bc_dy = nullptr;
   if (x->need_compute_grad_out()) {
-    bc_dx = ib->Emit("Mul", {y, dout});
+    bc_dx = ib->Emit("Mul", {ib->Conj(y), dout});
   }
   if (y->need_compute_grad_out()) {
-    bc_dy = ib->Emit("Mul", {x, dout});
+    bc_dy = ib->Emit("Mul", {ib->Conj(x), dout});
   }
   auto ret = BinopGradCommon(ib, x, y, bc_dx, bc_dy);
   auto dx = ret[i0];
@@ -2197,17 +2193,12 @@ REG_BPROP_BUILDER("Div").FreeUselessValues(FreeTensorsOfDiv).SetBody(BODYFUNC(ib
   NodePtr bc_dy = nullptr;
   auto x_dtype_id = ib->GetDtypeId(x);
   if (x->need_compute_grad_out()) {
-    bc_dx = ib->Emit("Div", {dout, y});
+    bc_dx = ib->Emit("Div", {dout, ib->Conj(y)});
   }
   if (y->need_compute_grad_out()) {
-    bc_dy = -dout * ib->Emit("Div", {out, y});
+    bc_dy = -dout * ib->Conj(ib->Emit("Div", {out, y}));
   }
   auto result = BinopGradCommon(ib, x, y, bc_dx, bc_dy);
-  bool is_complex = (x_dtype_id == kNumberTypeComplex64 || x_dtype_id == kNumberTypeComplex128);
-  if (is_complex) {
-    result[i0] = ib->Conj(result[i0]);
-    result[i1] = y->need_compute_grad_out() ? ib->Conj(result[i1]) : ib->OutZeros(y);
-  }
 
   if (x->need_compute_grad_out() && ib->GetDtypeId(result[i0]) != x_dtype_id) {
     result[i0] = ib->Cast(result[i0], x_dtype_id);
