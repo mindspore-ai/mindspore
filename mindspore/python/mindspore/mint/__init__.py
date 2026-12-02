@@ -43,6 +43,7 @@ from mindspore.ops.functional_overload import empty
 from mindspore.ops.functional_overload import empty_strided
 from mindspore.ops.functional_overload import empty_permuted
 from mindspore.ops.functional_overload import _foreach_norm
+from mindspore.ops.functional_overload import _foreach_add
 from mindspore.ops.functional_overload import empty_like
 from mindspore.ops.function.math_func import isclose
 from mindspore.ops.auto_generate import abs
@@ -1617,6 +1618,7 @@ __all__ = [
     '_fused_adamw_',
     'as_strided',
     "layer_norm",
+    "_foreach_add",
     'conv2d',
     'full',
     'ones_like',

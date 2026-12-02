@@ -2256,3 +2256,23 @@ def tensor_as_strided(input, size, stride, storage_offset=None):
 def mint_empty_permuted(size, physical_layout, *, dtype=None, device=None, pin_memory=False):
     """PyNative-only fallback for the generated empty_permuted API."""
     raise NotImplementedError("mint.empty_permuted currently supports PyNative mode only.")
+
+
+def tensor_foreach_add_scalar(self, scalar):
+    """For details, please refer to :func:`mindspore.mint._foreach_add`."""
+    raise NotImplementedError('_foreach_add only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_add_scalar_list(self, scalars):
+    """For details, please refer to :func:`mindspore.mint._foreach_add`."""
+    raise NotImplementedError('_foreach_add only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_add_list(self, other, *, alpha=1):
+    """For details, please refer to :func:`mindspore.mint._foreach_add`."""
+    raise NotImplementedError('_foreach_add only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_add_tensor(self, other, *, alpha=1):
+    """For details, please refer to :func:`mindspore.mint._foreach_add`."""
+    raise NotImplementedError('_foreach_add only supports Ascend PyNative mode.')
