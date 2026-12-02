@@ -1,0 +1,23 @@
+foreach_add_list:
+  args:
+    self:
+      dtype: tuple[tensor]
+      type_cast: list[tensor]
+    other:
+      dtype: tuple[tensor]
+      type_cast: list[tensor]
+    alpha:
+      dtype: number
+      default: 1
+  returns:
+    output:
+      dtype: tuple[tensor]
+  class:
+    disable: true
+  function:
+    disable: true
+  dispatch:
+    enable: true
+    Ascend: ForeachAddListAscend
+    CPU: None
+    GPU: None

@@ -1,0 +1,20 @@
+foreach_add_scalar_list:
+  args:
+    self:
+      dtype: tuple[tensor]
+      type_cast: list[tensor]
+    scalars:
+      dtype: tuple[number]
+      type_cast: list[number]
+  returns:
+    output:
+      dtype: tuple[tensor]
+  class:
+    disable: true
+  function:
+    disable: true
+  dispatch:
+    enable: true
+    Ascend: ForeachAddScalarListAscend
+    CPU: None
+    GPU: None

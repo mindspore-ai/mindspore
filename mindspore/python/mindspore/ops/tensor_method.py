@@ -2159,3 +2159,23 @@ def _tensor_sparse_flash_attention(query, key, value, sparse_indices, scale_valu
 def functional_hstack(tensors):
     """Keep the existing horizontal-stack implementation for Python dispatch."""
     return F.hstack(tensors)
+
+
+def tensor_foreach_add_scalar(self, scalar):
+    """For details, please refer to :func:`mindspore.mint._foreach_add`."""
+    raise NotImplementedError('_foreach_add only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_add_scalar_list(self, scalars):
+    """For details, please refer to :func:`mindspore.mint._foreach_add`."""
+    raise NotImplementedError('_foreach_add only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_add_list(self, other, *, alpha=1):
+    """For details, please refer to :func:`mindspore.mint._foreach_add`."""
+    raise NotImplementedError('_foreach_add only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_add_tensor(self, other, *, alpha=1):
+    """For details, please refer to :func:`mindspore.mint._foreach_add`."""
+    raise NotImplementedError('_foreach_add only supports Ascend PyNative mode.')
