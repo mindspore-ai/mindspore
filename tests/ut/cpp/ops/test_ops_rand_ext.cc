@@ -30,21 +30,21 @@ std::vector<GeneralInferParam> prepare_params() {
   generator
     .FeedInputArgs({InferInfoParam{ShapeArray{{}, {}}, kNumberTypeInt64,
                                    ValuePtrList{CreateScalar<int64_t>(2), CreateScalar<int64_t>(3)}},
-                    InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone},
+                    InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone},
                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone},
                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(DEVICE_META_LOWER)}})
     .FeedExpectedOutput({{2, 3}}, {kNumberTypeFloat32});
   generator
     .FeedInputArgs({InferInfoParam{ShapeArray{{}, {}}, kNumberTypeInt64,
                                    ValuePtrList{CreateScalar<int64_t>(2), CreateScalar<int64_t>(3)}},
-                    InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone},
+                    InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone},
                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeFloat64)},
                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(DEVICE_META_LOWER)}})
     .FeedExpectedOutput({{2, 3}}, {kNumberTypeFloat64});
   generator
     .FeedInputArgs({InferInfoParam{ShapeArray{{}, {}}, kNumberTypeInt64,
                                    ValuePtrList{CreateScalar<int64_t>(2), CreateScalar<int64_t>(3)}},
-                    InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone},
+                    InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone},
                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone},
                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(DEVICE_CPU)}})
     .FeedExpectedOutput({{2, 3}}, {kNumberTypeFloat32});
@@ -113,7 +113,7 @@ TEST_F(TestRandExtContext, infer_type_accepts_meta_context_when_device_is_none) 
 
   std::vector<InferInfoParam> params{InferInfoParam{ShapeArray{{}, {}}, kNumberTypeInt64,
                                                     ValuePtrList{CreateScalar<int64_t>(2), CreateScalar<int64_t>(3)}},
-                                     InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone},
+                                     InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone},
                                      InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone},
                                      InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone}};
   auto prim = std::make_shared<Primitive>("RandExt");
@@ -145,7 +145,7 @@ TEST_F(TestRandExtContext, infer_type_accepts_cpu_context_when_device_is_none) {
 
   std::vector<InferInfoParam> params{InferInfoParam{ShapeArray{{}, {}}, kNumberTypeInt64,
                                                     ValuePtrList{CreateScalar<int64_t>(2), CreateScalar<int64_t>(3)}},
-                                     InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone},
+                                     InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone},
                                      InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone},
                                      InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone}};
   auto prim = std::make_shared<Primitive>("RandExt");
@@ -176,7 +176,7 @@ TEST_F(TestRandExtContext, rand_like_infer_type_accepts_meta_context_when_device
   context->set_param<std::string>(MS_CTX_DEVICE_TARGET, kMetaDevice);
 
   std::vector<InferInfoParam> params{InferInfoParam{ShapeVector{2, 3}, kNumberTypeFloat32},
-                                     InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone},
+                                     InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone},
                                      InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone},
                                      InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone}};
   auto prim = std::make_shared<Primitive>("RandLikeExt");
@@ -201,7 +201,7 @@ TEST_F(TestRandExtContext, rand_like_infer_type_accepts_cpu_context_when_device_
   context->set_param<std::string>(MS_CTX_DEVICE_TARGET, kCPUDevice);
 
   std::vector<InferInfoParam> params{InferInfoParam{ShapeVector{2, 3}, kNumberTypeFloat32},
-                                     InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone},
+                                     InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone},
                                      InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone},
                                      InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone}};
   auto prim = std::make_shared<Primitive>("RandLikeExt");

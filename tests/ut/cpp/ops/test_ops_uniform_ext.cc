@@ -49,7 +49,7 @@ TEST_P(TestUniformExt, uniform_ext_dyn_shape) {
   std::vector<abstract::AbstractBasePtr> input_args{std::move(input)};
   input_args.push_back(CreateScalar<double>(param.from)->ToAbstract());
   input_args.push_back(CreateScalar<double>(param.to)->ToAbstract());
-  input_args.push_back(kNone->ToAbstract());
+  input_args.push_back(mindspore::kNone->ToAbstract());
 
   auto infer_impl = std::make_shared<UniformExtFuncImpl>();
   ASSERT_NE(infer_impl, nullptr);

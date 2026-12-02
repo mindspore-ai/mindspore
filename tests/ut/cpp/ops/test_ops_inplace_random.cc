@@ -24,25 +24,25 @@ std::vector<GeneralInferParam> prepare_params() {
     .FeedInputArgs({InferInfoParam{ShapeVector{2, 3}, kNumberTypeFloat16},
                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(0)},
                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(100)},
-                    InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone}})
+                    InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone}})
     .FeedExpectedOutput({{2, 3}}, {kNumberTypeFloat16});
   generator
     .FeedInputArgs({InferInfoParam{ShapeVector{2, -1}, kNumberTypeFloat32},
                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(0)},
                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(100)},
-                    InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone}})
+                    InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone}})
     .FeedExpectedOutput({{2, -1}}, {kNumberTypeFloat32});
   generator
     .FeedInputArgs({InferInfoParam{ShapeVector{-2}, kNumberTypeInt64},
                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(0)},
                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(100)},
-                    InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone}})
+                    InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone}})
     .FeedExpectedOutput({{-2}}, {kNumberTypeInt64});
   generator
     .FeedInputArgs({InferInfoParam{ShapeVector{2, 3}, kNumberTypeInt8},
                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(0)},
                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(100)},
-                    InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone}})
+                    InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone}})
     .FeedExpectedOutput({{2, 3}}, {kNumberTypeInt8});
   return generator.Generate();
 }

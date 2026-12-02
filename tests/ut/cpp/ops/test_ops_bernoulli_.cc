@@ -23,22 +23,22 @@ std::vector<GeneralInferParam> prepare_params_tensor() {
   generator
     .FeedInputArgs({InferInfoParam{ShapeVector{2, 3}, kNumberTypeFloat32},
                     InferInfoParam{ShapeVector{2, 3}, kNumberTypeFloat32},
-                    InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone}})
+                    InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone}})
     .FeedExpectedOutput({{2, 3}}, {kNumberTypeFloat32});
   generator
     .FeedInputArgs({InferInfoParam{ShapeVector{2, -1}, kNumberTypeFloat32},
                     InferInfoParam{ShapeVector{2, 3}, kNumberTypeFloat32},
-                    InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone}})
+                    InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone}})
     .FeedExpectedOutput({{2, -1}}, {kNumberTypeFloat32});
   generator
     .FeedInputArgs({InferInfoParam{ShapeVector{-1, -1}, kNumberTypeFloat32},
                     InferInfoParam{ShapeVector{-2}, kNumberTypeFloat32},
-                    InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone}})
+                    InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone}})
     .FeedExpectedOutput({{-1, -1}}, {kNumberTypeFloat32});
   generator
     .FeedInputArgs({InferInfoParam{ShapeVector{-2}, kNumberTypeFloat32},
                     InferInfoParam{ShapeVector{-1, -1}, kNumberTypeFloat32},
-                    InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone}})
+                    InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone}})
     .FeedExpectedOutput({{-2}}, {kNumberTypeFloat32});
   return generator.Generate();
 }
@@ -48,22 +48,22 @@ std::vector<GeneralInferParam> prepare_params_float() {
   generator
     .FeedInputArgs({InferInfoParam{ShapeVector{2, 3}, kNumberTypeFloat32},
                     InferInfoParam{ShapeVector{}, kNumberTypeFloat32, CreateScalar(kValueAny)},
-                    InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone}})
+                    InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone}})
     .FeedExpectedOutput({{2, 3}}, {kNumberTypeFloat32});
   generator
     .FeedInputArgs({InferInfoParam{ShapeVector{2, -1}, kNumberTypeFloat32},
                     InferInfoParam{ShapeVector{}, kNumberTypeFloat32, CreateScalar(kValueAny)},
-                    InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone}})
+                    InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone}})
     .FeedExpectedOutput({{2, -1}}, {kNumberTypeFloat32});
   generator
     .FeedInputArgs({InferInfoParam{ShapeVector{-1, -1}, kNumberTypeFloat32},
                     InferInfoParam{ShapeVector{}, kNumberTypeFloat32, CreateScalar(kValueAny)},
-                    InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone}})
+                    InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone}})
     .FeedExpectedOutput({{-1, -1}}, {kNumberTypeFloat32});
   generator
     .FeedInputArgs({InferInfoParam{ShapeVector{-2}, kNumberTypeFloat32},
                     InferInfoParam{ShapeVector{}, kNumberTypeFloat32, CreateScalar(kValueAny)},
-                    InferInfoParam{ShapeVector{}, kMetaTypeNone, kNone}})
+                    InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone}})
     .FeedExpectedOutput({{-2}}, {kNumberTypeFloat32});
   return generator.Generate();
 }

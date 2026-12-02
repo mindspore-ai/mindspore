@@ -51,7 +51,7 @@ TEST_P(TestNormalTensorTensor, normal_dyn_shape) {
   ASSERT_NE(std, nullptr);
   input_args.push_back(std::move(std));
 
-  input_args.push_back(kNone->ToAbstract());
+  input_args.push_back(mindspore::kNone->ToAbstract());
 
   auto infer_impl = std::make_shared<NormalTensorTensorFuncImpl>();
   ASSERT_NE(infer_impl, nullptr);
