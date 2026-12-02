@@ -439,7 +439,7 @@ from mindspore._checkparam import check_is_number
 from mindspore.ops.function.math_func import var_ext
 
 # 1029 exp_
-from mindspore.ops.auto_generate.gen_ops_prim import inplace_exp_op
+from mindspore.ops.auto_generate.gen_ops_prim import inplace_exp_op, inplace_sqrt_op
 
 # 1030 log_
 from mindspore.ops.auto_generate.gen_ops_prim import inplace_log_op
@@ -2159,3 +2159,9 @@ def _tensor_sparse_flash_attention(query, key, value, sparse_indices, scale_valu
 def functional_hstack(tensors):
     """Keep the existing horizontal-stack implementation for Python dispatch."""
     return F.hstack(tensors)
+
+
+def tensor_sqrt_(input):
+    """Preserve Python object identity for the native in-place square root."""
+    inplace_sqrt_op(input)
+    return input

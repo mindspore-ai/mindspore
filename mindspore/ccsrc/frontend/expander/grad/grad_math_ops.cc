@@ -3621,6 +3621,17 @@ REG_BPROP_BUILDER("Sqrt").SetUnusedInputs({i0}).SetBody(BODYFUNC(ib) {
   return {dx};
 });
 
+REG_BPROP_BUILDER("InplaceSqrt").FreeUselessValues_I({i0}).SetBody(BODYFUNC(ib) {
+  auto out = ib->GetInput(i1);
+  const auto &dout = ib->GetInput(i2);
+  const auto dtype = ib->GetDtypeId(out);
+  if (dtype == kNumberTypeComplex64 || dtype == kNumberTypeComplex128) {
+    out = ib->Conj(out);
+  }
+  auto denominator = ib->Mul(out, ib->Tensor(2.0, ib->GetDtype(out)));
+  return {ib->Div(dout, denominator)};
+});
+
 REG_BPROP_BUILDER("SqrtGrad").SetUnusedInputs({i1}).SetBody(BODYFUNC(ib) {
   const auto &y = ib->GetInput(i0);
   const auto &grad = ib->GetInput(i1);

@@ -1,0 +1,23 @@
+#operator inplace_sqrt
+inplace_sqrt:
+  args:
+    input:
+      dtype: tensor
+  args_signature:
+    rw_write: input
+  returns:
+    output:
+      dtype: tensor
+      inplace: input
+  labels:
+    side_effect_mem: True
+  class:
+    name: InplaceSqrt
+  function:
+    disable: True
+  dispatch:
+    enable: True
+    CPU: None
+    GPU: None
+  gen_opapi:
+    exec: aclnnInplaceSqrt
