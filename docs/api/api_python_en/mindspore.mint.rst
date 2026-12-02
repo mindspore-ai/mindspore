@@ -258,6 +258,7 @@ Reduction Operations
     mindspore.mint.min
     mindspore.mint.nansum
     mindspore.mint.norm
+    mindspore.mint.layer_norm
     mindspore.mint.prod
     mindspore.mint.std
     mindspore.mint.std_mean

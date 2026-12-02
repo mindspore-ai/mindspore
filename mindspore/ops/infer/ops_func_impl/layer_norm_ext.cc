@@ -15,6 +15,7 @@
  */
 #include "infer/ops_func_impl/layer_norm_ext.h"
 #include <functional>
+#include <algorithm>
 #include <string>
 #include "abstract/abstract_value.h"
 #include "abstract/dshape.h"
@@ -114,55 +115,44 @@ TypePtrList LayerNormExtFuncImpl::InferType(const PrimitivePtr &primitive, const
 
 ShapeArray LayerNormExtFuncImpl::InferShape(const PrimitivePtr &primitive, const ValuePtrList &input_values) const {
   const auto &x_tensor = input_values[kInputIndex0]->cast<tensor::TensorPtr>();
-  const auto &gamma_tensor = input_values[kInputIndex2]->cast<tensor::TensorPtr>();
-  const auto &beta_tensor = input_values[kInputIndex3]->cast<tensor::TensorPtr>();
-  const auto &normalized_shape_opt = GetArrayValue<int64_t>(input_values[kInputIndex1]);
+  MS_EXCEPTION_IF_NULL(x_tensor);
+  const auto normalized_shape_opt = GetArrayValue<int64_t>(input_values[kInputIndex1]);
   if (!normalized_shape_opt.has_value() || normalized_shape_opt.value().HasUnknownValue()) {
     ShapeVector dynamic_rank_shape{abstract::TensorShape::kShapeRankAny};
     return {dynamic_rank_shape, dynamic_rank_shape, dynamic_rank_shape};
   }
-
-  MS_EXCEPTION_IF_NULL(x_tensor);
+  const auto normalized_shape = normalized_shape_opt.value().ToVector();
+  MS_CHECK_VALUE(!normalized_shape.empty(), "For 'LayerNorm', normalized_shape must contain at least one element.");
   const auto &x_shape = x_tensor->shape();
-  const auto &gamma_shape = gamma_tensor->shape();
-  const auto &beta_shape = beta_tensor->shape();
-
-  if (normalized_shape_opt.value().ToVector() != gamma_shape && !IsDynamicShape(gamma_shape)) {
-    MS_LOG(EXCEPTION) << "For 'LayerNorm', the shape of gamma and beta must be equal to normalized_shape,"
-                      << " but got gamma shape: " << gamma_shape << ", beta shape: " << beta_shape
-                      << " ,normalized_shape: " << normalized_shape_opt.value().ToVector() << ".";
+  for (const auto index : {kInputIndex2, kInputIndex3}) {
+    if (input_values[index]->isa<None>()) {
+      continue;
+    }
+    const auto &affine_tensor = input_values[index]->cast<tensor::TensorPtr>();
+    MS_EXCEPTION_IF_NULL(affine_tensor);
+    MS_CHECK_VALUE(affine_tensor->shape() == normalized_shape,
+                   CheckAndConvertUtils::FormatCommMsg("For 'LayerNorm', weight and bias must have normalized_shape: ",
+                                                       normalized_shape, ", but got ", affine_tensor->shape(), "."));
   }
-  if (normalized_shape_opt.value().ToVector() != beta_shape && !IsDynamicShape(beta_shape)) {
-    MS_LOG(EXCEPTION) << "For 'LayerNorm', the shape of gamma and beta must be equal to normalized_shape,"
-                      << " but got gamma shape: " << gamma_shape << ", beta shape: " << beta_shape
-                      << " ,normalized_shape: " << normalized_shape_opt.value().ToVector() << ".";
+  MS_CHECK_VALUE(x_shape.size() >= normalized_shape.size(),
+                 "For 'LayerNorm', normalized_shape must match a suffix of the input shape.");
+  const auto begin_axis = x_shape.size() - normalized_shape.size();
+  for (size_t i = 0; i < normalized_shape.size(); ++i) {
+    MS_CHECK_VALUE(x_shape[begin_axis + i] == normalized_shape[i],
+                   "For 'LayerNorm', normalized_shape must match a suffix of the input shape.");
   }
-  const auto norm_dim = gamma_shape.size();
-  const auto input_dim = x_shape.size();
-  MS_CHECK_VALUE(input_dim >= norm_dim,
-                 CheckAndConvertUtils::FormatCommMsg(
-                   "For 'LayerNorm', gamma or beta shape must match input shape, but got input shape: ", x_shape,
-                   ", gamma shape: ", gamma_shape, ", beta shape: ", beta_shape, "."));
-  const auto begin_axis = input_dim - norm_dim;
-  for (size_t i = begin_axis; i < input_dim; ++i) {
-    size_t gamma_beta_shape_dim = i - begin_axis;
-    MS_CHECK_VALUE(x_shape[i] <= 0 || ((gamma_shape[gamma_beta_shape_dim] == x_shape[i]) &&
-                                       (beta_shape[gamma_beta_shape_dim] == x_shape[i])),
-                   CheckAndConvertUtils::FormatCommMsg(
-                     "For 'LayerNorm', gamma or beta shape must match input shape, but got input shape: ", x_shape,
-                     ", gamma shape: ", gamma_shape, ", beta shape: ", beta_shape, "."));
+  ShapeVector stats_shape = x_shape;
+  std::fill(stats_shape.begin() + begin_axis, stats_shape.end(), 1);
+  // Older ACLNN versions require flat empty statistics, while Ascend950 uses the broadcast shape.
+  const bool empty_batch =
+    std::any_of(x_shape.begin(), x_shape.begin() + begin_axis, [](int64_t dim) { return dim == 0; });
+  const auto &soc = MsContext::GetInstance()->ascend_soc_version();
+  const bool is_ascend = MsContext::GetInstance()->get_param<std::string>(MS_CTX_DEVICE_TARGET) == "Ascend";
+  if (is_ascend && empty_batch && soc.find("ascend950") == std::string::npos &&
+      soc.find("Ascend950") == std::string::npos) {
+    stats_shape = {0};
   }
-
-  ShapeVector mean_shape;
-  for (size_t i = 0; i < begin_axis; ++i) {
-    (void)mean_shape.emplace_back(x_shape[i]);
-  }
-  for (size_t i = begin_axis; i < input_dim; ++i) {
-    (void)mean_shape.emplace_back(1);
-  }
-  ShapeVector mean_out_shape = mean_shape;
-  ShapeVector rstd_out_shape = mean_shape;
-  return {x_shape, mean_out_shape, rstd_out_shape};
+  return {x_shape, stats_shape, stats_shape};
 }
 
 REGISTER_SIMPLE_INFER(kNameLayerNormExt, LayerNormExtFuncImpl)

@@ -20,6 +20,7 @@ from mindspore.ops.primitive import constexpr
 from mindspore.common.tensor import Tensor
 from mindspore.ops.function.array_func import gather_ext as gather
 from mindspore.ops.function.nn_func import conv2d_ext as conv2d
+from mindspore.ops.function.nn_func import layer_norm_ext as layer_norm
 from mindspore.mint.nn.functional import sigmoid
 from mindspore.mint.nn import functional
 from mindspore.mint import npu
@@ -1575,6 +1576,7 @@ def t(input):
 
 
 __all__ = [
+    "layer_norm",
     'conv2d',
     'full',
     'ones_like',

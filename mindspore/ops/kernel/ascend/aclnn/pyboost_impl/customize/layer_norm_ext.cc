@@ -22,6 +22,7 @@
 #include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
 #include "primitive/auto_generate/gen_ops_primitive_l.h"
 #include "ops_utils/op_constants.h"
+#include "ops_utils/op_utils.h"
 
 namespace mindspore {
 namespace kernel {
@@ -40,7 +41,7 @@ std::tuple<tensor::TensorPtr, tensor::TensorPtr, tensor::TensorPtr> LayerNormExt
     InferOutput<3>(prim::kPrimLayerNormExt, input_tensor, normalized_shape, weight_opt_tensor, bias_opt_tensor, eps);
 
   std::vector<int64_t> normalized_shape_vector = ConvertValueTupleToVector<int64_t>(normalized_shape);
-  auto eps_imm = static_cast<double>(GetValue<float>(eps));
+  auto eps_imm = ops::GetDoubleValueFromScalar(eps);
 
   TensorToDevice(input_tensor, weight_opt_tensor, bias_opt_tensor);
   TensorMalloc(outputs);
