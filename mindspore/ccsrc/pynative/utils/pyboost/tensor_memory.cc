@@ -55,6 +55,15 @@ void CreateInputTensorAddress(const DeviceContext *device_context, size_t stream
                       << "https://www.mindspore.cn/docs/zh-CN/master/api_python/mindspore/mindspore.Tensor.html";
   }
 
+  if (addr->GetDeviceType() == device::DeviceType::kCPU &&
+      device_context->GetDeviceType() == device::DeviceType::kAscend && tensor->storage_info() != nullptr) {
+    // Use the shared CPU-view gather path before the asynchronous H2D copy.
+    runtime::DeviceAddressUtils::CreateInputTensorAddress(device_context, stream_id, index, tensor);
+    kernel::pyboost::PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>(
+      [device_context, tensor]() { kernel::pyboost::PyBoostUtils::MallocForInput(device_context, tensor); }));
+    return;
+  }
+
   runtime::CheckAutoH2D(device_context, tensor);
 
   auto tensor_address = std::static_pointer_cast<device::DeviceAddress>(addr);
