@@ -18,6 +18,7 @@
 #define MINDSPORE_CCSRC_TRANSFORM_ACL_IR_OP_API_CONVERT_H_
 
 #include <dlfcn.h>
+#include <complex>
 #include <numeric>
 #include <vector>
 #include <string>
@@ -454,6 +455,10 @@ inline aclScalar *ConvertType(const ScalarPtr &value) {
     converter.ConvertValue(value, AttrDeclType<double>(), &acl_scalar);
   } else if (value->isa<FP32Imm>()) {
     converter.ConvertValue(value, AttrDeclType<float>(), &acl_scalar);
+  } else if (value->isa<Complex64Imm>()) {
+    converter.ConvertValue(value, AttrDeclType<std::complex<float>>(), &acl_scalar);
+  } else if (value->isa<Complex128Imm>()) {
+    converter.ConvertValue(value, AttrDeclType<std::complex<double>>(), &acl_scalar);
   } else if (value->isa<Int32Imm>()) {
     converter.ConvertValue(value, AttrDeclType<int32_t>(), &acl_scalar);
   } else if (value->isa<Int8Imm>()) {

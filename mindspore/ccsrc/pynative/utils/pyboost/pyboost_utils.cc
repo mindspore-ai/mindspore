@@ -15,6 +15,7 @@
  */
 
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
+#include <complex>
 #include <string>
 #include <memory>
 #include <vector>
@@ -22,6 +23,7 @@
 #include <functional>
 #include <utility>
 #include <unordered_map>
+#include "include/utils/tensor_utils.h"
 #include "abstract/ops/primitive_infer_map.h"
 #include "mindspore/core/include/utils/shape_utils.h"
 #include "ir/tensor_new.h"
@@ -126,7 +128,42 @@ void PyBoostUtils::CreateOutputTensor(const AbstractBasePtr &abstract, std::vect
   }
 }
 
-tensor::TensorPtr PyBoostUtils::ScalarToTensor(const ScalarPtr &scalar) {
+ScalarPtr PyBoostUtils::CpuTensorToScalar(const TensorPtr &tensor) {
+  MS_EXCEPTION_IF_NULL(tensor);
+  if (tensor->DataDim() != 0 || tensor->device_type() != device::DeviceType::kCPU) {
+    MS_EXCEPTION(ValueError) << "CpuTensorToScalar requires a zero-dimensional CPU tensor.";
+  }
+  switch (tensor->data_type()) {
+    case kNumberTypeBool:
+      return std::make_shared<BoolImm>(tensor::GetTensorData<bool>(tensor));
+    case kNumberTypeUInt8:
+      return std::make_shared<Int64Imm>(tensor::GetTensorData<uint8_t>(tensor));
+    case kNumberTypeInt8:
+      return std::make_shared<Int64Imm>(tensor::GetTensorData<int8_t>(tensor));
+    case kNumberTypeInt16:
+      return std::make_shared<Int64Imm>(tensor::GetTensorData<int16_t>(tensor));
+    case kNumberTypeInt32:
+      return std::make_shared<Int64Imm>(tensor::GetTensorData<int32_t>(tensor));
+    case kNumberTypeInt64:
+      return std::make_shared<Int64Imm>(tensor::GetTensorData<int64_t>(tensor));
+    case kNumberTypeFloat16:
+      return std::make_shared<FP64Imm>(static_cast<double>(tensor::GetTensorData<float16>(tensor)));
+    case kNumberTypeBFloat16:
+      return std::make_shared<FP64Imm>(static_cast<double>(tensor::GetTensorData<bfloat16>(tensor)));
+    case kNumberTypeFloat32:
+      return std::make_shared<FP64Imm>(static_cast<double>(tensor::GetTensorData<float>(tensor)));
+    case kNumberTypeFloat64:
+      return std::make_shared<FP64Imm>(tensor::GetTensorData<double>(tensor));
+    case kNumberTypeComplex64:
+      return std::make_shared<Complex128Imm>(std::complex<double>(tensor::GetTensorData<std::complex<float>>(tensor)));
+    case kNumberTypeComplex128:
+      return std::make_shared<Complex128Imm>(tensor::GetTensorData<std::complex<double>>(tensor));
+    default:
+      MS_EXCEPTION(TypeError) << "Unsupported CPU scalar tensor dtype: " << tensor->data_type();
+  }
+}
+
+TensorPtr PyBoostUtils::ScalarToTensor(const ScalarPtr &scalar) {
   if (scalar == nullptr) {
     MS_EXCEPTION(ArgumentError) << "Nullptr Error!";
   }

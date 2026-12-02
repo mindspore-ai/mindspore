@@ -257,7 +257,8 @@ class PyBoostCastOperation : public CastBaseOperation {
   bool IsValueTypeInvalid(const Item &v) const {
     MS_EXCEPTION_IF_NULL(v);
     return !v->template isa<tensor::Tensor>() && !v->template isa<tensor::CSRTensor>() &&
-           !v->template isa<IntegerImm>() && !v->template isa<FloatImm>() && !v->template isa<BoolImm>();
+           !v->template isa<IntegerImm>() && !v->template isa<FloatImm>() && !v->template isa<BoolImm>() &&
+           !v->template isa<ComplexImm>();
   }
 
   //  template <class Item, class = typename std::enable_if<std::is_same<Item, tensor::Tensor>::value, Item>::type>

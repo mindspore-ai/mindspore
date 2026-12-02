@@ -17,6 +17,7 @@
 
 #include "include/utils/pynative/py_parse.h"
 
+#include <complex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -205,8 +206,9 @@ inline int64_t ConvertNumpyScalarIntArray(PyObject *obj) {
 
 template <typename T, bool allow_size_one>
 static bool IsScalarTensor(PyObject *obj) {
-  static_assert(std::is_same_v<T, int64_t> || std::is_same_v<T, double> || std::is_same_v<T, bool>,
-                "T must be int64_t, double, or bool");
+  static_assert(std::is_same_v<T, int64_t> || std::is_same_v<T, double> || std::is_same_v<T, bool> ||
+                  std::is_same_v<T, std::complex<double>>,
+                "T must be int64_t, double, bool, or complex<double>");
 
   auto tensor = ConvertPyObjectTensorValue(obj);
   if (!tensor) {
@@ -234,8 +236,10 @@ static bool IsScalarTensor(PyObject *obj) {
   } else if constexpr (std::is_same_v<T, double>) {
     constexpr std::array<TypeId, 3> valid_types{kNumberTypeFloat16, kNumberTypeFloat32, kNumberTypeFloat64};
     return std::find(valid_types.begin(), valid_types.end(), tensor_type) != valid_types.end();
-  } else {
+  } else if constexpr (std::is_same_v<T, bool>) {
     return tensor_type == kNumberTypeBool;
+  } else {
+    return tensor_type == kNumberTypeComplex64 || tensor_type == kNumberTypeComplex128;
   }
 }
 
@@ -369,6 +373,15 @@ ValuePtr ConvertFloat(const py::object &obj) {
 }
 
 ValuePtr ConvertNumber(const py::object &obj) {
+  if (PyComplex_Check(obj.ptr())) {
+    auto value = PyComplex_AsCComplex(obj.ptr());
+    return std::make_shared<Complex128Imm>(std::complex<double>(value.real, value.imag));
+  }
+  if (IsScalarTensor<std::complex<double>, false>(obj.ptr())) {
+    const auto converter = GetConverterByType(CombineTypesForTypeCast(ops::DT_TENSOR, ops::DT_NUMBER));
+    MS_EXCEPTION_IF_NULL(converter);
+    return converter(obj);
+  }
   if (ParseUtilsCheckBool(obj.ptr())) {
     auto val = ParseUtilsConvertBool(obj.ptr());
     if (val.has_value()) {
@@ -731,6 +744,10 @@ ValuePtr ConvertTensorToNumber(const py::object &obj) {
       return ConvertPythonFloatToScalarValue(tensor::GetTensorData<float>(tensor));
     case kNumberTypeFloat16:
       return ConvertPythonFloatToScalarValue(static_cast<float>(tensor::GetTensorData<float16>(tensor)));
+    case kNumberTypeComplex64:
+      return std::make_shared<Complex128Imm>(std::complex<double>(tensor::GetTensorData<std::complex<float>>(tensor)));
+    case kNumberTypeComplex128:
+      return std::make_shared<Complex128Imm>(tensor::GetTensorData<std::complex<double>>(tensor));
     default:
       MS_EXCEPTION(TypeError) << "Can not convert " << tensor->ToString() << " to number";
   }
@@ -755,7 +772,7 @@ ValuePtr ConvertNumberToFloatWithoutTensor(const py::object &obj) {
   if (ParseUtilsCheckFloat(obj.ptr(), false)) {
     return ConvertFloatWithType(obj);
   }
-  if (ParseUtilsCheckScalar(obj.ptr(), false)) {
+  if (!PyComplex_Check(obj.ptr()) && ParseUtilsCheckScalar(obj.ptr(), false)) {
     return MakeFP32Imm(PyFloat_AsDouble(obj.ptr()));
   }
   return nullptr;
@@ -981,11 +998,11 @@ std::optional<bool> ParseUtilsConvertBool(PyObject *obj) {
 }
 
 bool ParseUtilsCheckScalar(PyObject *obj, bool allow_scalar_tensor) {
-  if (PyFloat_Check(obj) || PyLong_Check(obj) || IsNumpyScalar(obj)) {
+  if (PyFloat_Check(obj) || PyLong_Check(obj) || PyComplex_Check(obj) || IsNumpyScalar(obj)) {
     return true;
   }
   return allow_scalar_tensor ? (IsScalarTensor<int64_t, false>(obj) || IsScalarTensor<double, false>(obj) ||
-                                IsScalarTensor<bool, false>(obj))
+                                IsScalarTensor<bool, false>(obj) || IsScalarTensor<std::complex<double>, false>(obj))
                              : false;
 }
 
