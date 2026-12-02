@@ -1,0 +1,51 @@
+empty_permuted:
+  description: |
+    empty_permuted(size, physical_layout, *, dtype=None, device=None, pin_memory=False) -> Tensor
+
+    Creates an uninitialized tensor with the specified physical dimension order.
+
+    The output has logical shape `size`. `physical_layout` lists logical dimensions from the
+    outermost to the innermost physical dimension. For example, ``(0, 2, 3, 1)`` describes
+    channels-last storage for a four-dimensional tensor. The output is a view of newly allocated
+    storage, with strides matching this order. Its initial element values are unspecified.
+
+    Note:
+        This function supports PyNative mode.
+
+    Args:
+        size (Union[tuple[int], list[int]]): Logical shape. Dimensions must be non-negative.
+        physical_layout (Union[tuple[int], list[int]]): A permutation of ``range(len(size))``.
+            Negative dimensions are not supported.
+
+    Keyword Args:
+        dtype (:class:`mindspore.dtype`, optional): Output dtype. Supports bool, uint8, int8,
+            int16, int32, int64, float16, bfloat16, float32, float64, complex64 and complex128.
+            If ``None``, uses float32. Default: ``None``.
+        device (str, optional): Allocation device. Supports ``"Ascend"``, ``"npu"``, ``"CPU"``,
+            ``"cpu"`` and ``"meta"``. If ``None``, uses the current device. Default: ``None``.
+        pin_memory (Union[bool, None], optional): Whether to allocate pinned CPU memory.
+            For devices allocating physical storage, ``True`` requires a CPU device. A Meta tensor
+            has metadata only and ignores this option. ``None`` is equivalent to ``False``.
+            Default: ``False``.
+
+    Returns:
+        Tensor, with shape `size`, the specified dtype and device, and strides determined by
+        `physical_layout`.
+
+    Raises:
+        TypeError: If `size` or `physical_layout` is not a tuple or list of integers,
+            or if `pin_memory` is neither a bool nor ``None``.
+        ValueError: If any dimension in `size` is negative.
+        RuntimeError: If `physical_layout` is not a permutation of ``range(len(size))``,
+            or if pinned memory is requested on Ascend.
+
+    Supported Platforms:
+        ``Ascend`` ``CPU``
+
+    Examples:
+        >>> from mindspore import mint
+        >>> output = mint.empty_permuted((2, 3, 5), (1, 2, 0))
+        >>> print(output.shape)
+        (2, 3, 5)
+        >>> print(output.stride())
+        [1, 10, 2]
