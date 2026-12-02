@@ -1,0 +1,14 @@
+clamp_min:
+  - op_yaml: clamp_min_tensor_op.yaml
+    py_method: tensor_clamp_min_tensor
+    Ascend: pyboost
+    CPU: py_method
+    GPU: py_method
+    interface: tensor
+
+  - op_yaml: clamp_min_op.yaml
+    py_method: tensor_clamp_min_scalar
+    Ascend: pyboost
+    CPU: py_method
+    GPU: py_method
+    interface: tensor

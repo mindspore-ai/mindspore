@@ -91,7 +91,7 @@ from mindspore.ops.function.math_func import ceil
 # 20 chunk
 from mindspore.ops.function.array_func import chunk
 # 21 clamp
-from mindspore.ops.auto_generate import clamp_tensor, clamp_scalar
+from mindspore.ops.auto_generate import clamp_tensor, clamp_scalar, clamp_min, clamp_min_tensor
 # 22 clip
 
 # 23 cos
@@ -587,6 +587,14 @@ def tensor_clamp_tensor(input, min=None, max=None):
 
 def tensor_clamp_scalar(input, min=None, max=None):
     return clamp_scalar(input, min, max)
+
+
+def tensor_clamp_min_tensor(input, min):
+    return clamp_min_tensor(input, min)
+
+
+def tensor_clamp_min_scalar(input, min):
+    return clamp_min(input, min)
 
 
 # 22 clip

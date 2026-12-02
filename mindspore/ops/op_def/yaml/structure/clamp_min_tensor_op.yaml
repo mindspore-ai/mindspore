@@ -1,0 +1,17 @@
+# operator clamp_min_tensor
+clamp_min_tensor:
+  args:
+    input:
+      dtype: tensor
+    min:
+      dtype: tensor
+  returns:
+    out:
+      dtype: tensor
+  dispatch:
+    enable: True
+  gen_opapi:
+    out:
+      size: op_infer::broadcast_ops_npu_output_size(input, min)
+      dtype: op_infer::ResultType(input, min)
+    exec: aclnnClampMinTensor, input, min, out
