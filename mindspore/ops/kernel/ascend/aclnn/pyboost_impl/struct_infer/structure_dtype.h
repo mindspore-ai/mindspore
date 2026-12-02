@@ -28,6 +28,7 @@ bool IsIntegralType(TypeId t, bool include_bool);
 bool IsFloatingType(TypeId t);
 TypeId PromoteTypes(TypeId a, TypeId b);
 TypeId ResultType(const tensor::TensorPtr &lhs, const tensor::TensorPtr &rhs);
+TypeId ResultType(const tensor::TensorPtr &tensor, const ScalarPtr &scalar);
 TypeId ResultType(std::initializer_list<tensor::TensorPtr> tensors);
 TypeId ResultType(const std::vector<tensor::TensorPtr> &tensors);
 }  // namespace mindspore::kernel::pyboost::op_infer

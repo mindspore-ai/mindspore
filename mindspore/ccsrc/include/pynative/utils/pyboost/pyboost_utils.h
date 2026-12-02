@@ -328,6 +328,7 @@ class PYBOOST_API PyBoostUtils {
   static BaseRef RunOperation(const PrimitivePtr &prim, const VectorRef &args);
 
   static TensorPtr ScalarToTensor(const ScalarPtr &scalar);
+  static ScalarPtr CpuTensorToScalar(const TensorPtr &tensor);
   static TensorPtr ScalarToTensor(const ScalarPtr &scalar, const TypePtr &tensor_dtype);
 
   static bool IsBool(const TensorPtr &input_tensor) { return input_tensor->data_type() == TypeId::kNumberTypeBool; }
