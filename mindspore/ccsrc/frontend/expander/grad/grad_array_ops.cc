@@ -2340,6 +2340,14 @@ REG_BPROP_BUILDER("View").FreeUselessValues_IO({}, {}).SetBody(BODYFUNC(ib) {
   return {dx, ib->OutZeros(shape)};
 });
 
+REG_BPROP_BUILDER("Unflatten").FreeUselessValues_IO({}, {}).SetBody(BODYFUNC(ib) {
+  const auto &input = ib->GetInput(i0);
+  const auto &dim = ib->GetInput(i1);
+  const auto &sizes = ib->GetInput(i2);
+  const auto &dout = ib->GetInput(i4);
+  return {ib->Reshape(dout, ib->Shape(input)), ib->OutZeros(dim), ib->OutZeros(sizes)};
+});
+
 REG_BPROP_BUILDER("ViewDtype").FreeUselessValues_IO({}, {}).SetBody(ReturnZeros);
 
 REG_BPROP_BUILDER("ExpandDimsView").SetUnusedInputs({i0, i1, i2}).SetBody(BODYFUNC(ib) {

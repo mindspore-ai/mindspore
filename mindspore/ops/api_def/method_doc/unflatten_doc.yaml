@@ -1,0 +1,35 @@
+unflatten:
+  description: |
+    unflatten(dim, sizes) -> Tensor
+
+    Expands one dimension of the tensor into multiple dimensions, returning a view that shares its data.
+    Dimensions before and after `dim` are preserved. The output has the same dtype as the input.
+
+    .. note::
+        Currently supported in PyNative mode. Named dimensions are not supported.
+
+    Args:
+        dim (int): The dimension to expand, in the range ``[-self.ndim, self.ndim)`` .
+        sizes (Union[tuple[int], list[int]]): Non-empty sequence of new dimension sizes. Their product must equal
+            the size of dimension `dim`. One size may be ``-1`` and is inferred from the others.
+            A zero size together with ``-1`` is ambiguous when the dimension being expanded has size zero.
+
+    Returns:
+        Tensor, a view with dimension `dim` replaced by `sizes`. Changes to the shared data are visible in both tensors.
+
+    Raises:
+        TypeError: If `dim` is not int or `sizes` is not a tuple or list of integers.
+        IndexError: If `dim` is outside the valid range.
+        ValueError: If the input is a scalar, `sizes` is empty, contains a value less than ``-1``, contains multiple
+            ``-1`` values, has an incompatible product, or has an ambiguous inferred size.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> import numpy as np
+        >>> x = ms.Tensor(np.arange(24).reshape(2, 12), ms.float32)
+        >>> y = x.unflatten(1, (3, -1))
+        >>> print(y.shape)
+        (2, 3, 4)
