@@ -35,6 +35,7 @@ from mindspore.ops.function.array_func import zeros_like_ext as zeros_like
 from mindspore.ops.function.array_func import unique_ext as unique
 from mindspore.ops.function.array_func import chunk_view as chunk
 from mindspore.ops.functional_overload import empty
+from mindspore.ops.functional_overload import empty_strided
 from mindspore.ops.functional_overload import empty_like
 from mindspore.ops.function.math_func import isclose
 from mindspore.ops.auto_generate import abs
@@ -1585,6 +1586,7 @@ __all__ = [
     'where',
     'isclose',
     'empty',
+    'empty_strided',
     'empty_like',
     'full_like',
     # 1

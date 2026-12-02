@@ -1577,6 +1577,11 @@ def tensor_empty(*size, dtype=None, device=None, pin_memory=False):
         "This is a function for empty not should be called. Please check the implementation.")
 
 
+def tensor_empty_strided(size, stride, *, dtype=None, device=None, pin_memory=False):
+    """For details, please refer to :func:`mindspore.mint.empty_strided`."""
+    raise NotImplementedError("empty_strided only supports the generated PyNative entry.")
+
+
 def tensor_empty_like(input, *, dtype=None, device=None, pin_memory=False):
     """
     For details, please refer to :func:`mindspore.mint.empty_like`.

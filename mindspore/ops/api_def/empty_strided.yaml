@@ -1,0 +1,8 @@
+empty_strided:
+  py_method: tensor_empty_strided
+  op_yaml: empty_strided_op.yaml
+  kwonlyargs: dtype, device, pin_memory
+  Ascend: pyboost
+  CPU: pyboost
+  interface: function
+  GPU: py_method

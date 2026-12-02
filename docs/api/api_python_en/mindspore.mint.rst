@@ -89,6 +89,7 @@ Creation Operations
 
     mindspore.mint.arange
     mindspore.mint.empty
+    mindspore.mint.empty_strided
     mindspore.mint.empty_like
     mindspore.mint.eye
     mindspore.mint.full
