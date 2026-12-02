@@ -407,6 +407,13 @@ tensor::TensorPtr Common::ConvertStubNodeToTensor(const ValuePtr &v, bool need_c
     return tensor;
   }
   if (is_inplace) {
+    // Implicit H2D migrates the input object. Do not replace a CPU view with a
+    // separate contiguous Tensor before this migration, or in-place writes would
+    // only update that temporary object. The H2D path gathers its logical values.
+    if (device_target == device::DeviceType::kCPU &&
+        kernel::pyboost::OpRunStatus::Get().device_target() == device::DeviceType::kAscend) {
+      return tensor;
+    }
     const auto &storage_info = tensor->storage_info();
     if (storage_info->storage_offset == 0 && storage_info->is_contiguous) {
       return tensor;

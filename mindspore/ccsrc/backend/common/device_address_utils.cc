@@ -996,9 +996,28 @@ void DeviceAddressUtils::CreateInputTensorAddress(const DeviceContext *device_co
   MS_EXCEPTION_IF_NULL(device_address);
   device_address->set_from_persistent_mem(tensor->is_parameter());
 
-  // keep origin device_address and execute in another thread.
+  // A CPU view must be gathered on its own device before implicit H2D. The target address
+  // is dense and sized for the logical tensor, while the original host storage can contain
+  // holes or an offset. Reuse the CPU contiguous task instead of copying its storage span.
+  auto copy_storage_info = tensor->storage_info();
+  if (tensor_address->GetDeviceType() == device::DeviceType::kCPU &&
+      device_context->GetDeviceType() == device::DeviceType::kAscend && copy_storage_info != nullptr) {
+    // An identity view already describes the complete dense host buffer. Keep its raw copy
+    // path so this case does not acquire the CPU contiguous kernel's dtype restrictions.
+    if (!copy_storage_info->is_contiguous || copy_storage_info->storage_offset != 0 ||
+        tensor_address->GetSize() != tensor_size) {
+      auto cpu_context = device::DeviceContextManager::GetInstance().GetOrCreateDeviceContext(
+        {device::DeviceType::kCPU, tensor_address->device_id()});
+      MS_EXCEPTION_IF_NULL(cpu_context);
+      cpu_context->Initialize();
+      addr = ConvertContiguousDeviceAddress(cpu_context, tensor, kDefaultStreamIndex);
+    }
+    copy_storage_info = nullptr;
+  }
+
+  // Keep the gathered host address alive until the asynchronous copy has completed.
   tensor->set_implicit_copy_address(addr);
-  tensor->set_implicit_copy_storage_info(tensor->storage_info());
+  tensor->set_implicit_copy_storage_info(copy_storage_info);
   tensor->set_implicit_copy_format(tensor->format());
   tensor->set_device_address(device_address);
   tensor->set_storage_info(nullptr);
