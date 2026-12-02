@@ -6506,6 +6506,59 @@ def layer_norm(input, normalized_shape, weight=None, bias=None, eps=1e-5):
     return layer_norm_ext_op(input, normalized_shape, weight, bias, eps)[0]
 
 
+def layer_norm_ext(input, normalized_shape, weight=None, bias=None, eps=1e-5, cudnn_enable=True):
+    r"""
+    Applies layer normalization over the last dimensions of the input.
+
+    The variance is computed with the biased estimator. Optional affine parameters
+    multiply the normalized input and add a bias, respectively.
+
+    .. math::
+
+        y = \frac{x - \mathrm{E}[x]}{\sqrt{\mathrm{Var}[x] + \epsilon}} \gamma + \beta
+
+    Note:
+        This interface is supported in PyNative mode on Ascend. ``cudnn_enable``
+        controls the CUDA backend in PyTorch and has no effect on Ascend.
+
+    Args:
+        input (Tensor): Input tensor of type float16, float32 or bfloat16.
+        normalized_shape (Union[tuple[int], list[int]]): Non-empty shape matching
+            the last dimensions of `input`.
+        weight (Union[Tensor, None], optional): Scale tensor of shape `normalized_shape`.
+            ``None`` applies no scale. Default: ``None``.
+        bias (Union[Tensor, None], optional): Bias tensor of shape `normalized_shape`.
+            ``None`` applies no bias. Default: ``None``.
+        eps (float, optional): Value added to the variance for numerical stability.
+            Default: ``1e-5``.
+        cudnn_enable (bool, optional): Whether to enable cuDNN. This option has no effect
+            on Ascend. Default: ``True``.
+
+    Returns:
+        Tensor, has the same shape and dtype as `input`.
+
+    Raises:
+        TypeError: If `normalized_shape` is not a tuple or list of integers.
+        TypeError: If `cudnn_enable` is not a bool.
+        ValueError: If `normalized_shape` is empty or does not match the input shape.
+        ValueError: If the shape of `weight` or `bias` differs from `normalized_shape`.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> from mindspore import Tensor, mint
+        >>> input = Tensor([[1., 2., 3.], [1., 2., 3.]], ms.float32)
+        >>> output = mint.layer_norm(input, (3,))
+        >>> print(output.shape)
+        (2, 3)
+    """
+    validator.check_value_type('normalized_shape', normalized_shape, (tuple, list), 'layer_norm')
+    validator.check_value_type('cudnn_enable', cudnn_enable, bool, 'layer_norm')
+    return layer_norm_ext_op(input, normalized_shape, weight, bias, eps)[0]
+
+
 def add_layer_norm(x1, x2, gamma, beta, epsilon=1e-5, additional_output=False):
     r"""
     Implements the add_layer_norm algorithm.
