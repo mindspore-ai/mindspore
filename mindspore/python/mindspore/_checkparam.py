@@ -1124,9 +1124,7 @@ def check_coo_tensor_input(indices, values, shape):
 
 
 def check_coo_tensor_shape(indices_shp, values_shp, coo_shp):
-    """Check two-dimensional COO tensors, including one sparse row dimension."""
-    if len(coo_shp) != 2:
-        raise ValueError(f"For COOTensor, the length of 'shape' must be 2, but got {coo_shp}.")
+    """Check COO coordinates and trailing dense dimensions for arbitrary tensor ranks."""
     for dim in coo_shp:
         if not isinstance(dim, int):
             raise TypeError(f"For COOTensor, the element type of 'shape' must be int, but got {type(dim)}")
@@ -1134,11 +1132,13 @@ def check_coo_tensor_shape(indices_shp, values_shp, coo_shp):
             raise ValueError(f"For COOTensor, shape dimensions must be nonnegative, but got {coo_shp}.")
     if (indices_shp == (0,)) and (values_shp == (0,)):
         return
-    if len(indices_shp) != 2 or indices_shp[1] not in (1, 2):
-        raise ValueError(f"For COOTensor, indices must have shape (nnz, 1) or (nnz, 2), but got {indices_shp}.")
+    if len(indices_shp) != 2 or not 0 <= indices_shp[1] <= len(coo_shp):
+        raise ValueError(f"For COOTensor, indices must have shape (nnz, sparse_dim) with sparse_dim between "
+                         f"0 and the dense rank {len(coo_shp)}, but got {indices_shp}.")
     sparse_dims = indices_shp[1]
-    if len(values_shp) != 3 - sparse_dims:
-        raise ValueError(f"For COOTensor, values rank must equal 3 - sparse_dims, but got {values_shp}.")
+    if len(values_shp) != len(coo_shp) + 1 - sparse_dims:
+        raise ValueError(f"For COOTensor, values rank must equal dense rank + 1 - sparse_dim, "
+                         f"but got {values_shp} for dense shape {coo_shp}.")
     if indices_shp[0] != values_shp[0]:
         raise ValueError("For COOTensor, indices and values must have the same leading dimension.")
     if tuple(values_shp[1:]) != tuple(coo_shp[sparse_dims:]):
