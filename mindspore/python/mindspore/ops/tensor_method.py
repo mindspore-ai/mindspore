@@ -19,6 +19,7 @@
 from mindspore import _checkparam as validator
 from mindspore import log as logger
 from mindspore import ops
+from mindspore import context
 from mindspore.ops import operations as P
 from mindspore.ops import functional as F
 from mindspore.ops.composite.multitype_ops import _compile_utils as utils
@@ -30,7 +31,7 @@ from mindspore.ops.auto_generate.gen_ops_prim import (
     inplace_scatter_src_op, inplace_scatter_src_reduce_op, inplace_scatter_value_op, inplace_scatter_value_reduce_op
 )
 from mindspore.ops.auto_generate.gen_ops_prim import (
-    floor_div_op, floor_div_scalar_op
+    floor_div_op, floor_div_scalar_op, inplace_square_op
 )
 from mindspore.ops.auto_generate import (mul, muls)
 # 1 common import
@@ -2159,3 +2160,11 @@ def _tensor_sparse_flash_attention(query, key, value, sparse_indices, scale_valu
 def functional_hstack(tensors):
     """Keep the existing horizontal-stack implementation for Python dispatch."""
     return F.hstack(tensors)
+
+
+def tensor_square_(input):
+    """Run native inplace square while preserving the public Tensor object."""
+    if context.get_context("device_target") != "Ascend":
+        raise RuntimeError("'square_' is only supported on Ascend.")
+    inplace_square_op(input)
+    return input
