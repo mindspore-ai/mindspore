@@ -17,6 +17,7 @@
 #include "ops_utils/op_utils.h"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -1085,13 +1086,17 @@ size_t CalOutputSize(const std::vector<int64_t> &output_shape, const size_t &typ
 
 double GetDoubleValueFromScalar(const FP32ImmPtr &scalar) {
   MS_EXCEPTION_IF_NULL(scalar);
-  constexpr double eps = 1e-6;
-  auto float_value = scalar->value();
-  auto doubel_value = scalar->prim_value();
-  // If double value is default value 0, don't use double value.
-  if (std::abs(doubel_value) > std::numeric_limits<double>::epsilon() && std::abs(float_value - doubel_value) < eps) {
+  const auto float_value = scalar->value();
+  const auto double_value = scalar->prim_value();
+  const auto rounded_value = static_cast<float>(double_value);
+  const bool same_value =
+    rounded_value == float_value && (rounded_value != 0.0F || std::signbit(rounded_value) == std::signbit(float_value));
+  const bool same_nan = std::isnan(rounded_value) && std::isnan(float_value);
+  // Zero denotes an unset original value; widening the stored float also preserves signed zero.
+  // A Python double may underflow or overflow float32, so validate its round trip without an epsilon.
+  if (double_value != 0.0 && (same_value || same_nan)) {
     MS_LOG(DEBUG) << "Use the real double float value in FP32Imm, which is inherited from python float object.";
-    return doubel_value;
+    return double_value;
   }
   return static_cast<double>(float_value);
 }

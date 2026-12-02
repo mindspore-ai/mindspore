@@ -43,22 +43,24 @@ namespace mindspore::expander::bprop {
 namespace {
 double PowFetchScalarValue(const ValuePtr &value_ptr, const std::string &arg_name, const std::string &op_name) {
   using value_func = std::function<double(const ValuePtr &value_ptr)>;
-  const std::unordered_map<TypeId, value_func> func_map{{kNumberTypeBool,
-                                                         [](const ValuePtr &value_ptr) -> double {
-                                                           auto value_opt = mindspore::GetScalarValue<bool>(value_ptr);
-                                                           return static_cast<double>(value_opt.value());
-                                                         }},
-                                                        {kNumberTypeInt64,
-                                                         [](const ValuePtr &value_ptr) -> double {
-                                                           auto value_opt =
-                                                             mindspore::GetScalarValue<int64_t>(value_ptr);
-                                                           return static_cast<double>(value_opt.value());
-                                                         }},
-                                                        {kNumberTypeFloat32, [](const ValuePtr &value_ptr) -> double {
-                                                           auto fp32imm_ptr = value_ptr->cast<FP32ImmPtr>();
-                                                           MS_EXCEPTION_IF_NULL(fp32imm_ptr);
-                                                           return ops::GetDoubleValueFromScalar(fp32imm_ptr);
-                                                         }}};
+  const std::unordered_map<TypeId, value_func> func_map{
+    {kNumberTypeBool,
+     [](const ValuePtr &value_ptr) -> double {
+       auto value_opt = mindspore::GetScalarValue<bool>(value_ptr);
+       return static_cast<double>(value_opt.value());
+     }},
+    {kNumberTypeInt64,
+     [](const ValuePtr &value_ptr) -> double {
+       auto value_opt = mindspore::GetScalarValue<int64_t>(value_ptr);
+       return static_cast<double>(value_opt.value());
+     }},
+    {kNumberTypeFloat64,
+     [](const ValuePtr &value_ptr) -> double { return mindspore::GetScalarValue<double>(value_ptr).value(); }},
+    {kNumberTypeFloat32, [](const ValuePtr &value_ptr) -> double {
+       auto fp32imm_ptr = value_ptr->cast<FP32ImmPtr>();
+       MS_EXCEPTION_IF_NULL(fp32imm_ptr);
+       return ops::GetDoubleValueFromScalar(fp32imm_ptr);
+     }}};
 
   auto type_id = value_ptr->type()->type_id();
   auto it = func_map.find(type_id);
