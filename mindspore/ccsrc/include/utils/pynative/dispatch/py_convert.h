@@ -200,6 +200,13 @@ inline py::object PackValue(const std::optional<ValueTuplePtr> &opt_tuple) {
 
 inline py::object PackValue(int64_t value) { return py::cast(value); }
 
+inline py::object PackValue(const std::optional<int64_t> &value) {
+  if (!value.has_value()) {
+    return py::none();
+  }
+  return PackValue(value.value());
+}
+
 inline py::object PackValue(const std::vector<int64_t> &values) {
   py::list result;
   for (const auto &v : values) {
@@ -507,6 +514,14 @@ inline std::optional<ValueTuplePtr> UnpackValue<std::optional<ValueTuplePtr>>(co
 template <>
 inline int64_t UnpackValue<int64_t>(const py::object &obj) {
   return py::cast<int64_t>(obj);
+}
+
+template <>
+inline std::optional<int64_t> UnpackValue<std::optional<int64_t>>(const py::object &obj) {
+  if (obj.is_none()) {
+    return std::nullopt;
+  }
+  return UnpackValue<int64_t>(obj);
 }
 
 template <>
