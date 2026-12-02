@@ -15,7 +15,7 @@
 """
 P0 regression verification for multi-threaded backward (CPU).
 
-These checks exercise concurrent forward/backward overlap, targeting the
+These checks exercise overlapping forward/backward scopes, targeting the
 A1 (process-global local_auto_diff_engine) and A3 (process-global GradState
 / OpRunStatus) state-leak bugs. With the P1-P3 TLS fixes and P5 per-task
 context propagation in place, the A1/A3 checks pass and stay green as a
@@ -35,8 +35,10 @@ Each check runs in an ISOLATED CHILD PROCESS: a state-leak data race can
 SEGFAULT the process, so an in-process run would crash the whole pytest /
 CI runner. A child crash is observed by the parent as an ordinary failure.
 
-test_no_autodiff_engine_leak / test_runtime_state_restored are live
-(markerless) regression checks now that the P1-P3 / P5 fixes have landed.
+test_no_autodiff_engine_leak / test_runtime_state_restored use cooperative
+handoff: backward is parked while forward runs, with async work drained
+before each handoff. This tests P1-P3 / P5 state isolation without concurrent
+graph mutation, which those fixes do not support.
 test_mb2_graph_backwardable and test_stress_overlap stay xfail(strict=False):
 they exercise real concurrent shared-weight graph mutation, which can hit
 tensor autograd-metadata races that are out of scope for the alternating /
@@ -131,28 +133,49 @@ def reset_runtime_state():
 
 
 class HookCoordinator:
-    """Barrier(2) shared by the forward thread and the backward thread."""
+    """Coordinate cooperative state checks or concurrent stress checks."""
 
     def __init__(self, timeout=10.0):
         self._timeout = timeout
         self._barrier = threading.Barrier(2, timeout=timeout)
         self._enabled = False
+        self._cooperative = False
+        self._worker_parked = threading.Event()
+        self._resume_worker = threading.Event()
         self.jitter = 0.0
 
-    def enable(self, jitter=0.0):
+    def enable(self, jitter=0.0, cooperative=False):
         self._barrier = threading.Barrier(2, timeout=self._timeout)
+        self._worker_parked.clear()
+        self._resume_worker.clear()
+        self._cooperative = cooperative
         self._enabled = True
         self.jitter = jitter
 
     def disable(self):
         self._enabled = False
+        self._resume_worker.set()
 
     def abort(self):
         self._barrier.abort()
+        self._worker_parked.set()
+        self._resume_worker.set()
 
-    def sync(self):
-        """Barrier rendezvous between the forward and backward threads."""
+    def wait_worker_parked(self):
+        """Wait until backward parks or reports a failure before the handoff."""
+        return self._worker_parked.wait(timeout=self._timeout)
+
+    def sync(self, is_backward=False):
+        """Park backward for state checks; rendezvous for concurrent stress."""
         if not self._enabled:
+            return
+        if self._cooperative:
+            if is_backward:
+                # Finish queued work before the other thread uses the runtime.
+                _pynative_executor.sync()
+                self._worker_parked.set()
+                if not self._resume_worker.wait(timeout=self._timeout):
+                    raise AssertionError("main thread did not release the backward worker")
             return
         if self.jitter:
             time.sleep(random.uniform(0.0, self.jitter))
@@ -166,7 +189,7 @@ coordinator = HookCoordinator()
 
 
 class SyncHook(_Function):
-    """Identity _Function; forward() and backward() each hit the barrier."""
+    """Identity _Function with coordinated forward/backward scopes."""
 
     @staticmethod
     def forward(ctx, x):
@@ -175,7 +198,7 @@ class SyncHook(_Function):
 
     @staticmethod
     def backward(ctx, grad_out):
-        coordinator.sync()
+        coordinator.sync(is_backward=True)
         return grad_out
 
 
@@ -252,11 +275,12 @@ def assert_overlap_clean(res):
         f"main-thread forward raised: {res['fwd_exc'][0]!r}")
 
 
-def overlap_step(layers, x_bwd, x_fwd, jitter=0.0):
+def overlap_step(layers, x_bwd, x_fwd, jitter=0.0, cooperative=False):
     """
     worker thread: backward(x_bwd's graph)   ||   main thread: forward(x_fwd)
     lock-stepped through the SyncHook barrier. The main-thread forward loss
     is RETAINED and returned so the caller can backward it afterwards.
+    In cooperative mode, backward stays parked for the entire forward pass.
     """
     reset_runtime_state()                                     # clean baseline
     coordinator.disable()
@@ -272,27 +296,44 @@ def overlap_step(layers, x_bwd, x_fwd, jitter=0.0):
             bwd_box.append((e, traceback.format_exc()))
             coordinator.abort()
 
-    coordinator.enable(jitter=jitter)
+    if cooperative:
+        _pynative_executor.sync()
+    coordinator.enable(jitter=jitter, cooperative=cooperative)
     t = threading.Thread(target=run_bwd, name="bwd-thread", daemon=True)
     t.start()
 
     fwd_box = []
     fwd_engine_ids = []
+    overlap_states = []
     loss_fwd = None
     try:
+        if cooperative:
+            if not coordinator.wait_worker_parked():
+                raise AssertionError("worker backward did not park at the SyncHook")
+            if bwd_box:
+                raise AssertionError("worker backward failed before the handoff") from bwd_box[0][0]
+            overlap_states.append(sample_state()[:2])
         loss_fwd = forward_loss(x_fwd, layers, use_hook=True,  # mb2 graph
                                 engine_probe=fwd_engine_ids)
+        if cooperative:
+            overlap_states.append(sample_state()[:2])
     except BaseException as e:                                # pylint: disable=broad-exception-caught
         fwd_box.append((e, traceback.format_exc()))
-        coordinator.abort()
-    finally:
-        coordinator.disable()
-        t.join(timeout=coordinator._timeout)
-        if t.is_alive():
-            # Unstick a worker parked on the barrier, then give it a moment
-            # to unwind, so a hang is less likely to leak a live thread.
+        if not cooperative:
             coordinator.abort()
-            t.join(timeout=2.0)
+    finally:
+        try:
+            if cooperative:
+                # Python forward returning does not imply async work finished.
+                _pynative_executor.sync()
+        finally:
+            coordinator.disable()
+            t.join(timeout=coordinator._timeout)
+            if t.is_alive():
+                # Unstick a worker parked on the barrier, then give it a moment
+                # to unwind, so a hang is less likely to leak a live thread.
+                coordinator.abort()
+                t.join(timeout=2.0)
 
     return {
         "loss_fwd": loss_fwd,
@@ -300,6 +341,7 @@ def overlap_step(layers, x_bwd, x_fwd, jitter=0.0):
         "bwd_exc": bwd_box[0] if bwd_box else None,
         "fwd_exc": fwd_box[0] if fwd_box else None,
         "fwd_engine_ids": fwd_engine_ids,
+        "overlap_states": overlap_states,
     }
 
 
@@ -372,10 +414,11 @@ def _check_no_autodiff_engine_leak():
         f"precondition failed: non-overlap forward already saw engine ids "
         f"{base_probe} (expected all {NO_ENGINE})")
 
-    res = overlap_step(layers, x_mb1, x_mb2)
+    res = overlap_step(layers, x_mb1, x_mb2, cooperative=True)
     assert_overlap_clean(res)
 
     probe = res["fwd_engine_ids"]
+    assert len(probe) == len(layers), "forward did not probe every layer"
     print(f"   (A1 probe: main-thread forward engine ids during overlap = "
           f"{probe})")
     leaked = sorted({e for e in probe if e != NO_ENGINE})
@@ -403,9 +446,12 @@ def _check_runtime_state_restored():
 
     reset_runtime_state()
     baseline = sample_state()[:2]
-    res = overlap_step(layers, x_mb1, x_mb2)  # resets at entry, may corrupt
+    res = overlap_step(layers, x_mb1, x_mb2, cooperative=True)
     after = sample_state()[:2]
     assert_overlap_clean(res)
+    assert res["overlap_states"] == [baseline, baseline], (
+        f"runtime state leaked while backward was parked: "
+        f"baseline={baseline} during={res['overlap_states']}")
     assert after == baseline, (
         f"runtime state not restored after overlap: enable_grad/grad_flag "
         f"baseline={baseline} after={after} -- A3: worker backward left "
@@ -532,7 +578,7 @@ def _run_check_subprocess(name):
     """Run check `name` in a child process; return its CompletedProcess.
     Raises subprocess.TimeoutExpired on a hang."""
     return subprocess.run(
-        [sys.executable, __file__, "--check", name],
+        [sys.executable, "-X", "faulthandler", __file__, "--check", name],
         capture_output=True, text=True, timeout=CHECK_TIMEOUTS[name],
         check=False)
 
@@ -549,9 +595,8 @@ def _assert_check_subprocess(name):
     rc = proc.returncode
     if rc < 0:
         raise AssertionError(
-            f"{name}: check subprocess {_signal_desc(rc)} -- a hard crash "
-            f"(the A1/A3 race corrupting memory)\n"
-            f"--- child output tail ---\n{_output_tail(proc)}")
+            f"{name}: check subprocess {_signal_desc(rc)} -- a hard crash\n"
+            f"--- child output tail ---\n{_output_tail(proc, 8000)}")
     assert rc == 0, f"{name}: check subprocess exit {rc} -- {_verdict(proc)}"
 
 
@@ -576,11 +621,11 @@ def test_mb2_graph_backwardable():
 @arg_mark(plat_marks=['cpu_linux'], level_mark='level0', card_mark='onecard')
 def test_no_autodiff_engine_leak():
     """
-    Feature: PyNative multi-thread backward - real-concurrency regression
+    Feature: PyNative multi-thread backward - cooperative state isolation
              (A1, local_auto_diff_engine).
-    Description: The main-thread forward runs concurrently with a worker
-                 backward and probes get_current_autodiff_engine_id(). Runs in
-                 an isolated subprocess (see _check_no_autodiff_engine_leak).
+    Description: While worker backward is parked, main-thread forward probes
+                 get_current_autodiff_engine_id(). Async work is drained before
+                 handoff. Runs in an isolated subprocess.
     Expectation: The main-thread forward never observes the worker's AutoDiff
                  engine id (P1 isolates local_auto_diff_engine per OS thread).
     """
@@ -590,13 +635,12 @@ def test_no_autodiff_engine_leak():
 @arg_mark(plat_marks=['cpu_linux'], level_mark='level0', card_mark='onecard')
 def test_runtime_state_restored():
     """
-    Feature: PyNative multi-thread backward - real-concurrency regression
+    Feature: PyNative multi-thread backward - cooperative state isolation
              (A3, global grad runtime state).
-    Description: A concurrent forward/backward overlap runs, then global
-                 enable_grad / grad_flag are sampled against the known-good
-                 baseline. Runs in an isolated subprocess (see
-                 _check_runtime_state_restored).
-    Expectation: The grad runtime state is restored to the baseline after the
+    Description: Sample enable_grad / grad_flag while worker backward is parked
+                 and after it exits, against the known-good baseline. Runs in
+                 an isolated subprocess (see _check_runtime_state_restored).
+    Expectation: The main thread keeps its baseline state throughout the
                  overlap (P2/P3 isolate GradState / OpRunStatus per thread).
     """
     _assert_check_subprocess("state")
