@@ -289,7 +289,7 @@ AnfNodePtr FoldSameValue::operator()(const OptimizerPtr &, const AnfNodePtr &nod
 }
 
 bool FoldSameValue::Check(const AnfNodePtr &a, const AnfNodePtr &b) const {
-  if (a->abstract() == nullptr || b->abstract() == nullptr) {
+  if (a == nullptr || b == nullptr || a->abstract() == nullptr || b->abstract() == nullptr) {
     return false;
   }
   auto a_value = a->abstract()->GetSymbolicValue();

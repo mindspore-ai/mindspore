@@ -352,6 +352,7 @@ void MindIREngine::SaveNodeInferResult(const AnfNodePtr &node, const AbstractBas
   auto answer = result;
   try {
     MS_LOG_TRY_CATCH_SCOPE;
+    MS_EXCEPTION_IF_NULL(result);
     auto it = infer_result_.find(node);
     if (it != infer_result_.end()) {
       MS_LOG(DEBUG) << node->ToString() << " result: " << it->second->ToString();

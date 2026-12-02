@@ -947,8 +947,9 @@ bool FilterGradOutput(const std::vector<bool> &need_grad, const FuncGraphPtr &fu
   AbstractBasePtrList new_graph_output_abstract_element;
   bool need_filter = false;
   std::vector<pynative::autograd::Edge> new_edge;
-  for (size_t i = 0; i < need_grad.size(); ++i) {
-    size_t arg_size = GetArgLength(args[i]);
+  size_t arg_size = 1;
+  for (size_t i = 0; i < need_grad.size(); i += arg_size) {
+    arg_size = GetArgLength(args[i]);
     if (i + arg_size - 1 >= next_edges->size()) {
       MS_LOG(EXCEPTION) << "Number of args excced the number of edges";
     }
@@ -962,10 +963,8 @@ bool FilterGradOutput(const std::vector<bool> &need_grad, const FuncGraphPtr &fu
       for (size_t j = 0; j < arg_size; ++j) {
         (void)new_edge.emplace_back((*next_edges)[i + j]);
       }
-      i += arg_size - 1;
       continue;
     }
-    i += arg_size - 1;
     need_filter = true;
   }
   constexpr auto need_grad_key = "need_grad";
@@ -1075,8 +1074,9 @@ void UpdateNextEdge(std::vector<pynative::autograd::Edge> *next_edges, const Fun
   const auto &need_grad_value = func_graph->attrs()[need_grad_key];
   const auto &need_grad = GetValue<std::vector<bool>>(need_grad_value);
   std::vector<pynative::autograd::Edge> new_edge;
-  for (size_t i = 0; i < need_grad.size(); ++i) {
-    size_t arg_size = GetArgLength(args[i]);
+  size_t arg_size = 1;
+  for (size_t i = 0; i < need_grad.size(); i += arg_size) {
+    arg_size = GetArgLength(args[i]);
     if (i + arg_size - 1 >= next_edges->size()) {
       MS_LOG(EXCEPTION) << "Number of args excced the number of edges";
     }
@@ -1084,10 +1084,8 @@ void UpdateNextEdge(std::vector<pynative::autograd::Edge> *next_edges, const Fun
       for (size_t j = 0; j < arg_size; ++j) {
         (void)new_edge.emplace_back((*next_edges)[i + j]);
       }
-      i += arg_size - 1;
       continue;
     }
-    i += arg_size - 1;
   }
   next_edges->clear();
   next_edges->insert(next_edges->begin(), new_edge.begin(), new_edge.end());
