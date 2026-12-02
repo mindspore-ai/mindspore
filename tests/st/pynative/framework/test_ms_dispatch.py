@@ -1736,7 +1736,8 @@ class SkipCallbackLayerNormMode(MsDispatchMode):
     skipping the callback. Tests PostDispatchGrad with a multi-output op.
     LayerNorm has no 'dispatch: enable: True', so it routes through RunOpStub.
     RunOpStub args format: (Primitive, op_name_str, (input_x, gamma, beta, ...)).
-    Note: LayerNorm returns (output, mean, rstd) where rstd = 1/sqrt(var + eps)."""
+    Note: the LayerNorm primitive returns (output, mean, variance);
+    its LayerNormGrad consumer expects the untransformed variance."""
     def __ms_dispatch__(self, func, args=(), kwargs=None):
         RUN_OPS.append(func.name)
         if func.name == "LayerNorm":
@@ -1752,7 +1753,7 @@ class SkipCallbackLayerNormMode(MsDispatchMode):
             out = normed * gamma_np + beta_np
             return (Tensor(out.astype(np.float32)),
                     Tensor(mean.astype(np.float32)),
-                    Tensor(rstd.astype(np.float32)))
+                    Tensor(var.astype(np.float32)))
         if kwargs is None:
             kwargs = {}
         return func(*args, **kwargs)
