@@ -440,7 +440,7 @@ from mindspore._checkparam import check_is_number
 from mindspore.ops.function.math_func import var_ext
 
 # 1029 exp_
-from mindspore.ops.auto_generate.gen_ops_prim import inplace_exp_op
+from mindspore.ops.auto_generate.gen_ops_prim import inplace_exp_op, inplace_sqrt_op
 
 # 1030 log_
 from mindspore.ops.auto_generate.gen_ops_prim import inplace_log_op
@@ -2217,4 +2217,10 @@ def tensor_square_(input):
     if context.get_context("device_target") != "Ascend":
         raise RuntimeError("'square_' is only supported on Ascend.")
     inplace_square_op(input)
+    return input
+
+
+def tensor_sqrt_(input):
+    """Preserve Python object identity for the native in-place square root."""
+    inplace_sqrt_op(input)
     return input

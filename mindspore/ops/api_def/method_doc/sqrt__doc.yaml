@@ -1,0 +1,29 @@
+sqrt_:
+    description: |
+        sqrt_() -> Tensor
+
+        Computes the square root of this tensor element-wise in place.
+
+        The returned tensor is this tensor itself, with the same shape and dtype.
+        Aliases of this tensor observe the updated values. Supported dtypes are
+        float16, float32, float64, bfloat16, complex64 and complex128. Integer
+        and boolean tensors are not supported. Negative real values produce NaN;
+        complex values use the principal square root.
+
+        .. note::
+            This method supports Ascend in PyNative mode.
+
+        Returns:
+            Tensor, this tensor after the in-place update.
+
+        Supported Platforms:
+            ``Ascend``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> x = ms.Tensor([1.0, 4.0, 9.0], ms.float32)
+            >>> y = x.sqrt_()
+            >>> print(y)
+            [1. 2. 3.]
+            >>> print(y is x)
+            True
