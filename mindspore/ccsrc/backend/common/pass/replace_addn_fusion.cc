@@ -40,6 +40,19 @@ bool ReplaceAddNFusion::CheckMatchedDAG(const PatternMap &, const FuncGraphPtr &
   if (common::AnfAlgo::GetOutputInferDataType(node, 0) == kNumberTypeUInt32) {
     return false;
   }
+  if (static_float_only_) {
+    auto dtype = common::AnfAlgo::GetOutputInferDataType(node, 0);
+    if (dtype != kNumberTypeFloat16 && dtype != kNumberTypeFloat32) {
+      return false;
+    }
+    const auto &inputs = node->cast<CNodePtr>()->inputs();
+    const auto &shape_a = AnfAlgo::GetOutputDetailShape(inputs[kIndex1], 0);
+    const auto &shape_b = AnfAlgo::GetOutputDetailShape(inputs[kIndex2], 0);
+    // Add supports broadcasting, whereas AddN requires equal shapes at runtime.
+    if (shape_a->IsDynamic() || shape_b->IsDynamic() || shape_a->GetShapeVector() != shape_b->GetShapeVector()) {
+      return false;
+    }
+  }
   return true;
 }
 

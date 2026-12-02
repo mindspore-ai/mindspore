@@ -25,6 +25,7 @@
 #include "tools/profiler/profiling.h"
 #include "include/utils/parallel_context.h"
 #include "backend/common/pass/erase_visit_attr.h"
+#include "backend/common/pass/replace_addn_fusion.h"
 #include "backend/common/pass/communication_op_fusion.h"
 #include "backend/common/pass/concat_outputs_for_all_gather.h"
 #include "backend/common/pass/split_inputs_for_reduce_scatter.h"
@@ -244,6 +245,10 @@ void AscendUnfoldInputsForSpecialNodes(const KernelGraphPtr &kernel_graph) {
   auto optimizer = std::make_shared<opt::GraphOptimizer>();
   auto unfold_inputs_pm = std::make_shared<opt::PassManager>("unfold_inputs_for_special_nodes_pm");
   unfold_inputs_pm->AddPass(std::make_shared<opt::AscendConvertTupleInputToDynamicInput>());
+  // The common AddN pass runs before tuple unfolding and cannot match these two-input nodes.
+  if (context_ptr->ascend_soc_version() == kAscendVersion950) {
+    unfold_inputs_pm->AddFusionPass(std::make_shared<opt::ReplaceAddNFusion>(true));
+  }
 
   optimizer->AddPassManager(unfold_inputs_pm);
   (void)optimizer->Optimize(kernel_graph);
