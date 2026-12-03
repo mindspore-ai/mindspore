@@ -56,6 +56,10 @@ if(EXISTS ${openssl_ROOT})
     set(_CMAKE_ARGS_OPENSSL_ROOT_DIR "-DOPENSSL_ROOT_DIR:PATH=${openssl_ROOT}")
 endif()
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(_CMAKE_ARGS_GRPC_RPATH "-DCMAKE_INSTALL_RPATH=\$ORIGIN")
+endif()
+
 if(ENABLE_GITEE)
     set(REQ_URL "https://gitee.com/mirrors/grpc/repository/archive/v1.73.0.tar.gz")
     set(SHA256 "fe91d435bc7e0d9430abd88897306dc03b345346db64b57585e6084f047ed6d9")
@@ -97,6 +101,7 @@ mindspore_add_pkg(grpc
         -DgRPC_RE2_PROVIDER:STRING=package
         -Dre2_DIR:PATH=${_FINDPACKAGE_RE2_CONFIG_DIR}
         -Dutf8_range_DIR:PATH=${_FINDPACKAGE_UTF8_RANGE_CONFIG_DIR}
+        ${_CMAKE_ARGS_GRPC_RPATH}
         )
 
 include_directories(${grpc_INC})
