@@ -14,7 +14,9 @@
 # ============================================================================
 """test checking for some ops"""
 import functools
+import gc
 import logging
+import weakref
 import pytest
 import numpy as np
 import mindspore.context as context
@@ -29,6 +31,20 @@ from ....mindspore_test_framework.pipeline.forward.verify_exception \
     import pipeline_for_verify_exception_for_case_by_case_config
 
 logging.basicConfig(level=logging.WARNING)
+
+
+def test_invalid_pyfunc_releases_callback():
+    """A failed PyFunc construction must allow the callback to be collected."""
+    def callback(x):
+        return x
+
+    callback_ref = weakref.ref(callback)
+    with pytest.raises(ValueError, match="in_types length"):
+        P.PyFunc(callback, [], [()], [], [])
+
+    del callback
+    gc.collect()
+    assert callback_ref() is None
 
 
 # pylint: disable=abstract-method
