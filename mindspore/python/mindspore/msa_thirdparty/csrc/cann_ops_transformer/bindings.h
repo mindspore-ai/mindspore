@@ -21,6 +21,7 @@
 
 namespace mindspore::msa::cann_ops_transformer {
 void RegisterBlockAttentionResiduals(pybind11::module_ &module);
+void RegisterBlockAttentionResidualsBackward(pybind11::module_ &module);
 }  // namespace mindspore::msa::cann_ops_transformer
 
 #endif  // MINDSPORE_MSA_THIRDPARTY_CANN_OPS_TRANSFORMER_BINDINGS_H_
