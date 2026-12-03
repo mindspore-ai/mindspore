@@ -9,7 +9,6 @@ from collections import OrderedDict, namedtuple
 
 import msadapter
 import mindspore
-import msadapter
 from mindspore import Tensor
 from mindspore.common._stub_tensor import StubTensor
 from mindspore.common.dtype import Float
@@ -60,6 +59,8 @@ _global_forward_hooks_with_kwargs: Dict[int, bool] = OrderedDict()
 
 
 class _WrappedHook:
+    """Hook wrapper that keeps a weak reference to its owning module."""
+
     def __init__(self, hook: Callable, module: Optional["Module"] = None):
         self.hook: Callable = hook
         functools.update_wrapper(self, hook)
@@ -355,13 +356,14 @@ def _forward_unimplemented(self, *input: Any) -> None:
     )
 
 def _get_backward_hooks(self):
-    if (_global_is_full_backward_hook is True):
-        self._backward_hooks.update(_global_backward_hooks)
+    if _global_is_full_backward_hook is True:
+        self._backward_hooks.update(_global_backward_hooks)  # pylint: disable=protected-access
 
 def _get_backward_pre_hooks(self):
-    self._backward_pre_hooks.update(_global_backward_pre_hooks)
+    self._backward_pre_hooks.update(_global_backward_pre_hooks)  # pylint: disable=protected-access
 
 def apply_backward_hook_on_tensors(cell_backward_hook, args):
+    """Apply the cell backward hook to the provided tensor arguments."""
     if MS27:
         hooked_args = cell_backward_hook(args)
     else:
@@ -494,30 +496,29 @@ class Module:
         if '_buffers' not in self.__dict__:
             raise AttributeError(
                 "cannot assign buffer before Module.__init__() call")
-        elif not isinstance(name, str):
+        if not isinstance(name, str):
             raise TypeError(f"buffer name should be a string. Got {type(name)}")
-        elif '.' in name:
+        if '.' in name:
             raise KeyError("buffer name can't contain \".\"")
-        elif name == '':
+        if name == '':
             raise KeyError("buffer name can't be empty string \"\"")
-        elif hasattr(self, name) and name not in self._buffers:
+        if hasattr(self, name) and name not in self._buffers:
             raise KeyError(f"attribute '{name}' already exists")
-        elif tensor is not None and not isinstance(tensor, (Tensor, mindspore.Tensor)):
+        if tensor is not None and not isinstance(tensor, (Tensor, mindspore.Tensor)):
             raise TypeError(f"cannot assign '{type(tensor)}' object to buffer '{name}' "
                             "(torch Tensor or None required)"
                             )
+        for hook in _global_buffer_registration_hooks.values():
+            output = hook(self, name, tensor)
+            if output is not None:
+                tensor = output
+        if isinstance(tensor, StubTensor):
+            tensor = tensor.stub_sync()
+        self._buffers[name] = tensor
+        if persistent:
+            self._non_persistent_buffers_set.discard(name)
         else:
-            for hook in _global_buffer_registration_hooks.values():
-                output = hook(self, name, tensor)
-                if output is not None:
-                    tensor = output
-            if isinstance(tensor, StubTensor):
-                tensor = tensor.stub_sync()
-            self._buffers[name] = tensor
-            if persistent:
-                self._non_persistent_buffers_set.discard(name)
-            else:
-                self._non_persistent_buffers_set.add(name)
+            self._non_persistent_buffers_set.add(name)
 
     def register_parameter(self, name: str, param: Optional[Parameter]) -> None:
         r"""Add a parameter to the module.
@@ -536,13 +537,13 @@ class Module:
             raise AttributeError(
                 "cannot assign parameter before Module.__init__() call")
 
-        elif not isinstance(name, str):
+        if not isinstance(name, str):
             raise TypeError(f"parameter name should be a string. Got {type(name)}")
-        elif '.' in name:
+        if '.' in name:
             raise KeyError("parameter name can't contain \".\"")
-        elif name == '':
+        if name == '':
             raise KeyError("parameter name can't be empty string \"\"")
-        elif hasattr(self, name) and name not in self._parameters:
+        if hasattr(self, name) and name not in self._parameters:
             raise KeyError(f"attribute '{name}' already exists")
 
         if param is None:
@@ -570,14 +571,14 @@ class Module:
         """
         if not isinstance(module, Module) and module is not None:
             raise TypeError("{} is not a Module subclass".format(type(module)))
-        elif not isinstance(name, str):
+        if not isinstance(name, str):
             raise TypeError(f'module name should be a string, Got{type(name)}')
-        elif hasattr(self, name) and name not in self._modules:
+        if hasattr(self, name) and name not in self._modules:
             raise KeyError("attribute '{}' already exists".format(name))
-        elif '.' in name:
+        if '.' in name:
             raise KeyError(f'module name can\'t contain ".", got: {name}')
-        elif name == '':
-            raise KeyError(f'module name can\'t be empty string ""')
+        if name == '':
+            raise KeyError('module name can\'t be empty string ""')
         self._modules[name] = module
 
     def get_extra_state(self) -> Any:
@@ -618,9 +619,10 @@ class Module:
             "to report this bug.")
 
     def _apply(self, fn, recurse=True):
+        """Apply ``fn`` to every parameter and buffer, recursing into children by default."""
         if recurse:
             for module in self.children():
-                module._apply(fn)
+                module._apply(fn)  # pylint: disable=protected-access
 
         for key, param in self._parameters.items():
             if param is None:
@@ -712,6 +714,7 @@ class Module:
         return handle
 
     def register_full_backward_hook(self, hook, prepend: bool = False) -> RemovableHandle:
+        """Register a backward hook that receives gradients for inputs and outputs."""
         if self._is_full_backward_hook is False:
             raise RuntimeError(
                 "Cannot use both regular backward hooks and full backward hooks on a "
@@ -736,6 +739,7 @@ class Module:
     # torchrec tests the code consistency with the following code
     # fmt: off
     def _call_impl(self, *args, **kwargs):
+        """Run the forward call with the registered hooks."""
         forward_call = self.forward
         if self.__ms_class__:
             return forward_call(*args, **kwargs)
@@ -747,7 +751,7 @@ class Module:
                 or _global_forward_hooks or _global_forward_pre_hooks):
             return forward_call(*args, **kwargs)
 
-        try:
+        try:  # pylint: disable=too-many-nested-blocks
             result = None
             called_always_called_hooks = set()
 
@@ -829,7 +833,7 @@ class Module:
                         hook_result = hook(self, args, result)  # type: ignore[possibly-undefined]
                         if hook_result is not None:
                             result = hook_result
-                    except Exception as e:
+                    except Exception as e:  # pylint: disable=broad-exception-caught
                         warnings.warn("global module forward hook with ``always_call=True`` raised an exception "
                                     f"that was silenced as another error was raised in forward: {str(e)}")
                         continue
@@ -844,7 +848,7 @@ class Module:
                             hook_result = hook(self, args, result)  # type: ignore[possibly-undefined]
                         if hook_result is not None:
                             result = hook_result
-                    except Exception as e:
+                    except Exception as e:  # pylint: disable=broad-exception-caught
                         warnings.warn("module forward hook with ``always_call=True`` raised an exception "
                                     f"that was silenced as another error was raised in forward: {str(e)}")
                         continue
@@ -1095,8 +1099,9 @@ class Module:
 
                 if input_param.shape != param.shape:
                     # local shape should match the one in checkpoint
-                    error_msgs.append(f'size mismatch for {key}: copying a param with shape {input_param.shape} from checkpoint, '
-                                      f'the shape in current model is {param.shape}.')
+                    error_msgs.append(
+                        f'size mismatch for {key}: copying a param with shape {input_param.shape} '
+                        f'from checkpoint, the shape in current model is {param.shape}.')
                     continue
 
 
@@ -1104,7 +1109,7 @@ class Module:
                     with msadapter.no_grad():
                         if assign_to_params_buffers:
                             # Shape checks are already done above
-                            if (isinstance(param, Parameter)):
+                            if isinstance(param, Parameter):
                                 if not isinstance(input_param, Parameter):
                                     input_param = Parameter(input_param, requires_grad=param.requires_grad)
                                 else:
@@ -1115,7 +1120,7 @@ class Module:
                             dtype = param.dtype
                             param.copy_(input_param)
                             param.set_dtype(dtype)
-                except Exception as ex:
+                except Exception as ex:  # pylint: disable=broad-exception-caught
                     action = "copying"
                     error_msgs.append(f'While {action} the parameter named "{key}", '
                                       f'whose dimensions in the model are {param.shape} and '
@@ -1189,15 +1194,15 @@ class Module:
 
         if metadata is not None:
             # mypy isn't aware that "_metadata" exists in state_dict
-            state_dict._metadata = metadata  # type: ignore[attr-defined]
+            state_dict._metadata = metadata  # type: ignore[attr-defined]  # pylint: disable=protected-access
 
         def load(module, local_state_dict, prefix=''):
             local_metadata = {} if metadata is None else metadata.get(prefix[:-1], {})
             if assign:
                 local_metadata['assign_to_params_buffers'] = assign
-            module._load_from_state_dict(
+            module._load_from_state_dict(  # pylint: disable=protected-access
                 local_state_dict, prefix, local_metadata, True, missing_keys, unexpected_keys, error_msgs)
-            for name, child in module._modules.items():
+            for name, child in module._modules.items():  # pylint: disable=protected-access
                 if child is not None:
                     child_prefix = prefix + name + '.'
                     child_state_dict = {k: v for k, v in local_state_dict.items() if k.startswith(child_prefix)}
@@ -1205,7 +1210,7 @@ class Module:
 
             # Note that the hook can modify missing_keys and unexpected_keys.
             incompatible_keys = _IncompatibleKeys(missing_keys, unexpected_keys)
-            for hook in module._load_state_dict_post_hooks.values():
+            for hook in module._load_state_dict_post_hooks.values():  # pylint: disable=protected-access
                 out = hook(module, incompatible_keys)
                 assert out is None, (
                     "Hooks registered with ``register_load_state_dict_post_hook`` are not"
@@ -1268,12 +1273,12 @@ class Module:
             <class 'mindspore.Tensor'> (20L, 1L, 5L, 5L)
 
         """
-        for name, param in self.named_parameters(recurse=recurse):
+        for _, param in self.named_parameters(recurse=recurse):
             yield param
 
     def trainable_params(self, recurse: bool = True):
         params = tuple()
-        for name, param in self.named_parameters(recurse=recurse):
+        for _, param in self.named_parameters(recurse=recurse):
             if param.requires_grad:
                 params += (param,)
         return params
@@ -1333,7 +1338,7 @@ class Module:
         for item in atoms:
 
             if not hasattr(mod, item):
-                raise AttributeError(mod._get_name() + " has no "
+                raise AttributeError(mod._get_name() + " has no "  # pylint: disable=protected-access
                                      "attribute `" + item + "`")
 
             mod = getattr(mod, item)
@@ -1373,7 +1378,7 @@ class Module:
 
         if not hasattr(mod, param_name):
             raise AttributeError(
-                mod._get_name() + " has no attribute `" + param_name + "`"
+                mod._get_name() + " has no attribute `" + param_name + "`"  # pylint: disable=protected-access
             )
 
         param = getattr(mod, param_name)
@@ -1385,12 +1390,13 @@ class Module:
 
 
     def _get_tensor(self, target: str) -> "Tensor":
+        """Return the tensor referenced by a dotted ``module_path.param_name`` string."""
         module_path, _, param_name = target.rpartition(".")
         mod = self.get_submodule(module_path)
 
         if not hasattr(mod, param_name):
             raise AttributeError(
-                mod._get_name() + " has no attribute `" + param_name + "`"
+                mod._get_name() + " has no attribute `" + param_name + "`"  # pylint: disable=protected-access
             )
 
         param = getattr(mod, param_name)
@@ -1428,7 +1434,7 @@ class Module:
 
         """
         gen = self._named_members(
-            lambda module: module._parameters.items(),
+            lambda module: module._parameters.items(),  # pylint: disable=protected-access
             prefix=prefix, recurse=recurse, remove_duplicate=remove_duplicate)
         yield from gen
 
@@ -1458,7 +1464,8 @@ class Module:
         for _, buf in self.named_buffers(recurse=recurse):
             yield buf
 
-    def named_buffers(self, prefix: str = '', recurse: bool = True, remove_duplicate: bool = True) -> Iterator[Tuple[str, Tensor]]:
+    def named_buffers(self, prefix: str = '', recurse: bool = True,
+                      remove_duplicate: bool = True) -> Iterator[Tuple[str, Tensor]]:
         r"""Return an iterator over module buffers, yielding both the name of the buffer as well as the buffer itself.
 
         Args:
@@ -1480,20 +1487,19 @@ class Module:
 
         """
         gen = self._named_members(
-            lambda module: module._buffers.items(),
+            lambda module: module._buffers.items(),  # pylint: disable=protected-access
             prefix=prefix, recurse=recurse, remove_duplicate=remove_duplicate)
         yield from gen
 
     def _all_buffers(self, memo=None):
         if memo is None:
             memo = set()
-        for name, b in self._buffers.items():
+        for _, b in self._buffers.items():
             if b is not None and b not in memo:
                 memo.add(b)
                 yield b
         for module in self.children():
-            for b in module._all_buffers(memo):
-                yield b
+            yield from module._all_buffers(memo)  # pylint: disable=protected-access
 
     def children(self):
         """Returns an iterator over immediate children modules.
@@ -1501,7 +1507,7 @@ class Module:
         Yields:
             Module: a child module
         """
-        for name, module in self.named_children():
+        for _, module in self.named_children():
             yield module
 
     def named_children(self):
@@ -1542,7 +1548,7 @@ class Module:
             )
             1 -> Linear (2 -> 2)
         """
-        for name, module in self.named_modules():
+        for _, module in self.named_modules():
             yield module
 
     def named_modules(self, memo: Optional[Set['Module']] = None, prefix: str = '', remove_duplicate: bool = True):
@@ -1660,27 +1666,51 @@ class Module:
         return self.__class__.__name__
 
     def to(self, *args, **kwargs):
-        dtype_to = None
+        r"""Move and/or cast the module's parameters and buffers.
+
+        Supported forms are ``to(device)``, ``to(dtype)``, ``to(tensor)`` and
+        ``to(device, dtype, non_blocking=False)``. A ``None`` device leaves the
+        current device unchanged.
+        """
+        device = kwargs.get("device", None)
+        dtype_to = kwargs.get("dtype", None)
+        non_blocking = kwargs.get("non_blocking", False)
+
         if len(args) >= 1:
+            is_int_device = isinstance(args[0], int) and not isinstance(args[0], bool)
             if isinstance(args[0], msadapter.dtype):
                 dtype_to = args[0]
+                if len(args) >= 2:
+                    non_blocking = args[1]
             elif isinstance(args[0], msadapter.Tensor):
+                device = args[0].device
                 dtype_to = args[0].dtype
-            elif len(args) >= 2 and isinstance(args[1], msadapter.dtype):
-                dtype_to = args[1]
-        else:
-            dtype_to = kwargs.get("dtype")
+                if len(args) >= 2:
+                    non_blocking = args[1]
+            elif args[0] is None or isinstance(args[0], (str, msadapter.device)) or is_int_device:
+                if args[0] is not None:
+                    device = args[0]
+                if len(args) >= 2 and isinstance(args[1], msadapter.dtype):
+                    dtype_to = args[1]
+                if len(args) >= 3:
+                    non_blocking = args[2]
+            else:
+                raise TypeError(f"to() received an invalid combination of arguments: {args}, {kwargs}")
+
+        if isinstance(device, int) and not isinstance(device, bool):
+            device = msadapter.device(device)
+
         def convert(t):
             try:
-                return t.to(dtype_to) if isinstance(t.dtype, Float) else t
+                target_dtype = dtype_to if isinstance(t.dtype, Float) else None
+                return t.to(device=device, dtype=target_dtype, non_blocking=non_blocking)
             except NotImplementedError as e:
                 if str(e) == "Cannot copy out of meta tensor; no data!":
                     raise NotImplementedError(
                         f"{e} Please use nn.Module.to_empty() instead of nn.Module.to() "
                         f"when moving module from meta to a different device."
                     ) from None
-                else:
-                    raise
+                raise
 
         return self._apply(convert)
 
@@ -1728,18 +1758,6 @@ class Module:
             Module: self
         """
         return self._apply(lambda t: t.double() if t.is_floating_point() else t)
-
-
-    def half(self: T) -> T:
-        r"""Casts all floating point parameters and buffers to ``half`` datatype.
-
-        .. note::
-            This method modifies the module in-place.
-
-        Returns:
-            Module: self
-        """
-        return self._apply(lambda t: t.half() if t.is_floating_point() else t)
 
 
     def _save_to_state_dict(self, destination, prefix, keep_vars):
@@ -1837,11 +1855,11 @@ class Module:
 
         if destination is None:
             destination = OrderedDict()
-            destination._metadata = OrderedDict()
+            destination._metadata = OrderedDict()  # pylint: disable=protected-access
 
         local_metadata = {}
         if hasattr(destination, "_metadata"):
-            destination._metadata[prefix[:-1]] = local_metadata
+            destination._metadata[prefix[:-1]] = local_metadata  # pylint: disable=protected-access
 
         for hook in self._state_dict_pre_hooks.values():
             hook(self, prefix, keep_vars)
@@ -1917,7 +1935,7 @@ class Module:
         handle = RemovableHandle(self._state_dict_pre_hooks)
         self._state_dict_pre_hooks[handle.id] = hook
         return handle
-    
+
     def parameters_dict(self, recurse=True):
         param_dict = OrderedDict()
         for name, param in self.named_parameters(recurse=recurse, remove_duplicate=False):
