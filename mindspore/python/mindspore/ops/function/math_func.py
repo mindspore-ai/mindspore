@@ -7243,18 +7243,9 @@ def _check_vector_norm_ord(ord):
 def _compute_vector_norm_inf(x, dim, keepdims, norm_func):
     """compute vector norm of `x` when ord is ``inf`` or ``-inf`` """
     if len(dim) == 1:
-        ret_norm = norm_func(ops.abs(x), axis=dim[0], keepdims=keepdims)[0]
-    else:
-        start_dim = min(dim)
-        end_dim = max(dim)
-        flatten_x = ops.flatten(x, start_dim=start_dim, end_dim=end_dim)
-        ret_norm = norm_func(ops.abs(flatten_x), axis=start_dim, keepdims=False)[0]
-        if keepdims is True:
-            ret_shape = list(x.shape)
-            for i in dim:
-                ret_shape[i] = 1
-            ret_norm = ret_norm.reshape(ret_shape)
-    return ret_norm
+        return norm_func(ops.abs(x), axis=dim[0], keepdims=keepdims)[0]
+    reduce_op = ops.ReduceMax if norm_func is ops.max else ops.ReduceMin
+    return reduce_op(keep_dims=keepdims)(ops.abs(x), dim)
 
 
 @_primexpr
