@@ -18,12 +18,14 @@
 #include <string>
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include "kernel/cpu/utils/cpu_utils.h"
 #include "include/runtime/hardware_abstract/kernel_base/common_utils.h"
 #include "ir/format_utils.h"
 #include "nnacl/fp32/pack_fp32.h"
 #include "nnacl/fp32/pooling_fp32.h"
 #include "primitive/conv_pool_op_name.h"
+#include "utils/shape_utils.h"
 
 namespace mindspore {
 namespace kernel {
@@ -238,6 +240,14 @@ int PoolingCpuKernelNnaclMod::Resize(const std::vector<KernelTensor *> &inputs,
     padding_r_[i] = pad_list_[(i << 1) + 1];
   }
 
+  use_channel_last_ = src_dim == SHAPE_5D && dtype_ == kNumberTypeFloat32 && in_size_[kIndex1] >= kMinChannelBlock;
+  if (use_channel_last_ && (SizeOf(in_size_) > static_cast<size_t>(std::numeric_limits<int>::max()) ||
+                            SizeOf(out_size_) > static_cast<size_t>(std::numeric_limits<int>::max()))) {
+    MS_EXCEPTION(ValueError) << "For '" << kernel_name_
+                             << "' on CPU, the number of input and output elements must not exceed "
+                             << std::numeric_limits<int>::max() << " to prevent 32-bit index overflow.";
+  }
+
   input_stride_n_ = ComputeStride(in_size_, N_INDEX);
   input_stride_c_ = ComputeStride(in_size_, C_INDEX);
   input_stride_d_ = ComputeStride(in_size_, D_INDEX);
@@ -249,7 +259,6 @@ int PoolingCpuKernelNnaclMod::Resize(const std::vector<KernelTensor *> &inputs,
   auto in_dtype_size = GetTypeByte(TypeIdToType(inputs[kIndex0]->dtype_id()));
   auto out_dtype_size = GetTypeByte(TypeIdToType(outputs[kIndex0]->dtype_id()));
 
-  use_channel_last_ = src_dim == SHAPE_5D && dtype_ == kNumberTypeFloat32 && channels_ >= kMinChannelBlock;
   if (use_channel_last_) {
     InitPooling3DParams();
     size_t ws_size = batches_ * channels_ * in_size_[kD] * in_size_[kH] * in_size_[kW] * in_dtype_size;
