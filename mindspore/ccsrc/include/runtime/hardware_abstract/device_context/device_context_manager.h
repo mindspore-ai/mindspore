@@ -87,7 +87,7 @@ class RUNTIME_HARDWARE_EXPORT DeviceContextManager {
   bool SelectGpuPlugin(const std::string &cuda_home, const std::set<std::string> &file_names);
 
   std::map<std::string, void *> plugin_maps_;
-  bool load_init_;
+  bool load_init_{false};
   std::string plugin_path_;
 
   // The string converted from DeviceContextKey -> DeviceContextPtr.

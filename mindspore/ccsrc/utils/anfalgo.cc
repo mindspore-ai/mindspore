@@ -943,27 +943,27 @@ void SetScalarToTensor(const std::vector<ValuePtr> &values, const tensor::Tensor
                                  << " for value:" << value->ToString() << " dst type:" << tensor_type_id;
     }
     if (tensor_type_id == TypeId::kNumberTypeInt8) {
-      (reinterpret_cast<int8_t *>(dst_ptr))[i] = GetValue<int8_t>(value);
+      static_cast<int8_t *>(dst_ptr)[i] = GetValue<int8_t>(value);
     } else if (tensor_type_id == TypeId::kNumberTypeInt16) {
-      (reinterpret_cast<int16_t *>(dst_ptr))[i] = GetValue<int16_t>(value);
+      static_cast<int16_t *>(dst_ptr)[i] = GetValue<int16_t>(value);
     } else if (tensor_type_id == TypeId::kNumberTypeInt32 || tensor_type_id == kNumberTypeInt) {
-      (reinterpret_cast<int32_t *>(dst_ptr))[i] = GetValue<int32_t>(value);
+      static_cast<int32_t *>(dst_ptr)[i] = GetValue<int32_t>(value);
     } else if (tensor_type_id == TypeId::kNumberTypeInt64) {
-      (reinterpret_cast<int64_t *>(dst_ptr))[i] = GetValue<int64_t>(value);
+      static_cast<int64_t *>(dst_ptr)[i] = GetValue<int64_t>(value);
     } else if (tensor_type_id == TypeId::kNumberTypeBool) {
-      (reinterpret_cast<bool *>(dst_ptr))[i] = GetValue<bool>(value);
+      static_cast<bool *>(dst_ptr)[i] = GetValue<bool>(value);
     } else if (tensor_type_id == TypeId::kNumberTypeFloat32 || tensor_type_id == TypeId::kNumberTypeFloat) {
-      (reinterpret_cast<float *>(dst_ptr))[i] = GetValue<float>(value);
+      static_cast<float *>(dst_ptr)[i] = GetValue<float>(value);
     } else if (tensor_type_id == TypeId::kNumberTypeFloat64) {
-      (reinterpret_cast<double *>(dst_ptr))[i] = GetValue<double>(value);
+      static_cast<double *>(dst_ptr)[i] = GetValue<double>(value);
     } else if (tensor_type_id == TypeId::kNumberTypeUInt8) {
-      (reinterpret_cast<uint8_t *>(dst_ptr))[i] = GetValue<uint8_t>(value);
+      static_cast<uint8_t *>(dst_ptr)[i] = GetValue<uint8_t>(value);
     } else if (tensor_type_id == TypeId::kNumberTypeUInt16) {
-      (reinterpret_cast<uint16_t *>(dst_ptr))[i] = GetValue<uint16_t>(value);
+      static_cast<uint16_t *>(dst_ptr)[i] = GetValue<uint16_t>(value);
     } else if (tensor_type_id == TypeId::kNumberTypeUInt || tensor_type_id == TypeId::kNumberTypeUInt32) {
-      (reinterpret_cast<uint32_t *>(dst_ptr))[i] = GetValue<uint32_t>(value);
+      static_cast<uint32_t *>(dst_ptr)[i] = GetValue<uint32_t>(value);
     } else if (tensor_type_id == TypeId::kNumberTypeUInt64) {
-      (reinterpret_cast<uint64_t *>(dst_ptr))[i] = GetValue<uint64_t>(value);
+      static_cast<uint64_t *>(dst_ptr)[i] = GetValue<uint64_t>(value);
     } else {
       MS_LOG(INTERNAL_EXCEPTION) << "#dmsg#Runtime error info:#dmsg#Invalid tuple type:" << tensor_type_id
                                  << " for scalar to tensor.";

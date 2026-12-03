@@ -43,8 +43,8 @@ class SSLSocketOperation : public SocketOperation {
   void Handshake(int fd, Connection *conn) const;
 
   // The ssl related data structures.
-  SSL_CTX *ssl_ctx_;
-  SSL *ssl_;
+  SSL_CTX *ssl_ctx_{nullptr};
+  SSL *ssl_{nullptr};
 };
 }  // namespace rpc
 }  // namespace distributed
