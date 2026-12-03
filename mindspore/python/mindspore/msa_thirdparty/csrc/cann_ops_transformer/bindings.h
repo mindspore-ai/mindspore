@@ -26,6 +26,7 @@ void RegisterLightningIndexer(pybind11::module_ &module);
 void RegisterLightningIndexerMetadata(pybind11::module_ &module);
 void RegisterSparseFlashAttentionGrad(pybind11::module_ &module);
 void RegisterMhcPreSinkhorn(pybind11::module_ &module);
+void RegisterMhcPreSinkhornBackward(pybind11::module_ &module);
 }  // namespace mindspore::msa::cann_ops_transformer
 
 #endif  // MINDSPORE_MSA_THIRDPARTY_CANN_OPS_TRANSFORMER_BINDINGS_H_

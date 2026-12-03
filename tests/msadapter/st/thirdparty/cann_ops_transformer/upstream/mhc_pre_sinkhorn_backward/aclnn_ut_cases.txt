@@ -1,0 +1,53 @@
+# Pinned extract of the upstream ACLNN host-unit cases for MhcPreSinkhornBackward
+# source: cann_ops_transformer@0b08075141913daeaf1e856faf7480ed393c8949
+# file:   mhc/mhc_pre_sinkhorn_backward/tests/ut/op_host/op_api/test_aclnn_mhc_pre_sinkhorn_backward.cpp
+# sha256: 7001b17bc52fe497e802576c2b321784cbe222af72594c0237fb9146be460369
+#
+# These are the 5 fixed upstream ACLNN host cases. They assert only
+# GetWorkspaceSize status on the host, so they pin the accepted
+# dimensions/dtypes (metadata expectations), never a numerical baseline.
+
+case: aclnn_mhc_pre_sinkhorn_backward_basic_4d_bf16
+  dims: B=2, C=256, N=4, S=128, skIterCount=20, workspaceSize=0
+  gradHin: shape {B, S, C} dtype ACL_BF16
+  gradHPost: shape {B, S, N} dtype ACL_FLOAT
+  gradHRes: shape {B, S, N, N} dtype ACL_FLOAT
+  x: shape {B, S, N, C} dtype ACL_BF16
+  phi: shape {hcMix, N * C} dtype ACL_FLOAT
+  gradX: shape {B, S, N, C} dtype ACL_BF16
+
+case: aclnn_mhc_pre_sinkhorn_backward_basic_3d_bf16
+  dims: C=256, N=4, T=256, skIterCount=20, workspaceSize=0
+  gradHin: shape {T, C} dtype ACL_BF16
+  gradHPost: shape {T, N} dtype ACL_FLOAT
+  gradHRes: shape {T, N, N} dtype ACL_FLOAT
+  x: shape {T, N, C} dtype ACL_BF16
+  phi: shape {hcMix, N * C} dtype ACL_FLOAT
+  gradX: shape {T, N, C} dtype ACL_BF16
+
+case: aclnn_mhc_pre_sinkhorn_backward_empty_tensor_4d_B0
+  dims: B=0, C=256, N=4, S=128, skIterCount=20, workspaceSize=0
+  gradHin: shape {B, S, C} dtype ACL_BF16
+  gradHPost: shape {B, S, N} dtype ACL_FLOAT
+  gradHRes: shape {B, S, N, N} dtype ACL_FLOAT
+  x: shape {B, S, N, C} dtype ACL_BF16
+  phi: shape {hcMix, N * C} dtype ACL_FLOAT
+  gradX: shape {B, S, N, C} dtype ACL_BF16
+
+case: aclnn_mhc_pre_sinkhorn_backward_empty_tensor_4d_S0
+  dims: B=2, C=256, N=4, S=0, skIterCount=20, workspaceSize=0
+  gradHin: shape {B, S, C} dtype ACL_BF16
+  gradHPost: shape {B, S, N} dtype ACL_FLOAT
+  gradHRes: shape {B, S, N, N} dtype ACL_FLOAT
+  x: shape {B, S, N, C} dtype ACL_BF16
+  phi: shape {hcMix, N * C} dtype ACL_FLOAT
+  gradX: shape {B, S, N, C} dtype ACL_BF16
+
+case: aclnn_mhc_pre_sinkhorn_backward_empty_tensor_3d_T0
+  dims: C=256, N=4, T=0, skIterCount=20, workspaceSize=0
+  gradHin: shape {T, C} dtype ACL_BF16
+  gradHPost: shape {T, N} dtype ACL_FLOAT
+  gradHRes: shape {T, N, N} dtype ACL_FLOAT
+  x: shape {T, N, C} dtype ACL_BF16
+  phi: shape {hcMix, N * C} dtype ACL_FLOAT
+  gradX: shape {T, N, C} dtype ACL_BF16
