@@ -178,3 +178,30 @@ def test_explicit_rejection_is_separate_from_accuracy(tmp_path):
     report = read_json(tmp_path / "summary.json")
     assert report["exceptions"] == {"total": 1, "passed": 1}
     assert report["accuracy"] == {"total": 0, "passed": 0}
+
+
+@pytest.mark.parametrize("threshold", [1023, 1024])
+def test_sfa_contiguous_block_cache_preserves_causal_keys(threshold):
+    """
+    Feature: Semantically equivalent real SFA forward cache.
+    Description: Compare block8 and scalar-prefix causal key selection.
+    Expectation: Ordered keys agree and an unproven index layout is rejected.
+    """
+    import importlib.util
+    path = Path(__file__).resolve().parents[2] / "st/thirdparty/cann_ops_transformer/sfa_cache.py"
+    spec = importlib.util.spec_from_file_location("sfa_cache", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    indices = np.zeros((2, 2, 1, 1024), dtype=np.int32)
+    indices[..., :128] = np.arange(128, dtype=np.int32)
+    case = {"id": 2, "layout": "BSND", "sparse_block_size": 8, "sparse_mode": 3,
+            "S1": 2, "S2": 1024, "K": 1024}
+    expanded = module.scalar_cache_indices(indices, case)
+    # Fixed upstream gatherKV: visit only ceil(threshold/block) active blocks,
+    # then clip their ranges at the causal threshold. Tail zero slots are unused.
+    original_keys = [key for block in indices[0, 0, 0, : (threshold + 7) // 8]
+                     for key in range(int(block) * 8, min(int(block) * 8 + 8, threshold))]
+    assert expanded[0, 0, 0, :threshold].tolist() == original_keys
+    indices[..., 0] = 1
+    with pytest.raises(ValueError, match="leading-prefix"):
+        module.scalar_cache_indices(indices, case)

@@ -15,6 +15,7 @@ pybind11_add_module(msa_thirdparty NO_EXTRAS
     cann_ops_transformer/mhc/block_attention_residuals_grad.cpp
     cann_ops_transformer/lightning_indexer.cpp
     cann_ops_transformer/lightning_indexer_metadata.cpp
+    cann_ops_transformer/attention/sparse_flash_attention_grad.cpp
 )
 target_include_directories(msa_thirdparty PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
