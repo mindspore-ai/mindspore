@@ -20,6 +20,7 @@
 #include "pybind11/pybind11.h"
 
 namespace mindspore::msa::fla_npu {
+void RegisterCausalConv1dFn(pybind11::module_ &module);
 void RegisterChunkKdaFwdFinalize(pybind11::module_ &module);
 }  // namespace mindspore::msa::fla_npu
 

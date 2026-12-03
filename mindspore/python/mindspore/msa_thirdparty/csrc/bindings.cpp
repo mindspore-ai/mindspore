@@ -22,4 +22,5 @@ PYBIND11_MODULE(_ms_ops, module) {
   mindspore::msa::cann_ops_nn::RegisterSituGlu(cann_ops_nn);
   auto fla_npu = module.def_submodule("fla_npu", "FLA NPU operator bindings.");
   mindspore::msa::fla_npu::RegisterChunkKdaFwdFinalize(fla_npu);
+  mindspore::msa::fla_npu::RegisterCausalConv1dFn(fla_npu);
 }
