@@ -1,3 +1,5 @@
 """Namespace for CANN transformer operator adapters."""
 
-__all__ = []
+from .attention_residuals import block_attention_residuals
+
+__all__ = ['block_attention_residuals']

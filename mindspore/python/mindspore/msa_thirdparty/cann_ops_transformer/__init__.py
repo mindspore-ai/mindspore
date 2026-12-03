@@ -1,3 +1,5 @@
-"""CANN transformer compatibility package; operator exports will be added separately."""
+"""CANN transformer compatibility package."""
 
-__all__ = []
+from .ops.attention_residuals import block_attention_residuals
+
+__all__ = ['block_attention_residuals']

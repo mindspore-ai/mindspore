@@ -1,0 +1,5 @@
+# Vendored upstream assets are reproduced verbatim, so clang-format must not
+# rewrite them. This file scopes that exemption to this directory only; nothing
+# here is compiled by this repository.
+DisableFormat: true
+SortIncludes: false
