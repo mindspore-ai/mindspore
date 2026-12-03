@@ -207,7 +207,8 @@ def test_matmul_dtypes():
         mstype.float16, mstype.float32, mstype.float64, mstype.complex64,
         mstype.complex128,
     )
-    invalid_dtypes = (mstype.qint4x2, mstype.float8_e4m3fn, mstype.float8_e5m2, mstype.hifloat8)
+    invalid_dtypes = (mstype.qint4x2, mstype.float8_e4m3fn, mstype.float8_e5m2, mstype.hifloat8,
+                      mstype.float8_e8m0fnu)
     all_dtypes = (dtype for dtype in mstype.all_types if dtype not in invalid_dtypes)
     for dtype in all_dtypes:
         # bfloat16 is not supported yet

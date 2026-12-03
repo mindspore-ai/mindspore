@@ -113,7 +113,8 @@ def do_test_matmul_dtypes(valid_dtypes, is_ge_only=False):
     all_dtypes = mstype.all_types
     for dtype in all_dtypes:
         # qint4x2/bfloat16/float8 is not supported yet
-        if dtype in (mstype.qint4x2, mstype.bfloat16, mstype.float8_e4m3fn, mstype.float8_e5m2, mstype.hifloat8):
+        if dtype in (mstype.qint4x2, mstype.bfloat16, mstype.float8_e4m3fn, mstype.float8_e5m2, mstype.hifloat8,
+                     mstype.float8_e8m0fnu):
             continue
         x_ms = Tensor(x_np).astype(dtype)
         y_ms = Tensor(y_np).astype(dtype)
