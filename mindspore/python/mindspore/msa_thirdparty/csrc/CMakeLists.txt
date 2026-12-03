@@ -5,6 +5,7 @@ pybind11_add_module(msa_thirdparty NO_EXTRAS
     cann_ops_nn/situ_glu.cpp
     fla_npu/ascendc/chunk_kda_fwd_finalize.cpp
     fla_npu/ascendc/causal_conv1d_fn.cpp
+    fla_npu/ascendc/causal_conv1d_bwd.cpp
 )
 target_include_directories(msa_thirdparty PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
