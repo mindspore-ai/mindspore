@@ -7,6 +7,7 @@ pybind11_add_module(msa_thirdparty NO_EXTRAS
     fla_npu/ascendc/causal_conv1d_fn.cpp
     fla_npu/ascendc/causal_conv1d_bwd.cpp
     fla_npu/ascendc/chunk_fwd_h.cpp
+    fla_npu/ascendc/chunk_gated_delta_rule_bwd_dhu.cpp
 )
 target_include_directories(msa_thirdparty PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
