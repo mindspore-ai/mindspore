@@ -203,6 +203,7 @@ class MS_CORE_API Tensor : public MetaTensor {
   const std::shared_ptr<const SparseTensorData> &sparse_data() const { return sparse_data_; }
   std::shared_ptr<const SparseTensorMeta> sparse_meta() const;
   std::vector<TensorPtr> sparse_components() const;
+  std::vector<uint32_t> sparse_versions() const;
   bool is_coalesced() const;
   int64_t nnz() const;
   // Validates metadata and commits component bindings atomically with logical shape.

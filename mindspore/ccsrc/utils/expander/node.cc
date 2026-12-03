@@ -16,6 +16,7 @@
 
 #include "mindspore/ccsrc/include/utils/expander/node.h"
 #include <algorithm>
+#include "include/utils/pynative/variable.h"
 #include "mindspore/ccsrc/include/utils/expander/emitter.h"
 #include "mindspore/ccsrc/include/utils/expander/infer.h"
 
@@ -153,6 +154,12 @@ std::string IrNode::debug_info() const {
   MS_EXCEPTION_IF_NULL(primitive);
   return primitive->instance_name();
 }
+
+FuncNode::FuncNode(const ValuePtr &value, const abstract::AbstractBasePtr &abs, InputType input_type, Emitter *emitter)
+    : Node(emitter, value),
+      abstract_(abs),
+      input_type_(input_type),
+      grad_meta_(pynative::autograd::GradValueMeta::Capture(value)) {}
 
 ValuePtr FuncNode::BuildValue() { return value_; }
 InputType FuncNode::input_type() { return input_type_; }

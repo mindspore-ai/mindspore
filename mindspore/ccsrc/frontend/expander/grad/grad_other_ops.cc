@@ -42,6 +42,11 @@ REG_BPROP_BUILDER("InplaceCopy").FreeUselessValues_IO({i0, i1, i2}, {}).SetBody(
 
 REG_BPROP_BUILDER("InplaceZero").SetUnusedInputs({i0, i1, i2}).SetBody(BODYFUNC(ib) {
   const auto &input = ib->GetInput(i0);
+  const auto value = input->Value();
+  if (input->grad_meta() != nullptr ||
+      (value != nullptr && value->isa<tensor::Tensor>() && value->cast<tensor::TensorPtr>()->has_sparse_storage())) {
+    return {ib->ZerosLikeExt(input, ib->EmitValue(kNone))};
+  }
   auto res = ib->Zeros(ib->Shape(input), ib->Value(static_cast<int64_t>(ib->GetDtypeId(input))));
   return {res};
 });

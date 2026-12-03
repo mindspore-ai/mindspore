@@ -26,6 +26,9 @@
 
 namespace mindspore {
 enum class InputType;
+namespace pynative::autograd {
+struct GradValueMeta;
+}
 namespace expander {
 class Emitter;
 using DAttr = std::vector<std::pair<std::string, ValuePtr>>;
@@ -40,6 +43,7 @@ class COMMON_EXPORT Node : public std::enable_shared_from_this<Node> {
 
   virtual InputType input_type();
   virtual AbstractBasePtr abstract();
+  virtual std::shared_ptr<const pynative::autograd::GradValueMeta> grad_meta() const { return nullptr; }
 
   void SetValue(const ValuePtr &val) { value_ = val; }
   ValuePtr Value() { return value_; }
@@ -101,8 +105,9 @@ using IrNodePtr = std::shared_ptr<IrNode>;
 
 class COMMON_EXPORT FuncNode : public Node {
  public:
-  FuncNode(const ValuePtr &value, const abstract::AbstractBasePtr &abs, InputType input_type, Emitter *emitter)
-      : Node(emitter, value), abstract_(abs), input_type_(input_type) {}
+  FuncNode(const ValuePtr &value, const abstract::AbstractBasePtr &abs, InputType input_type, Emitter *emitter);
+  std::shared_ptr<const pynative::autograd::GradValueMeta> grad_meta() const override { return grad_meta_; }
+  void set_grad_meta(std::shared_ptr<const pynative::autograd::GradValueMeta> meta) { grad_meta_ = std::move(meta); }
   ValuePtr BuildValue() override;
   InputType input_type() override;
   std::vector<int64_t> shape() override;
@@ -122,6 +127,7 @@ class COMMON_EXPORT FuncNode : public Node {
   AbstractBasePtr abstract_;
   InputType input_type_;
   bool need_compute_grad_out_{true};
+  std::shared_ptr<const pynative::autograd::GradValueMeta> grad_meta_{nullptr};
 };
 using FuncNodePtr = std::shared_ptr<FuncNode>;
 }  // namespace expander

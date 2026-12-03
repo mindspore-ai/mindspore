@@ -48,6 +48,7 @@ SavedTensor::SavedTensor(const TensorPtr &tensor, bool is_output, bool is_view_i
     : is_output_(is_output), is_view_inplace_(is_view_inplace), is_custom_(is_custom), seq_nr_(seq_nr) {
   is_leaf_ = tensor->is_leaf();
   version_ = tensor->version().current_version();
+  sparse_versions_ = tensor->sparse_versions();
   MS_LOG(DEBUG) << "Pack Saved Tensor for tensor T" << std::to_string(tensor->id()) << ", is_output: " << is_output
                 << ", is_view_inplace: " << is_view_inplace << ", is_leaf_: " << is_leaf_
                 << ", version: " << std::to_string(version_) << ", seq_nr: " << std::to_string(seq_nr_);
@@ -146,6 +147,10 @@ void SavedTensor::SaveMetaData(const TensorPtr &tensor) {
 }
 
 void SavedTensor::CheckVersion(const std::string &grad_node_name) const {
+  if (data_->sparse_versions() != sparse_versions_) {
+    MS_EXCEPTION(RuntimeError) << "A sparse Tensor component needed by " << grad_node_name
+                               << " was modified in-place after it was saved for backward.";
+  }
   auto cur_version = data_->version().current_version();
   if (cur_version != version_) {
     std::stringstream error_msg;

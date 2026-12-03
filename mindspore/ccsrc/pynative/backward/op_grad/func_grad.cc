@@ -373,7 +373,7 @@ void UpdateVersion(const OpGradInfoPtr &op_grad_info, const ValuePtrList &flatte
 
 TensorPtr ConstructPlaceHolder(const tensor::TensorPtr &output) {
   auto place_holder = std::make_shared<tensor::Tensor>(*output);
-  place_holder->set_device_address(nullptr);
+  if (!place_holder->has_sparse_storage()) place_holder->set_device_address(nullptr);
   if (output->storage_info() != nullptr) {
     place_holder->set_storage_info(output->storage_info());
   }
@@ -637,6 +637,7 @@ void ProcessFuncBackwardNode(const PrimitivePtr &prim, const expander::bprop::Bp
                              const ValuePtrList &flatten_inputs, const OpGradInfoPtr &op_grad_info,
                              const ValuePtrList &flatten_outputs) {
   auto grad_node = BuildFuncBackwardNode(prim, func, flatten_inputs, op_grad_info, flatten_outputs.size());
+  grad_node->SetOutputGradMeta(op_grad_info->out_value);
   auto saved_inputs = GenerateSavedInputValues(op_grad_info);
   grad_node->SetSavedInputs(saved_inputs);
 
@@ -664,6 +665,7 @@ void ProcessFuncBackwardNode(const PrimitivePtr &prim, const expander::bprop::Bp
 void ProcessCustomBackwardNode(const PrimitivePtr &prim, const ValuePtrList &flatten_inputs,
                                const OpGradInfoPtr &op_grad_info, const ValuePtrList &flatten_outputs) {
   auto grad_node = BuildCustomBackwardNode(prim, flatten_inputs, op_grad_info, flatten_outputs.size());
+  grad_node->SetOutputGradMeta(op_grad_info->out_value);
   UpdateVersion(op_grad_info, flatten_outputs);
   impl::SetVariable(flatten_outputs, grad_node);
   if (autograd::isa<HookBackwardNode>(grad_node)) {
@@ -724,6 +726,11 @@ void CheckArgsValidation(const std::vector<ValuePtr> &inputs, const std::vector<
 }
 }  // namespace
 
+void CheckSparseInplaceInput(const PrimitivePtr &prim, const tensor::TensorPtr &input) {
+  auto info = std::make_shared<OpGradInfo>(OperatorType::kInplaceOp, prim, ValuePtrList{input}, input);
+  CheckInplace(info);
+}
+
 void KPynativeOp(const GradParamPtr &grad_param) {
   MS_EXCEPTION_IF_NULL(grad_param);
   MS_EXCEPTION_IF_NULL(grad_param->op_grad_info);
@@ -781,6 +788,7 @@ void CallCustomBprop(const CustomContext &context) {
       BackwardNode::Create<CustomBackward>("CellCustomBackward", context.bprop_fn, GenerateFlattenAbs(flatten_outputs),
                                            context.is_recompute, flatten_outputs.size());
   }
+  custom_fn->SetOutputGradMeta(ValueListToValue(flatten_outputs, GenerateFlattenAbs(flatten_outputs)));
   UpdateNextEdges(custom_fn, flatten_inputs);
   impl::SetVariable(flatten_outputs, custom_fn);
   ValuePtrList saved_values;
@@ -1023,14 +1031,16 @@ NodePtrList FuncBackwardNode::PreProcess(const ValuePtrList &dout, const FuncBui
   expander_input_nodes[expander_input_nodes.size() - kSizeTwo] =
     emitter->NewFuncNode(recover_output, out_abs_, InputType::kOpOutput);
 
-  // ops dout
-  if (dout.size() == kSizeOne && !recover_output->isa<ValueSequence>()) {
-    expander_input_nodes[expander_input_nodes.size() - kSizeOne] =
-      emitter->NewFuncNode(dout[kIndex0], out_abs_, InputType::kOpOutput);
-  } else {
-    expander_input_nodes[expander_input_nodes.size() - kSizeOne] =
-      emitter->NewFuncNode(std::make_shared<ValueTuple>(dout), out_abs_, InputType::kOpOutput);
+  // Missing gradients keep their output descriptors independently of Abstract.
+  auto dout_value = dout.size() == kSizeOne && !recover_output->isa<ValueSequence>()
+                      ? dout[kIndex0]
+                      : std::make_shared<ValueTuple>(dout);
+  auto dout_node = emitter->NewFuncNode(dout_value, out_abs_, InputType::kOpOutput);
+  // Defined gradients describe themselves: their layout may differ from the output.
+  if (output_grad_meta() != nullptr) {
+    dout_node->set_grad_meta(GradValueMeta::ForGradient(dout_value, output_grad_meta()));
   }
+  expander_input_nodes.back() = dout_node;
   return expander_input_nodes;
 }
 
@@ -1054,7 +1064,7 @@ ValuePtrList HookBackwardNode::CallBackward(const ValuePtrList &grads) {
   auto func_builder = FuncBuilder(name_, device_target, nullptr);
   // Python grad func can not process None, we need to convert None to zero tensor.
   if (name_ != ops::kNameCellBackwardHook) {
-    gradient = func_builder.FillZeros(gradient, out_abstract_);
+    gradient = func_builder.FillZeros(gradient, out_abstract_, output_grad_meta());
   }
   auto input_args = SavedValueListToValueList(saved_values_, shared_from_this());
   (void)input_args.emplace_back(gradient);
@@ -1174,6 +1184,8 @@ ValuePtrList LeafNode::CallBackward(const ValuePtrList &grads) {
 }
 
 ValuePtr LeafNode::Zeros(const std::shared_ptr<FuncBuilder> &ib) {
+  auto leaf = leaf_tensor_.lock();
+  if (leaf != nullptr && leaf->has_sparse_storage()) return ib->Zeros(leaf);
   return ib->Zeros(ib->Value(shape_), ib->Value(static_cast<int64_t>(dtype_->type_id())))->Value();
 }
 
@@ -1236,6 +1248,7 @@ void CallCustomPyFunction(const std::shared_ptr<FunctionContext> &context) {
   auto out_abstract = GenerateFlattenAbs(context->flatten_outputs);
   auto custom_fn = context->grad_node;
   custom_fn->SetOutAbstract(out_abstract);
+  custom_fn->SetOutputGradMeta(ValueListToValue(context->flatten_outputs, out_abstract));
   ProcessForwardOutput(context->flatten_outputs, context->input_base_tensors, context->dirty_tensors,
                        context->non_diff_tensors, context->inputs, context->input_value_grad_type, custom_fn);
   auto saved_tensors = GenerateCustomSavedTensor(context->to_save_tensors, context->dirty_tensors, custom_fn);

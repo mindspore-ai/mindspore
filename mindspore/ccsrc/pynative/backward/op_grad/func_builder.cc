@@ -24,6 +24,7 @@
 #include <vector>
 #include <set>
 #include "ir/dtype/tensor_type.h"
+#include "include/pynative/utils/pyboost/layout_dispatch.h"
 #include "include/pynative/utils/pyboost/grad_functions/pyboost_grad_functions.h"
 #include "include/pynative/utils/pyboost/comm_handle.h"
 #include "include/backend/common/pass_manager/helper.h"
@@ -263,7 +264,7 @@ NodePtr FuncBuilder::EmitOp(const PrimitivePtr &prim, const NodePtrList &inputs)
   SetDependValue(prim, inputs);
   for (const auto &input : real_inputs) {
     auto abs = input->abstract();
-    auto value = FillZeros(input->Value(), abs);
+    auto value = FillZeros(input->Value(), abs, input->grad_meta());
     (void)op_inputs.emplace_back(value);
     (void)input_abs.emplace_back(abs);
     (void)input_mask.emplace_back(input->input_type());
@@ -504,7 +505,7 @@ NodePtr FuncBuilder::Less(const NodePtr &lhs, const NodePtr &rhs, const TypePtr 
 }
 
 NodePtr FuncBuilder::Concat(const NodePtr &tensors, const NodePtr &axis) {
-  tensors->SetValue(FillZeros(tensors->Value(), tensors->abstract()));
+  tensors->SetValue(FillZeros(tensors->Value(), tensors->abstract(), tensors->grad_meta()));
   return NativeFunc::Concat(tensors, axis);
 }
 
@@ -513,7 +514,7 @@ NodePtr FuncBuilder::InplaceCopy(const NodePtr &variable, const NodePtr &value, 
 }
 
 NodePtr FuncBuilder::StackExt(const NodePtr &tensors, const NodePtr &dim) {
-  tensors->SetValue(FillZeros(tensors->Value(), tensors->abstract()));
+  tensors->SetValue(FillZeros(tensors->Value(), tensors->abstract(), tensors->grad_meta()));
   return NativeFunc::StackExt(tensors, dim);
 }
 
@@ -644,13 +645,25 @@ NodePtr FuncBuilder::TupleGetItem(const NodePtr &input, size_t i) {
   if (seq_abs != nullptr && seq_abs->size() == seq->size()) {
     item_abs = seq_abs->elements()[i];
   }
-  return NewFuncNode(seq->value()[i], item_abs, input->input_type());
+  auto result = NewFuncNode(seq->value()[i], item_abs, input->input_type());
+  if (input->grad_meta() != nullptr) {
+    result->set_grad_meta(GradValueMeta::ForGradient(seq->value()[i], input->grad_meta()->Element(i)));
+  }
+  return result;
 }
 
 NodePtr FuncBuilder::OutZeros(const NodePtr &node) {
   MS_EXCEPTION_IF_NULL(node);
+  if (node->grad_meta() != nullptr && node->Value()->isa<ValueSequence>()) {
+    NodePtrList elements;
+    const auto size = node->Value()->cast<ValueSequencePtr>()->size();
+    for (size_t i = 0; i < size; ++i) elements.push_back(OutZeros(TupleGetItem(node, i)));
+    return MakeTuple(elements);
+  }
   if (!node->Value()->isa<ValueSequence>()) {
-    return NewFuncNode(kNone, node->abstract(), InputType::kConstant);
+    auto result = NewFuncNode(kNone, node->abstract(), InputType::kConstant);
+    result->set_grad_meta(node->grad_meta());
+    return result;
   }
   auto val_seq = node->Value()->cast<ValueSequencePtr>();
   if (val_seq->size() == kSizeZero) {
@@ -661,11 +674,17 @@ NodePtr FuncBuilder::OutZeros(const NodePtr &node) {
     return NewFuncNode(kNone, nullptr, InputType::kConstant);
   }
   ValuePtrList values(val_seq->size(), kNone);
-  return NewFuncNode(std::make_shared<ValueTuple>(values), node->abstract(), InputType::kConstant);
+  auto result = NewFuncNode(std::make_shared<ValueTuple>(values), node->abstract(), InputType::kConstant);
+  result->set_grad_meta(node->grad_meta());
+  return result;
 }
 
 ValuePtr FuncBuilder::Ones(const tensor::TensorPtr &tensor) {
   MS_EXCEPTION_IF_NULL(tensor);
+  if (tensor->has_sparse_storage() && tensor->DataSize() != 1) {
+    MS_EXCEPTION(RuntimeError) << "Non-scalar sparse outputs require an explicit gradient sensitivity; "
+                               << "an implicit dense gradient seed is not created.";
+  }
   if (tensor->data_type() != kNumberTypeComplex64 && tensor->data_type() != kNumberTypeComplex128) {
     return Ones(Value<ShapeVector>(tensor->shape()), Value(static_cast<int64_t>(tensor->data_type())))->Value();
   }
@@ -676,6 +695,10 @@ ValuePtr FuncBuilder::Ones(const tensor::TensorPtr &tensor) {
 
 ValuePtr FuncBuilder::Zeros(const tensor::TensorPtr &tensor) {
   MS_EXCEPTION_IF_NULL(tensor);
+  if (tensor->has_sparse_storage()) {
+    auto input = NewFuncNode(tensor, tensor->ToAbstract()->Broaden(), InputType::kOpOutput);
+    return ZerosLikeExt(input, NewFuncNode(kNone, nullptr, InputType::kConstant))->Value();
+  }
   if (tensor->data_type() != kNumberTypeComplex64 && tensor->data_type() != kNumberTypeComplex128) {
     return Zeros(Value<std::vector<int64_t>>(tensor->shape()), Value(static_cast<int64_t>(tensor->data_type())))
       ->Value();
@@ -708,6 +731,15 @@ NodePtr FuncBuilder::MakeTuple(const NodePtrList &inputs) {
                  [](const NodePtr &node) { return node->Value(); });
   auto value = std::make_shared<ValueTuple>(values);
   auto tuple_node = NewFuncNode(value, nullptr, InputType::kOpOutput);
+  if (std::any_of(inputs.begin(), inputs.end(), [](const auto &input) { return input->grad_meta() != nullptr; })) {
+    auto meta = std::make_shared<GradValueMeta>();
+    for (const auto &input : inputs) {
+      abs.push_back(input->abstract());
+      meta->elements.push_back(input->grad_meta());
+    }
+    tuple_node->set_abstract(std::make_shared<abstract::AbstractTuple>(abs));
+    tuple_node->set_grad_meta(std::move(meta));
+  }
   return tuple_node;
 }
 
@@ -763,15 +795,28 @@ NodePtrList FuncBuilder::FlattenNode(const NodePtr &input) {
   flattenNodes.reserve(value_seq.size());
   for (size_t i = 0; i < value_seq.size(); ++i) {
     auto &value = value_seq[i];
-    (void)flattenNodes.emplace_back(NewFuncNode(value, value_abs->elements()[i], input->input_type()));
+    auto node = NewFuncNode(value, value_abs->elements()[i], input->input_type());
+    if (input->grad_meta() != nullptr) {
+      node->set_grad_meta(GradValueMeta::ForGradient(value, input->grad_meta()->Element(i)));
+    }
+    (void)flattenNodes.emplace_back(node);
   }
   return flattenNodes;
 }
 
-ValuePtr FuncBuilder::FillZeros(const ValuePtr &value, const abstract::AbstractBasePtr &abs) {
+ValuePtr FuncBuilder::FillZeros(const ValuePtr &value, const abstract::AbstractBasePtr &abs,
+                                const GradValueMetaPtr &meta) {
   MS_EXCEPTION_IF_NULL(value);
   MS_EXCEPTION_IF_NULL(abs);
   auto convert_value = value;
+  if (value->isa<None>() && meta != nullptr && meta->tensor.sparse_meta() != nullptr) {
+    return kernel::pyboost::MakeSparseZero(meta->tensor.dtype()->type_id(), meta->tensor.shape(),
+                                           *meta->tensor.sparse_meta(), meta->tensor.device());
+  }
+  if (value->isa<None>() && meta != nullptr &&
+      (abs->isa<abstract::AbstractSequence>() || abs->isa<abstract::AbstractDictionary>())) {
+    return FillZeros(std::make_shared<ValueTuple>(ValuePtrList(meta->elements.size(), kNone)), abs, meta);
+  }
   if (value->isa<None>()) {
     if (abs->isa<abstract::AbstractTensor>()) {
       auto tensor_dtype = abs->BuildType()->cast<TensorTypePtr>();
@@ -791,7 +836,7 @@ ValuePtr FuncBuilder::FillZeros(const ValuePtr &value, const abstract::AbstractB
     for (size_t i = 0; i < seq->value().size(); ++i) {
       const auto &val = seq->value()[i];
       const auto &temp_abs = abs_list->elements()[i];
-      auto convert = FillZeros(val, temp_abs);
+      auto convert = FillZeros(val, temp_abs, meta == nullptr ? nullptr : meta->Element(i));
       (void)value_list.emplace_back(convert);
     }
     convert_value = std::make_shared<ValueTuple>(value_list);
@@ -807,7 +852,7 @@ ValuePtr FuncBuilder::FillZeros(const ValuePtr &value, const abstract::AbstractB
     for (size_t i = 0; i < seq->value().size(); ++i) {
       const auto &val = seq->value()[i];
       const auto &temp_abs = abs_list->elements()[i].second;
-      auto convert = FillZeros(val, temp_abs);
+      auto convert = FillZeros(val, temp_abs, meta == nullptr ? nullptr : meta->Element(i));
       (void)val_list.emplace_back(convert);
     }
     convert_value = std::make_shared<ValueTuple>(val_list);
@@ -1103,6 +1148,25 @@ NodePtr FuncBuilder::Expm1(const NodePtr &input) { return NativeFunc::Expm1(inpu
 
 NodePtr FuncBuilder::InplaceMaskedScatter(const NodePtr &input, const NodePtr &mask, const NodePtr &source) {
   return NativeFunc::InplaceMaskedScatter(input, mask, source);
+}
+
+NodePtr FuncBuilder::SparseTensorGatherValues(const NodePtr &input, const NodePtr &pattern) {
+  return NativeFunc::SparseTensorGatherValues(input, pattern);
+}
+NodePtr FuncBuilder::SparseTensorValuesGrad(const NodePtr &input, const NodePtr &pattern) {
+  return NativeFunc::SparseTensorValuesGrad(input, pattern);
+}
+NodePtr FuncBuilder::SparseTensorToDenseGrad(const NodePtr &input, const NodePtr &self, const NodePtr &masked_grad) {
+  return NativeFunc::SparseTensorToDenseGrad(input, self, masked_grad);
+}
+NodePtr FuncBuilder::SparseTensorConvertGrad(const NodePtr &input, const NodePtr &self) {
+  return NativeFunc::SparseTensorConvertGrad(input, self);
+}
+NodePtr FuncBuilder::SparseTensorMaskGrad(const NodePtr &input, const NodePtr &self, const NodePtr &mask) {
+  return NativeFunc::SparseTensorMaskGrad(input, self, mask);
+}
+NodePtr FuncBuilder::SparseTensorTranspose(const NodePtr &input, const NodePtr &dim0, const NodePtr &dim1) {
+  return NativeFunc::SparseTensorTranspose(input, dim0, dim1);
 }
 
 NodePtr FuncBuilder::Neg(const NodePtr &input) { return NativeFunc::Neg(input); }

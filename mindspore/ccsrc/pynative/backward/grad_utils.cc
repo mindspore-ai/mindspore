@@ -706,6 +706,35 @@ void AutoGradUtil::CacheOutputAbstract(const ValuePtr &v, const abstract::Abstra
 TensorPtr AutoGradUtil::CheckAndCloneInplaceInput(const PrimitivePtr &prim, ValuePtrList &&inputs) {
   auto input_tensor = inputs[0]->cast<tensor::TensorPtr>();
   MS_EXCEPTION_IF_NULL(input_tensor);
+  if (kernel::pyboost::OpRunStatus::Get().RequireGrad()) {
+    auto component_base = input_tensor->user_data<tensor::Tensor>("unified_sparse_component_base");
+    auto view_meta = autograd::impl::GetViewAutogradMetaImpl(input_tensor);
+    if (component_base == nullptr && view_meta != nullptr) {
+      component_base = view_meta->view_info().base()->user_data<tensor::Tensor>("unified_sparse_component_base");
+    }
+    const bool sparse_call =
+      component_base != nullptr || input_tensor->version().storage_mutations_tracked() ||
+      std::any_of(inputs.begin(), inputs.end(), [](const auto &arg) {
+        return arg->template isa<tensor::Tensor>() && arg->template cast<tensor::TensorPtr>()->has_sparse_storage();
+      });
+    if (sparse_call) {
+      runtime::Pipeline::Get().WaitBpropStage();
+      if (component_base != nullptr && input_tensor->requires_grad()) {
+        autograd::CheckSparseInplaceInput(prim, component_base);
+        MS_EXCEPTION(RuntimeError) << "Differentiable inplace modification of a sparse values view is unsupported; "
+                                   << "use an out-of-place operation or a no-grad update.";
+      }
+      autograd::CheckSparseInplaceInput(prim, input_tensor);
+      if (prim->name() == "InplaceCopy" && input_tensor->has_sparse_storage()) {
+        auto source = inputs[1]->cast<tensor::TensorPtr>();
+        MS_EXCEPTION_IF_NULL(source);
+        if (input_tensor->shape() != source->shape() && (input_tensor->requires_grad() || source->requires_grad())) {
+          MS_EXCEPTION(RuntimeError) << "Differentiable sparse copy_ with a shape change is unsupported; "
+                                     << "use an out-of-place construction or a no-grad update.";
+        }
+      }
+    }
+  }
   ValuePtr val = nullptr;
   if (!kernel::pyboost::OpRunStatus::Get().RequireGrad() ||
       !BpropExpander::IsCloneInplaceInput(BpropCallback(prim, &inputs, &val))) {

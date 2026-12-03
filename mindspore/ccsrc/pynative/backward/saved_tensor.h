@@ -52,6 +52,7 @@ class SavedTensor final : public Value {
 
   size_t output_index_{0};
   size_t version_;
+  std::vector<uint32_t> sparse_versions_;
   size_t seq_nr_;
 
   TensorPtr data_;

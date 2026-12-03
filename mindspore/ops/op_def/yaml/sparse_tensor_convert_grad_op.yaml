@@ -1,0 +1,18 @@
+sparse_tensor_convert_grad:
+  args:
+    input:
+      dtype: tensor
+    original:
+      dtype: tensor
+  returns:
+    output:
+      dtype: tensor
+  class:
+    name: SparseTensorConvertGrad
+  dispatch:
+    enable: True
+    CPU: None
+    Ascend: None
+    GPU: None
+    meta: None
+  non-differentiable: True

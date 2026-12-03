@@ -27,7 +27,13 @@
 #include "include/utils/visible.h"
 
 namespace mindspore::kernel::pyboost {
+PYNATIVE_EXPORT tensor::TensorPtr MakeSparseZero(TypeId dtype, const ShapeVector &shape,
+                                                 const tensor::SparseTensorMeta &meta, device::DeviceType device);
 PYNATIVE_EXPORT bool HasSparseValue(const ValuePtr &value);
+template <class... Nodes>
+bool HasSparseNodeArgs(const Nodes &...nodes) {
+  return ((HasSparseValue(nodes->Value()) || nodes->grad_meta() != nullptr) || ...);
+}
 PYNATIVE_EXPORT bool IsSparseTensorOp(const std::string &name);
 PYNATIVE_EXPORT bool HasLayoutKernel(const std::string &name);
 PYNATIVE_EXPORT tensor::TensorPtr RunLayoutOp(const std::string &name, device::DeviceType device,

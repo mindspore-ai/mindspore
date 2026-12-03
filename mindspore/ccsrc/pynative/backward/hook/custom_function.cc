@@ -73,7 +73,7 @@ ValuePtrList CustomBackward::CallBackward(const ValuePtrList &grads) {
   const auto &device_target = DeviceManagerConf::GetInstance()->device_type();
   // Python grad func can not process None, we need to convert None to zero tensor.
   auto func_builder = FuncBuilder(name_, device_target, nullptr);
-  auto filled_zeros_grad = func_builder.FillZeros(gradient, out_abstract_);
+  auto filled_zeros_grad = func_builder.FillZeros(gradient, out_abstract_, output_grad_meta());
 
   auto bprop_inputs = SavedValueListToValueList(saved_values_, shared_from_this());
   bprop_inputs.emplace_back(filled_zeros_grad);
@@ -125,7 +125,7 @@ ValuePtrList PyBackwardNode::CallBackward(const ValuePtrList &grads) {
     const auto &device_target = DeviceManagerConf::GetInstance()->device_type();
     // Python grad func can not process None, we need to convert None to zero tensor.
     auto func_builder = FuncBuilder(name_, device_target, nullptr);
-    auto filled_zeros_grad = func_builder.FillZeros(gradients, out_abstract_);
+    auto filled_zeros_grad = func_builder.FillZeros(gradients, out_abstract_, output_grad_meta());
     py_tensor_grad = tensor::Wrap(filled_zeros_grad);
   } else {
     py_tensor_grad = tensor::Wrap(gradients);

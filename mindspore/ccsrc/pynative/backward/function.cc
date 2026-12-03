@@ -151,7 +151,8 @@ void CppFunctionDoGrad(AutogradContext *context, const TensorPtrList &inputs, Te
 }
 
 TensorPtrList GradPreProcess(const ValuePtrList &grads, const AbstractBasePtrList &outputs_abstract,
-                             bool materialize_grads, const std::string &function_name) {
+                             bool materialize_grads, const std::string &function_name,
+                             const std::vector<GradValueMetaPtr> &outputs_grad_meta) {
   MS_LOG(DEBUG) << function_name << " Begin GradPreProcess";
   TensorPtrList outputs;
   outputs.reserve(grads.size());
@@ -166,7 +167,8 @@ TensorPtrList GradPreProcess(const ValuePtrList &grads, const AbstractBasePtrLis
       tensor = grad->cast<TensorPtr>();
     } else if (grad->isa<None>()) {
       if (materialize_grads) {
-        const auto filled_zeros_grad = func_builder.FillZeros(grad, outputs_abstract[i]);
+        const auto filled_zeros_grad = func_builder.FillZeros(
+          grad, outputs_abstract[i], outputs_grad_meta.empty() ? nullptr : outputs_grad_meta.at(i));
         tensor = filled_zeros_grad->cast<TensorPtr>();
       }
     } else {

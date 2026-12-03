@@ -23,6 +23,7 @@
 #include <memory>
 
 #include "utils/hash_map.h"
+#include "include/utils/pynative/variable.h"
 #include "pynative/backward/op_grad/func_pass.h"
 #include "include/frontend/expander/bprop_interface.h"
 
@@ -179,6 +180,12 @@ class FuncBuilder : public BpropBuilder {
   NodePtr InplaceTanh(const NodePtr &input) override;
   NodePtr Expm1(const NodePtr &input) override;
   NodePtr InplaceMaskedScatter(const NodePtr &input, const NodePtr &mask, const NodePtr &source) override;
+  NodePtr SparseTensorGatherValues(const NodePtr &input, const NodePtr &pattern) override;
+  NodePtr SparseTensorValuesGrad(const NodePtr &input, const NodePtr &pattern) override;
+  NodePtr SparseTensorToDenseGrad(const NodePtr &input, const NodePtr &self, const NodePtr &masked_grad) override;
+  NodePtr SparseTensorConvertGrad(const NodePtr &input, const NodePtr &self) override;
+  NodePtr SparseTensorMaskGrad(const NodePtr &input, const NodePtr &self, const NodePtr &mask) override;
+  NodePtr SparseTensorTranspose(const NodePtr &input, const NodePtr &dim0, const NodePtr &dim1) override;
   NodePtr Neg(const NodePtr &input) override;
   NodePtr Tile(const NodePtr &input, const NodePtr &dims) override;
   NodePtr InplaceBernoulliTensor(const NodePtr &input, const NodePtr &p, const NodePtr &seed,
@@ -935,7 +942,8 @@ class FuncBuilder : public BpropBuilder {
   void SetInputs(std::string instance_name, const std::vector<NodePtr> *inputs,
                  mindspore::HashMap<std::string, ValuePtr> *attrs_ptr);
   void ResetInputs();
-  ValuePtr FillZeros(const ValuePtr &value, const abstract::AbstractBasePtr &abs);
+  ValuePtr FillZeros(const ValuePtr &value, const abstract::AbstractBasePtr &abs,
+                     const GradValueMetaPtr &meta = nullptr);
 
  private:
   NodePtrList FlattenNode(const NodePtr &input);

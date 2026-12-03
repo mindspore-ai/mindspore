@@ -16,7 +16,9 @@
 
 #include "include/utils/pynative/variable.h"
 
+#include <algorithm>
 #include <atomic>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -178,8 +180,69 @@ bool BackwardNode::IsEmpty() const {
   return false;
 }
 
+TensorMeta::TensorMeta(const tensor::TensorPtr &tensor) : TensorMeta(tensor->shape(), tensor->Dtype()) {
+  if (tensor->has_sparse_storage()) {
+    device_ = tensor->device_type();
+    auto meta = std::make_shared<tensor::SparseTensorMeta>();
+    const auto &data = tensor->sparse_data();
+    meta->layout = tensor->layout();
+    meta->sparse_dim = data->sparse_dim;
+    meta->dense_dim = data->dense_dim;
+    meta->index_dtype = data->indices->data_type();
+    sparse_meta_ = std::move(meta);
+  }
+}
+
+GradValueMetaPtr GradValueMeta::Capture(const ValuePtr &value) {
+  if (value == nullptr) return nullptr;
+  if (value->isa<tensor::Tensor>()) {
+    const auto &tensor = value->cast<tensor::TensorPtr>();
+    if (!tensor->has_sparse_storage()) return nullptr;
+    auto meta = std::make_shared<GradValueMeta>();
+    meta->tensor = TensorMeta(tensor);
+    return meta;
+  }
+  ValuePtrList values;
+  if (value->isa<ValueSequence>()) {
+    values = value->cast<ValueSequencePtr>()->value();
+  } else if (value->isa<ValueDictionary>()) {
+    const auto &items = value->cast<ValueDictionaryPtr>()->value();
+    std::transform(items.begin(), items.end(), std::back_inserter(values),
+                   [](const auto &item) { return item.second; });
+  } else {
+    return nullptr;
+  }
+  std::vector<GradValueMetaPtr> elements;
+  bool has_sparse = false;
+  for (const auto &item : values) {
+    auto meta = Capture(item);
+    has_sparse |= meta != nullptr;
+    elements.push_back(std::move(meta));
+  }
+  if (!has_sparse) return nullptr;
+  auto meta = std::make_shared<GradValueMeta>();
+  meta->elements = std::move(elements);
+  return meta;
+}
+
+GradValueMetaPtr GradValueMeta::ForGradient(const ValuePtr &value, const GradValueMetaPtr &output_meta) {
+  if (value->isa<None>()) return output_meta;
+  if (output_meta == nullptr || !value->isa<ValueSequence>()) return Capture(value);
+  const auto &values = value->cast<ValueSequencePtr>()->value();
+  MS_EXCEPTION_IF_CHECK_FAIL(values.size() == output_meta->elements.size(),
+                             "Gradient sequence does not match its output metadata.");
+  auto meta = std::make_shared<GradValueMeta>();
+  bool has_sparse = false;
+  for (size_t i = 0; i < values.size(); ++i) {
+    auto element = ForGradient(values[i], output_meta->Element(i));
+    has_sparse |= element != nullptr;
+    meta->elements.push_back(std::move(element));
+  }
+  return has_sparse ? meta : nullptr;
+}
+
 void BackwardNode::add_output_metadata(const tensor::TensorPtr &output) {
-  (void)metadata_.emplace_back(TensorMeta(output->shape(), output->Dtype()));
+  (void)metadata_.emplace_back(TensorMeta(output));
 }
 
 std::string BackwardNode::ToString() const {

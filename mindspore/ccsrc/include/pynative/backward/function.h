@@ -162,6 +162,7 @@ struct CppFunctionNode : public BackwardNode {
   AutogradContext context_;
   std::vector<bool> is_tensor_input_;
   abstract::AbstractBasePtrList outputs_abstract_;
+  std::vector<GradValueMetaPtr> outputs_grad_meta_;
 };
 
 template <class T>
@@ -205,6 +206,7 @@ auto Function<T>::Apply(Args &&...args) -> std::enable_if_t<std::is_same_v<X, T>
     AbstractBasePtr abs = output_list[i]->ToAbstract();
     abs->set_value(kValueAny);
     (void)outputs_abstract.emplace_back(abs);
+    node_ptr->outputs_grad_meta_.push_back(GradValueMeta::Capture(output_list[i]));
   }
 
   node_ptr->SetContextBackwardNode(node_ptr);
@@ -217,14 +219,15 @@ auto Function<T>::Apply(Args &&...args) -> std::enable_if_t<std::is_same_v<X, T>
 }
 
 PYNATIVE_EXPORT TensorPtrList GradPreProcess(const ValuePtrList &grads, const AbstractBasePtrList &outputs_abstract,
-                                             bool materialize_grads, const std::string &function_name);
+                                             bool materialize_grads, const std::string &function_name,
+                                             const std::vector<GradValueMetaPtr> &outputs_grad_meta = {});
 
 PYNATIVE_EXPORT ValuePtrList GradPostProcess(const TensorPtrList &outputs, std::vector<bool> is_tensor_input,
                                              const std::string &function_name);
 
 template <class T>
 ValuePtrList CppFunctionNode<T>::CallBackward(const ValuePtrList &grads) {
-  auto grad_in = GradPreProcess(grads, outputs_abstract_, context_.materialize_grads_, name_);
+  auto grad_in = GradPreProcess(grads, outputs_abstract_, context_.materialize_grads_, name_, outputs_grad_meta_);
   auto grad_out = T::Backward(&context_, grad_in);
   return GradPostProcess(grad_out, is_tensor_input_, name_);
 }

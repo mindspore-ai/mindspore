@@ -1,0 +1,18 @@
+sparse_tensor_gather_values:
+  args:
+    input:
+      dtype: tensor
+    pattern:
+      dtype: tensor
+  returns:
+    output:
+      dtype: tensor
+  class:
+    name: SparseTensorGatherValues
+  dispatch:
+    enable: True
+    CPU: None
+    Ascend: None
+    GPU: None
+    meta: None
+  non-differentiable: True

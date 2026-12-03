@@ -36,6 +36,8 @@
 #include "pynative/backward/op_grad/func_builder.h"
 
 namespace mindspore::pynative::autograd {
+void CheckSparseInplaceInput(const PrimitivePtr &prim, const tensor::TensorPtr &input);
+
 class FuncBackwardNode : public BackwardNode {
  public:
   FuncBackwardNode(string name, expander::bprop::BpropBuilderFunc func, FuncBuilderPtr emitter,

@@ -47,6 +47,15 @@ std::vector<TensorPtr> Tensor::sparse_components() const {
   return {sparse_data_->indices, sparse_data_->values};
 }
 
+std::vector<uint32_t> Tensor::sparse_versions() const {
+  std::vector<uint32_t> versions;
+  const auto components = sparse_components();
+  versions.reserve(components.size());
+  std::transform(components.begin(), components.end(), std::back_inserter(versions),
+                 [](const auto &component) { return component->version().current_version(); });
+  return versions;
+}
+
 std::shared_ptr<const SparseTensorMeta> Tensor::sparse_meta() const {
   if (!has_sparse_storage()) return nullptr;
   auto meta = std::make_shared<SparseTensorMeta>();

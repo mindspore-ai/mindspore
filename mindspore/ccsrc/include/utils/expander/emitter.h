@@ -560,6 +560,24 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr InplaceMaskedScatter(const NodePtr &input, const NodePtr &mask, const NodePtr &source) {
     return Emit("InplaceMaskedScatter", {input, mask, source});
   }
+  virtual NodePtr SparseTensorGatherValues(const NodePtr &input, const NodePtr &pattern) {
+    return Emit("SparseTensorGatherValues", {input, pattern});
+  }
+  virtual NodePtr SparseTensorValuesGrad(const NodePtr &input, const NodePtr &pattern) {
+    return Emit("SparseTensorValuesGrad", {input, pattern});
+  }
+  virtual NodePtr SparseTensorToDenseGrad(const NodePtr &input, const NodePtr &self, const NodePtr &masked_grad) {
+    return Emit("SparseTensorToDenseGrad", {input, self, masked_grad});
+  }
+  virtual NodePtr SparseTensorConvertGrad(const NodePtr &input, const NodePtr &self) {
+    return Emit("SparseTensorConvertGrad", {input, self});
+  }
+  virtual NodePtr SparseTensorMaskGrad(const NodePtr &input, const NodePtr &self, const NodePtr &mask) {
+    return Emit("SparseTensorMaskGrad", {input, self, mask});
+  }
+  virtual NodePtr SparseTensorTranspose(const NodePtr &input, const NodePtr &dim0, const NodePtr &dim1) {
+    return Emit("SparseTensorTranspose", {input, dim0, dim1});
+  }
   virtual NodePtr Neg(const NodePtr &input) { return Emit("Neg", {input}); }
   virtual NodePtr InplaceBernoulliTensor(const NodePtr &input, const NodePtr &p, const NodePtr &seed,
                                          const NodePtr &offset) {

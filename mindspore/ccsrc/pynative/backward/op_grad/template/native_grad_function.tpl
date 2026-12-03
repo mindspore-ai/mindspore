@@ -6,7 +6,9 @@ NodePtr NativeFunc::${func_name}(${call_args_with_type}) {
     MS_LOG(EXCEPTION) << "Device target is empty!";
   }
 #ifndef ENABLE_TEST
-  static bool is_kernel_register =
+  bool is_kernel_register =
+    kernel::pyboost::IsSparseTensorOp("${func_name}") ||
+    (kernel::pyboost::HasLayoutKernel("${func_name}") && kernel::pyboost::HasSparseNodeArgs(${op_args})) ||
     (kernel::pyboost::PyBoostUtils::IsKernelModRegistered(device_target_, "${func_name}") ||
     kernel::pyboost::PyBoostUtils::IsPyBoostCustomRegistered(device_target_, "${func_name}")) ||
     (ops::IsOpPluginKernel("${func_name}") && device_target_ == device::DeviceType::kCPU);

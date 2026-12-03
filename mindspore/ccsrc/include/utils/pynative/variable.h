@@ -77,6 +77,9 @@ class COMMON_EXPORT TensorMeta {
         strides_(std::move(strides)),
         storage_offset_(storage_offset) {}
 
+  explicit TensorMeta(const tensor::TensorPtr &tensor);
+  const std::shared_ptr<const tensor::SparseTensorMeta> &sparse_meta() const { return sparse_meta_; }
+  device::DeviceType device() const { return device_; }
   [[nodiscard]] const std::vector<int64_t> &shape() const { return shape_; }
   [[nodiscard]] const std::vector<int64_t> &strides() const { return strides_; }
   [[nodiscard]] const TypePtr &dtype() const { return dtype_; }
@@ -91,7 +94,21 @@ class COMMON_EXPORT TensorMeta {
   std::vector<int64_t> strides_{};
   size_t storage_offset_{0};
   bool is_default_{false};
+  device::DeviceType device_{device::DeviceType::kUnknown};
+  std::shared_ptr<const tensor::SparseTensorMeta> sparse_meta_{nullptr};
 };
+
+// Value-free sparse gradient descriptors. Null denotes a value with no sparse
+// Tensor leaves; sequence positions are retained, including dense/None slots.
+struct COMMON_EXPORT GradValueMeta {
+  TensorMeta tensor;
+  std::vector<std::shared_ptr<const GradValueMeta>> elements;
+  static std::shared_ptr<const GradValueMeta> Capture(const ValuePtr &value);
+  static std::shared_ptr<const GradValueMeta> ForGradient(const ValuePtr &value,
+                                                          const std::shared_ptr<const GradValueMeta> &output_meta);
+  std::shared_ptr<const GradValueMeta> Element(size_t index) const { return elements.at(index); }
+};
+using GradValueMetaPtr = std::shared_ptr<const GradValueMeta>;
 
 class BackwardNode;
 using BackwardNodePtr = std::shared_ptr<BackwardNode>;
@@ -311,6 +328,8 @@ class COMMON_EXPORT BackwardNode : public std::enable_shared_from_this<BackwardN
 
   /// \brief add metadata of grad node.
   void add_output_metadata(const tensor::TensorPtr &output);
+  void SetOutputGradMeta(const ValuePtr &output) { output_grad_meta_ = GradValueMeta::Capture(output); }
+  const GradValueMetaPtr &output_grad_meta() const { return output_grad_meta_; }
   /// \brief name of this Node.
   /// \return name
   const std::string &name() const { return name_; }
@@ -369,6 +388,7 @@ class COMMON_EXPORT BackwardNode : public std::enable_shared_from_this<BackwardN
   static void CustomDeleter(BackwardNode *grad_node);
   std::vector<Edge> next_edges_;
   std::vector<TensorMeta> metadata_;
+  GradValueMetaPtr output_grad_meta_{nullptr};
   std::string name_;
   size_t seq_id_;
   size_t output_size_;

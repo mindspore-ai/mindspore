@@ -44,9 +44,10 @@ using Layout = tensor::TensorLayout;
 using Desc = MsSparseTensorV1;
 using Arg = MsSparseArgV1;
 const std::unordered_set<std::string> kSparseOps{
-  "SparseTensorMakeCoo",   "SparseTensorMakeCsr",
+  "SparseTensorToDenseGrad", "SparseTensorConvertGrad", "SparseTensorMakeCoo",   "SparseTensorMakeCsr",
   "SparseTensorCoalesce",    "SparseTensorValues",      "SparseTensorComponent", "SparseTensorToDense",
-  "SparseTensorToCoo",       "SparseTensorToCsr",       "SparseTensorMask",      "SparseTensorResize",    "SparseTensorTranspose",
+  "SparseTensorToCoo",       "SparseTensorToCsr",       "SparseTensorMask",      "SparseTensorGatherValues",
+  "SparseTensorValuesGrad",  "SparseTensorMaskGrad",    "SparseTensorResize",    "SparseTensorTranspose",
   "SparseTensorDetach"};
 const std::unordered_set<std::string> kExistingOps{
   "Neg",  "Clone",     "Cast",      "Add",          "AddExt",      "InplaceAddExt", "Mul",
@@ -75,6 +76,11 @@ const std::vector<LayoutRegistration> &LayoutRegistrations() {
     {"SparseTensorToCoo", {kAnyTensor, kNonTensor}},
     {"SparseTensorToCsr", {kAnyTensor}},
     {"SparseTensorMask", {kDense | kCoo, kCoo}},
+    {"SparseTensorGatherValues", {kAnyTensor, kSparse}},
+    {"SparseTensorValuesGrad", {kDense, kSparse}},
+    {"SparseTensorMaskGrad", {kDense | kCoo, kDense | kCoo, kCoo}},
+    {"SparseTensorToDenseGrad", {kAnyTensor, kSparse, kNonTensor}},
+    {"SparseTensorConvertGrad", {kAnyTensor, kAnyTensor}},
     {"SparseTensorResize", {kCoo, kNonTensor, kNonTensor, kNonTensor, kNonTensor}},
     {"InplaceZero", {kSparse}},
     {"InplaceCopy", {kCoo, kCoo, kNonTensor}},
@@ -323,6 +329,7 @@ TensorPtr Execute(const std::string &name, const ValuePtrList &args) {
         MS_EXCEPTION(RuntimeError) << "Cannot access values of an uncoalesced COO Tensor; call coalesce() first.";
       }
       auto output = DetachedAlias(data->values);
+      output->set_user_data<tensor::Tensor>("unified_sparse_component_base", input);
       return output;
     }
     const auto index = GetValue<int64_t>(args[1]);
@@ -333,11 +340,16 @@ TensorPtr Execute(const std::string &name, const ValuePtrList &args) {
     if (index == 3 && input->is_sparse_csr()) component = data->indices;
     if (component != nullptr) {
       auto output = DetachedAlias(component);
+      // Raw accessors remain detached but retain the storage-alias provenance.
+      output->set_user_data<tensor::Tensor>("unified_sparse_component_base", input);
       return output;
     }
     MS_EXCEPTION(TypeError) << "Component accessor is incompatible with " << tensor::TensorLayoutName(input->layout());
   }
   if (name == "SparseTensorCoalesce" && input->is_sparse() && input->is_coalesced()) return input;
+  if (name == "SparseTensorResize" && input->requires_grad()) {
+    MS_EXCEPTION(RuntimeError) << "Cannot resize a Tensor that requires gradients.";
+  }
   std::string plugin_name = IsSparseTensorOp(name) ? "Sparse" + name.substr(std::string("SparseTensor").size()) : name;
   auto plugin_args = args;
   if (name == "InplaceZero") plugin_name = "SparseZero";
@@ -356,6 +368,44 @@ TensorPtr Execute(const std::string &name, const ValuePtrList &args) {
   return output;
 }
 }  // namespace
+
+TensorPtr MakeSparseZero(TypeId dtype, const ShapeVector &shape, const tensor::SparseTensorMeta &meta,
+                         device::DeviceType device) {
+  if (device != device::DeviceType::kCPU) MS_EXCEPTION(TypeError) << "Sparse zero gradients currently require CPU.";
+  if (meta.sparse_dim < 0 || meta.dense_dim < 0 ||
+      meta.sparse_dim + meta.dense_dim != static_cast<int64_t>(shape.size())) {
+    MS_EXCEPTION(ValueError) << "Invalid sparse zero-gradient metadata.";
+  }
+  tensor::SparseTensorData data;
+  data.layout = meta.layout;
+  data.sparse_dim = meta.sparse_dim;
+  data.dense_dim = meta.dense_dim;
+  ShapeVector value_shape{0};
+  value_shape.insert(value_shape.end(), shape.begin() + meta.sparse_dim, shape.end());
+  data.values = tensor::from_spec_fast(dtype, value_shape, device);
+  if (meta.layout == Layout::kSparseCoo) {
+    data.indices = tensor::from_spec_fast(kNumberTypeInt64, {meta.sparse_dim, 0}, device);
+    data.coalesced = true;
+  } else if (meta.layout == Layout::kSparseCsr && shape.size() == 2) {
+    if (shape[0] < 0 || shape[0] == std::numeric_limits<int64_t>::max()) {
+      MS_EXCEPTION(ValueError) << "Invalid CSR row count.";
+    }
+    data.indices = tensor::from_spec_fast(meta.index_dtype, {0}, device);
+    data.compressed_indices = tensor::from_spec_fast(meta.index_dtype, {shape[0] + 1}, device);
+    if (meta.index_dtype == kNumberTypeInt32) {
+      std::fill_n(static_cast<int32_t *>(data.compressed_indices->data_c()), shape[0] + 1, 0);
+    } else if (meta.index_dtype == kNumberTypeInt64) {
+      std::fill_n(static_cast<int64_t *>(data.compressed_indices->data_c()), shape[0] + 1, 0);
+    } else {
+      MS_EXCEPTION(TypeError) << "CSR indices must be int32 or int64.";
+    }
+  } else {
+    MS_EXCEPTION(TypeError) << "Unsupported zero-gradient layout.";
+  }
+  auto output = std::make_shared<tensor::Tensor>(dtype, shape, nullptr);
+  output->SetSparseData(shape, data);
+  return output;
+}
 
 bool HasSparseValue(const ValuePtr &value) {
   if (value == nullptr) return false;

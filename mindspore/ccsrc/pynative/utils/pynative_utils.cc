@@ -523,7 +523,7 @@ ValuePtr Common::CreateFakeValueWithoutDeviceAddress(const ValuePtr &value) {
     if (v_t->storage_info() != nullptr) {
       t->set_storage_info(v_t->storage_info());
     }
-    t->set_device_address(nullptr);
+    if (!t->has_sparse_storage()) t->set_device_address(nullptr);
     t->set_used_in_bprop_graph(false);
     // Clear source_py_obj from user_data to break reference chain:
     // FakeValue -> user_data(source_py_obj) -> Python Tensor -> C++ Tensor -> device memory.

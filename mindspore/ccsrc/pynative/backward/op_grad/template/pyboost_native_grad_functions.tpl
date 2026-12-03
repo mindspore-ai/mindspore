@@ -18,10 +18,12 @@
 #include "include/pynative/utils/runtime/op_executor.h"
 #include "include/pynative/utils/pyboost/grad_functions/value_converter.h"
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
+#include "include/pynative/utils/pyboost/layout_dispatch.h"
 #include "include/utils/python_adapter.h"
 #include "pybind_api/gil_scoped_long_running.h"
 #include "mindspore/ccsrc/include/utils/expander/node.h"
 #include "pynative/backward/grad_utils.h"
+#include "pynative/backward/op_grad/func_builder.h"
 #include "include/pynative/utils/pynative_utils.h"
 #include "include/pynative/utils/pyboost/grad_functions/pyboost_grad_functions.h"
 #include "mindspore/ccsrc/include/pynative/utils/pyboost/functions/auto_generate/functions.h"
@@ -89,6 +91,11 @@ NodePtr NativeFunc::RunOpDeprecated(const PrimitivePtr &prim, const NodePtrList 
 }
 
 ValuePtr NativeFunc::ConvertNode2Value(const NodePtr &node) {
+  if (node->grad_meta() != nullptr) {
+    auto builder = dynamic_cast<autograd::FuncBuilder *>(node->emitter());
+    MS_EXCEPTION_IF_NULL(builder);
+    return builder->FillZeros(node->Value(), node->abstract(), node->grad_meta());
+  }
   if (!node->Value()->isa<None>()) {
     return node->Value();
   }

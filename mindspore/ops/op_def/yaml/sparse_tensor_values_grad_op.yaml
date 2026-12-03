@@ -1,0 +1,18 @@
+sparse_tensor_values_grad:
+  args:
+    input:
+      dtype: tensor
+    pattern:
+      dtype: tensor
+  returns:
+    output:
+      dtype: tensor
+  class:
+    name: SparseTensorValuesGrad
+  dispatch:
+    enable: True
+    CPU: None
+    Ascend: None
+    GPU: None
+    meta: None
+  non-differentiable: True
