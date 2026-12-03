@@ -28,4 +28,5 @@ PYBIND11_MODULE(_ms_ops, module) {
   mindspore::msa::fla_npu::RegisterChunkGatedDeltaRuleBwdDhu(fla_npu);
   mindspore::msa::fla_npu::RegisterChunkKdaBwdFinalize(fla_npu);
   mindspore::msa::fla_npu::RegisterChunkKdaBwdPrepare(fla_npu);
+  mindspore::msa::fla_npu::RegisterChunkKdaFwdPrepare(fla_npu);
 }
