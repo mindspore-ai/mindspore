@@ -573,7 +573,7 @@ class MS_CORE_API AbstractFunction : public AbstractBase {
   static std::uintptr_t ToTrackingId(const AnfNodePtr &node);
 
  protected:
-  std::size_t hash_value_;
+  std::size_t hash_value_{0};
 };
 
 using AbstractFunctionPtrList = std::vector<AbstractFunctionPtr>;

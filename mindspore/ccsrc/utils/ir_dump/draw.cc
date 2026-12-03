@@ -488,11 +488,14 @@ static void DrawCNode(Graphviz *const graph_obj, const CNodePtr &node) {
       }
       graph_obj->buffer() << ">";
       int i = 0;
-      for (auto &attr : attrs) {
+      for (const auto &attr : attrs) {
         if (i != 0) {
           graph_obj->buffer() << "<br/>";
         }
-        graph_obj->buffer() << attr.first << " " << attr.second->ToString();
+        graph_obj->buffer() << attr.first << " ";
+        if (attr.second != nullptr) {
+          graph_obj->buffer() << attr.second->ToString();
+        }
         i++;
       }
     }
