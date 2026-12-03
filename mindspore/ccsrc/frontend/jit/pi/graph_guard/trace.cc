@@ -324,8 +324,9 @@ py::object RootTrace::RetrieveGlobal(PTraceContext context) {
     PyObject *mm = PyImport_GetModule(mn);  // ensure module is initialized
     if (mn != nullptr && mm != nullptr) {
       // Module subclasses can expose a namespace through __dict__ instead of their native dictionary.
-      module_globals = PyModule_CheckExact(mm) ? py::reinterpret_borrow<py::object>(PyModule_GetDict(mm))
-                                               : py::reinterpret_steal<py::object>(PyObject_GetAttrString(mm, "__dict__"));
+      module_globals = PyModule_CheckExact(mm)
+                         ? py::reinterpret_borrow<py::object>(PyModule_GetDict(mm))
+                         : py::reinterpret_steal<py::object>(PyObject_GetAttrString(mm, "__dict__"));
       if (module_globals && PyDict_Check(module_globals.ptr())) {
         globals = module_globals.ptr();
       }

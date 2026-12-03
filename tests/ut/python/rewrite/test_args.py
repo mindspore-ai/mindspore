@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""Tests for rewritten network arguments and generated module lifetimes."""
 import gc
 import inspect
 import linecache
@@ -67,7 +68,11 @@ def test_add_arg_to_subtree():
 
 
 def test_generated_module_lifetime(tmp_path, monkeypatch):
-    """Generated classes keep their source available until they are collected."""
+    """
+    Feature: Rewrite generated module lifetime.
+    Description: Repeatedly export networks and retain their generated classes after releasing the networks.
+    Expectation: Source remains available while a class is retained and the module is reclaimed after release.
+    """
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "path", sys.path.copy())
     for _ in range(3):
@@ -97,7 +102,11 @@ def test_generated_module_lifetime(tmp_path, monkeypatch):
 
 
 def test_generated_module_lives_with_retained_subcell(tmp_path, monkeypatch):
-    """A generated subcell can be rewritten after its parent is collected."""
+    """
+    Feature: Rewrite a generated subcell.
+    Description: Keep a generated subcell alive after releasing its parent network.
+    Expectation: The subcell supports another rewrite and its module is removed after release.
+    """
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "path", sys.path.copy())
     network = SymbolTree.create(MyNet()).get_network()
@@ -117,7 +126,11 @@ def test_generated_module_lives_with_retained_subcell(tmp_path, monkeypatch):
 
 
 def test_generated_modules_from_same_tree_are_independent(tmp_path, monkeypatch):
-    """Releasing one export leaves the other export inspectable."""
+    """
+    Feature: Multiple exports of the same SymbolTree.
+    Description: Export two networks from one tree and release them independently.
+    Expectation: Releasing one export cleans up its module and preserves source lookup for the other export.
+    """
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "path", sys.path.copy())
     tree = SymbolTree.create(SubNet())

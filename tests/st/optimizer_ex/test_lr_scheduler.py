@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""Tests for experimental optimizer learning rate schedulers."""
 import pytest
 import numpy as np
 from mindspore import nn, context
@@ -24,7 +25,7 @@ context.set_context(jit_level='O0')
 
 class Net(nn.Cell):
     def __init__(self, num_class=10):
-        super(Net, self).__init__()
+        super().__init__()
         self.fc1 = nn.Dense(16 * 5 * 5, 120)
         self.fc2 = nn.Dense(120, 84)
         self.fc3 = nn.Dense(84, num_class)
@@ -248,9 +249,13 @@ def test_lambdalr_scheduler(mode):
                     {'params': no_dense_params, 'lr': 1.}]
     optimizer = optim.Adam(group_params, 0.1)
 
-    lambda1 = lambda epoch: epoch // 3
-    lambda2 = lambda epoch: 0.9 ** epoch
-    scheduler = optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=[lambda1, lambda2])
+    def step_decay(epoch):
+        return epoch // 3
+
+    def exponential_decay(epoch):
+        return 0.9 ** epoch
+
+    scheduler = optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=[step_decay, exponential_decay])
 
     expect_list = [[0.0, 0.9], [0.0, 0.81], [0.1, 0.729],
                    [0.1, 0.6561], [0.1, 0.59049], [0.2, 0.531441]]
@@ -280,8 +285,11 @@ def test_multiplicative_lr(mode):
     ms.set_context(mode=mode, jit_syntax_level=ms.STRICT)
     net = Net()
     optimizer = optim.Adam(net.trainable_params(), 0.1)
-    lmbda = lambda epoch: 0.9
-    scheduler = optim.lr_scheduler.MultiplicativeLR(optimizer, lr_lambda=lmbda)
+
+    def constant_decay(_epoch):
+        return 0.9
+
+    scheduler = optim.lr_scheduler.MultiplicativeLR(optimizer, lr_lambda=constant_decay)
     expect_list = [[0.09], [0.081], [0.0729], [0.06561], [0.059049], [0.0531441]]
 
     class SchedNet(nn.Cell):

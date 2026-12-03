@@ -3636,10 +3636,9 @@ op_db: Dict[str, OpInfo] = {
         name='Tensor.abs',
         op=tensor_abs_ms,
         ref=tensor_abs_torch,
-        # torch donen't support bool_
+        # Complex forward cases are maintained in test_ops_abs. PyTorch does not support bool_.
         dtypes_ascend=tuple(d for d in dtypes_as_torch if (not d.is_complex and d not in [ms.bool_, ms.bfloat16])),
         dtypes_ascend910b=tuple(d for d in dtypes_as_torch if (not d.is_complex and d != ms.bool_)),
-        not_support_dtypes=(ms.complex128, ms.complex64,),
         dtypes_cpu=(),
         dtypes_gpu=(),
     ),
@@ -7091,11 +7090,10 @@ op_db: Dict[str, OpInfo] = {
         op=tensor_absolute_ms,
         ref=tensor_absolute_torch,
         dtypes_ascend=(),
-        # torch doesn't support bool_
+        # Complex inputs share the Abs implementation tested in test_ops_abs. PyTorch does not support bool_.
         dtypes_ascend910b=tuple(d for d in dtypes_as_torch if (not d.is_complex and d != ms.bool_)),
         dtypes_cpu=(),
         dtypes_gpu=(),
-        not_support_dtypes=(ms.complex64, ms.complex128),
     ),
     'Tensor.acos': UnaryOpInfo(
         name='Tensor.acos',

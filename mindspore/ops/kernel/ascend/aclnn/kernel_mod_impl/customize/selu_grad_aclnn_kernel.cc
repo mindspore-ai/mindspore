@@ -14,9 +14,7 @@
  * limitations under the License.
  */
 
-#include <vector>
-
-#include "kernel/ascend/aclnn/kernel_mod_impl/aclnn_kernel_mod.h"
+#include "kernel/ascend/aclnn/kernel_mod_impl/customize/selu_grad_aclnn_kernel.h"
 #include "view/expand_dims_strides_calc.h"
 
 namespace mindspore::kernel {
@@ -37,47 +35,35 @@ KernelTensorPtr ExpandScalarView(KernelTensor *tensor) {
 }
 }  // namespace
 
-class SeluGradAscend : public AclnnKernelMod {
- public:
-  SeluGradAscend() : AclnnKernelMod("aclnnSeluBackward") {}
-  ~SeluGradAscend() override = default;
-
-  void GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs,
-                        const std::vector<KernelTensor *> &outputs) override {
-    if (inputs[kIndex0]->GetShapeVector().empty() && inputs[kIndex1]->GetShapeVector().empty()) {
-      // aclnnSeluBackward requires tensors with rank at least one.
-      gradient_view_ = ExpandScalarView(inputs[kIndex0]);
-      result_view_ = ExpandScalarView(inputs[kIndex1]);
-      output_view_ = ExpandScalarView(outputs[kIndex0]);
-      GetWorkspaceForResize(gradient_view_.get(), result_view_.get(), output_view_.get());
-    } else {
-      gradient_view_.reset();
-      result_view_.reset();
-      output_view_.reset();
-      GetWorkspaceForResize(inputs[kIndex0], inputs[kIndex1], outputs[kIndex0]);
-    }
+void SeluGradAscend::GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs,
+                                      const std::vector<KernelTensor *> &outputs) {
+  if (inputs[kIndex0]->GetShapeVector().empty() && inputs[kIndex1]->GetShapeVector().empty()) {
+    // aclnnSeluBackward requires tensors with rank at least one.
+    gradient_view_ = ExpandScalarView(inputs[kIndex0]);
+    result_view_ = ExpandScalarView(inputs[kIndex1]);
+    output_view_ = ExpandScalarView(outputs[kIndex0]);
+    GetWorkspaceForResize(gradient_view_.get(), result_view_.get(), output_view_.get());
+  } else {
+    gradient_view_.reset();
+    result_view_.reset();
+    output_view_.reset();
+    GetWorkspaceForResize(inputs[kIndex0], inputs[kIndex1], outputs[kIndex0]);
   }
+}
 
-  bool Launch(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &workspace,
-              const std::vector<KernelTensor *> &outputs, void *stream_ptr) override {
-    MS_EXCEPTION_IF_NULL(stream_ptr);
-    if (gradient_view_ != nullptr) {
-      gradient_view_->set_device_ptr(inputs[kIndex0]->device_ptr());
-      result_view_->set_device_ptr(inputs[kIndex1]->device_ptr());
-      output_view_->set_device_ptr(outputs[kIndex0]->device_ptr());
-      RunOp(stream_ptr, workspace, gradient_view_.get(), result_view_.get(), output_view_.get());
-    } else {
-      RunOp(stream_ptr, workspace, inputs[kIndex0], inputs[kIndex1], outputs[kIndex0]);
-    }
-    return true;
+bool SeluGradAscend::Launch(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &workspace,
+                            const std::vector<KernelTensor *> &outputs, void *stream_ptr) {
+  MS_EXCEPTION_IF_NULL(stream_ptr);
+  if (gradient_view_ != nullptr) {
+    gradient_view_->set_device_ptr(inputs[kIndex0]->device_ptr());
+    result_view_->set_device_ptr(inputs[kIndex1]->device_ptr());
+    output_view_->set_device_ptr(outputs[kIndex0]->device_ptr());
+    RunOp(stream_ptr, workspace, gradient_view_.get(), result_view_.get(), output_view_.get());
+  } else {
+    RunOp(stream_ptr, workspace, inputs[kIndex0], inputs[kIndex1], outputs[kIndex0]);
   }
-
- private:
-  DEFINE_GET_WORKSPACE_FOR_RESIZE()
-  KernelTensorPtr gradient_view_;
-  KernelTensorPtr result_view_;
-  KernelTensorPtr output_view_;
-};
+  return true;
+}
 
 MS_ACLNN_KERNEL_FACTORY_REG(SeluGrad, SeluGradAscend);
 }  // namespace mindspore::kernel
