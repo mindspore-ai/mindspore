@@ -3,8 +3,10 @@
 from .ops.attention_residuals import block_attention_residuals
 from .ops import block_attention_residuals_backward, block_attention_residuals_grad
 from .ops.lightning_indexer import lightning_indexer
+from .ops.attention.lightning_indexer_v2.lightning_indexer_metadata import lightning_indexer_metadata
 
 __all__ = ['block_attention_residuals',
  'block_attention_residuals_backward',
  'block_attention_residuals_grad',
- 'lightning_indexer']
+ 'lightning_indexer',
+ 'lightning_indexer_metadata']
