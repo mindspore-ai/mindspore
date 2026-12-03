@@ -33,4 +33,5 @@ PYBIND11_MODULE(_ms_ops, module) {
   auto cann_ops_transformer = module.def_submodule("cann_ops_transformer", "CANN transformer operator bindings.");
   mindspore::msa::cann_ops_transformer::RegisterBlockAttentionResiduals(cann_ops_transformer);
   mindspore::msa::cann_ops_transformer::RegisterBlockAttentionResidualsBackward(cann_ops_transformer);
+  mindspore::msa::cann_ops_transformer::RegisterLightningIndexer(cann_ops_transformer);
 }

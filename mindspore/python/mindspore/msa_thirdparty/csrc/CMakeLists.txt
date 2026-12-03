@@ -13,6 +13,7 @@ pybind11_add_module(msa_thirdparty NO_EXTRAS
     fla_npu/ascendc/chunk_kda_fwd_prepare.cpp
     cann_ops_transformer/block_attention_residuals.cpp
     cann_ops_transformer/mhc/block_attention_residuals_grad.cpp
+    cann_ops_transformer/lightning_indexer.cpp
 )
 target_include_directories(msa_thirdparty PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
