@@ -118,4 +118,4 @@ def test_inplace_scatter_add_dynamic():
     TEST_OP(inplace_scatter_add_forward_func, [[x1, dim1, index1, src1], [x2, dim2, index2, src2]],
             disable_mode=['GRAPH_MODE_GE', 'GRAPH_MODE_O0'],
             disable_case=['ScalarTensor'],
-            case_config={'disable_input_check': True, 'disable_grad': True})
+            case_config={'disable_input_check': True, 'disable_grad': True, 'all_dim_zero': True})
