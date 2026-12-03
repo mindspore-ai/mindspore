@@ -63,7 +63,7 @@ class Stream {
 
  protected:
   std::shared_ptr<Container> container_;
-  AVStream *stream_;
+  AVStream *stream_ = nullptr;
   std::shared_ptr<CodecContext> codec_context_;
 };
 
