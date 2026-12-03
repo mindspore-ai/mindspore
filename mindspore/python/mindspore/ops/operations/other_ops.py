@@ -782,7 +782,6 @@ class PyFunc(PrimitiveWithInfer):
 
     def __init__(self, fn, in_types, in_shapes, out_types, out_shapes, stateful=True):
         super(PyFunc, self).__init__(self.__class__.__name__)
-        add_pyfunc(id(fn), fn)
         self.add_prim_attr('fn_id', id(fn))
         self.add_prim_attr('in_types', in_types)
         self.add_prim_attr('in_shapes', in_shapes)
@@ -805,6 +804,7 @@ class PyFunc(PrimitiveWithInfer):
             single_scalar_output = True
         self.add_prim_attr("fake_output", fake_output)
         self.add_prim_attr("single_scalar_output", single_scalar_output)
+        add_pyfunc(id(fn), fn)
 
     def infer_shape(self, *args):
         if self.out_shapes:
