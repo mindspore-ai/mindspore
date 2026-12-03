@@ -3507,12 +3507,14 @@ std::vector<std::string> MindIRLoader::LoadPreprocess(const std::string &file_na
   char abs_path_buff[PATH_MAX];
 
 #ifdef _WIN32
-  _fullpath(abs_path_buff, file_name.c_str(), PATH_MAX);
+  bool path_resolved = _fullpath(abs_path_buff, file_name.c_str(), PATH_MAX) != nullptr;
 #else
-  if (!realpath(file_name.c_str(), abs_path_buff)) {
-    MS_LOG(ERROR) << "Load MindIR get absolute path failed";
-  }
+  bool path_resolved = realpath(file_name.c_str(), abs_path_buff) != nullptr;
 #endif
+  if (!path_resolved) {
+    MS_LOG(ERROR) << "Load MindIR get absolute path failed";
+    return {};
+  }
 
   // Read graph
   mind_ir::ModelProto origin_model;
