@@ -12,5 +12,5 @@ def test_block_attention_residuals_backward_paired(request, record_property):
     Expectation: All 14 device cases and 4 owned variants meet the paired standard; CPU reference stays diagnostic.
                  Synchronous launch attributes provider tiling errors to the launching case.
     """
-    run_paired(request, record_property, Path(__file__).with_name("bwd_paired.py"),
+    run_paired(request, record_property, Path(__file__).with_name("block_attention_residuals_backward_paired.py"),
                "block_attention_residuals_backward", {"atk": 14, "extra": 4}, launch_blocking=True)

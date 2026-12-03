@@ -1,0 +1,72 @@
+{
+  "repository": "https://gitcode.com/cann/ops-transformer",
+  "commit": "0b08075141913daeaf1e856faf7480ed393c8949",
+  "operator_directory": "mhc/block_attention_residuals_grad",
+  "public_name": "cann_ops_transformer.block_attention_residuals_backward",
+  "device_op": "BlockAttentionResidualsGrad",
+  "aclnn": "aclnnBlockAttentionResidualsGrad",
+  "files": {
+    "LICENSE": "89b1c114df62cfd183004f38d18d07f186436c3b37203dd69c3e84becf9d2282",
+    "README.md": "704181928bb02aba7f17334ed07cb9f51cf4b398c41bce9d2b6324a31068995b",
+    "aclnnBlockAttentionResidualsGrad.md": "882f7905fe2a8e5e6f372e7e4bf74c190232f9f9ffdd82b2e911c463258023a1"
+  },
+  "source_paths": {
+    "LICENSE": "LICENSE",
+    "README.md": "mhc/block_attention_residuals_grad/README.md",
+    "aclnnBlockAttentionResidualsGrad.md": "mhc/block_attention_residuals_grad/docs/aclnnBlockAttentionResidualsGrad.md"
+  },
+  "test_source_boundary": {
+    "upstream_atk_cases": [],
+    "upstream_cpu_reference": null,
+    "reason": "The frozen snapshot commit 0b08075 carries no tests/, ATK JSON, candidate YAML, executor or CPU golden for mhc/block_attention_residuals_grad (the repository-wide tests/ tree has 130 files, none under this operator). The two upstream examples/*.cpp demos are recorded in uncopied_upstream_references by path and sha256 but not vendored; they carry a shape/dtype instance and no numeric assertion, so they are a shape reference and never an accuracy golden.",
+    "numeric_standard": "paired acceptance: the real torch_npu upstream entry cann_ops_transformer.block_attention_residuals_backward versus MSAdapter on the same saved inputs; CPU runs are diagnostic only",
+    "contract_basis": "README.md formulas/constraints and aclnnBlockAttentionResidualsGrad.md per-parameter dtype/shape table drive the MS-owned contract cases"
+  },
+  "cpu_versions": {
+    "ATK": "26.9.8",
+    "torch": "2.13.0+cpu",
+    "numpy": "1.26.4"
+  },
+  "atk_files": {
+    "tasks/dataset/base_dataset.py": "f498f21b4c0a899b5eafe13a37eb339fe5bb8344cde1366d322c07173882eee7",
+    "tasks/post_process/single_benchmark_compare.py": "d8e9694c997985213cb5408c8991feec0fb7fd456765fa7c1f89ed15934d1cbb",
+    "configs/single_benchmark_config.py": "ee8eac5384bf31bbdd5617524692b27b897e6f7b37647ef6a6267a688c49575c",
+    "configs/dataset_config.py": "d6f1dc760da8427763901c7e3f99a1afde3c0afdaf40902a42f35474b3fadcaa",
+    "tasks/opp_tasks.py": "11e84cf2e1615b48025082862c9c7b8f65c38ed5edae94b8c67c3c5329526490"
+  },
+  "uncopied_upstream_references": {
+    "files": {
+      "test_aclnn_block_attention_residuals_grad.cpp": "7e4d502775368878ae7c53c03b1280d697a1f3d742fafa48a60b43df84612972",
+      "test_aclnn_block_attention_residuals_grad_split_h.cpp": "6b37bd0ddae032c7d810116de488142a77779afd6783af7fa165118199b0f078"
+    },
+    "source_paths": {
+      "test_aclnn_block_attention_residuals_grad.cpp": "mhc/block_attention_residuals_grad/examples/test_aclnn_block_attention_residuals_grad.cpp",
+      "test_aclnn_block_attention_residuals_grad_split_h.cpp": "mhc/block_attention_residuals_grad/examples/test_aclnn_block_attention_residuals_grad_split_h.cpp"
+    },
+    "reason": "The two upstream ACLNN demos are C++ sources written in the upstream tree's own style and are not clang-format clean under this repository's .clang-format. The project check formats every changed C/C++ file, and prior operators in this PR (fla_npu, cann_ops_nn) never vendored upstream .cpp sources, so these are recorded by path and hash instead of copied. They are shape references only (no numeric assertion) and are therefore not an accuracy golden."
+  },
+  "measured_contract_deltas": {
+    "source": "measured on A2 with the real torch_npu entry against the installed CANN 9.3.0-beta.1 libopapi_transformer provider; the frozen op_host source in 0b08075 has MIN_TOKEN_NUM=0 and MIN_HIDDEN_SIZE=0, so the two bounds below are installed-artifact behaviour, stricter than the frozen source",
+    "items": [
+      {
+        "rule": "token count T >= 64",
+        "upstream_prose": "README says T >= 1 and the frozen op_host aclnn source carries MIN_TOKEN_NUM=0",
+        "native_error": "Invalid_Argument(EZ0026): token count T must be greater than or equal to 64",
+        "action": "case space, adapter validation, docstring and RST now require T >= 64, because the installed CANN 9.3.0-beta.1 libopapi_transformer provider rejects T < 64"
+      },
+      {
+        "rule": "hidden size H in [2048, 500000]",
+        "upstream_prose": "README says H >= 1 and the frozen op_host aclnn source carries MIN_HIDDEN_SIZE=0 / no upper bound",
+        "native_error": "Invalid_Argument(EZ0026): hidden size H must be in [2048, 500000]",
+        "action": "case space, adapter validation, docstring and RST now require H in [2048, 500000], because the installed CANN 9.3.0-beta.1 libopapi_transformer provider rejects H outside that range"
+      },
+      {
+        "rule": "inv_norm and probs are FP32 for every main dtype",
+        "upstream_prose": "README already states FP32-only for these two tensors",
+        "native_error": "inv_norm dtype must be float32, but got torch.float16 / torch.bfloat16",
+        "action": "the case generator was fixed: only the five main inputs follow the case dtype"
+      }
+    ],
+    "disclosure": "These are real installed-provider constraints. They are stricter than both the README prose and the frozen 0b08075 op_host source, which is recorded here rather than silently following either source."
+  }
+}

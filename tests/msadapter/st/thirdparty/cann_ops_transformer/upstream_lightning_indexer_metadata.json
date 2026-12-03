@@ -1,0 +1,31 @@
+{
+  "repository": "https://gitcode.com/cann/ops-transformer",
+  "snapshot": "cann_ops_transformer",
+  "commit": "0b08075141913daeaf1e856faf7480ed393c8949",
+  "operator": "cann_ops_transformer.lightning_indexer_metadata",
+  "source_paths": {
+    "python_entry": "attention/lightning_indexer_v2/torch_extension/lightning_indexer.py",
+    "python_package": "attention/lightning_indexer_v2/torch_extension/__init__.py",
+    "torch_bridge": "attention/lightning_indexer_v2/torch_extension/csrc/lightning_indexer.cpp",
+    "aclnn_header": "attention/lightning_indexer_v2_metadata/op_host/op_api/aclnn_lightning_indexer_v2_metadata.h",
+    "aclnn_impl": "attention/lightning_indexer_v2_metadata/op_host/op_api/aclnn_lightning_indexer_v2_metadata.cpp",
+    "op_check": "attention/lightning_indexer_v2_metadata/op_host/lightning_indexer_v2_metadata_check.h",
+    "kernel_constants": "attention/lightning_indexer_v2/op_kernel/lightning_indexer_v2_metadata.h"
+  },
+  "cases": {
+    "matrix": "test_lightning_indexer_v2_stc.py",
+    "spec": "spec.py",
+    "inputs": "metadata_inputs.py",
+    "sidecar": "metadata_protocol.py",
+    "example": "test_torch_lightning_indexer_v2_metadata.py"
+  },
+  "files": {
+    "LICENSE": "89b1c114df62cfd183004f38d18d07f186436c3b37203dd69c3e84becf9d2282",
+    "spec.py": "fa2e105a6d3c36e477d25180982fa5f713c987de5e22cbdeb867dc03a86cf25a",
+    "metadata_inputs.py": "2e0e8d8b690cc0c7cfabbd83184f56277756eb03f4693daf6cafa92739c22592",
+    "metadata_protocol.py": "3c4a12d2b796713af487e812eefe4887050a56d7833c749d80a90b1eaadd3bec",
+    "test_lightning_indexer_v2_stc.py": "110a7f4b2d078fd60dc8185bce64effae506586e15a4714347a7775fde62420d",
+    "test_torch_lightning_indexer_v2_metadata.py": "208cfc89342e67c8848c5158f081ddffc01aedd0e6969f572163d7d352623e46"
+  },
+  "case_note": "The vendored META_* matrix has 18 named groups that expand to 22 upstream parameter combinations; only the scheduling fields consumed by lightning_indexer_metadata are used, and the metadata argument derivation mirrors lightning_indexer_v2_golden.build_liv2_metadata_input."
+}

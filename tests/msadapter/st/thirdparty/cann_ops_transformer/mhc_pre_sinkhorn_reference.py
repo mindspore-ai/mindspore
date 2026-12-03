@@ -11,7 +11,7 @@ import sys
 
 import numpy as np
 
-PIN = Path(__file__).with_name("upstream.json")
+PIN = Path(__file__).with_name("upstream_mhc_pre_sinkhorn.json")
 SOURCE = Path(__file__).parent / "upstream" / "mhc_pre_sinkhorn"
 N = 4
 

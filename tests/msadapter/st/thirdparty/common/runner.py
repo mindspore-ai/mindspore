@@ -26,10 +26,20 @@ def run_paired(request, record_property, plugin, name, expected, launch_blocking
     """Run isolated input generation, upstream NPU, adapter NPU and comparison."""
     options = {key: request.config.getoption(key) for key in
                ("reference_python", "torch_npu_python", "thirdparty_chip", "thirdparty_output",
-                "msadapter_path", "msadapter_mindspore_path", "thirdparty_upstream_module")}
-    for required in ("reference_python", "torch_npu_python", "thirdparty_chip"):
-        if not options[required]:
-            raise ValueError("Paired acceptance requires --" + required.replace("_", "-"))
+                "thirdparty_upstream_module")}
+    import mindspore as ms
+
+    device = int(os.environ.get("DEVICE_ID", "0"))
+    device_name = ms.hal.get_device_name(device, "Ascend")
+    if device_name.startswith("Ascend950"):
+        chip = "A5"
+    elif device_name.startswith("Ascend910"):
+        chip = "A2"
+    else:
+        raise ValueError(f"Unsupported third-party ST device: {device_name}")
+    if options["thirdparty_chip"] and options["thirdparty_chip"] != chip:
+        raise ValueError(f"Requested {options['thirdparty_chip']} but the test device is {device_name}")
+    options["thirdparty_chip"] = chip
     parent = Path(options["thirdparty_output"]).expanduser().resolve() if options["thirdparty_output"] else None
     if parent:
         parent.mkdir(parents=True, exist_ok=True)
@@ -51,7 +61,6 @@ def run_paired(request, record_property, plugin, name, expected, launch_blocking
         # tiling step; without this flag the failure is only observed at the next
         # synchronisation point and is attributed to the wrong case.
         env["ASCEND_LAUNCH_BLOCKING"] = "1"
-    env.pop("PYTHONPATH", None)
     env["MSA_THIRDPARTY_TEST_CHIP"] = options["thirdparty_chip"]
     # A plugin may need a shared artifact built once from the real upstream entry
     # before either side runs (e.g. a real forward cache). The phase is inserted
@@ -65,17 +74,18 @@ def run_paired(request, record_property, plugin, name, expected, launch_blocking
     try:
         for phase, python in phases:
             check_sources(receipt["sources"])
-            argv = [python, "-I", str(worker), phase, str(plugin.resolve()), str(output),
+            # The adapter uses the caller's installed-package PYTHONPATH. Real
+            # PyTorch workers must not see the adapter's torch compatibility packages.
+            phase_env = dict(env)
+            if phase != "msadapter":
+                phase_env.pop("PYTHONPATH", None)
+            argv = [python, "-s" if phase == "msadapter" else "-I", str(worker),
+                    phase, str(plugin.resolve()), str(output),
                     "--device", str(receipt["device"])]
             if phase in ("torch_npu", "forward_cache") and options["thirdparty_upstream_module"]:
                 argv += ["--upstream-module", options["thirdparty_upstream_module"]]
-            if phase == "msadapter":
-                for key, flag in (("msadapter_path", "--adapter-path"),
-                                  ("msadapter_mindspore_path", "--mindspore-path")):
-                    if options[key]:
-                        argv += [flag, str(Path(options[key]).expanduser().resolve())]
             with (output / (phase + ".log")).open("w", encoding="utf-8") as log:
-                result = subprocess.run(argv, env=env, stdout=log, stderr=subprocess.STDOUT,
+                result = subprocess.run(argv, env=phase_env, stdout=log, stderr=subprocess.STDOUT,
                                         check=False, timeout=1800)
             check_sources(receipt["sources"])
             if phase == "prepare" and result.returncode == 0:

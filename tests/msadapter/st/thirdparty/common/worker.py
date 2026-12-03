@@ -43,12 +43,7 @@ def runtime(backend, args, plugin):
                 "upstream_distribution": plugin.upstream_provenance(args.upstream_module)}
     else:
         import mindspore as ms
-        if args.mindspore_path:
-            ms.__path__.insert(0, str(args.mindspore_path))
-        if args.adapter_path:
-            sys.path.insert(0, str(args.adapter_path))
         import msadapter as torch
-        sys.path.insert(0, str(Path(torch.__file__).resolve().parent.parent / "msa_thirdparty"))
         ms.set_context(mode=ms.PYNATIVE_MODE)
         ms.set_device("Ascend", args.device)
         from mindspore.msa_thirdparty._extension import load_extension
@@ -57,7 +52,10 @@ def runtime(backend, args, plugin):
                 "extension": extension.__file__, "extension_sha256": digest(extension.__file__)}
     api, api_file = plugin.api(backend, args.upstream_module)
     api_path = Path(api_file).resolve()
-    adapter_root = Path(torch.__file__).resolve().parent.parent / "msa_thirdparty"
+    if backend == "msadapter":
+        adapter_root = Path(ms.__file__).resolve().parent / "msa_thirdparty"
+    else:
+        adapter_root = Path(torch.__file__).resolve().parent.parent / "msa_thirdparty"
     if backend == "msadapter" and not api_path.is_relative_to(adapter_root):
         raise RuntimeError(f"Expected an MSAdapter third-party API, got {api_path}")
     if backend == "torch_npu" and ("msa_thirdparty" in api_path.parts or any(
@@ -115,6 +113,8 @@ def execute(args, plugin, backend, manifest):
         Path("/proc/self/maps").read_text(encoding="utf-8").splitlines()
         if any(name in line for name in ("libopapi", "libcust_opapi", "libtorch_npu", "_ms_ops", "libfla"))})
     provenance["native_sha256"] = {name: digest(name) for name in provenance["native_libraries"]}
+    # Record the real per-process allocator peak for the ST resource declaration.
+    provenance["peak_memory_bytes"] = torch.npu.max_memory_reserved(args.device)
     write_json(args.output / (backend + "-runtime.json"), provenance)
 
 
@@ -250,8 +250,6 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--upstream-module", default="")
-    parser.add_argument("--adapter-path", type=Path)
-    parser.add_argument("--mindspore-path", type=Path)
     args = parser.parse_args()
     receipt = read_json(args.output / "run.json")
     check_sources(receipt["sources"])

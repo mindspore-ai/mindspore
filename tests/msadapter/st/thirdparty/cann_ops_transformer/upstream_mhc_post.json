@@ -1,0 +1,57 @@
+{
+  "repository": "https://gitcode.com/cann/ops-transformer",
+  "commit": "0b08075141913daeaf1e856faf7480ed393c8949",
+  "operator_directory": "mhc/mhc_post",
+  "public_name": "cann_ops_transformer.ops.mhc_post",
+  "device_op": "MhcPost",
+  "aclnn": "aclnnMhcPost",
+  "files": {
+    "LICENSE": "89b1c114df62cfd183004f38d18d07f186436c3b37203dd69c3e84becf9d2282",
+    "README.md": "19af09a4a068bd6846c06ba3779b72f82e9ad9e0b303cfc12ad0dd45c0f6e6e0",
+    "golden.py": "7660322caa5871197a17a3b71f154612f63c8833490a8077727b873d72ceebf2",
+    "torchapi_mhc_post.md": "a74392b20b0280d98dbdee5f00bb7df434b58a9777c0e805695d44d80aeff734"
+  },
+  "source_paths": {
+    "LICENSE": "LICENSE",
+    "README.md": "mhc/mhc_post/README.md",
+    "golden.py": "mhc/mhc_post/tests/assets/golden.py",
+    "torchapi_mhc_post.md": "mhc/mhc_post/docs/torchapi_mhc_post.md"
+  },
+  "test_source_boundary": {
+    "upstream_atk_cases": [],
+    "upstream_python_accuracy_suite": null,
+    "reason": "The frozen snapshot commit 0b08075 has no ATK JSON, no candidate YAML and no Python accuracy suite for this operator: tests/test_config.yaml declares mhc_post with test.examples=true and test.ut=false, so upstream gates it on the C++ ACLNN example plus op_host gtests. The only numeric upstream asset is tests/assets/golden.py (a torch composition of the documented formula with a cross_check/L1 tolerance declaration).",
+    "numeric_standard": "paired acceptance: real torch_npu cann_ops_transformer.mhc_post versus MSAdapter on the same saved inputs, using the verbatim upstream golden.py formula; the CPU runs are diagnostic only",
+    "tolerance_disclosure": "The vendored golden declares standard=cross_check, level=L1 for float16/bfloat16, but installed ATK 26.9.8 does not register a cross_check comparator (registry: equal, default, single_bm, mixed_tolerance_bm, mixed_tolerance_bm_v2). The paired gate uses the registered mixed_tolerance_bm ULP/ratio comparator on the real torch_npu output; the upstream cross_check/L1 declaration is kept verbatim and not rewritten.",
+    "contract_basis": "torchapi_mhc_post.md (public API/formula/dtype/shape table) plus the ACLNN rules in op_host/op_api/aclnn_mhc_post.cpp (rank 3/4, n==4 and D%128==0 on A2, hRes==nullptr rejected unless DAV_3510) drive the MS-owned contract cases"
+  },
+  "cpu_versions": {
+    "ATK": "26.9.8",
+    "torch": "2.13.0+cpu",
+    "numpy": "1.26.4"
+  },
+  "atk_files": {
+    "tasks/dataset/base_dataset.py": "f498f21b4c0a899b5eafe13a37eb339fe5bb8344cde1366d322c07173882eee7",
+    "tasks/post_process/single_benchmark_compare.py": "d8e9694c997985213cb5408c8991feec0fb7fd456765fa7c1f89ed15934d1cbb",
+    "configs/single_benchmark_config.py": "ee8eac5384bf31bbdd5617524692b27b897e6f7b37647ef6a6267a688c49575c",
+    "configs/dataset_config.py": "d6f1dc760da8427763901c7e3f99a1afde3c0afdaf40902a42f35474b3fadcaa",
+    "tasks/opp_tasks.py": "11e84cf2e1615b48025082862c9c7b8f65c38ed5edae94b8c67c3c5329526490"
+  },
+  "uncopied_upstream_references": {
+    "files": {
+      "test_aclnn_mhc_post.cpp": "966c60789ac1645ce948a67cb7a8493449fc566fb8322bed9e58d58000437fbf",
+      "aclnnMhcPost.md": "c5be91fd2fa52d7e10af24098608875097b7d85914f87584349013992254c8e0",
+      "test_mhc_post_tiling.cpp (arch22)": "d5bbfb0d9af1a5423b27bcbd9567388b106e792c971238b7b548c100fc77b031",
+      "test_aclnn_mhc_post.cpp (op_api gtest)": "f1a34f37a19301096ce8da38ac0e2ebd1abc79e67c070e95e83c53d6c6311bf1",
+      "test_mhc_post_infershape.cpp": "d66fc0ccbf07c48068936e2989bb83c60c97ef96e1ef9850bcbbdde9bfe43b41"
+    },
+    "source_paths": {
+      "test_aclnn_mhc_post.cpp": "mhc/mhc_post/examples/test_aclnn_mhc_post.cpp",
+      "aclnnMhcPost.md": "mhc/mhc_post/docs/aclnnMhcPost.md",
+      "test_mhc_post_tiling.cpp (arch22)": "mhc/mhc_post/tests/ut/op_host/arch22/test_mhc_post_tiling.cpp",
+      "test_aclnn_mhc_post.cpp (op_api gtest)": "mhc/mhc_post/tests/ut/op_host/op_api/test_aclnn_mhc_post.cpp",
+      "test_mhc_post_infershape.cpp": "mhc/mhc_post/tests/ut/op_host/test_mhc_post_infershape.cpp"
+    },
+    "reason": "Recorded by path and sha256 instead of vendored. The C++ ACLNN example and the host gtests are upstream sources in the upstream tree's own style and are not clang-format clean under this repository's .clang-format (the project check formats every changed C/C++ file); they also carry no numeric assertion, so they serve only as shape/attribute/rejection references. aclnnMhcPost.md is referenced from torchapi_mhc_post.md rather than duplicated. Note that the frozen arch22 tiling UT expects n=7 and D=30000 to reach GRAPH_SUCCESS, which contradicts the A2 CheckSpecConstraints rule (n==4, D%128==0); that inconsistency is recorded here rather than resolved by widening the adapter."
+  }
+}

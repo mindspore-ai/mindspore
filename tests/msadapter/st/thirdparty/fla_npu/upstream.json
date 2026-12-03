@@ -17,5 +17,166 @@
     "tasks/post_process/mixed_tolerance_benchmark_compare.py": "2c3dbaec8b114cf846be5c493822d23074edbed11f50a30e6d28f2ba14f274be",
     "tasks/post_process/single_benchmark_compare.py": "d8e9694c997985213cb5408c8991feec0fb7fd456765fa7c1f89ed15934d1cbb",
     "configs/mixed_tolerance_benchmark_config.py": "99bd0d7a6466f0083677b554077359f4299d1eb5f0eeded86b2549008f464de9"
+  },
+  "causal_conv1d_fn": {
+    "operator": "fla_npu.ops.ascendc.causal_conv1d_fn",
+    "repository": "https://github.com/flashserve/flash-linear-attention-npu",
+    "commit": "131fd3e937bd7607e372cf80c1022a80ed5fb853",
+    "source_paths": {
+      "atk_causal_conv1d.json": "tests/atk/causal_conv1d/atk_causal_conv1d.json",
+      "executor_causal_conv1d.py": "tests/atk/causal_conv1d/executor_causal_conv1d.py",
+      "LICENSE": "LICENSE"
+    },
+    "common_paths": {
+      "_ascendc_common_executor.py": "tests/atk/common/_ascendc_common_executor.py"
+    },
+    "cases": "atk_causal_conv1d.json",
+    "executor": "executor_causal_conv1d.py",
+    "cases_sha256": "f024cb2aab364871c7b26d5dcf55e1cf0759f7223c482cdf0c4996dec70c1bf2",
+    "files": {
+      "atk_causal_conv1d.json": "f024cb2aab364871c7b26d5dcf55e1cf0759f7223c482cdf0c4996dec70c1bf2",
+      "executor_causal_conv1d.py": "44894ea3f3a4f49cf51fcf50127b9c298ecae30c194f29425558bed70d19001e",
+      "LICENSE": "5e408422d37691beb3cec0f22c3de6deeb42eba3a12ad64a42885a3b3fdbcb58"
+    },
+    "common_files": {
+      "_ascendc_common_executor.py": "8ed2e8df4b16efc44f673a4a13bf39eea08e0282a0c4fd97786a9acdebf8c0f4"
+    },
+    "case_count": 2,
+    "standard": "mixed_tolerance_bm"
+  },
+  "causal_conv1d_bwd": {
+    "operator": "fla_npu.ops.ascendc.causal_conv1d_bwd",
+    "source_paths": {
+      "atk_causal_conv1d_bwd.json": "tests/atk/causal_conv1d_bwd/atk_causal_conv1d_bwd.json",
+      "causal_conv1d_bwd.yaml": "tests/atk/causal_conv1d_bwd/causal_conv1d_bwd.yaml",
+      "gen_causal_conv1d_bwd.py": "tests/atk/causal_conv1d_bwd/gen_causal_conv1d_bwd.py",
+      "executor_causal_conv1d_bwd.py": "tests/atk/causal_conv1d_bwd/executor_causal_conv1d_bwd.py",
+      "test_npu_causal_conv1d_bwd.py": "torch_custom/fla_npu/test/test_npu_causal_conv1d_bwd.py",
+      "LICENSE": "LICENSE",
+      "NOTICE": "NOTICE"
+    },
+    "common_paths": {
+      "_ascendc_common_executor.py": "tests/atk/common/_ascendc_common_executor.py"
+    },
+    "cases": "atk_causal_conv1d_bwd.json",
+    "executor": "executor_causal_conv1d_bwd.py",
+    "files": {
+      "atk_causal_conv1d_bwd.json": "0b46baf1e9192770553513f89e02ca88c8eb0c52d820ece1c73226fd02e4e1c6",
+      "causal_conv1d_bwd.yaml": "82561e649fbf4e73416b65aef652ea68284145bc78fa8f76e38f501c31e5773d",
+      "gen_causal_conv1d_bwd.py": "f95d53905a1200ee2b6d950eebff29120eef42c91c9462bff0f7501eecbfd4b1",
+      "executor_causal_conv1d_bwd.py": "82f9b26d5b00cf9ddc00e292d0253670b1e0453253cd68618f9125822222d982",
+      "test_npu_causal_conv1d_bwd.py": "f8e6c0cb5e3514226d4ee289b46cc42ee2b53aa38a5567da0285232ba983526c",
+      "LICENSE": "5e408422d37691beb3cec0f22c3de6deeb42eba3a12ad64a42885a3b3fdbcb58",
+      "NOTICE": "3723c0aef6eeced66291ca08db26a477495758d5e3a60878223177981f14b308"
+    },
+    "common_files": {
+      "_ascendc_common_executor.py": "8ed2e8df4b16efc44f673a4a13bf39eea08e0282a0c4fd97786a9acdebf8c0f4"
+    },
+    "case_count": 200,
+    "standard": "mixed_tolerance_bm"
+  },
+  "operators": {
+    "chunk_kda_fwd_finalize": {
+      "directory": "upstream/chunk_kda_fwd_finalize",
+      "cases": "atk_chunk_kda_fwd_finalize.json",
+      "case_count": 200,
+      "executor": "executor_chunk_kda_fwd_finalize.py",
+      "files": {
+        "atk_chunk_kda_fwd_finalize.json": "8c1619ffc744a60183fa5c9f5cdc8156658652eb99267167f7e8d962eb63c386",
+        "executor_chunk_kda_fwd_finalize.py": "a297b3ae41322bd24cc965be5de889015f02301336bef72840a0202c39d8156d"
+      },
+      "source_paths": {
+        "atk_chunk_kda_fwd_finalize.json": "tests/atk/chunk_kda_fwd_finalize/atk_chunk_kda_fwd_finalize.json",
+        "executor_chunk_kda_fwd_finalize.py": "tests/atk/chunk_kda_fwd_finalize/executor_chunk_kda_fwd_finalize.py"
+      }
+    },
+    "chunk_fwd_h": {
+      "directory": "upstream/chunk_fwd_h",
+      "cases": "atk_chunk_fwd_h.json",
+      "case_count": 200,
+      "executor": "executor_chunk_fwd_h.py",
+      "definition": "chunk_fwd_h.yaml",
+      "shared_helper": "common/_ascendc_common_executor.py",
+      "files": {
+        "atk_chunk_fwd_h.json": "aedda1546a7322ba27afc41298fc0922be37fd77f654e964e557c77e9c5ec994",
+        "executor_chunk_fwd_h.py": "fd716ea929fc7ada214e33bd2f5b84696cb8080e1f5025e506112107626b5a68",
+        "chunk_fwd_h.yaml": "a2eb892b65f7a417eb1561e85d43fd6178eb85d9bf9f788e82b2a2829ea755cb",
+        "LICENSE": "5e408422d37691beb3cec0f22c3de6deeb42eba3a12ad64a42885a3b3fdbcb58",
+        "NOTICE": "3723c0aef6eeced66291ca08db26a477495758d5e3a60878223177981f14b308"
+      },
+      "shared_files": {
+        "common/_ascendc_common_executor.py": "8ed2e8df4b16efc44f673a4a13bf39eea08e0282a0c4fd97786a9acdebf8c0f4"
+      },
+      "source_paths": {
+        "atk_chunk_fwd_h.json": "tests/atk/chunk_fwd_h/atk_chunk_fwd_h.json",
+        "executor_chunk_fwd_h.py": "tests/atk/chunk_fwd_h/executor_chunk_fwd_h.py",
+        "chunk_fwd_h.yaml": "tests/atk/chunk_fwd_h/chunk_fwd_h.yaml",
+        "common/_ascendc_common_executor.py": "tests/atk/common/_ascendc_common_executor.py",
+        "LICENSE": "LICENSE",
+        "NOTICE": "NOTICE"
+      }
+    },
+    "chunk_kda_fwd_prepare": {
+      "directory": "upstream/chunk_kda_fwd_prepare",
+      "cases": "atk_chunk_kda_fwd_prepare.json",
+      "case_count": 200,
+      "executor": "executor_chunk_kda_fwd_prepare.py",
+      "definition": "chunk_kda_fwd_prepare.yaml",
+      "generator": "gen_chunk_kda_fwd_prepare.py",
+      "readme": "README.md",
+      "files": {
+        "atk_chunk_kda_fwd_prepare.json": "60d86a0db010c2e0c04325a66df0c582a8087cccefc1070af77e585536f8fc66",
+        "executor_chunk_kda_fwd_prepare.py": "8083ae75537118386a1927327f881fc43eabecdedd559804a8247a9d5af3e8f5",
+        "chunk_kda_fwd_prepare.yaml": "95a649dc0962bbc0ad6147c85ceb7490609f760caabc62e11ed54b76b59b2229",
+        "gen_chunk_kda_fwd_prepare.py": "c6b491aedfeb3c759a6b485e091f5ed1e99efa73c902a7aa93435abedd33cd98",
+        "README.md": "9434549cd54508787803c104a57bf0de405e1a5c8d9dccab030fa0e649a1eb7f",
+        "LICENSE": "5e408422d37691beb3cec0f22c3de6deeb42eba3a12ad64a42885a3b3fdbcb58",
+        "NOTICE": "3723c0aef6eeced66291ca08db26a477495758d5e3a60878223177981f14b308"
+      },
+      "source_paths": {
+        "atk_chunk_kda_fwd_prepare.json": "tests/atk/chunk_kda_fwd_prepare/atk_chunk_kda_fwd_prepare.json",
+        "executor_chunk_kda_fwd_prepare.py": "tests/atk/chunk_kda_fwd_prepare/executor_chunk_kda_fwd_prepare.py",
+        "chunk_kda_fwd_prepare.yaml": "tests/atk/chunk_kda_fwd_prepare/chunk_kda_fwd_prepare.yaml",
+        "gen_chunk_kda_fwd_prepare.py": "tests/atk/chunk_kda_fwd_prepare/gen_chunk_kda_fwd_prepare.py",
+        "README.md": "tests/atk/chunk_kda_fwd_prepare/README.md",
+        "LICENSE": "LICENSE",
+        "NOTICE": "NOTICE"
+      }
+    }
+  },
+  "chunk_kda_bwd_finalize": {
+    "cases": "atk_chunk_kda_bwd_finalize.json",
+    "executor": "executor_chunk_kda_bwd_finalize.py",
+    "yaml": "chunk_kda_bwd_finalize.yaml",
+    "generator": "gen_chunk_kda_bwd_finalize.py",
+    "cpu_reference": "scripts/chunk_kda_bwd_finalize_cpu.py",
+    "phase": "Phase A upstream assets: single-seed 1-case archive with an all-zero CPU placeholder (ABI only, never numerical)",
+    "files": {
+      "atk_chunk_kda_bwd_finalize.json": "1a5b9e5ef1c4b5a03c3fc5423dd467be6fa88aa17b9e068b8b92d8425f4809d1",
+      "executor_chunk_kda_bwd_finalize.py": "af0e712120fb9d223410213addeccc73fe93b2e2fdd00b00e33364e10f167d7b",
+      "chunk_kda_bwd_finalize.yaml": "54f25f3f508b0db6f76bfb09183e9cb25a973e5d50a3ebcb7ba698464303c9e3",
+      "gen_chunk_kda_bwd_finalize.py": "aa33ea6d5de94aeafd84077f35f05a0c323a5b7396d72651dab774b8ed759d07",
+      "scripts/chunk_kda_bwd_finalize_cpu.py": "088ca749e897402fe82bfbe161c7c1833915a5ad0e993d513d1e64afe9436e9f"
+    }
+  },
+  "chunk_kda_bwd_prepare": {
+    "cases": "atk_chunk_kda_bwd_prepare.json",
+    "executor": "executor_chunk_kda_bwd_prepare.py",
+    "yaml": "chunk_kda_bwd_prepare.yaml",
+    "generator": "gen_chunk_kda_bwd_prepare.py",
+    "cpu_reference": "scripts/chunk_kda_bwd_prepare_cpu.py",
+    "phase": "Phase A upstream assets: single-seed 1-case archive (id 0, TND, dense) with an all-zero CPU placeholder (ABI only, never numerical)",
+    "files": {
+      "atk_chunk_kda_bwd_prepare.json": "64c72a9e782a510e7093c5fb770aaf2dfa11fcb84c5a7ca1590b5729c25a145c",
+      "executor_chunk_kda_bwd_prepare.py": "ba069dfb4dddffc01fa55622637c8fc87c5c525baca445eac8f00eb58903fc19",
+      "chunk_kda_bwd_prepare.yaml": "ea98dac70e89943e4c81612c25817df83dbf7ecc59fcf74c1404b92e27992c15",
+      "gen_chunk_kda_bwd_prepare.py": "a6b080c1f8a1255a3a98d0cbfa422920f36c2433995c6f6fa8bd91ba411697e7",
+      "scripts/chunk_kda_bwd_prepare_cpu.py": "abfd27393239e97f6d79de52d155db0781dea9c1bd8ef7b1c584f891b408f7e7",
+      "scripts/check_shapes.py": "486c52842e7fe9178094dd3a69665d6e8e57c74e9d6aaac0dacf7ba117df39b0"
+    },
+    "license": {
+      "LICENSE": "5e408422d37691beb3cec0f22c3de6deeb42eba3a12ad64a42885a3b3fdbcb58",
+      "NOTICE": "3723c0aef6eeced66291ca08db26a477495758d5e3a60878223177981f14b308"
+    }
   }
 }

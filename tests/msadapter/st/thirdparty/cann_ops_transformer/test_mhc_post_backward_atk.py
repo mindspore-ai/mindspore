@@ -12,5 +12,5 @@ def test_mhc_post_backward_paired(request, record_property):
     Expectation: All 8 device cases and 2 owned variants meet the pinned mixed_tolerance_bm standard;
                  the CPU reference stays diagnostic.
     """
-    run_paired(request, record_property, Path(__file__).with_name("bwd_paired.py"),
+    run_paired(request, record_property, Path(__file__).with_name("mhc_post_backward_paired.py"),
                "mhc_post_backward", {"atk": 8, "extra": 2})

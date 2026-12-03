@@ -1,0 +1,34 @@
+{
+  "repository": "https://gitcode.com/cann/cann_ops_transformer",
+  "snapshot": "cann_ops_transformer",
+  "commit": "0b08075141913daeaf1e856faf7480ed393c8949",
+  "operator_dir": "mhc/mhc_pre_sinkhorn_backward",
+  "generator": "input.py",
+  "golden": "golden.py",
+  "files": {
+    "LICENSE": "89b1c114df62cfd183004f38d18d07f186436c3b37203dd69c3e84becf9d2282",
+    "input.py": "86521acbe0e73a2df910cd16f03aabd3926189bed1216e72ec79306b7a193563",
+    "golden.py": "1e3df287d0de7a8cbe491c2d48581622a550a44389f777506581e73bbb64ecf8"
+  },
+  "source_paths": {
+    "LICENSE": "LICENSE",
+    "input.py": "mhc/mhc_pre_sinkhorn_backward/tests/assets/input.py",
+    "golden.py": "mhc/mhc_pre_sinkhorn_backward/tests/assets/golden.py"
+  },
+  "reference_notes": {
+    "golden.py": "CPU golden adapter (aclnn_mhc_pre_sinkhorn_backward_golden) kept verbatim as a diagnostic-only asset; it is never the paired baseline and is not executed by the ATK category.",
+    "input.py": "verbatim upstream input generator (mhc_pre_sinkhorn_backward_input); it reproduces the forward formulas so the saved h_pre/hc_before_norm/inv_rms/sum_out/norm_out are forward-consistent, and it is the actual source of the pinned ATK inputs."
+  },
+  "case_source": {
+    "upstream_st_archive": "absent",
+    "basis": [
+      "mhc/mhc_pre_sinkhorn_backward/tests/assets/input.py (verbatim generator)",
+      "mhc/mhc_pre_sinkhorn_backward/examples/test_aclnn_mhc_pre_sinkhorn_backward.cpp (B=2, S=128, N=4, C=256, skIter=20, hcEps=1e-6)",
+      "mhc/mhc_pre_sinkhorn/tests/st/ttk_aclnn_mhc_pre_sinkhorn.csv (MHC Sinkhorn shape families: C in {4096,7168}, N=4, S<=1023, B<=21); soc_series=Ascend950 so it is a shape reference, never an A2 denominator"
+    ]
+  },
+  "cpu_versions": {
+    "torch": "2.13.0+cpu",
+    "numpy": "1.26.4"
+  }
+}

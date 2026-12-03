@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 import sys
 
-PIN = Path(__file__).with_name("upstream.json")
+PIN = Path(__file__).with_name("upstream_mhc_pre_sinkhorn_backward.json")
 SOURCE = Path(__file__).parent / "upstream" / "mhc_pre_sinkhorn_backward"
 
 # Channel widths come from the operator's own documented examples and the MHC
