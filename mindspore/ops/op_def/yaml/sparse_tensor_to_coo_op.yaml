@@ -1,0 +1,17 @@
+sparse_tensor_to_coo:
+  args:
+    input:
+      dtype: tensor
+    sparse_dim:
+      dtype: int
+  returns:
+    output:
+      dtype: tensor
+  class:
+    name: SparseTensorToCoo
+  dispatch:
+    enable: True
+    CPU: None
+    Ascend: None
+    GPU: None
+    meta: None

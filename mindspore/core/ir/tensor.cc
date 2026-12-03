@@ -75,7 +75,8 @@ Tensor::Tensor(const Tensor &tensor)
       init_flag_(tensor.init_flag_),
       cache_enable_(tensor.cache_enable_),
       copy_done_flag_(tensor.copy_done_flag_),
-      has_ms_dispatch_(tensor.has_ms_dispatch_) {
+      has_ms_dispatch_(tensor.has_ms_dispatch_),
+      sparse_data_(tensor.sparse_data_) {
   user_data_ = tensor.user_data_;
 }
 
@@ -110,6 +111,7 @@ Tensor &Tensor::operator=(const Tensor &tensor) {
   id_ = tensor.id_;
   sync_status_ = tensor.sync_status_;
   version_ = tensor.version_;
+  sparse_data_ = tensor.sparse_data_;
   format_ = tensor.format_;
   device_sync_ = tensor.device_sync_;
   storage_info_ = tensor.storage_info_;
@@ -164,7 +166,8 @@ Tensor::~Tensor() {
 }
 
 bool Tensor::operator==(const Tensor &tensor) const {
-  return (&tensor == this || (MetaTensor::operator==(tensor) && device_sync_ == tensor.device_sync_));
+  return (&tensor == this || (MetaTensor::operator==(tensor) && device_sync_ == tensor.device_sync_ &&
+                              sparse_data_ == tensor.sparse_data_));
 }
 
 // assign value to this tensor
@@ -173,7 +176,8 @@ Tensor &Tensor::AssignValue(const Tensor &tensor) {
     ExecuteLazyTask();
     contiguous_callback_ = tensor.contiguous_callback_;
     MetaTensor::operator=(tensor);
-    device_sync_ = tensor.device_address();
+    device_sync_ = tensor.device_sync_;
+    sparse_data_ = tensor.sparse_data_;
     set_storage_info(tensor.storage_info());
     set_format(tensor.format());
     need_pipeline_sync_ = tensor.need_pipeline_sync_;
@@ -202,7 +206,8 @@ void Tensor::shallow_copy_from(const Tensor &other) {
     ExecuteLazyTask();
     MetaTensor::operator=(other);
     contiguous_callback_ = other.contiguous_callback_;
-    device_sync_ = other.device_address();
+    device_sync_ = other.device_sync_;
+    sparse_data_ = other.sparse_data_;
     storage_info_ = other.storage_info();
     device_info_ = CopyDeviceInfo(other.device_info_);
     need_pipeline_sync_ = other.need_pipeline_sync();
@@ -249,6 +254,10 @@ bool TensorEqual(const Tensor &self, const Tensor &other) {
 }
 
 bool Tensor::ValueEqual(const Tensor &tensor) const {
+  if (has_sparse_storage() || tensor.has_sparse_storage()) {
+    return layout() == tensor.layout() && sparse_meta() != nullptr && *sparse_meta() == *tensor.sparse_meta() &&
+           sparse_data_ == tensor.sparse_data_;
+  }
   if (is_parameter_ != tensor.is_parameter_) {
     return false;
   }
@@ -260,6 +269,7 @@ bool Tensor::ValueEqual(const Tensor &tensor) const {
 
 TypeId Tensor::set_data_type(TypeId data_type) {
   if (data_type != data_type_) {
+    RequireStrided("set_data_type");
     if (device_sync_ == nullptr) {
       // For Parameter with initializer.
       // The Parameter is not initialized yet.
@@ -291,6 +301,7 @@ TypeId Tensor::set_data_type(TypeId data_type) {
 }
 
 size_t Tensor::set_shape(const ShapeVector &shape) {
+  if (shape != shape_) RequireStrided("set_shape");
   bool is_shape_unknown = std::any_of(shape_.begin(), shape_.end(), [](int64_t value) { return value < 0; });
   auto cur_data_size = DataSize();
   auto incoming_size = SizeOf(shape);
@@ -349,9 +360,13 @@ std::string Tensor::ToStringRepr() const {
   return buf.str();
 }
 
-const DeviceAddressPtr &Tensor::device_address() const { return device_sync_; }
+const DeviceAddressPtr &Tensor::device_address() const {
+  RequireStrided("device_address");
+  return device_sync_;
+}
 
 void Tensor::set_device_address(const DeviceAddressPtr &device_sync, bool need_update_ref_count) {
+  RequireStrided("set_device_address");
   device_sync_ = device_sync;
 }
 
@@ -372,11 +387,13 @@ void Tensor::set_implicit_copy_storage_info(const TensorStorageInfoPtr &storage_
 }
 
 bool Tensor::is_contiguous() const {
+  if (has_sparse_storage()) return false;
   const auto &storage = storage_info();
   return storage == nullptr || storage->is_contiguous;
 }
 
 bool Tensor::NeedContiguous() const {
+  if (has_sparse_storage()) return false;
   const auto &storage = storage_info();
   if (storage == nullptr) {
     return false;
@@ -385,6 +402,7 @@ bool Tensor::NeedContiguous() const {
 }
 
 std::vector<int64_t> Tensor::stride() const {
+  RequireStrided("stride");
   const auto &storage = storage_info();
   if (storage != nullptr) {
     return storage->strides;
@@ -403,6 +421,7 @@ std::vector<int64_t> Tensor::stride() const {
 }
 
 size_t Tensor::storage_offset() const {
+  RequireStrided("storage_offset");
   const auto &storage = storage_info();
   return storage == nullptr ? 0 : storage->storage_offset;
 }
@@ -423,6 +442,7 @@ DeviceAddressPtr Tensor::CallContiguousCallback() const {
 }
 
 void *Tensor::data_c() const {
+  RequireStrided("data_c");
   if (device_sync_ == nullptr) {
     MS_LOG(EXCEPTION) << "Cannot access uninitialized tensor data";
   }
@@ -456,6 +476,17 @@ void *Tensor::data_c() const {
 }
 
 TensorPtr Tensor::cpu() const {
+  if (has_sparse_storage()) {
+    if (device_type() == device::DeviceType::kCPU) return std::make_shared<Tensor>(*this);
+    auto data = *sparse_data_;
+    data.coalesced = is_sparse() && is_coalesced();
+    data.indices = data.indices->cpu();
+    data.values = data.values->cpu();
+    if (data.compressed_indices != nullptr) data.compressed_indices = data.compressed_indices->cpu();
+    auto result = std::make_shared<Tensor>(*this);
+    result->SetSparseData(shape_, data);
+    return result;
+  }
   ExecuteLazyTask();
   DeviceAddressPtr device_address;
   TensorStorageInfoPtr storage_info;
@@ -497,6 +528,9 @@ TensorPtr Tensor::cpu() const {
 }
 
 std::string Tensor::DataToString(bool use_comma) const {
+  if (has_sparse_storage()) {
+    return std::string("layout=") + TensorLayoutName(layout()) + ", nnz=" + std::to_string(nnz());
+  }
   if (device_sync_ == nullptr) {
     return "<uninitialized>";
   }

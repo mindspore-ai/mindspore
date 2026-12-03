@@ -1,0 +1,30 @@
+mindspore.Tensor.to_sparse_coo
+==============================
+
+.. py:method:: mindspore.Tensor.to_sparse_coo()
+
+    按 to_sparse() 的默认稀疏维度数转换为 COO。
+
+    .. note::
+        稀疏数值内核仅支持 CPU PyNative，并依赖 sparse bridge V1；元数据查询和分量访问不需要该桥接库。分量视图共享存储；不支持可微分量的原地更新及高阶梯度。
+
+    返回：
+        Tensor，COO 布局，逻辑形状和 dtype 不变。
+
+    支持平台：
+        ``CPU``
+
+    样例：
+
+    .. code-block:: python
+
+        >>> import mindspore as ms
+        >>> from mindspore import Tensor
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+        >>> ms.set_device("CPU")
+        >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+        ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+        >>> print(s.to_sparse_coo().shape)
+        (2, 2)
+
+    .. versionadded:: 3.0

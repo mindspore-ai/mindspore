@@ -88,6 +88,7 @@ mindspore::tensor::TensorPtr reshape_impl_inner(const mindspore::tensor::TensorP
     return output;
   }
 
+  input->RequireStrided("reshape");
   auto storage_info = ops::ReshapeBasicTypeCalc(input, shape);
 
   device::DeviceType device_target;

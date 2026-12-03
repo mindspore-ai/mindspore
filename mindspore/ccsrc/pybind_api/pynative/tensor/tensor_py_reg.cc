@@ -1651,6 +1651,16 @@ extern PyObject *TensorPython_getstate(PyObject *self, PyObject *args) {
 
   PyType<TensorPy> *tensor = (PyType<TensorPy> *)state;
   auto tensorTmp = tensor->value.GetTensor();
+  if (tensorTmp->has_sparse_storage()) {
+    py::tuple components(tensorTmp->sparse_components().size());
+    size_t index = 0;
+    for (const auto &component : tensorTmp->sparse_components()) {
+      components[index++] = py::reinterpret_steal<py::object>(PackTensor(component));
+    }
+    auto result = py::make_tuple("unified_sparse_v1", static_cast<int>(tensorTmp->layout()), tensorTmp->shape(),
+                                 tensorTmp->is_sparse() && tensorTmp->is_coalesced(), components);
+    return result.release().ptr();
+  }
   py::array numpy_array = TensorPybind::SyncAsNumpy(*tensorTmp);
   py::tuple result = py::make_tuple(numpy_array);
   return result.release().ptr();
@@ -1669,19 +1679,45 @@ extern PyObject *TensorPython_setstate(PyObject *self, PyObject *args) {
   } else if (!PyArg_ParseTuple(args, "OO", &tensor, &state)) {
     return nullptr;
   }
-  if (!PyTuple_Check(state) || PyTuple_Size(state) != 1) {
+  if (!PyTuple_Check(state)) {
     PyErr_SetString(PyExc_RuntimeError, "Invalid state!");
     return nullptr;
   }
   py::tuple t = py::reinterpret_borrow<py::tuple>(state);
   py::dict p;
-  p["input_data"] = t[0].cast<py::array>();
+  TensorPtr tensorPy;
+  if (t.size() == 5 && py::isinstance<py::str>(t[0]) && t[0].cast<std::string>() == "unified_sparse_v1") {
+    const auto layout = t[1].cast<int>();
+    const auto shape = t[2].cast<ShapeVector>();
+    const auto components = t[4].cast<py::tuple>();
+    if ((layout != 1 && layout != 2) || components.size() != (layout == 1 ? 2 : 3)) {
+      MS_EXCEPTION(ValueError) << "Invalid sparse Tensor pickle components.";
+    }
+    tensor::SparseTensorData data;
+    data.layout = static_cast<tensor::TensorLayout>(layout);
+    data.indices = ConvertToTensor(components[components.size() - 2]);
+    data.values = ConvertToTensor(components[components.size() - 1]);
+    if (layout == 2) data.compressed_indices = ConvertToTensor(components[0]);
+    if (layout == 1 && data.indices->shape().size() != 2) {
+      MS_EXCEPTION(ValueError) << "Invalid COO index rank in pickle.";
+    }
+    data.sparse_dim = layout == 1 ? data.indices->shape()[0] : 2;
+    data.dense_dim = static_cast<int64_t>(shape.size()) - data.sparse_dim;
+    data.coalesced = t[3].cast<bool>();
+    tensorPy = std::make_shared<tensor::Tensor>(data.values->data_type(), shape, nullptr);
+    tensorPy->SetSparseData(shape, data);
+    p["device"] = "CPU";
+  } else if (t.size() == 1) {
+    p["input_data"] = t[0].cast<py::array>();
+    tensorPy = TensorPyImpl::InitTensor(p);
+  } else {
+    MS_EXCEPTION(ValueError) << "Invalid Tensor pickle state.";
+  }
   PyType<TensorPy> *resultTensor = (PyType<TensorPy> *)tensor;
   if (resultTensor == nullptr) {
     PyErr_SetString(PyExc_RuntimeError, "Failed to create TensorPy object");
     return nullptr;
   }
-  TensorPtr tensorPy = TensorPyImpl::InitTensor(p);
   new (&resultTensor->value) TensorPy(tensorPy);
   resultTensor->value.SetInitializer(TensorPyImpl::GetInitializerFromPython(p));
   resultTensor->value.SetConstArg(TensorPyImpl::GetConstArgFromPython(p));
@@ -2189,6 +2225,28 @@ void RegPyTensorMethods() {
   TensorPyType->tp_methods = merged;
 }
 void RegPyTensor(py::module *m) {
+  m->def(
+    "_sparse_tensor_metadata",
+    [](const py::object &object, bool wait_for_structure) {
+      // A direct Python coalesced query must observe earlier queued index writes.
+      // Kernel routing already runs in frontend order and never needs this wait.
+      if (wait_for_structure) runtime::Pipeline::Get().WaitFrontend();
+      auto tensor = ConvertToTensor(object);
+      MS_EXCEPTION_IF_NULL(tensor);
+      py::dict result;
+      result["component_view"] =
+        tensor->has_user_data("unified_sparse_component_base") || tensor->version().storage_mutations_tracked();
+      result["layout"] = static_cast<int>(tensor->layout());
+      if (tensor->has_sparse_storage()) {
+        const auto &data = tensor->sparse_data();
+        result["sparse_dim"] = data->sparse_dim;
+        result["dense_dim"] = data->dense_dim;
+        result["nnz"] = tensor->nnz();
+        result["coalesced"] = tensor->is_sparse() && tensor->is_coalesced();
+      }
+      return result;
+    },
+    py::arg("object"), py::arg("wait_for_structure") = false);
   PyHeapTypeObject *heap_type = reinterpret_cast<PyHeapTypeObject *>(PyType_Type.tp_alloc(&PyType_Type, 0));
   if (!heap_type) {
     MS_LOG(ERROR) << "heap_type is null";

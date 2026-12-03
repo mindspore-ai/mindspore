@@ -16,6 +16,7 @@
 
 #include "mindspore/ccsrc/include/pynative/utils/pyboost/functions/auto_generate/functions.h"
 #include <string>
+#include "include/pynative/utils/pyboost/layout_dispatch.h"
 #include "utils/ms_utils.h"
 #include "include/runtime/utils/dispatch/dispatch_env.h"
 #include "include/runtime/utils/dispatch/dispatch_env.h"

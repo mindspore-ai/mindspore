@@ -19,6 +19,7 @@
 
 #include <future>
 #include <memory>
+#include <atomic>
 #include <string>
 #include <vector>
 #include <numeric>
@@ -29,6 +30,7 @@
 #include <iomanip>
 #include "device_address/device_address.h"
 #include "ir/meta_tensor.h"
+#include "ir/tensor_layout.h"
 #include "device_address/device_type.h"
 #include "utils/log_adapter.h"
 #include "base/bfloat16.h"
@@ -99,19 +101,31 @@ using DeviceAddressPtr = device::DeviceAddressPtr;
 
 struct Version {
  public:
-  Version() : version_counter_(std::make_shared<uint32_t>(0)) {}
-  void BumpVersion() { (*version_counter_)++; }
-  uint32_t current_version() const {
-    MS_EXCEPTION_IF_NULL(version_counter_);
-    return *version_counter_;
+  Version() : state_(std::make_shared<State>()) {}
+  void BumpVersion() { ++state_->version; }
+  uint32_t current_version() const { return state_->version; }
+  void set_version_value(uint32_t version) { state_->version = version; }
+  // Sparse index validity must be invalidated as soon as an inplace operation
+  // is scheduled. Autograd's version remains ordered on its existing queue.
+  uint64_t TrackStorageMutations() const {
+    state_->tracked.store(true, std::memory_order_release);
+    return storage_mutation_epoch();
   }
-  void set_version_value(uint32_t version) {
-    MS_EXCEPTION_IF_NULL(version_counter_);
-    *version_counter_ = version;
+  uint64_t storage_mutation_epoch() const { return state_->epoch.load(std::memory_order_acquire); }
+  bool storage_mutations_tracked() const { return state_->tracked.load(std::memory_order_acquire); }
+  void NotifyStorageMutation() const {
+    if (state_->tracked.load(std::memory_order_acquire)) {
+      state_->epoch.fetch_add(1, std::memory_order_acq_rel);
+    }
   }
 
  private:
-  std::shared_ptr<uint32_t> version_counter_;
+  struct State {
+    uint32_t version{0};
+    std::atomic<bool> tracked{false};
+    std::atomic<uint64_t> epoch{0};
+  };
+  std::shared_ptr<State> state_;
 };
 
 template <typename T>
@@ -164,10 +178,37 @@ struct DeviceInfo {
   int32_t device_id_ = 0;
 };
 
+// Immutable component bindings. Structural mutations replace the payload after
+// validation, so a previously returned component view keeps its original buffer.
+struct SparseTensorData {
+  tensor::TensorLayout layout{tensor::TensorLayout::kSparseCoo};
+  TensorPtr indices;
+  TensorPtr compressed_indices;
+  TensorPtr values;
+  int64_t sparse_dim{0};
+  int64_t dense_dim{0};
+  bool coalesced{false};
+  uint64_t indices_version{0};
+};
+
 // Tensor entity class
 class MS_CORE_API Tensor : public MetaTensor {
  public:
   Tensor() = default;
+
+  TensorLayout layout() const { return sparse_data_ == nullptr ? TensorLayout::kStrided : sparse_data_->layout; }
+  bool is_sparse() const { return layout() == TensorLayout::kSparseCoo; }
+  bool is_sparse_csr() const { return layout() == TensorLayout::kSparseCsr; }
+  bool has_sparse_storage() const { return sparse_data_ != nullptr; }
+  const std::shared_ptr<const SparseTensorData> &sparse_data() const { return sparse_data_; }
+  std::shared_ptr<const SparseTensorMeta> sparse_meta() const;
+  std::vector<TensorPtr> sparse_components() const;
+  bool is_coalesced() const;
+  int64_t nnz() const;
+  // Validates metadata and commits component bindings atomically with logical shape.
+  // Content validation is performed by the layout kernel before this commit.
+  void SetSparseData(const ShapeVector &shape, const SparseTensorData &data);
+  void RequireStrided(const char *operation) const;
 
   /// \brief Create tensor from another tensor, data is shared.
   ///
@@ -307,7 +348,10 @@ class MS_CORE_API Tensor : public MetaTensor {
   /// \brief Get total number of bytes.
   ///
   /// \return Total number of bytes.
-  size_t DataNBytes() const { return DataSize() * DataItemSize(); }
+  size_t DataNBytes() const {
+    RequireStrided("DataNBytes");
+    return DataSize() * DataItemSize();
+  }
 
   /// \brief Get number of dimensions.
   ///
@@ -378,6 +422,7 @@ class MS_CORE_API Tensor : public MetaTensor {
   const DeviceAddressPtr &device_address() const;
 
   device::DeviceType device_type() const {
+    if (sparse_data_ != nullptr) return sparse_data_->values->device_type();
     MS_EXCEPTION_IF_NULL(device_sync_);
     return device_sync_->GetDeviceType();
   }
@@ -809,6 +854,7 @@ class MS_CORE_API Tensor : public MetaTensor {
   bool cache_enable_{false};
   bool copy_done_flag_{false};
   bool has_ms_dispatch_{false};
+  std::shared_ptr<const SparseTensorData> sparse_data_{nullptr};
 };
 
 // CSRTensor entity class

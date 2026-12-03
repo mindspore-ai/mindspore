@@ -2,6 +2,7 @@ namespace {
 inline static ${return_type} ${op_name}_view_impl(${call_args_with_type}) {
   MS_LOG(DEBUG) << "View ${op_name} Call start";
 
+  RejectSparseLayout("${class_name}", ${call_args});
   device::DeviceType device_target;
   if (EnableDispatch()) {
     device_target = get_device(${call_args});

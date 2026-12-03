@@ -4,6 +4,11 @@ transpose:
 
     Interchange two axes of a tensor.
 
+    .. note::
+        Sparse execution supports COO on CPU in PyNative mode with sparse bridge V1.
+        Both axes must be sparse dimensions or both must be dense trailing dimensions.
+        The result remains COO; CSR transpose and swapping a sparse axis with a dense axis are unsupported.
+
     .. warning::
         Non-backward-compatible change after version 2.9.0: overload `transpose(*axes)` will be removed, and only `transpose(dim0, dim1)` will be supported.
 

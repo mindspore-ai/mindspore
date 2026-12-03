@@ -763,3 +763,13 @@ mindspore.mint.distributed
     mindspore.mint.distributed.send
     mindspore.mint.distributed.send_object_list
     mindspore.mint.distributed.TCPStore
+
+Unified sparse tensors
+----------------------
+
+.. autosummary::
+    :toctree: mint
+    :nosignatures:
+
+    mindspore.mint.sparse_coo_tensor
+    mindspore.mint.sparse_csr_tensor

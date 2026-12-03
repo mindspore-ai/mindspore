@@ -1,0 +1,23 @@
+sparse_tensor_make_csr:
+  args:
+    crow:
+      dtype: tensor
+    col:
+      dtype: tensor
+    values:
+      dtype: tensor
+    size:
+      dtype: tuple[int]
+    check_invariants:
+      dtype: bool
+  returns:
+    output:
+      dtype: tensor
+  class:
+    name: SparseTensorMakeCsr
+  dispatch:
+    enable: True
+    CPU: None
+    Ascend: None
+    GPU: None
+    meta: None

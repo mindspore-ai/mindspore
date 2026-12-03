@@ -45,6 +45,10 @@ Int64ImmPtr GetDeviceByDeviceType(device::DeviceType device_type) {
 
 void CheckTensorInitialized(const tensor::TensorPtr &tensor) {
   MS_EXCEPTION_IF_NULL(tensor);
+  if (tensor->has_sparse_storage()) {
+    for (const auto &component : tensor->sparse_components()) CheckTensorInitialized(component);
+    return;
+  }
   if (tensor->device_address() == nullptr) {
     MS_LOG(EXCEPTION) << "The " << tensor->ToString() << " is uninitialized. "
                       << "Maybe the Tensor is create by initializer. "
@@ -56,11 +60,11 @@ void CheckTensorInitialized(const tensor::TensorPtr &tensor) {
 
 device::DeviceType GetDeviceTypeChecked(const tensor::TensorPtr &tensor) {
   CheckTensorInitialized(tensor);
-  return tensor->device_address()->GetDeviceType();
+  return tensor->device_type();
 }
 
 ToProcessor &ToProcessor::Contiguous() {
-  if (!tensor_->is_contiguous()) {
+  if (!tensor_->has_sparse_storage() && !tensor_->is_contiguous()) {
     tensor_ = pyboost::contiguous(tensor_);
   }
   return *this;
@@ -75,6 +79,9 @@ ToProcessor &ToProcessor::Cast() {
 }
 
 ToProcessor &ToProcessor::Device() {
+  if (tensor_->has_sparse_storage() && GetDeviceTypeChecked(tensor_) != device_type_) {
+    MS_EXCEPTION(TypeError) << "Sparse Tensor device migration to this backend is not registered.";
+  }
   if (GetDeviceTypeChecked(tensor_) != device_type_) {
     auto dtype_ptr = MakeValue<int64_t>(static_cast<int64_t>(dtype_))->cast<Int64ImmPtr>();
     bool pin_memory = non_blocking_ && device_type_ == device::DeviceType::kCPU;
@@ -88,6 +95,10 @@ ToProcessor &ToProcessor::Device() {
 }
 
 ToProcessor &ToProcessor::Copy() {
+  if (origin_ == tensor_.get() && copy_ && tensor_->has_sparse_storage()) {
+    tensor_ = pyboost::clone(tensor_);
+    return *this;
+  }
   if (origin_ == tensor_.get() && copy_) {
     auto dtype_ptr = MakeValue<int64_t>(static_cast<int64_t>(dtype_))->cast<Int64ImmPtr>();
     bool pin_memory = non_blocking_ && device_type_ == device::DeviceType::kCPU;

@@ -758,3 +758,12 @@ mindspore.mint.distributed
     mindspore.mint.distributed.send
     mindspore.mint.distributed.send_object_list
     mindspore.mint.distributed.TCPStore
+
+统一稀疏张量
+------------
+
+.. mscnautosummary::
+    :toctree: mint
+
+    mindspore.mint.sparse_coo_tensor
+    mindspore.mint.sparse_csr_tensor

@@ -3,3 +3,8 @@ add_:
     add_(other, *, alpha=1) -> Tensor
 
     In-place version of :func:`mindspore.Tensor.add`.
+
+    .. note::
+        Sparse updates support dense self and COO other on CPU in PyNative mode with sparse bridge V1.
+        Shapes must match exactly; broadcasting and overlapping destination/component storage are unsupported.
+        The update preserves self's storage and returns self. Sparse self and CSR updates are unsupported.

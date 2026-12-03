@@ -396,7 +396,7 @@ tensor::TensorPtr Common::ConvertStubNodeToTensor(const ValuePtr &v, bool need_c
                                                   bool is_inplace) {
   const auto &tensor = StubNodeToTensor(v);
   MS_EXCEPTION_IF_NULL(tensor);
-  if (!need_contiguous || tensor->storage_info() == nullptr) {
+  if (tensor->has_sparse_storage() || !need_contiguous || tensor->storage_info() == nullptr) {
     return tensor;
   }
   auto device_address = tensor->device_address();
