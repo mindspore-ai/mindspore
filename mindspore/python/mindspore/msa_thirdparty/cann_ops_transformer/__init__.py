@@ -5,10 +5,12 @@ from .ops import block_attention_residuals_backward, block_attention_residuals_g
 from .ops.lightning_indexer import lightning_indexer
 from .ops.attention.lightning_indexer_v2.lightning_indexer_metadata import lightning_indexer_metadata
 from .ops.sparse_flash_attention_grad import sparse_flash_attention_grad
+from .ops import mhc_pre_sinkhorn
 
 __all__ = ['block_attention_residuals',
  'block_attention_residuals_backward',
  'block_attention_residuals_grad',
  'lightning_indexer',
  'lightning_indexer_metadata',
- 'sparse_flash_attention_grad']
+ 'sparse_flash_attention_grad',
+ 'mhc_pre_sinkhorn']

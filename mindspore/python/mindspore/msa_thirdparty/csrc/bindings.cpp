@@ -36,4 +36,5 @@ PYBIND11_MODULE(_ms_ops, module) {
   mindspore::msa::cann_ops_transformer::RegisterLightningIndexer(cann_ops_transformer);
   mindspore::msa::cann_ops_transformer::RegisterLightningIndexerMetadata(cann_ops_transformer);
   mindspore::msa::cann_ops_transformer::RegisterSparseFlashAttentionGrad(cann_ops_transformer);
+  mindspore::msa::cann_ops_transformer::RegisterMhcPreSinkhorn(cann_ops_transformer);
 }
