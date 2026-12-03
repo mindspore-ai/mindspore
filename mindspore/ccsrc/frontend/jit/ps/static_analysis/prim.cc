@@ -4055,8 +4055,8 @@ class ScanEvaluator final : public Evaluator {
     auto [loop_func, init_value, xs_abs, length_value, user_unroll, is_standard_input] =
       GenerateScanArgs(args_abs_list);
     auto init_node = cnode->input(kIndex2);
-    // Process Empty xs array
-    if (!length_value) {
+    // Treat non-positive lengths as an empty scan, matching the Python implementation.
+    if (length_value <= 0) {
       AnfNodePtr empty_list = cur_graph->NewCNodeInOrder({NewValueNode(prim::kPrimMakeList)});
       AnfNodePtr zero_loop_output =
         cur_graph->NewCNodeInOrder({NewValueNode(prim::kPrimMakeTuple), init_node, empty_list});
