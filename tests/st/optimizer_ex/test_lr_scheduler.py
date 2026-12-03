@@ -68,6 +68,26 @@ def test_sequential_lr_scheduler(mode):
         assert np.allclose(current_lr[0].asnumpy(), expect_list[i])
 
 
+@arg_mark(plat_marks=['cpu_linux', 'cpu_windows', 'cpu_macos'],
+          level_mark='level1',
+          card_mark='onecard')
+def test_sequential_lr_switches_to_multistep_lr():
+    """
+    Feature: SequentialLR and MultiStepLR
+    Description: Switch to MultiStepLR at its epoch zero.
+    Expectation: The new scheduler applies its epoch-zero milestones to the base learning rate.
+    """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    optimizer = optim.SGD(nn.Dense(2, 1).trainable_params(), lr=0.1)
+    first = optim.lr_scheduler.ConstantLR(optimizer, factor=0.5, total_iters=4)
+    second = optim.lr_scheduler.MultiStepLR(optimizer, milestones=[0, 0, 1], gamma=0.5)
+    scheduler = optim.lr_scheduler.SequentialLR(optimizer, schedulers=[first, second], milestones=[2])
+
+    for expected in [0.05, 0.025, 0.0125]:
+        scheduler.step()
+        assert np.allclose(scheduler.get_last_lr()[0].asnumpy(), expected)
+
+
 @arg_mark(plat_marks=['cpu_linux', 'cpu_windows', 'cpu_macos', 'platform_ascend'],
           level_mark='level1',
           card_mark='onecard', mem_peak=2048.01)
@@ -302,6 +322,33 @@ def test_multistep_lr(mode):
     for i in range(5):
         current_lr = sched_net()
         assert np.allclose(current_lr[0].asnumpy(), expect_list[i])
+
+
+@arg_mark(plat_marks=['cpu_linux', 'cpu_windows', 'cpu_macos'],
+          level_mark='level1',
+          card_mark='onecard')
+@pytest.mark.parametrize('mode', [ms.GRAPH_MODE, ms.PYNATIVE_MODE])
+def test_multistep_lr_explicit_epoch(mode):
+    """
+    Feature: MultiStepLR
+    Description: Set explicit epochs with unsorted, repeated milestones and multiple parameter groups.
+    Expectation: Each group starts from its base learning rate and decays once per milestone through the epoch.
+    """
+    ms.set_context(mode=mode, jit_syntax_level=ms.STRICT)
+    net = nn.Dense(2, 1)
+    groups = [{'params': [net.weight], 'lr': 0.1}, {'params': [net.bias], 'lr': 0.2}]
+    optimizer = optim.SGD(groups, lr=0.1)
+    scheduler = optim.lr_scheduler.MultiStepLR(optimizer, milestones=[5, 2, 2], gamma=0.5)
+
+    class SchedNet(nn.Cell):
+        def construct(self, epoch):
+            scheduler.step(epoch)
+            return scheduler.get_last_lr()
+
+    sched_net = SchedNet()
+    for epoch, expected in [(5, [0.0125, 0.025]), (1, [0.1, 0.2]), (2, [0.025, 0.05]), (4, [0.025, 0.05])]:
+        current_lr = sched_net(epoch)
+        assert np.allclose([lr.asnumpy() for lr in current_lr], expected)
 
 
 @arg_mark(plat_marks=['cpu_linux', 'cpu_windows', 'cpu_macos', 'platform_ascend'],
