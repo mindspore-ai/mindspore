@@ -55,7 +55,7 @@ uint32_t MultilabelMarginLossGradCpuKernel::Compute(CpuKernelContext &ctx) {
 }
 
 uint32_t MultilabelMarginLossGradCpuKernel::MultilabelMarginLossGradCheck(CpuKernelContext &ctx) {
-  auto target = reinterpret_cast<int32_t *>(ctx.Input(2)->GetData());
+  auto target = static_cast<int32_t *>(ctx.Input(2)->GetData());
   size_t dims = ctx.Input(1)->GetTensorShape()->GetDims();
   int64_t batch_size =
     (dims == 2) ? ctx.Input(1)->GetTensorShape()->GetDimSize(1) : ctx.Input(1)->GetTensorShape()->GetDimSize(0);
@@ -94,10 +94,10 @@ uint32_t MultilabelMarginLossGradCpuKernel::MultilabelMarginLossGradCheck(CpuKer
 
 template <typename T>
 uint32_t MultilabelMarginLossGradCpuKernel::MultilabelMarginLossGradCompute(CpuKernelContext &ctx) {
-  auto input_x = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto input_target = reinterpret_cast<int32_t *>(ctx.Input(2)->GetData());
-  auto input_istarget = reinterpret_cast<int32_t *>(ctx.Input(3)->GetData());
-  auto output_x_grad = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto input_x = static_cast<T *>(ctx.Input(1)->GetData());
+  auto input_target = static_cast<int32_t *>(ctx.Input(2)->GetData());
+  auto input_istarget = static_cast<int32_t *>(ctx.Input(3)->GetData());
+  auto output_x_grad = static_cast<T *>(ctx.Output(0)->GetData());
   AttrValue *Attr_red = ctx.GetAttr("reduction");
   std::string reduction = (Attr_red == nullptr) ? "mean" : Attr_red->GetString();
   size_t dims = ctx.Input(1)->GetTensorShape()->GetDims();
@@ -129,7 +129,7 @@ uint32_t MultilabelMarginLossGradCpuKernel::MultilabelMarginLossGradCompute(CpuK
     input_istarget += batch_size;
   }
   auto y_grad = ctx.Input(0);
-  auto y_grad_data = reinterpret_cast<T *>(y_grad->GetData());
+  auto y_grad_data = static_cast<T *>(y_grad->GetData());
   size_t y_grad_dims = y_grad->GetTensorShape()->GetDims();
   if (reduction != "none" || y_grad_dims == 0) {
     for (size_t i = 0; i < data_num; i++) {
@@ -147,10 +147,10 @@ uint32_t MultilabelMarginLossGradCpuKernel::MultilabelMarginLossGradCompute(CpuK
 
 template <typename T>
 uint32_t MultilabelMarginLossGradCpuKernel::MultilabelMarginLossGradComputeFP16(CpuKernelContext &ctx) {
-  auto input_x = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto input_target = reinterpret_cast<int32_t *>(ctx.Input(2)->GetData());
-  auto input_istarget = reinterpret_cast<int32_t *>(ctx.Input(3)->GetData());
-  auto output_x_grad = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto input_x = static_cast<T *>(ctx.Input(1)->GetData());
+  auto input_target = static_cast<int32_t *>(ctx.Input(2)->GetData());
+  auto input_istarget = static_cast<int32_t *>(ctx.Input(3)->GetData());
+  auto output_x_grad = static_cast<T *>(ctx.Output(0)->GetData());
   AttrValue *Attr_red = ctx.GetAttr("reduction");
   std::string reduction = (Attr_red == nullptr) ? "mean" : Attr_red->GetString();
   size_t dims = ctx.Input(1)->GetTensorShape()->GetDims();
@@ -182,7 +182,7 @@ uint32_t MultilabelMarginLossGradCpuKernel::MultilabelMarginLossGradComputeFP16(
     input_istarget += batch_size;
   }
   auto y_grad = ctx.Input(0);
-  auto y_grad_data = reinterpret_cast<T *>(y_grad->GetData());
+  auto y_grad_data = static_cast<T *>(y_grad->GetData());
   size_t y_grad_dims = y_grad->GetTensorShape()->GetDims();
   if (reduction != "none" || y_grad_dims == 0) {
     for (size_t i = 0; i < data_num; i++) {

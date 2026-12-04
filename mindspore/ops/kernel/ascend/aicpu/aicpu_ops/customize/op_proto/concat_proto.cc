@@ -342,7 +342,7 @@ IMPLEMT_VERIFIER(Concat, ConcatVerify) { return ConcatInputsVerify(op); }
 
 IMPLEMT_COMMON_INFERFUNC(ConcatInferShape) {
   const std::vector<string> depend_names = {"concat_dim"};
-  PREPARE_DYNAMIC_SHAPE(depend_names);
+  PREPARE_DYNAMIC_SHAPE(op, depend_names);
 
   int64_t N;
   if (op.GetAttr("N", N) == GRAPH_FAILED) {

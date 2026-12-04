@@ -228,7 +228,7 @@ std::optional<ArrayValue<T>> GetArrayValue(const ValuePtr &value) {
       const auto &element = element_values[i];
       MS_EXCEPTION_IF_NULL(element);
       if (element->isa<ValueAny>() || element->isa<None>()) {
-        array_data.push_back(static_cast<T>(0));
+        array_data.emplace_back();
         (void)unknown_value_indexes.insert(i);
         continue;
       }
@@ -256,6 +256,7 @@ template <typename T>
 std::optional<ArrayValue<T>> GetArrayValue(const abstract::AbstractBasePtr &abs_base) {
   MS_EXCEPTION_IF_NULL(abs_base);
   auto value = abs_base->GetValue();
+  MS_EXCEPTION_IF_NULL(value);
   // If value is constant or is value sequence with some constant elements.
   if (!value->isa<ValueAny>()) {
     return GetArrayValue<T>(value);
@@ -271,9 +272,12 @@ std::optional<ArrayValue<T>> GetArrayValue(const abstract::AbstractBasePtr &abs_
       return std::nullopt;
     }
     for (size_t i = 0; i < abs_sequence->size(); ++i) {
-      auto elem_value = abs_sequence->elements()[i]->GetValue();
+      const auto &element = abs_sequence->elements()[i];
+      MS_EXCEPTION_IF_NULL(element);
+      auto elem_value = element->GetValue();
+      MS_EXCEPTION_IF_NULL(elem_value);
       if (elem_value->isa<ValueAny>() || elem_value->isa<None>()) {
-        array_data.push_back(static_cast<T>(0));
+        array_data.emplace_back();
         (void)unknown_value_indexes.insert(i);
         continue;
       }

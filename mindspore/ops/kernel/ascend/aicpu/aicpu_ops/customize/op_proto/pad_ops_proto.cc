@@ -104,7 +104,7 @@ static graphStatus PadInferShapeAndType(ge::Operator &op, std::vector<int64_t> &
 IMPLEMT_COMMON_INFERFUNC(PadInferShape) {
   OP_LOGD(TbeGetName(op), "InferShape Begin.");
   const vector<string> depend_names = {"paddings"};
-  PREPARE_DYNAMIC_SHAPE(depend_names);
+  PREPARE_DYNAMIC_SHAPE(op, depend_names);
 
   // first get the padding const
   // get const paddings data
@@ -152,7 +152,7 @@ COMMON_INFER_FUNC_REG(Pad, PadInferShape);
 // ----------------PadV3 Op Begin-------------------
 IMPLEMT_COMMON_INFERFUNC(PadV3InferShape) {
   const vector<string> depend_names = {"paddings"};
-  PREPARE_DYNAMIC_SHAPE(depend_names);
+  PREPARE_DYNAMIC_SHAPE(op, depend_names);
   Tensor paddings_tensor;
   if (ge::GRAPH_SUCCESS != op.GetInputConstData("paddings", paddings_tensor)) {
     OP_LOGW(TbeGetName(op).c_str(), "Get Const Value [paddings] failed, Setting shape to UNKNOWN_DIM");
@@ -283,7 +283,7 @@ static graphStatus PadV3GradInferShapeAndType(ge::Operator &op, std::vector<int6
 
 IMPLEMT_COMMON_INFERFUNC(PadV3GradInferShape) {
   const vector<string> depend_names = {"paddings"};
-  PREPARE_DYNAMIC_SHAPE(depend_names);
+  PREPARE_DYNAMIC_SHAPE(op, depend_names);
   Tensor paddings_tensor;
   if (ge::GRAPH_SUCCESS != op.GetInputConstData("paddings", paddings_tensor)) {
     OP_LOGW(TbeGetName(op).c_str(), "Get Const Value [paddings] failed, Setting shape to UNKNOWN_DIM");

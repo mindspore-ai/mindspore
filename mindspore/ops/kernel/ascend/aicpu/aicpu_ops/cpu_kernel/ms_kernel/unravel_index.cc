@@ -59,8 +59,8 @@ uint32_t UnravelIndexCpuKernel::DataAndTypeCheck(CpuKernelContext &ctx) {
   Tensor *dims = ctx.Input(1);
   auto dims_number = ctx.Input(1)->NumElements();
   auto indices_number = ctx.Input(0)->NumElements();
-  auto dims_data = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto indices_data = reinterpret_cast<T *>(ctx.Input(0)->GetData());
+  auto dims_data = static_cast<T *>(ctx.Input(1)->GetData());
+  auto indices_data = static_cast<T *>(ctx.Input(0)->GetData());
   auto indices_type = indices->GetDataType();
   auto dims_type = dims->GetDataType();
   T dims_multi = 1;
@@ -86,9 +86,9 @@ uint32_t UnravelIndexCpuKernel::DataAndTypeCheck(CpuKernelContext &ctx) {
 
 template <typename T>
 uint32_t UnravelIndexCpuKernel ::UnravelCompute(CpuKernelContext &ctx) {
-  auto indices_data = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto dims_data = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto output_data = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto indices_data = static_cast<T *>(ctx.Input(0)->GetData());
+  auto dims_data = static_cast<T *>(ctx.Input(1)->GetData());
+  auto output_data = static_cast<T *>(ctx.Output(0)->GetData());
   auto dims_number = ctx.Input(1)->NumElements();
   auto indices_number = ctx.Input(0)->NumElements();
   auto data_num = indices_number;

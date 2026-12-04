@@ -118,8 +118,8 @@ uint32_t DiagonalCpuKernel::DoComputeType(CpuKernelContext &ctx) {
   auto x_shape = input_x->GetTensorShape();
   std::vector<int64_t> x_shape_ = x_shape->GetDimSizes();
   const int64_t x_dim = x_shape->GetDims();
-  auto dataptr = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto y_dataptr = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto dataptr = static_cast<T *>(ctx.Input(0)->GetData());
+  auto y_dataptr = static_cast<T *>(ctx.Output(0)->GetData());
   // Compute
   dsize = diag_size(offset_, dim1_, dim2_, x_shape_);
   std::vector<int64_t> x_stride = construct_stride<int64_t>(x_shape_);

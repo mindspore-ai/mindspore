@@ -116,10 +116,10 @@ uint32_t SliceGradKernel::SliceGradTask(CpuKernelContext &ctx) {
     return KERNEL_STATUS_INNER_ERROR;
   }
 
-  S *dy_addr = reinterpret_cast<S *>(ctx.Input(0)->GetData());
-  T *begin_addr = reinterpret_cast<T *>(ctx.Input(kDim2)->GetData());
-  T *size_addr = reinterpret_cast<T *>(ctx.Input(kDim3)->GetData());
-  S *out_addr = reinterpret_cast<S *>(ctx.Output(0)->GetData());
+  S *dy_addr = static_cast<S *>(ctx.Input(0)->GetData());
+  T *begin_addr = static_cast<T *>(ctx.Input(kDim2)->GetData());
+  T *size_addr = static_cast<T *>(ctx.Input(kDim3)->GetData());
+  S *out_addr = static_cast<S *>(ctx.Output(0)->GetData());
 
   for (size_t i = 0; i < dy_shape_.size(); ++i) {
     begin_value_.push_back(static_cast<int64_t>(begin_addr[i]));

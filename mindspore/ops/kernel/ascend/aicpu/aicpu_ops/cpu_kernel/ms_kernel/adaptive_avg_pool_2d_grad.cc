@@ -133,7 +133,7 @@ uint32_t AdaptiveAvgPool2dGradOutCpuTemplate(CpuKernelContext &ctx) {
   }
 
   AdaptiveCalcArgs<SCALAR_T> args;
-  auto orig_input_shape_data = reinterpret_cast<int64_t *>(ctx.Input(1)->GetData());
+  auto orig_input_shape_data = static_cast<int64_t *>(ctx.Input(1)->GetData());
   auto orig_input_shape_rank = ctx.Input(1)->NumElements();
   std::vector<int64_t> orig_input_size(orig_input_shape_data, orig_input_shape_data + orig_input_shape_rank);
   CUST_KERNEL_CHECK_FALSE(

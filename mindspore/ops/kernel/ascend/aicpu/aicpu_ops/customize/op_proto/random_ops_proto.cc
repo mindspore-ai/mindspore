@@ -133,7 +133,7 @@ CUST_COMMON_INFER_FUNC_REG(Dropout3D, DropoutNDInferShape);
 // ----------------Gamma-------------------
 CUST_IMPLEMT_INFERFUNC(Gamma, GammaInfer) {
   const std::vector<std::string> depend_names = {"shape"};
-  PREPARE_DYNAMIC_SHAPE(depend_names);
+  PREPARE_DYNAMIC_SHAPE(op, depend_names);
   Tensor shape_data;
   if (op.GetInputConstData("shape", shape_data) != GRAPH_SUCCESS) {
     OP_LOGI(TbeGetName(op).c_str(), "Get const value failed of [shape]");
@@ -274,7 +274,7 @@ IMPLEMT_COMMON_INFERFUNC(MultinomialInfer) {
   int64_t num_samples = UNKNOWN_DIM;
 
   std::vector<std::string> input_infer_depends = {"num_samples"};
-  PREPARE_DYNAMIC_SHAPE(input_infer_depends);
+  PREPARE_DYNAMIC_SHAPE(op, input_infer_depends);
   Tensor num_samples_tensor;
   if (op.GetInputConstData("num_samples", num_samples_tensor) == GRAPH_SUCCESS) {
     if (MakeDimForScalarInput(num_samples_tensor, num_samples, op) != GRAPH_SUCCESS) {
@@ -309,7 +309,7 @@ IMPLEMT_COMMON_INFERFUNC(BatchSizeAndNumSampleInferShape) {
   ge::Shape output_shape({logits_shape.GetDim(0), UNKNOWN_DIM});
 
   std::vector<std::string> input_infer_depends = {"num_samples"};
-  PREPARE_DYNAMIC_SHAPE(input_infer_depends);
+  PREPARE_DYNAMIC_SHAPE(op, input_infer_depends);
   Tensor num_samples_tensor;
   if (op.GetInputConstData("num_samples", num_samples_tensor) == GRAPH_SUCCESS) {
     int64_t num_samples;
@@ -335,7 +335,7 @@ CUST_ONE_IN_ONE_OUT_INFER(RandomShuffle, x, y);
 // ----------------RandomPoisson-------------------
 CUST_IMPLEMT_INFERFUNC(RandomPoisson, RandomPoissonInfer) {
   std::vector<std::string> depend_input{"shape"};
-  PREPARE_DYNAMIC_SHAPE(depend_input);
+  PREPARE_DYNAMIC_SHAPE(op, depend_input);
 
   auto output_desc = op.GetOutputDesc("y");
   Shape output_shape(UNKNOWN_RANK);
@@ -436,7 +436,7 @@ INFER_FUNC_REG(IgammaGradA, IgammaGradAInfer);
 // ----------------Poisson-------------------
 CUST_IMPLEMT_INFERFUNC(Poisson, PoissonInfer) {
   const std::vector<std::string> depend_names = {"shape"};
-  PREPARE_DYNAMIC_SHAPE(depend_names);
+  PREPARE_DYNAMIC_SHAPE(op, depend_names);
   Tensor shape_data;
   if (op.GetInputConstData("shape", shape_data) != GRAPH_SUCCESS) {
     OP_LOGI(TbeGetName(op).c_str(), "Get const value failed of [shape]");

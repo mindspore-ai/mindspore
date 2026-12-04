@@ -103,9 +103,9 @@ uint32_t MulCpuKernel::MulCompute(CpuKernelContext &ctx) {
   bcast.GetBcastVec(calcInfo);
   int32_t rank = static_cast<int32_t>(calcInfo.shape_out.size());
   if (rank == 0) {
-    T v0 = *(reinterpret_cast<const T *>(calcInfo.input_0->GetData()));
-    T v1 = *(reinterpret_cast<const T *>(calcInfo.input_1->GetData()));
-    T *value_out = reinterpret_cast<T *>(calcInfo.output->GetData());
+    T v0 = *(static_cast<const T *>(calcInfo.input_0->GetData()));
+    T v1 = *(static_cast<const T *>(calcInfo.input_1->GetData()));
+    T *value_out = static_cast<T *>(calcInfo.output->GetData());
     *(value_out) = v0 * v1;
     return KERNEL_STATUS_OK;
   } else if (rank < 0 || rank > kMaxDim) {
@@ -140,13 +140,13 @@ uint32_t MulCpuKernel::MulCalculate(BCalcInfo &calcInfo, const int32_t &rank) {
   auto input_shape_0 = calcInfo.input_0->GetTensorShape()->GetDimSizes();
   auto input_shape_1 = calcInfo.input_1->GetTensorShape()->GetDimSizes();
   if (input_shape_0.empty()) {
-    T v0 = *(reinterpret_cast<const T *>(calcInfo.input_0->GetData()));
+    T v0 = *(static_cast<const T *>(calcInfo.input_0->GetData()));
     output = v0 * input1;
     return KERNEL_STATUS_OK;
   }
 
   if (input_shape_1.empty()) {
-    T v1 = *(reinterpret_cast<const T *>(calcInfo.input_1->GetData()));
+    T v1 = *(static_cast<const T *>(calcInfo.input_1->GetData()));
     output = input0 * v1;
     return KERNEL_STATUS_OK;
   }

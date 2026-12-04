@@ -345,7 +345,7 @@ graphStatus CropAndResizeInputRankCheck(const ge::Operator &op, const TensorDesc
 CUST_IMPLEMT_INFERFUNC(CropAndResize, CropAndResizeInfer) {
   // unknown shape support
   std::vector<std::string> depend_names{"crop_size"};
-  PREPARE_DYNAMIC_SHAPE(depend_names);
+  PREPARE_DYNAMIC_SHAPE(op, depend_names);
   auto x_desc = op.GetInputDesc(0);
   Shape x_shape;
   auto boxes_desc = op.GetInputDesc(1);
@@ -416,7 +416,7 @@ CUST_INFER_FUNC_REG(CropAndResize, CropAndResizeInfer);
 // ----------------CropAndResizeGradImage-------------------
 CUST_IMPLEMT_INFERFUNC(CropAndResizeGradImage, CropAndResizeGradImageInfer) {
   std::vector<std::string> input_infer_depends = {"image_size"};
-  PREPARE_DYNAMIC_SHAPE(input_infer_depends);
+  PREPARE_DYNAMIC_SHAPE(op, input_infer_depends);
 
   auto grads_desc = op.GetInputDesc(0);
   Shape grads_shape;

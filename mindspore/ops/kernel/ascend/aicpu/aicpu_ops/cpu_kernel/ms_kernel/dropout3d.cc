@@ -15,8 +15,8 @@
  */
 #include "ms_kernel/dropout3d.h"
 
-#include <random>
 #include <Eigen/Core>
+#include <random>
 
 #include "include/securec.h"
 #include "utils/kernel_util.h"
@@ -33,8 +33,8 @@ static uint32_t CalDropout3d(float p, CpuKernelContext &ctx, std::vector<int64_t
   // inputs
   T *input = reinterpret_cast<T *>(ctx.Input(0)->GetData());
   // outputs
-  T *output = reinterpret_cast<T *>(ctx.Output(0)->GetData());
-  bool *mask = reinterpret_cast<bool *>(ctx.Output(1)->GetData());
+  T *output = static_cast<T *>(ctx.Output(0)->GetData());
+  bool *mask = static_cast<bool *>(ctx.Output(1)->GetData());
 
   int64_t N = shape[0];
   int64_t C = shape[1];

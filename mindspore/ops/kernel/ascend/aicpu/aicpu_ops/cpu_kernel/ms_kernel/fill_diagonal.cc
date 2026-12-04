@@ -121,8 +121,8 @@ template <typename T>
 uint32_t FillDiagonalCpuKernel::FillDiag(int64_t input_dims, int64_t stride, int64_t height, int64_t width,
                                          CpuKernelContext &ctx) {
   Tensor *input = ctx.Input(0);
-  T *input_data = reinterpret_cast<T *>(input->GetData());
-  T *output_data = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  T *input_data = static_cast<T *>(input->GetData());
+  T *output_data = static_cast<T *>(ctx.Output(0)->GetData());
   uint64_t output_size = ctx.Output(0)->GetDataSize();
 
   AttrValue *wrap_attr = ctx.GetAttr("wrap");
