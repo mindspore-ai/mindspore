@@ -16,12 +16,15 @@
 import stat
 from typing import Optional, Union, Tuple, Any, Dict, List
 import types
+import tempfile
 import os
 import sys
 import ast
 import importlib.util
+import linecache
 import time
 import inspect
+import weakref
 from textwrap import dedent
 from collections import OrderedDict
 
@@ -42,6 +45,41 @@ if sys.version_info >= (3, 9):
     import ast as astunparse # pylint: disable=reimported, ungrouped-imports
 else:
     import astunparse
+
+
+class _RewrittenModuleRegistration(types.ModuleType):
+    """Expose the generated module in sys.modules without keeping its namespace alive."""
+
+    def __init__(self, module):
+        super().__init__(module.__name__)
+        super().__setattr__("_module_ref", weakref.ref(module))
+
+    def __getattribute__(self, name):
+        module = super().__getattribute__("_module_ref")()
+        if module is not None:
+            return getattr(module, name)
+        return super().__getattribute__(name)
+
+    def __setattr__(self, name, value):
+        module = super().__getattribute__("_module_ref")()
+        if module is not None:
+            setattr(module, name, value)
+        else:
+            super().__setattr__(name, value)
+
+    def __delattr__(self, name):
+        module = super().__getattribute__("_module_ref")()
+        if module is not None:
+            delattr(module, name)
+        else:
+            super().__delattr__(name)
+
+
+def _unregister_rewritten_module(name, registration, filename):
+    if sys.modules.get(name) is registration:
+        sys.modules.pop(name, None)
+    linecache.cache.pop(filename, None)
+
 
 class Position:
     """
@@ -1678,7 +1716,7 @@ class SymbolTree(Observer, Observable, NodeManager):
         Load rewritten network class of current SymbolTree.
         1. Get source code of current SymbolTree.
         2. Saving source code to a tempfile.
-        3. Import rewritten network class using "__import__" function.
+        3. Execute the temporary module and register it while its generated code is in use.
 
         Returns:
             A class handle.
@@ -1690,16 +1728,17 @@ class SymbolTree(Observer, Observable, NodeManager):
                 os.mkdir(file_path, mode=0o700)
             except FileExistsError:
                 pass
-        file_name = f"{self._opt_cls_name}_{id(self)}.py"
-        network_file = os.path.join(file_path, file_name)
-        with os.fdopen(os.open(network_file, os.O_WRONLY | os.O_CREAT, stat.S_IRWXU), 'wb') as f:
-            source = self.get_code()
-            f.write(source.encode('utf-8'))
+        source = self.get_code()
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=file_path,
+                                         prefix=f"{self._opt_cls_name}_{id(self)}_", suffix=".py", delete=False) as f:
+            network_file = f.name
+            f.write(source)
             f.flush()
             os.fsync(f)
         tmp_module_path, tmp_module_file = os.path.split(network_file)
         tmp_module_name = tmp_module_file[:-3]
-        sys.path.append(tmp_module_path)
+        if tmp_module_path not in sys.path:
+            sys.path.append(tmp_module_path)
         tmp_module = None
 
         i = 0
@@ -1716,11 +1755,14 @@ class SymbolTree(Observer, Observable, NodeManager):
                 i += 1
         if not tmp_module:
             raise ImportError(f"load module {tmp_module_name} failed.")
-        # Save new module to sys.modules to support inspect.getsource().
-        sys.modules[tmp_module_name] = tmp_module
         network_cls = getattr(tmp_module, self._opt_cls_name)
         if network_cls is None:
             raise RuntimeError("Can not find network class:", self._opt_cls_name)
+        # Generated functions reference the module globals, so keep the module alive with that namespace.
+        tmp_module.__dict__["__ms_rewrite_module__"] = tmp_module
+        registration = _RewrittenModuleRegistration(tmp_module)
+        sys.modules[tmp_module_name] = registration
+        weakref.finalize(tmp_module, _unregister_rewritten_module, tmp_module_name, registration, network_file)
         return network_cls
 
     def _on_change(self, event: Event):

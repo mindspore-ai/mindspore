@@ -624,8 +624,12 @@ class MultiStepLR(LRScheduler):
         return lrs
 
     def _get_closed_form_lr(self):
-        return [base_lr * self.gamma ** (self.last_epoch // self.step_size)
-                for base_lr in self.base_lrs]
+        epoch = int(self.last_epoch.value())
+        milestones_reached = 0
+        for i, milestone in enumerate(self.milestones_keys):
+            if milestone <= epoch:
+                milestones_reached += self.milestones_values[i]
+        return [base_lr * self.gamma ** milestones_reached for base_lr in self.base_lrs]
 
 
 @jit_class
