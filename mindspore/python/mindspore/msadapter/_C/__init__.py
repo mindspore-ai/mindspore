@@ -1,9 +1,23 @@
+"""Torch-compatible ``_C`` namespace backed by MindSpore."""
+
 import msadapter
 import mindspore
 from mindspore.common.api import _pynative_executor
 
+# === torch._C._FunctionBase name parity ===
+# torch._C._FunctionBase is a type object registered on the C++ side, and PyTorch makes
+# torch.autograd.Function inherit from it. Upper-layer libraries such as HP reference this
+# name in function-signature annotations, which are evaluated when the def executes, so a
+# missing name makes the upstream import fail outright. The MindSpore counterpart is the
+# C-level FunctionBase (a PyTypeObject carrying Py_TPFLAGS_BASETYPE, with apply as
+# METH_CLASS), so only the name is mapped here; torch's autograd semantics are
+# intentionally not emulated.
+from mindspore._c_expression import FunctionBase as _FunctionBase
+
 
 class _DeviceMeta(type):
+    """Metaclass that forwards ``device`` construction to the canonical ``msadapter.device``."""
+
     def __call__(cls, *args, **kwargs):
         canonical_device = getattr(msadapter, "device", None)
         if canonical_device is not None and canonical_device is not cls:
@@ -62,9 +76,6 @@ class device(metaclass=_DeviceMeta):
 has_lapack = True
 DisableTorchFunctionSubclass = None
 
-
-def _jit_set_profiling_executor(mode):
-    pass
 
 def _jit_set_profiling_executor(mode):
     pass
