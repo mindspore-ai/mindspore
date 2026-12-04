@@ -15,6 +15,10 @@
  */
 
 #include "plugin/ascend/res_manager/collective/ascend_collective_comm_lib.h"
+
+#include <cstdlib>
+#include <memory>
+
 #include "include/utils/utils.h"
 #include "plugin/ascend/res_manager/hccl_adapter/hccl_adapter.h"
 #include "kernel/ascend/hccl/hcom_util.h"
@@ -122,7 +126,7 @@ bool AscendCollectiveCommLib::InitializeHccl() {
                   << " should be smaller than " << kPathMax << ", but got " << config_path_str;
     return false;
   }
-  auto full_path = realpath(config_path_str, nullptr);
+  std::unique_ptr<char, decltype(&std::free)> full_path(realpath(config_path_str, nullptr), &std::free);
   if (full_path == nullptr) {
     MS_LOG(ERROR) << "Invalid environment variable 'MINDSPORE_HCCL_CONFIG_PATH' or 'RANK_TABLE_FILE', the path is: "
                   << config_path_str << ". Please check (1) whether the path exists, "
@@ -134,7 +138,7 @@ bool AscendCollectiveCommLib::InitializeHccl() {
     MS_LOG(EXCEPTION) << "Invalid environment variable 'RANK_ID', it should not be empty.";
   }
   auto device_id = ms_context->get_param<uint32_t>(MS_CTX_DEVICE_ID);
-  MS_LOG(INFO) << "MINDSPORE_HCCL_CONFIG_PATH : " << full_path << ", RANK_ID: " << rank_id_str;
+  MS_LOG(INFO) << "MINDSPORE_HCCL_CONFIG_PATH : " << full_path.get() << ", RANK_ID: " << rank_id_str;
 
   hccl::HcclMode hccl_mode = hccl::HcclMode::kGraph;
   if (ms_context->IsKByKExecutorMode()) {
@@ -142,8 +146,7 @@ bool AscendCollectiveCommLib::InitializeHccl() {
   }
 
   bool ret =
-    hccl::HcclAdapter::GetInstance().InitHccl(device_id, rank_id_str, full_path, hccl_mode, global_group_name_);
-  free(full_path);
+    hccl::HcclAdapter::GetInstance().InitHccl(device_id, rank_id_str, full_path.get(), hccl_mode, global_group_name_);
   if (!ret) {
     MS_LOG(ERROR) << "Hcom init failed.";
     return false;

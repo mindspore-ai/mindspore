@@ -81,6 +81,10 @@ void EventLoopGroup::Initialize() {
   MS_LOG(INFO) << "Initialize event loop group.";
   for (size_t i = 0; i < group_size_; i++) {
     EventLoop *event_loop = new (std::nothrow) EventLoop();
+    if (event_loop == nullptr) {
+      Finalize();
+      MS_LOG(INTERNAL_EXCEPTION) << "Failed to allocate event loop at index " << i << ".";
+    }
     event_loops_.emplace_back(event_loop);
     event_loop->Initialize(kEventLoopGroupNamePrefix + std::to_string(i));
   }
@@ -88,12 +92,7 @@ void EventLoopGroup::Initialize() {
 
 void EventLoopGroup::Finalize() {
   MS_LOG(INFO) << "Finalize event loop group.";
-  if (event_loops_.size() == 0) {
-    return;
-  }
-
-  for (size_t i = 0; i < group_size_; i++) {
-    auto event_loop = event_loops_[i];
+  for (auto *event_loop : event_loops_) {
     event_loop->Finalize();
     delete event_loop;
   }
