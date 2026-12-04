@@ -2232,15 +2232,10 @@ void RegPyTensorMethods() {
 void RegPyTensor(py::module *m) {
   m->def(
     "_sparse_tensor_metadata",
-    [](const py::object &object, bool wait_for_structure) {
-      // A direct Python coalesced query must observe earlier queued index writes.
-      // Kernel routing already runs in frontend order and never needs this wait.
-      if (wait_for_structure) runtime::Pipeline::Get().WaitFrontend();
+    [](const py::object &object) {
       auto tensor = ConvertToTensor(object);
       MS_EXCEPTION_IF_NULL(tensor);
       py::dict result;
-      result["component_view"] =
-        tensor->has_user_data("unified_sparse_component_base") || tensor->version().storage_mutations_tracked();
       result["layout"] = static_cast<int>(tensor->layout());
       if (tensor->has_sparse_storage()) {
         if (tensor->is_sparse()) {
@@ -2257,7 +2252,7 @@ void RegPyTensor(py::module *m) {
       }
       return result;
     },
-    py::arg("object"), py::arg("wait_for_structure") = false);
+    py::arg("object"));
   PyHeapTypeObject *heap_type = reinterpret_cast<PyHeapTypeObject *>(PyType_Type.tp_alloc(&PyType_Type, 0));
   if (!heap_type) {
     MS_LOG(ERROR) << "heap_type is null";

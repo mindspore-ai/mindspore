@@ -500,14 +500,10 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
 
     def _sparse_query(self, name):
         from mindspore._c_expression import _sparse_tensor_metadata
-        metadata = _sparse_tensor_metadata(self, name == "coalesced")
+        metadata = _sparse_tensor_metadata(self)
         if metadata["layout"] == 0:
             raise TypeError(f"{name} requires a sparse Tensor")
         return metadata[name]
-
-    def _is_sparse_component_view(self):
-        from mindspore._c_expression import _sparse_tensor_metadata
-        return _sparse_tensor_metadata(self)["component_view"]
 
     def sparse_dim(self):
         """
@@ -615,8 +611,9 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
             Sparse automatic differentiation is not supported.
 
         Returns:
-            bool. Index storage mutations invalidate this guarantee. Use coalesce() or reconstruct and validate
-            the tensor to establish it again; querying this flag does not inspect the coordinates.
+            bool. The stored coalesced flag. Modifying shared indices does not update this flag or check
+            coordinates. Preserve sorted, unique indices, or reconstruct with ``is_coalesced=False``
+            and call ``coalesce()`` to establish that property again.
 
         Raises:
             TypeError: If self does not have COO layout.
@@ -1272,7 +1269,7 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
 
     def add_(self, other, *, alpha=1):
         """Add a sparse update into dense self, preserving its storage and identity."""
-        if (self.is_sparse or self.is_sparse_csr or self._is_sparse_component_view() or
+        if (self.is_sparse or self.is_sparse_csr or
                 isinstance(other, Tensor) and (other.is_sparse or other.is_sparse_csr)):
             from mindspore.ops.auto_generate import inplace_add_ext, inplace_adds_ext
             result = (inplace_add_ext(self, other, alpha) if isinstance(other, Tensor)
@@ -1283,7 +1280,7 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
 
     def copy_(self, src, non_blocking=False):
         """Copy values and structure between Tensors of the same sparse layout."""
-        if self.is_sparse or self.is_sparse_csr or self._is_sparse_component_view():
+        if self.is_sparse or self.is_sparse_csr:
             from mindspore.ops.auto_generate import inplace_copy
             result = inplace_copy(self, src, non_blocking)
             result.wait_pipeline()
@@ -4672,7 +4669,7 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
             >>> print(output)
             [0 0]
         """
-        if self.is_sparse or self.is_sparse_csr or self._is_sparse_component_view():
+        if self.is_sparse or self.is_sparse_csr:
             from mindspore.ops.auto_generate import zero_
             result = zero_(self)
             result.wait_pipeline()

@@ -140,20 +140,19 @@ def test_coo_copy_replaces_shape_and_keeps_old_views():
 
 @mark
 @pytest.mark.parametrize('layout', ['coo', 'csr'])
-def test_failed_sparse_shape_does_not_track_inputs(layout):
+def test_failed_sparse_shape_preserves_inputs(layout):
     """
     Feature: failed sparse construction has no component-state side effects.
     Description: Build sparse storage with valid components and incompatible logical shape.
     Expectation: Original inputs remain ordinary dense tensors with unchanged values.
     """
-    from mindspore._c_expression import _sparse_tensor_metadata
     indices = Tensor([[0]], ms.int64) if layout == 'coo' else Tensor([0], ms.int64)
     values = Tensor([1.], ms.float32)
     crow = Tensor([0, 1], ms.int64)
     components = [indices, values] if layout == 'coo' else [crow, indices, values]
     before = [component.asnumpy().copy() for component in components]
     versions = [component._version for component in components]
-    assert all(not _sparse_tensor_metadata(component)['component_view'] for component in components)
+    assert all(component.layout == ms.strided for component in components)
     with pytest.raises((ValueError, RuntimeError)):
         if layout == 'coo':
             ms.sparse_coo_tensor(indices, values, (2, 3))
@@ -161,8 +160,35 @@ def test_failed_sparse_shape_does_not_track_inputs(layout):
             ms.sparse_csr_tensor(crow, indices, values, (2, 3))
     for component, expected, version in zip(components, before, versions):
         assert component._version == version
-        assert not _sparse_tensor_metadata(component)['component_view']
+        assert component.layout == ms.strided
         np.testing.assert_array_equal(component.asnumpy(), expected)
+
+
+@mark
+@pytest.mark.parametrize('layout', ['coo', 'csr'])
+def test_failed_sparse_invariants_preserve_dense_input_behavior(layout):
+    """
+    Feature: optional sparse content validation has no dense-input side effects.
+    Description: Reject out-of-bounds coordinates, then mutate the original values normally.
+    Expectation: Input metadata and values stay unchanged on failure; dense inplace behavior is preserved.
+    """
+    indices = Tensor([[2]], ms.int64) if layout == 'coo' else Tensor([2], ms.int64)
+    values = Tensor([1.], ms.float32)
+    before = values.asnumpy().copy()
+    version = values._version
+    control = Tensor([1.], ms.float32)
+    control_result = control.add_(1)
+    with pytest.raises((ValueError, RuntimeError)):
+        if layout == 'coo':
+            ms.sparse_coo_tensor(indices, values, (2,), check_invariants=True)
+        else:
+            ms.sparse_csr_tensor([0, 1, 1], indices, values, (2, 2), check_invariants=True)
+    assert values._version == version
+    assert values.layout == ms.strided
+    np.testing.assert_array_equal(values.asnumpy(), before)
+    result = values.add_(1)
+    assert (result is values) == (control_result is control)
+    np.testing.assert_array_equal(values.asnumpy(), control.asnumpy())
 
 
 @mark

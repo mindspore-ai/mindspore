@@ -73,15 +73,11 @@ SparseCooTensorData::SparseCooTensorData(TensorPtr indices, TensorPtr values, co
     MS_EXCEPTION(ValueError) << "COO requires int64 indices [sparse_dim, nnz] and values [nnz, *dense_shape].";
   }
   Validate(shape);
-  indices_epoch_at_coalescing_ = indices_->version().TrackStorageMutations();
-  (void)values_->version().TrackStorageMutations();
 }
 int64_t SparseCooTensorData::sparse_dim() const { return indices_->shape()[0]; }
 int64_t SparseCooTensorData::dense_dim() const { return static_cast<int64_t>(values_->shape().size()) - 1; }
 int64_t SparseCooTensorData::nnz() const { return values_->shape()[0]; }
-bool SparseCooTensorData::is_coalesced() const {
-  return coalesced_ && indices_epoch_at_coalescing_ == indices_->version().storage_mutation_epoch();
-}
+bool SparseCooTensorData::is_coalesced() const { return coalesced_; }
 void SparseCooTensorData::Validate(const ShapeVector &shape) const {
   CheckShape(shape);
   if (sparse_dim() > static_cast<int64_t>(shape.size()) ||
@@ -110,9 +106,6 @@ SparseCompressedData::SparseCompressedData(TensorLayout layout, TensorPtr compre
   }
   if (dense_dim() < 0) MS_EXCEPTION(ValueError) << "Compressed values have too few dimensions.";
   Validate(shape);
-  (void)compressed_indices_->version().TrackStorageMutations();
-  (void)plain_indices_->version().TrackStorageMutations();
-  (void)values_->version().TrackStorageMutations();
 }
 int64_t SparseCompressedData::batch_dim() const {
   return static_cast<int64_t>(compressed_indices_->shape().size()) - 1;

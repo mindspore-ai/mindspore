@@ -54,7 +54,6 @@ class MS_CORE_API SparseCooTensorData final : public SparseTensorData {
   const TensorPtr indices_;
   const TensorPtr values_;
   const bool coalesced_;
-  uint64_t indices_epoch_at_coalescing_{0};
 };
 
 // CSR/CSC and their block variants share compressed/plain indices. Dimensions
