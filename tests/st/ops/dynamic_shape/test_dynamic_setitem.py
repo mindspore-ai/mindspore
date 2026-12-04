@@ -639,7 +639,7 @@ def test_dynamic_rank_setitem_tuple_with_multi_tensor_index():
         def construct(self, x, axis):
             x = ops.reduce_min(x, axis)
             x[Tensor(np.ones((25), int)), :, Tensor(
-                np.ones((5, 5)).astype(np.bool_))] = Tensor([-1], mstype.int64)
+                np.ones((5, 5)).astype(np.bool_))] = Tensor([-1], mstype.float32)
             return x
 
     class NumpyNet():
