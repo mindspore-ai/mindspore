@@ -40,7 +40,6 @@ ${return_type} ${op_name}(${input_args_with_type}) {
   MS_LOG(DEBUG) << "In ${op_name} function";
   ${clone_func}
   auto output = ${op_name}_impl(${input_args});
-  ${notify_mutation}
   static auto ${op_name}_grad_func = AutoGradFactory::Get().ops_auto_grad_registers().${class_name}GradFuncObj;
   if (${op_name}_grad_func){
     ${op_name}_grad_func(clone_tensor, ${input_args}, output);

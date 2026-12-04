@@ -128,8 +128,8 @@ def sparse_coo_tensor(indices, values, size=None, *, dtype=None, device=None,
     if not isinstance(coalesced, bool) or not isinstance(check_invariants, bool):
         raise TypeError("is_coalesced and check_invariants must be bool.")
     result = gen.sparse_tensor_make_coo(indices, values, tuple(size), coalesced, check_invariants)
-    # Resolve this constructor's result to publish shared component-version state.
-    # This does not wait for unrelated work or the global backward queue.
+    # Resolve this result so component validation errors are raised by the factory.
+    # This waits for this constructor, not the global frontend or backward queue.
     _sparse_tensor_metadata(result)
     return result
 
@@ -199,6 +199,7 @@ def sparse_csr_tensor(crow_indices, col_indices, values, size=None, *, dtype=Non
         columns = col.asnumpy()
         size = (crow.shape[0] - 1, int(columns.max()) + 1 if columns.size else 0)
     result = gen.sparse_tensor_make_csr(crow, col, values, tuple(size), check_invariants)
+    # Resolve this constructor's validation before returning its Tensor.
     _sparse_tensor_metadata(result)
     return result
 

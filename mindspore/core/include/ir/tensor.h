@@ -19,7 +19,6 @@
 
 #include <future>
 #include <memory>
-#include <atomic>
 #include <string>
 #include <vector>
 #include <numeric>
@@ -101,31 +100,19 @@ using DeviceAddressPtr = device::DeviceAddressPtr;
 
 struct Version {
  public:
-  Version() : state_(std::make_shared<State>()) {}
-  void BumpVersion() { ++state_->version; }
-  uint32_t current_version() const { return state_->version; }
-  void set_version_value(uint32_t version) { state_->version = version; }
-  // Sparse index validity must be invalidated as soon as an inplace operation
-  // is scheduled. Autograd's version remains ordered on its existing queue.
-  uint64_t TrackStorageMutations() const {
-    state_->tracked.store(true, std::memory_order_release);
-    return storage_mutation_epoch();
+  Version() : version_counter_(std::make_shared<uint32_t>(0)) {}
+  void BumpVersion() { (*version_counter_)++; }
+  uint32_t current_version() const {
+    MS_EXCEPTION_IF_NULL(version_counter_);
+    return *version_counter_;
   }
-  uint64_t storage_mutation_epoch() const { return state_->epoch.load(std::memory_order_acquire); }
-  bool storage_mutations_tracked() const { return state_->tracked.load(std::memory_order_acquire); }
-  void NotifyStorageMutation() const {
-    if (state_->tracked.load(std::memory_order_acquire)) {
-      state_->epoch.fetch_add(1, std::memory_order_acq_rel);
-    }
+  void set_version_value(uint32_t version) {
+    MS_EXCEPTION_IF_NULL(version_counter_);
+    *version_counter_ = version;
   }
 
  private:
-  struct State {
-    uint32_t version{0};
-    std::atomic<bool> tracked{false};
-    std::atomic<uint64_t> epoch{0};
-  };
-  std::shared_ptr<State> state_;
+  std::shared_ptr<uint32_t> version_counter_;
 };
 
 template <typename T>

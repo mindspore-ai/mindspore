@@ -9,7 +9,7 @@ mindspore.Tensor.is_coalesced
         稀疏数值内核仅支持 CPU PyNative，并依赖 sparse bridge V1；元数据查询和分量访问不需要该桥接库。分量视图共享存储；当前不支持稀疏自动微分。
 
     返回：
-        bool。索引存储被修改后，该保证失效；需要调用 coalesce()，或重新构造并校验来建立新保证。查询此标志不会检查坐标。
+        bool。返回已保存的 coalesced 标志。修改共享索引不会自动更新此标志，也不会检查坐标。应保持索引有序且无重复，或以 ``is_coalesced=False`` 重新构造后调用 ``coalesce()``。
 
     异常：
         - **TypeError** - self 不是 COO 布局。

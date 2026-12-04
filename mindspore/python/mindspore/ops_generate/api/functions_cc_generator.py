@@ -242,12 +242,9 @@ class FunctionsGenerator(BaseGenerator):
         if getattr(op_proto.op_dispatch, 'internal_op_ascend') != 'None':
             create_op_str = self.create_internal_op_template.replace(class_name=op_proto.op_class.name)
 
-        notify_mutation = (f"{op_proto.op_args[0].arg_name}->version().NotifyStorageMutation();"
-                           if op_proto.op_inplace else "")
         function_body = self.FUNCTION_BODY_TEMPLATE.replace(op_name=op_proto.op_name,
                                                    class_name=op_proto.op_class.name,
                                                    create_op=create_op_str,
-                                                   notify_mutation=notify_mutation,
                                                    input_args=input_args,
                                                    clone_func=clone_func_str,
                                                    input_args_with_type=input_args_with_type,

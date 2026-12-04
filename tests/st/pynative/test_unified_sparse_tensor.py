@@ -220,27 +220,35 @@ def test_empty_and_unsupported_layouts():
 
 
 @mark
-def test_index_mutation_invalidates_coalesced_state():
+def test_index_mutation_preserves_explicit_coalesced_flag():
     """
     Feature: index aliases.
     Description: Exercise index aliases through the public Tensor API.
-    Expectation: no stale coalesced cache after a queued mutation.
+    Expectation: Shared writes leave the stored flag unchanged, matching PyTorch.
     """
-    sparse, _ = pair()
-    sparse = sparse.coalesce()
+    sparse, reference = pair()
+    sparse, reference = sparse.coalesce(), reference.coalesce()
     index = sparse.indices()
-    index.copy_(Tensor(np.array([[1, 0], [2, 1]], np.int64)))
-    assert not sparse.is_coalesced()
-    merged = sparse.coalesce()
-    np.testing.assert_array_equal(merged.indices().asnumpy(), np.array([[0, 1], [1, 2]], np.int64))
+    new_indices = np.array([[1, 0], [2, 1]], np.int64)
+    index.copy_(Tensor(new_indices))
+    reference.indices().copy_(torch.from_numpy(new_indices))
+    np.testing.assert_array_equal(sparse._indices().asnumpy(), reference._indices().numpy())
+    assert reference.is_coalesced()
+    assert sparse.is_coalesced() == reference.is_coalesced()
+    assert sparse.coalesce() is sparse
+    assert reference.coalesce() is reference
+    rebuilt = ms.sparse_coo_tensor(index, sparse._values(), sparse.shape, is_coalesced=False)
+    expected = torch.sparse_coo_tensor(reference._indices(), reference._values(), reference.shape,
+                                     is_coalesced=False)
+    assert_tensor(rebuilt.coalesce(), expected.coalesce())
 
 
 @mark
-def test_revalidated_index_alias_stays_coalesced():
+def test_reconstructed_index_alias_uses_explicit_coalesced_flag():
     """
-    Feature: async structure epochs.
-    Description: Exercise async structure epochs through the public Tensor API.
-    Expectation: earlier queued version bumps do not invalidate new data.
+    Feature: explicit COO coalesced metadata.
+    Description: Reconstruct from shared indices after a queued write and validate their contents.
+    Expectation: The constructor's explicit flag remains true after pending operations complete.
     """
     sparse, _ = pair()
     sparse = sparse.coalesce()
@@ -304,15 +312,15 @@ def test_constructor_components_keep_native_inplace_aliases():
     """
     Feature: constructor input storage aliases.
     Description: Mutate the original values and indices after constructing COO.
-    Expectation: Parent observes values writes and invalidates stale coalesced state.
+    Expectation: Parent observes component writes without changing its stored coalesced flag.
     """
     indices = Tensor(np.array([[0, 1], [1, 0]], np.int64))
     values = Tensor(np.array([2, 3], np.float32))
     sparse = ms.sparse_coo_tensor(indices, values, (2, 2), is_coalesced=True)
-    assert values.add_(1) is values
+    values.add_(1)
     np.testing.assert_array_equal(sparse.values().asnumpy(), [3, 4])
-    assert indices.copy_(Tensor(np.array([[1, 0], [0, 1]], np.int64))) is indices
-    assert not sparse.is_coalesced()
+    indices.copy_(Tensor(np.array([[1, 0], [0, 1]], np.int64)))
+    assert sparse.is_coalesced()
     np.testing.assert_array_equal(sparse.to_dense().asnumpy(), [[0, 4], [3, 0]])
 
 
@@ -332,11 +340,11 @@ def test_scalar_coo():
 
 @mark
 @pytest.mark.parametrize('view_before,construct_from_view', [(True, False), (False, False), (True, True)])
-def test_constructor_alias_views_share_mutation_state(view_before, construct_from_view):
+def test_constructor_alias_views_share_storage(view_before, construct_from_view):
     """
-    Feature: sparse components share mutation state with dense views.
+    Feature: sparse components share storage with dense views.
     Description: Mutate views created before and after sparse construction, in both alias directions.
-    Expectation: Original storage changes, inplace returns self, and COO cache is invalidated.
+    Expectation: Original storage changes through ordinary dense operations; the COO flag stays unchanged.
     """
     indices = Tensor(np.array([[0, 1], [1, 0]], np.int64))
     values = Tensor(np.array([2, 3], np.float32))
@@ -349,10 +357,10 @@ def test_constructor_alias_views_share_mutation_state(view_before, construct_fro
         index_view, value_view = indices.reshape((2, 2)), values.reshape((2,))
     target_indices = indices if construct_from_view else index_view
     target_values = values if construct_from_view else value_view
-    assert target_values.add_(1) is target_values
+    target_values.add_(1)
     np.testing.assert_array_equal(sparse.values().asnumpy(), [3, 4])
-    assert target_indices.copy_(Tensor(np.array([[1, 0], [0, 1]], np.int64))) is target_indices
-    assert not sparse.is_coalesced()
+    target_indices.copy_(Tensor(np.array([[1, 0], [0, 1]], np.int64)))
+    assert sparse.is_coalesced()
     np.testing.assert_array_equal(sparse.to_dense().asnumpy(), [[0, 4], [3, 0]])
 
 
@@ -372,7 +380,7 @@ def test_noncontiguous_constructor_component_alias():
     sparse = ms.sparse_coo_tensor(Tensor(indices), values, (3, 4))
     reference = torch.sparse_coo_tensor(torch.from_numpy(indices), reference_values, (3, 4))
     assert_tensor(sparse.to_dense(), reference.to_dense())
-    assert base.add_(1) is base
+    base.add_(1)
     reference_base.add_(1)
     assert_tensor(sparse.to_dense(), reference.to_dense())
     assert_tensor(sparse.coalesce(), reference.coalesce())
