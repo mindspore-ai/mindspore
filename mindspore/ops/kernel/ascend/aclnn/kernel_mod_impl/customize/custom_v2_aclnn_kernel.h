@@ -72,7 +72,8 @@ class CustomV2AclnnKernelMod : public AclnnKernelMod {
                                                     const std::vector<std::vector<KernelTensor *>> &outputs);
   void UpdateTensorForLaunch(const std::vector<std::vector<KernelTensor *>> &inputs,
                              const std::vector<std::vector<KernelTensor *>> &outputs, const ProcessCache &cache);
-  std::vector<void *> ConvertTypes(const std::vector<std::vector<KernelTensor *>> &inputs, size_t offset = 0);
+  void ConvertTypes(const std::vector<std::vector<KernelTensor *>> &inputs, std::vector<void *> *converted,
+                    size_t offset);
   std::vector<std::vector<KernelTensor *>> GetCustomInputs(const std::vector<KernelTensor *> &inputs);
   std::vector<std::vector<KernelTensor *>> GetCustomOutputs(const std::vector<KernelTensor *> &outputs);
   void GetCustomInputTypes();

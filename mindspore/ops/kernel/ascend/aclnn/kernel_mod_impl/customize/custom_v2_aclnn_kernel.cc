@@ -16,6 +16,7 @@
 
 #include "kernel/ascend/aclnn/kernel_mod_impl/customize/custom_v2_aclnn_kernel.h"
 #include <algorithm>
+#include <exception>
 #include <string>
 #include <tuple>
 #include "kernel/ascend/acl_ir/custom/custom_op_api_exec.h"
@@ -37,6 +38,15 @@ void AppendOptionalAclArray(KernelTensor *input, std::vector<void *> *out) {
   } else {
     (void)out->emplace_back(device::ascend::ConvertType(array_opt.value()));
   }
+}
+
+void ReleaseConvertedParams(std::vector<void *> *params, const std::vector<CustomSupportType> &types) {
+  if (params == nullptr || params->empty()) {
+    return;
+  }
+  device::ascend::CustomGraphCache cache(nullptr, std::move(*params), types);
+  cache(device::ascend::ProcessCacheType::kReleaseParams);
+  params->clear();
 }
 }  // namespace
 
@@ -111,13 +121,13 @@ std::vector<std::vector<KernelTensor *>> CustomV2AclnnKernelMod::GetCustomOutput
   return dynamic_outputs;
 }
 
-std::vector<void *> CustomV2AclnnKernelMod::ConvertTypes(const std::vector<std::vector<KernelTensor *>> &inputs,
-                                                         size_t offset) {
+void CustomV2AclnnKernelMod::ConvertTypes(const std::vector<std::vector<KernelTensor *>> &inputs,
+                                          std::vector<void *> *convert_inputs, size_t offset) {
+  MS_EXCEPTION_IF_NULL(convert_inputs);
   if (input_output_types_.size() < (inputs.size() + offset)) {
     MS_LOG(EXCEPTION) << "Custom op " << op_type_ << " inputs type size " << input_output_types_.size()
                       << " is less than I/O size:" << inputs.size() + offset;
   }
-  std::vector<void *> convert_inputs;
   for (size_t i = 0; i < inputs.size(); i++) {
     auto dyn_input = inputs[i];
     MS_EXCEPTION_IF_CHECK_FAIL(!dyn_input.empty(),
@@ -132,21 +142,21 @@ std::vector<void *> CustomV2AclnnKernelMod::ConvertTypes(const std::vector<std::
                           << ", input type: " << custom_supported_type_to_string.at(type);
     switch (type) {
       case CustomSupportType::kTypeTensor: {
-        (void)convert_inputs.emplace_back(device::ascend::ConvertType(input));
+        (void)convert_inputs->emplace_back(device::ascend::ConvertType(input));
         break;
       }
       case CustomSupportType::kTypeTensorList: {
-        (void)convert_inputs.emplace_back(device::ascend::ConvertType(dyn_input));
+        (void)convert_inputs->emplace_back(device::ascend::ConvertType(dyn_input));
         break;
       }
       case CustomSupportType::kTypeBool: {
         (void)inputs_bool_value_.emplace_back(device::ascend::ConvertKernelTensor<bool>(input));
-        (void)convert_inputs.emplace_back(&(inputs_bool_value_.back()));
+        (void)convert_inputs->emplace_back(&(inputs_bool_value_.back()));
         break;
       }
       case CustomSupportType::kTypeFloat: {
         (void)inputs_float_value_.emplace_back(device::ascend::ConvertKernelTensor<float>(input));
-        (void)convert_inputs.emplace_back(&(inputs_float_value_.back()));
+        (void)convert_inputs->emplace_back(&(inputs_float_value_.back()));
         break;
       }
       case CustomSupportType::kTypeDouble: {
@@ -154,35 +164,35 @@ std::vector<void *> CustomV2AclnnKernelMod::ConvertTypes(const std::vector<std::
                        ? static_cast<double>(device::ascend::ConvertKernelTensor<float>(input))
                        : device::ascend::ConvertKernelTensor<double>(input);
         (void)inputs_double_value_.emplace_back(value);
-        (void)convert_inputs.emplace_back(&(inputs_double_value_.back()));
+        (void)convert_inputs->emplace_back(&(inputs_double_value_.back()));
         break;
       }
       case CustomSupportType::kTypeInt: {
         (void)inputs_int_value_.emplace_back(device::ascend::ConvertKernelTensor<int64_t>(input));
-        (void)convert_inputs.emplace_back(&inputs_int_value_.back());
+        (void)convert_inputs->emplace_back(&inputs_int_value_.back());
         break;
       }
       case CustomSupportType::kTypeString: {
         (void)inputs_string_value_.emplace_back(device::ascend::ConvertKernelTensor<std::string>(input));
-        (void)convert_inputs.emplace_back(
+        (void)convert_inputs->emplace_back(
           const_cast<void *>(static_cast<const void *>(device::ascend::ConvertType(inputs_string_value_.back()))));
         break;
       }
       case CustomSupportType::kTypeScalar: {
         auto scalar = device::ascend::ConvertKernelTensor<ScalarPtr>(input);
-        (void)convert_inputs.emplace_back(device::ascend::ConvertType(scalar));
+        (void)convert_inputs->emplace_back(device::ascend::ConvertType(scalar));
         break;
       }
       case CustomSupportType::kTypeIntArray: {
-        AppendOptionalAclArray<int64_t>(input, &convert_inputs);
+        AppendOptionalAclArray<int64_t>(input, convert_inputs);
         break;
       }
       case CustomSupportType::kTypeBoolArray: {
-        AppendOptionalAclArray<uint8_t>(input, &convert_inputs);
+        AppendOptionalAclArray<uint8_t>(input, convert_inputs);
         break;
       }
       case CustomSupportType::kTypeFloatArray: {
-        AppendOptionalAclArray<float>(input, &convert_inputs);
+        AppendOptionalAclArray<float>(input, convert_inputs);
         break;
       }
       case CustomSupportType::kTypeDType: {
@@ -191,7 +201,7 @@ std::vector<void *> CustomV2AclnnKernelMod::ConvertTypes(const std::vector<std::
         if (value->isa<Type>()) {
           auto type_id = value->cast<TypePtr>()->type_id();
           (void)inputs_type_value_.emplace_back(device::ascend::ConvertType(type_id));
-          (void)convert_inputs.emplace_back(&inputs_type_value_.back());
+          (void)convert_inputs->emplace_back(&inputs_type_value_.back());
           break;
         }
         MS_LOG(EXCEPTION) << "Kernel tensor' value  is not Type, but is " << value->ToString();
@@ -200,7 +210,6 @@ std::vector<void *> CustomV2AclnnKernelMod::ConvertTypes(const std::vector<std::
         MS_LOG(EXCEPTION) << "Custom unsupported input type: " << static_cast<int64_t>(type);
     }
   }
-  return convert_inputs;
 }
 
 void CustomV2AclnnKernelMod::ResetAndReserveConvertScalarBuffers(size_t reserve_count) {
@@ -223,17 +232,6 @@ bool CustomV2AclnnKernelMod::CallGetWorkSpaceSize(const std::vector<std::vector<
                                                   const std::vector<std::vector<KernelTensor *>> &outputs,
                                                   uint64_t *workspace_size_addr, aclOpExecutor **executor_addr,
                                                   void *get_workspace_size_func) {
-  ResetAndReserveConvertScalarBuffers(inputs.size() + outputs.size());
-
-  auto convert_inputs = ConvertTypes(inputs, 0);
-  auto convert_outputs = ConvertTypes(outputs, inputs.size());
-
-  converted_params_.clear();
-  std::copy(convert_inputs.begin(), convert_inputs.end(), std::back_inserter(converted_params_));
-  std::copy(convert_outputs.begin(), convert_outputs.end(), std::back_inserter(converted_params_));
-  converted_params_.emplace_back(workspace_size_addr);
-  converted_params_.emplace_back(executor_addr);
-
   std::string file_path;
   std::string func_type;
   const auto &exec_info = GetValue<std::string>(primitive_->GetAttr("custom_callback_func"));
@@ -250,15 +248,27 @@ bool CustomV2AclnnKernelMod::CallGetWorkSpaceSize(const std::vector<std::vector<
   }
   CheckCustomAotWhiteList(file_path, "For custom '" + op_type_ + "'", primitive_->HasAttr("is_load"));
 
-  auto handle_ = dlopen(file_path.c_str(), RTLD_LAZY | RTLD_LOCAL);
-  if (!handle_) {
+  ResetAndReserveConvertScalarBuffers(inputs.size() + outputs.size());
+
+  converted_params_.clear();
+  converted_params_.reserve(inputs.size() + outputs.size() + 2);
+  ConvertTypes(inputs, &converted_params_, 0);
+  ConvertTypes(outputs, &converted_params_, inputs.size());
+  std::vector<void *> convert_inputs(converted_params_.begin(), converted_params_.begin() + inputs.size());
+  std::vector<void *> convert_outputs(converted_params_.begin() + inputs.size(), converted_params_.end());
+  converted_params_.emplace_back(workspace_size_addr);
+  converted_params_.emplace_back(executor_addr);
+
+  auto handle = dlopen(file_path.c_str(), RTLD_LAZY | RTLD_LOCAL);
+  if (handle == nullptr) {
+    ReleaseConvertedParams(&converted_params_, input_output_types_);
     MS_LOG(EXCEPTION) << "For custom '" << op_type_ << ", dlopen file '" << file_path
                       << "' should be successful, but error occurs! Error message is: " << dlerror();
   }
 
   using FuncType = int (*)(void *, std::vector<void *>, std::vector<void *>, uint64_t *, aclOpExecutor **);
   auto func_name = func_type + "GetWorkSpaceSize";
-  auto user_func = reinterpret_cast<FuncType>(dlsym(handle_, func_name.c_str()));
+  auto user_func = reinterpret_cast<FuncType>(dlsym(handle, func_name.c_str()));
   if (user_func != nullptr) {
     int ret = 0;
     try {
@@ -267,12 +277,16 @@ bool CustomV2AclnnKernelMod::CallGetWorkSpaceSize(const std::vector<std::vector<
       MS_LOG(ERROR) << "For custom '" << op_type_ << "', operator failed when executing user defined func " << func_name
                     << "! "
                     << "Error message is " << e.what();
-      return false;
+      ReleaseConvertedParams(&converted_params_, input_output_types_);
+      return true;
+    }
+    if (ret != 0) {
+      ReleaseConvertedParams(&converted_params_, input_output_types_);
     }
     return ret;
-  } else {
-    MS_LOG(EXCEPTION) << "For custom " << op_type_ << ", can not find func " << func_name << " in " << file_path;
   }
+  ReleaseConvertedParams(&converted_params_, input_output_types_);
+  MS_LOG(EXCEPTION) << "For custom " << op_type_ << ", can not find func " << func_name << " in " << file_path;
 }
 
 CacheTuple CustomV2AclnnKernelMod::GenCustomExecutorForResize(const std::vector<std::vector<KernelTensor *>> &inputs,
@@ -295,6 +309,7 @@ CacheTuple CustomV2AclnnKernelMod::GenCustomExecutorForResize(const std::vector<
 
   int32_t repeat_ret = device::ascend::SetExecutorRepeatable(workspace_api_name, executor);
   auto graph_cache = device::ascend::CustomGraphCache(executor, std::move(converted_params_), input_output_types_);
+  converted_params_.clear();
   auto process_cache = device::ascend::ProcessCache(graph_cache);
   return std::make_tuple(workspace_size, executor, process_cache, repeat_ret);
 }
@@ -476,6 +491,7 @@ ExecutorTuple CustomV2AclnnKernelMod::GenCustomExecutor(const std::vector<std::v
     MS_LOG(EXCEPTION) << workspace_api_name << " call failed, please check!";
   }
   auto releas_call = device::ascend::CustomReleaseCall(std::move(converted_params_), input_output_types_);
+  converted_params_.clear();
   release_func = std::function<void()>(releas_call);
   auto uninit_mem_func = device::ascend::OpApiDefaultResource::GetInstance().uninit_mem_func();
   if (uninit_mem_func) {
