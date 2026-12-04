@@ -18,7 +18,6 @@
 #include "plugin/ascend/res_manager/stream_manager/ascend_stream_manager.h"
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
 #include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
-#include "kernel/ascend/aclnn/upsample_nearest_utils.h"
 #include "include/pynative/utils/pyboost/tensor_memory.h"
 #include "include/pynative/utils/pyboost/infer_output.h"
 #include "primitive/auto_generate/gen_ops_primitive_u.h"
@@ -32,10 +31,6 @@ tensor::TensorPtr UpsampleNearest1DAscendCustomize(const tensor::TensorPtr &inpu
   auto output = InferOutput<1>(prim::kPrimUpsampleNearest1D, input_tensor, output_size, scale_factors);
 
   const ShapeVector &osize = output->shape();
-  if (CanSkipUpsampleNearestEmptyBatch(input_tensor->shape(), osize, input_tensor->data_type())) {
-    TensorMalloc(output);
-    return output;
-  }
   std::vector<int64_t> output_size_vector = {osize.begin() + kDim2, osize.end()};
 
   TensorToDevice(input_tensor);

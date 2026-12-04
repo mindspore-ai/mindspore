@@ -2631,7 +2631,10 @@ op_db: Dict[str, OpInfo] = {
         dtypes_gpu=(),
         not_support_dtypes=tuple(d for d in dtypes_as_torch if not d.is_floating_point and d != ms.uint8),
         op_basic_reference_inputs_func=functools.partial(basic_sample_inputs_mint_interpolate, mode="nearest1d"),
-        op_extra_reference_inputs_func=functools.partial(extra_sample_inputs_mint_interpolate, mode="nearest1d"),
+        # Ascend ACLNN UpsampleNearest1d V1 rejects an empty batch.
+        op_extra_reference_inputs_func=wrap_sample_inputs(
+            functools.partial(extra_sample_inputs_mint_interpolate, mode="nearest1d"),
+            "_empty_tensor_", skip=["ascend", "ascend910b"]),
         op_dynamic_inputs_func=functools.partial(dynamic_sample_inputs_mint_interpolate, mode="nearest1d"),
         op_error_inputs_func=functools.partial(error_inputs_other_op_interpolate, mode='nearest1d')
     ),
@@ -2645,7 +2648,10 @@ op_db: Dict[str, OpInfo] = {
         dtypes_gpu=(),
         not_support_dtypes=tuple(d for d in dtypes_as_torch if not d.is_floating_point and d != ms.uint8),
         op_basic_reference_inputs_func=functools.partial(basic_sample_inputs_mint_interpolate, mode="nearest2d"),
-        op_extra_reference_inputs_func=functools.partial(extra_sample_inputs_mint_interpolate, mode="nearest2d"),
+        # Ascend ACLNN UpsampleNearest2d V1 rejects an empty batch.
+        op_extra_reference_inputs_func=wrap_sample_inputs(
+            functools.partial(extra_sample_inputs_mint_interpolate, mode="nearest2d"),
+            "_empty_tensor_", skip=["ascend", "ascend910b"]),
         op_dynamic_inputs_func=functools.partial(dynamic_sample_inputs_mint_interpolate, mode="nearest2d"),
         op_error_inputs_func=functools.partial(error_inputs_other_op_interpolate, mode='nearest2d')
     ),
