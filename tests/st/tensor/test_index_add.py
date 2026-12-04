@@ -13,6 +13,8 @@
 # limitations under the License.
 # ============================================================================
 
+"""System tests for Tensor.index_add on Ascend."""
+
 import pytest
 import numpy as np
 import mindspore as ms
