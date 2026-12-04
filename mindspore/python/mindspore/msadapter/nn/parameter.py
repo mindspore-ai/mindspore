@@ -1,23 +1,29 @@
 """new Parameter"""
 import uuid
 import copy
-from mindspore import Tensor
-from mindspore._c_expression import ParamInfo # pylint: disable=no-name-in-module
-from mindspore.common._stub_tensor import StubTensor
-from mindspore.common.tensor import _TensorMeta
 from msadapter._C import _disabled_torch_function_impl
 import msadapter
+from mindspore import Tensor
+from mindspore._c_expression import ParamInfo # pylint: disable=no-name-in-module
+from mindspore.common.tensor import _TensorMeta
 
 class _ParameterMeta(_TensorMeta):
-    def __instancecheck__(self, instance):
-        if self is Parameter:
+    def __instancecheck__(cls, instance):
+        if cls is Parameter:
             if isinstance(instance, Tensor) and getattr(instance, "_is_param", False):
                 return True
         return super().__instancecheck__(instance)
 
 class Parameter(Tensor):
+    """A model parameter with its own autograd state."""
 
-    def __init__(self, data=None, requires_grad=True, **kwargs):
+    # Keep accepting compatibility keywords without changing the constructor contract.
+    def __init__(self, data=None, requires_grad=True, **kwargs):  # pylint: disable=unused-argument
+        # Share storage without sharing the source tensor's autograd metadata.
+        # StubTensor and custom Tensor/Parameter subclasses retain their existing path;
+        # this isolation only covers the exact native Tensor and Adapter Parameter types.
+        if type(data) in (Tensor, Parameter):
+            data = data.detach()
         super().__init__(data)
         self.meta = False
         self.param_info = ParamInfo()
@@ -52,13 +58,15 @@ class Parameter(Tensor):
             'param1'
         """
         return self.param_info.name
-    
+
     @property
     def is_meta(self):
         return self._is_meta
 
 
 class UninitializedTensorMixin:
+    """Common operations and access guards for uninitialized tensors."""
+
     _allowed_methods = [
         Tensor.__hash__,
         Tensor.size,
@@ -165,8 +173,8 @@ class UninitializedBuffer(UninitializedTensorMixin, Tensor):
 # Metaclass to combine _TensorMeta and the instance check override for Buffer.
 class _BufferMeta(_TensorMeta):
     # Make `isinstance(t, Buffer)` return True for custom tensor instances that have the _is_buffer flag.
-    def __instancecheck__(self, instance) -> bool:
-        if self is Buffer:
+    def __instancecheck__(cls, instance) -> bool:
+        if cls is Buffer:
             if isinstance(instance, Tensor) and getattr(
                 instance, "_is_buffer", False
             ):
