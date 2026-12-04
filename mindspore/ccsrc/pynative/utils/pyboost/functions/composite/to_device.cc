@@ -41,6 +41,9 @@ tensor::TensorPtr to_device(const mindspore::tensor::TensorPtr &self,
                 << " dtype:" << TypeIdToType(dtype_value)->ToString() << " non_blocking:" << non_blocking_value
                 << " copy:" << copy_value;
 
+  if (self->has_sparse_storage()) {
+    return ToProcessor(self, device_value, dtype_value, non_blocking_value, copy_value).Cast().Device().Copy().Get();
+  }
   if (device_value != device::DeviceType::kMeta) {
     CheckTensorInitialized(self);
   }

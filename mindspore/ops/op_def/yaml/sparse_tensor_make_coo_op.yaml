@@ -1,0 +1,23 @@
+sparse_tensor_make_coo:
+  args:
+    indices:
+      dtype: tensor
+    values:
+      dtype: tensor
+    size:
+      dtype: tuple[int]
+    coalesced:
+      dtype: bool
+    check_invariants:
+      dtype: bool
+  returns:
+    output:
+      dtype: tensor
+  class:
+    name: SparseTensorMakeCoo
+  dispatch:
+    enable: True
+    CPU: None
+    Ascend: None
+    GPU: None
+    meta: None

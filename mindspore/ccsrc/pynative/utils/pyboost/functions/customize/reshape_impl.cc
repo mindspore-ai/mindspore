@@ -88,6 +88,10 @@ mindspore::tensor::TensorPtr reshape_impl_inner(const mindspore::tensor::TensorP
     return output;
   }
 
+  if (input->has_sparse_storage()) {
+    MS_EXCEPTION(TypeError) << "reshape requires a strided Tensor, but got "
+                            << tensor::TensorLayoutName(input->layout());
+  }
   auto storage_info = ops::ReshapeBasicTypeCalc(input, shape);
 
   device::DeviceType device_target;

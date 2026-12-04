@@ -1,0 +1,17 @@
+sparse_tensor_to_dense:
+  args:
+    input:
+      dtype: tensor
+    masked_grad:
+      dtype: bool
+  returns:
+    output:
+      dtype: tensor
+  class:
+    name: SparseTensorToDense
+  dispatch:
+    enable: True
+    CPU: None
+    Ascend: None
+    GPU: None
+    meta: None

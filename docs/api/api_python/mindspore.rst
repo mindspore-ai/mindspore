@@ -23,6 +23,8 @@ mindspore
     mindspore.tensor
     mindspore.from_numpy
     mindspore.frombuffer
+    mindspore.sparse_coo_tensor
+    mindspore.sparse_csr_tensor
 
 参数
 ^^^^^

@@ -43,7 +43,10 @@ from mindspore.rewrite import SymbolTree, ScopedValue, Node, NodeType
 from mindspore.safeguard import obfuscate_ckpt, load_obf_params_into_net
 from mindspore.graph._utils.check_jit_forbidden_api import get_obj_module_and_name_info, is_jit_forbidden_module, \
     is_invalid_or_jit_forbidden_method
-from mindspore import mint
+# mint re-exports the initialized Tensor/ops API and imports the package namespace.
+from mindspore import mint  # pylint: disable=cyclic-import
+from mindspore.common.sparse_tensor_factory import (
+    sparse_coo_tensor, sparse_csr_tensor, strided, sparse_coo, sparse_csr)
 from mindspore.ops._utils import arg_handler, arg_dtype_cast
 from mindspore import onnx
 from mindspore import graph
@@ -71,3 +74,5 @@ __all__.append("frombuffer")
 
 _remove_exports(globals(), ("set_dump", "set_ps_context", "get_ps_context", "reset_ps_context"))
 del _remove_exports
+
+__all__.extend(["sparse_coo_tensor", "sparse_csr_tensor", "strided", "sparse_coo", "sparse_csr"])

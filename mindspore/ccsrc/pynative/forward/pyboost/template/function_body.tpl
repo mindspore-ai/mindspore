@@ -15,6 +15,16 @@ ${return_type} ${op_name}_impl(${input_args_with_type}) {
     device_target = device::DeviceType::kMeta;
   }
   OpRunStatus::Get().HeterBarrier(device_target);
+  if (HasSparseArgs(${input_args}) || IsSparseTensorOp("${class_name}")) {
+    OpRunner::CallPreHook("${class_name}", ${input_args});
+    ${return_type} output;
+    {
+      PostHookGuard guard;
+      output = *TryLayoutDispatch<${return_type}>("${class_name}", device_target, ${input_args});
+    }
+    OpRunner::CallPostHook("${class_name}", output, ${input_args});
+    return output;
+  }
   ${create_op}
   ${return_type} output;
   OpRunner::CallPreHook("${class_name}", ${input_args});
@@ -30,6 +40,7 @@ ${return_type} ${op_name}(${input_args_with_type}) {
   MS_LOG(DEBUG) << "In ${op_name} function";
   ${clone_func}
   auto output = ${op_name}_impl(${input_args});
+  ${notify_mutation}
   static auto ${op_name}_grad_func = AutoGradFactory::Get().ops_auto_grad_registers().${class_name}GradFuncObj;
   if (${op_name}_grad_func){
     ${op_name}_grad_func(clone_tensor, ${input_args}, output);

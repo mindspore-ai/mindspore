@@ -1,0 +1,29 @@
+sparse_tensor_resize:
+  args:
+    input:
+      dtype: tensor
+    size:
+      dtype: tuple[int]
+    sparse_dim:
+      dtype: int
+    dense_dim:
+      dtype: int
+    clear:
+      dtype: bool
+  returns:
+    output:
+      dtype: tensor
+      inplace: input
+  args_signature:
+    rw_write: input
+  labels:
+    side_effect_mem: True
+  class:
+    name: SparseTensorResize
+  dispatch:
+    enable: True
+    CPU: None
+    Ascend: None
+    GPU: None
+    meta: None
+  non-differentiable: True
