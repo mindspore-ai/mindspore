@@ -17,6 +17,7 @@
 #include "kernel/ascend/aclnn/pyboost_impl/customize/upsample_nearest2d.h"
 #include "plugin/ascend/res_manager/stream_manager/ascend_stream_manager.h"
 #include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
+#include "kernel/ascend/aclnn/upsample_nearest_utils.h"
 #include "include/pynative/utils/pyboost/tensor_memory.h"
 #include "include/pynative/utils/pyboost/infer_output.h"
 #include "utils/log_adapter.h"
@@ -35,6 +36,10 @@ tensor::TensorPtr UpsampleNearest2DAscendCustomize(const TensorPtr &input_tensor
   auto output = InferOutput<1>(prim::kPrimUpsampleNearest2D, input_tensor, output_size, scale_factors);
 
   const ShapeVector &osize = output->shape();
+  if (CanSkipUpsampleNearestEmptyBatch(input_tensor->shape(), osize, input_dtype_id)) {
+    TensorMalloc(output);
+    return output;
+  }
   std::vector<int64_t> output_size_vector = {osize.begin() + kDim2, osize.end()};
 
   TensorToDevice(input_tensor);

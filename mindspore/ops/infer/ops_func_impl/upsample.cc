@@ -211,13 +211,18 @@ std::vector<int64_t> InferShapeFromOriginSize(const PrimitivePtr &primitive,
                                                           "number of input_size", SizeToLong(input_size_array.size()),
                                                           kEqual, SizeToLong(image_rank), primitive));
   std::vector<int64_t> input_shape(image_rank, abstract::Shape::kShapeDimAny);
+  const auto &name = primitive->name();
+  const bool allow_empty_batch = name == "UpsampleNearest1DGrad" || name == "UpsampleNearest2DGrad";
   for (size_t i = 0; i < input_size_array.size(); ++i) {
     if (MS_UNLIKELY(input_size_array.IsValueUnknown(i))) {
       continue;
     }
-    MS_CHECK_VALUE(input_size_array[i] > 0, CheckAndConvertUtils::FormatCheckIntegerMsg(
-                                              "size value", input_size_array[i], kGreaterThan, 0, primitive));
-    input_shape[i] = input_size_array[i];
+    const auto dim = input_size_array[i];
+    const bool is_batch = allow_empty_batch && i == kDim0;
+    MS_CHECK_VALUE(dim > 0 || (is_batch && dim == 0),
+                   CheckAndConvertUtils::FormatCheckIntegerMsg("size value", dim,
+                                                              is_batch ? kGreaterEqual : kGreaterThan, 0, primitive));
+    input_shape[i] = dim;
   }
   return input_shape;
 }

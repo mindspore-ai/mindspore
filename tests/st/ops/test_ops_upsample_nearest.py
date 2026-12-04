@@ -232,6 +232,29 @@ def test_upsample_nearest(mode):
 @arg_mark(plat_marks=['platform_ascend', 'platform_ascend910b'],
           level_mark='level0', card_mark='onecard', mem_peak=36.00)
 @pytest.mark.parametrize("mode", ["GRAPH_MODE_O0", "PYNATIVE_MODE"])
+@pytest.mark.parametrize("rank", [1, 2])
+@pytest.mark.parametrize("size, scale_factor", [(4, None), (None, 2.0)])
+def test_upsample_nearest_empty_batch(mode, rank, size, scale_factor):
+    """
+    Feature: UpsampleNearest1D/2D on Ascend.
+    Description: Interpolate and differentiate a batch with zero samples.
+    Expectation: Forward and backward return empty tensors with the expected shape and dtype.
+    """
+    set_mode(mode)
+    input_shape = (0, 10) + (2,) * rank
+    output_shape = (0, 10) + (4,) * rank
+    input_tensor = Tensor(np.empty(input_shape, dtype=np.float32))
+
+    actual = upsample_nearest_forward_func(input_tensor, size, scale_factor).asnumpy()
+    gradient = upsample_nearest_backward_func(input_tensor, size, scale_factor).asnumpy()
+
+    assert actual.shape == output_shape and actual.dtype == np.float32
+    assert gradient.shape == input_shape and gradient.dtype == np.float32
+
+
+@arg_mark(plat_marks=['platform_ascend', 'platform_ascend910b'],
+          level_mark='level0', card_mark='onecard', mem_peak=36.00)
+@pytest.mark.parametrize("mode", ["GRAPH_MODE_O0", "PYNATIVE_MODE"])
 def test_upsample_nearest_2d_float64_ascend(mode):
     """
     Feature: UpsampleNearest2D

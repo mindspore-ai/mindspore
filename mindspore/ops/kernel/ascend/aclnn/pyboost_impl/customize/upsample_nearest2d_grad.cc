@@ -19,6 +19,7 @@
 #include "mindapi/base/types.h"
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
 #include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
+#include "kernel/ascend/aclnn/upsample_nearest_utils.h"
 #include "include/pynative/utils/pyboost/tensor_memory.h"
 #include "include/pynative/utils/pyboost/infer_output.h"
 #include "primitive/auto_generate/gen_ops_primitive_u.h"
@@ -33,6 +34,11 @@ tensor::TensorPtr UpsampleNearest2DGradAscendCustomize(const tensor::TensorPtr &
   MS_LOG(DEBUG) << "UpsampleNearest2DGradAscendCustomize start";
   auto output =
     InferOutput<1>(prim::kPrimUpsampleNearest2DGrad, gradout_tensor, input_size, output_size, scale_factors);
+  if (CanSkipUpsampleNearestEmptyBatch(gradout_tensor->shape(), output->shape(), gradout_tensor->data_type(),
+                                      /*is_grad=*/true)) {
+    TensorMalloc(output);
+    return output;
+  }
 
   auto input_size_vector = ConvertValueTupleToVector<int64_t>(input_size);
 

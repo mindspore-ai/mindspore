@@ -26,6 +26,7 @@
 #include "ir/tensor.h"
 #include "kernel/ascend/acl_ir/acl_helper.h"
 #include "kernel/ascend/acl_ir/op_api_convert.h"
+#include "kernel/ascend/aclnn/upsample_nearest_utils.h"
 #include "abstract/ops/primitive_infer_map.h"
 
 namespace mindspore {
@@ -39,6 +40,9 @@ void UpsampleNearest2DAscend::GetWorkSpaceInfo(const std::vector<KernelTensor *>
                              << ", input's type should not be float64, which is not supported.";
   }
   auto output_shape = outputs[kIndex0]->GetShapeVector();
+  if (CanSkipUpsampleNearestEmptyBatch(inputs[kIndex0]->GetShapeVector(), output_shape, input_dtype_id)) {
+    return;
+  }
   output_size_.clear();
   output_size_.assign(output_shape.begin() + kIndex2, output_shape.end());
   GetWorkspaceForResize(inputs[0], output_size_, outputs[0]);
@@ -47,6 +51,11 @@ void UpsampleNearest2DAscend::GetWorkSpaceInfo(const std::vector<KernelTensor *>
 bool UpsampleNearest2DAscend::Launch(const std::vector<KernelTensor *> &inputs,
                                      const std::vector<KernelTensor *> &workspace,
                                      const std::vector<KernelTensor *> &outputs, void *stream_ptr) {
+  if (CanSkipUpsampleNearestEmptyBatch(inputs[kIndex0]->GetShapeVector(), outputs[kIndex0]->GetShapeVector(),
+                                      inputs[kIndex0]->dtype_id()) &&
+      inputs[kIndex0]->dtype_id() != kNumberTypeFloat64 && inputs[kIndex0]->dtype_id() != kNumberTypeDouble) {
+    return true;
+  }
   MS_EXCEPTION_IF_NULL(stream_ptr);
   RunOp(stream_ptr, workspace, inputs[0], output_size_, outputs[0]);
 

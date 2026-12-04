@@ -26,6 +26,7 @@
 #include "mindapi/base/types.h"
 #include "kernel/ascend/acl_ir/acl_helper.h"
 #include "kernel/ascend/acl_ir/op_api_convert.h"
+#include "kernel/ascend/aclnn/upsample_nearest_utils.h"
 #include "abstract/ops/primitive_infer_map.h"
 
 namespace mindspore {
@@ -54,6 +55,10 @@ std::tuple<std::vector<int64_t>, std::vector<int64_t>, std::tuple<double, double
 
 void UpsampleNearest2DGradAscend::GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs,
                                                    const std::vector<KernelTensor *> &outputs) {
+  if (CanSkipUpsampleNearestEmptyBatch(inputs[kIndex0]->GetShapeVector(), outputs[kIndex0]->GetShapeVector(),
+                                      inputs[kIndex0]->dtype_id(), /*is_grad=*/true)) {
+    return;
+  }
   auto params = UpsampleNearest2DGradGenerate(inputs, outputs);
   input_size_ = std::get<kIndex0>(params);
   output_size_ = std::get<kIndex1>(params);
@@ -64,6 +69,10 @@ void UpsampleNearest2DGradAscend::GetWorkSpaceInfo(const std::vector<KernelTenso
 bool UpsampleNearest2DGradAscend::Launch(const std::vector<KernelTensor *> &inputs,
                                          const std::vector<KernelTensor *> &workspace,
                                          const std::vector<KernelTensor *> &outputs, void *stream_ptr) {
+  if (CanSkipUpsampleNearestEmptyBatch(inputs[kIndex0]->GetShapeVector(), outputs[kIndex0]->GetShapeVector(),
+                                      inputs[kIndex0]->dtype_id(), /*is_grad=*/true)) {
+    return true;
+  }
   MS_EXCEPTION_IF_NULL(stream_ptr);
   RunOp(stream_ptr, workspace, inputs[kIndex0], output_size_, input_size_, scales_h_, scales_w_, outputs[kIndex0]);
   return true;
