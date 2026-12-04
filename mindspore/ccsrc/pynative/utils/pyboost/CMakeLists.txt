@@ -11,6 +11,7 @@ file(GLOB_RECURSE _PYBOOST_SRC_LIST RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
         "offload_copy_registry.cc"
         "pyboost_utils.cc"
         "kernel_mod_cache.cc"
+        "layout_dispatch.cc"
         "tensor_memory.cc"
         "offload_copy_registry.cc"
 )

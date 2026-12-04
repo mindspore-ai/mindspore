@@ -686,6 +686,12 @@ uintptr_t TensorPybind::DataPtr(const TensorPtr &tensor) {
 }
 
 std::string TensorPybind::GetDevice(const TensorPtr &tensor) {
+  if (tensor->has_sparse_storage()) {
+    const auto type = tensor->device_type();
+    if (type == device::DeviceType::kCPU) return "CPU";
+    if (type == device::DeviceType::kMeta) return "meta";
+    return device::GetDeviceNameByType(type) + ":" + std::to_string(tensor->device_info().device_id_);
+  }
   runtime::Pipeline::Get().WaitBackend();
   const auto &device_address = std::dynamic_pointer_cast<device::DeviceAddress>(tensor->device_address());
   if (device_address == nullptr) {

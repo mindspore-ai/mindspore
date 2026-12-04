@@ -7,7 +7,7 @@ mindspore.Tensor
 
     .. note::
         - 当使用 `init` 参数来初始化 `Tensor` 时，需要使用 `Tensor.init_data` 来加载 `Tensor` 的数据。
-        - CPU、GPU 的所有模式尚不支持in-place操作。
+        - 统一稀疏 Tensor 的 CPU PyNative 原地操作范围请参阅各方法说明；不支持可微分量视图的原地更新。
         - `input_data` 的默认值 ``None`` 只作为一个占位符，并不意味着可以创建一个 NoneType 的 Tensor 。
         - 当前对 `shape` 中包含0的 Tensor 支持的不完善。
 
@@ -400,3 +400,28 @@ mindspore.Tensor
     mindspore.Tensor.xdivy
     mindspore.Tensor.xlogy
     mindspore.Tensor.zero_
+
+    mindspore.Tensor.layout
+    mindspore.Tensor.is_sparse
+    mindspore.Tensor.is_sparse_csr
+    mindspore.Tensor.sparse_dim
+    mindspore.Tensor.dense_dim
+    mindspore.Tensor._nnz
+    mindspore.Tensor.is_coalesced
+    mindspore.Tensor.coalesce
+    mindspore.Tensor.indices
+    mindspore.Tensor.values
+    mindspore.Tensor._indices
+    mindspore.Tensor._values
+    mindspore.Tensor.crow_indices
+    mindspore.Tensor.col_indices
+    mindspore.Tensor.to_dense
+    mindspore.Tensor.to_sparse
+    mindspore.Tensor.to_sparse_coo
+    mindspore.Tensor.to_sparse_csr
+    mindspore.Tensor.sparse_mask
+    mindspore.Tensor.new
+    mindspore.Tensor.resize_as_
+    mindspore.Tensor.sparse_resize_
+    mindspore.Tensor.sparse_resize_and_clear_
+    mindspore.Tensor.detach

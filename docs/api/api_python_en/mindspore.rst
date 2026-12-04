@@ -27,6 +27,44 @@ Tensor
     mindspore.tensor
     mindspore.from_numpy
     mindspore.frombuffer
+    mindspore.sparse_coo_tensor
+    mindspore.sparse_csr_tensor
+
+Sparse Tensor methods
+^^^^^^^^^^^^^^^^^^^^^
+
+These methods use the ordinary ``Tensor`` type. Sparse computation currently requires
+CPU PyNative and sparse bridge V1. COO transpose supports two dimensions within the
+sparse dimensions or within the dense trailing dimensions; CSR transpose is unsupported.
+
+.. autosummary::
+    :toctree: mindspore
+    :nosignatures:
+
+    mindspore.Tensor.layout
+    mindspore.Tensor.is_sparse
+    mindspore.Tensor.is_sparse_csr
+    mindspore.Tensor.sparse_dim
+    mindspore.Tensor.dense_dim
+    mindspore.Tensor._nnz
+    mindspore.Tensor.is_coalesced
+    mindspore.Tensor.coalesce
+    mindspore.Tensor.indices
+    mindspore.Tensor.values
+    mindspore.Tensor._indices
+    mindspore.Tensor._values
+    mindspore.Tensor.crow_indices
+    mindspore.Tensor.col_indices
+    mindspore.Tensor.to_dense
+    mindspore.Tensor.to_sparse
+    mindspore.Tensor.to_sparse_coo
+    mindspore.Tensor.to_sparse_csr
+    mindspore.Tensor.sparse_mask
+    mindspore.Tensor.new
+    mindspore.Tensor.resize_as_
+    mindspore.Tensor.sparse_resize_
+    mindspore.Tensor.sparse_resize_and_clear_
+    mindspore.Tensor.detach
 
 Parameter
 ^^^^^^^^^^

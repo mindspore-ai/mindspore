@@ -1,0 +1,19 @@
+sparse_tensor_transpose:
+  args:
+    input:
+      dtype: tensor
+    dim0:
+      dtype: int
+    dim1:
+      dtype: int
+  returns:
+    output:
+      dtype: tensor
+  class:
+    name: SparseTensorTranspose
+  dispatch:
+    enable: True
+    CPU: None
+    Ascend: None
+    GPU: None
+    meta: None

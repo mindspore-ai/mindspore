@@ -259,6 +259,8 @@ class PyboostFunctionsImplGenerator(BaseGenerator):
         convert_stub_str = ''
         need_contiguous = 'true'
         is_inplace = 'false'
+        if op_proto.op_name in ('sparse_tensor_make_coo', 'sparse_tensor_make_csr'):
+            need_contiguous = 'false'
         convert_to_tensor_template = self.convert_to_tensor_template
         convert_to_tensor_list_template = self.convert_to_tensor_list_template
         if op_proto.op_view:
