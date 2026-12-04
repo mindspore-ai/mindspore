@@ -47,10 +47,10 @@ uint32_t ExtractGlimpseCpuKernel::Compute(CpuKernelContext &ctx) {
   AttrValue *normalized = ctx.GetAttr("normalized");
   AttrValue *uniform_noise = ctx.GetAttr("uniform_noise");
   AttrValue *noise = ctx.GetAttr("noise");
-  float *x_data = (float *)x->GetData();
-  int32_t *ss_data = (int32_t *)ss->GetData();
-  float *offsets_data = (float *)offsets->GetData();
-  float *y_data = (float *)y->GetData();
+  float *x_data = static_cast<float *>(x->GetData());
+  int32_t *ss_data = static_cast<int32_t *>(ss->GetData());
+  float *offsets_data = static_cast<float *>(offsets->GetData());
+  float *y_data = static_cast<float *>(y->GetData());
   uint64_t offsets_cnt = offsets->GetTensorShape()->GetDimSize(0);
   uint64_t batch_cnt = x->GetTensorShape()->GetDimSize(0);
   CUST_KERNEL_CHECK_FALSE(ctx, offsets_cnt == batch_cnt, KERNEL_STATUS_PARAM_INVALID, "offsets should equal to batches")

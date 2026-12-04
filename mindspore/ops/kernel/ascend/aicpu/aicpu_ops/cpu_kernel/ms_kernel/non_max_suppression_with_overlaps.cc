@@ -124,7 +124,7 @@ uint32_t NonMaxSuppressionWithOverlapsCpuKernel::DoNonMaxSuppressionWithOverlaps
   std::priority_queue<Candidate, std::deque<Candidate>, decltype(cmp)> candidate_priority_queue(cmp);
   for (uint32_t i = 0; i < scores_data.size(); ++i) {
     if (scores_data[i] > score_threshold) {
-      candidate_priority_queue.emplace(Candidate({(int)i, scores_data[i]}));
+      candidate_priority_queue.emplace(Candidate({static_cast<int>(i), scores_data[i]}));
     }
   }
   T similarity = static_cast<T>(0.0);

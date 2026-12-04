@@ -170,10 +170,10 @@ uint32_t PdistGradCpuKernel::PdistGradCompute(CpuKernelContext &ctx) {
   Tensor *pdist_tensor = ctx.Input(2);
   Tensor *y_tensor = ctx.Output(0);
 
-  T *grad = reinterpret_cast<T *>(grad_tensor->GetData());
-  T *x = reinterpret_cast<T *>(x_tensor->GetData());
-  T *pdist = reinterpret_cast<T *>(pdist_tensor->GetData());
-  T *y = reinterpret_cast<T *>(y_tensor->GetData());
+  T *grad = static_cast<T *>(grad_tensor->GetData());
+  T *x = static_cast<T *>(x_tensor->GetData());
+  T *pdist = static_cast<T *>(pdist_tensor->GetData());
+  T *y = static_cast<T *>(y_tensor->GetData());
 
   float p = 2.0;
   AttrValue *p_attr = ctx.GetAttr("p");

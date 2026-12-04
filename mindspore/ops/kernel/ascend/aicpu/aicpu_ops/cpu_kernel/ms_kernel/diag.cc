@@ -91,8 +91,8 @@ uint32_t DiagCpuKernel::DiagCheck(CpuKernelContext &ctx) {
 
 template <typename T>
 uint32_t DiagCpuKernel::DiagCompute(CpuKernelContext &ctx) {
-  auto input = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto output = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto input = static_cast<T *>(ctx.Input(0)->GetData());
+  auto output = static_cast<T *>(ctx.Output(0)->GetData());
 
   int64_t size = ctx.Input(0)->NumElements();
   int64_t data_size = size * sizeof(T);

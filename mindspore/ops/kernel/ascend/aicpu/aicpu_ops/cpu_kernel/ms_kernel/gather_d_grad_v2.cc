@@ -95,9 +95,9 @@ static uint32_t GatherGrad(const T *index, const S *grad, S *output, int64_t dim
 
 template <typename T, typename S>
 uint32_t GatherDGradV2Kernel::GatherDGradV2Task(CpuKernelContext &ctx) {
-  T *index = reinterpret_cast<T *>(ctx.Input(kDim1)->GetData());
-  S *grad = reinterpret_cast<S *>(ctx.Input(kDim2)->GetData());
-  S *output = reinterpret_cast<S *>(ctx.Output(kDim0)->GetData());
+  T *index = static_cast<T *>(ctx.Input(kDim1)->GetData());
+  S *grad = static_cast<S *>(ctx.Input(kDim2)->GetData());
+  S *output = static_cast<S *>(ctx.Output(kDim0)->GetData());
 
   int64_t output_rank = static_cast<int64_t>(output_shape_.size());
   if (dim_ >= output_rank || dim_ < -output_rank) {

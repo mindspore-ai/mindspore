@@ -77,8 +77,8 @@ uint32_t DiagPartCpuKernel::DiagPartCheck(CpuKernelContext &ctx) {
 
 template <typename T>
 uint32_t DiagPartCpuKernel::DiagPartCompute(CpuKernelContext &ctx) {
-  auto input = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto output = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto input = static_cast<T *>(ctx.Input(0)->GetData());
+  auto output = static_cast<T *>(ctx.Output(0)->GetData());
 
   uint64_t size = ctx.Output(0)->NumElements();
   for (size_t index = 0; index < size; index++) {

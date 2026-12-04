@@ -120,12 +120,12 @@ uint32_t PoissonKernel::ParseKernelParam(CpuKernelContext &ctx) {
   const auto &shape_dt = input_shape_ptr->GetDataType();
   auto input_shape_size = input_shape_ptr->NumElements();
   if (shape_dt == DT_INT32) {
-    auto input0 = reinterpret_cast<int32_t *>(input_shape_ptr->GetData());
+    auto input0 = static_cast<int32_t *>(input_shape_ptr->GetData());
     for (int64_t index = 0; index < input_shape_size; index++) {
       shape.push_back(input0[index]);
     }
   } else if (shape_dt == DT_INT64) {
-    auto input0 = reinterpret_cast<int64_t *>(input_shape_ptr->GetData());
+    auto input0 = static_cast<int64_t *>(input_shape_ptr->GetData());
     for (int64_t index = 0; index < input_shape_size; index++) {
       shape.push_back(input0[index]);
     }

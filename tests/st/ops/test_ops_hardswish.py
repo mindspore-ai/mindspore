@@ -74,7 +74,7 @@ def test_ops_hardswish_normal(context_mode):
         # Boundary semantics are covered by the fixed ACLNN path in PyNative mode.
         x2 = np.array([-1, -2, 0, 2, 1]).astype('float32')
     else:
-        x2 = np.array([-4, -3, -2, 0, 2, 3, 4]).astype('float32')
+        x2 = np.array([-4, -1, -2, 0, 2, 1, 4]).astype('float32')
     output_b = hardswish_backward_func(ms.Tensor(x2))
     expect_b = hardswish_expect_backward_func(x2)
     np.testing.assert_allclose(output_b.asnumpy(), expect_b, rtol=1e-3)

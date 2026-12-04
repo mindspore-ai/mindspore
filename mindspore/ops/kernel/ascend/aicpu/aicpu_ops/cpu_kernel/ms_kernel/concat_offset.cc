@@ -85,7 +85,7 @@ uint32_t ConcatOffsetKernel::Compute(CpuKernelContext &ctx) {
     sum_axis += input_shapes_[i][axis];
   }
 
-  auto out_addr = reinterpret_cast<int64_t *>(ctx.Output(0)->GetData());
+  auto out_addr = static_cast<int64_t *>(ctx.Output(0)->GetData());
   size_t idx = 0;
   for (size_t i = 0; i < static_cast<size_t>(output_shape_[0]); ++i) {
     for (size_t j = 0; j < static_cast<size_t>(output_shape_[1]); ++j) {

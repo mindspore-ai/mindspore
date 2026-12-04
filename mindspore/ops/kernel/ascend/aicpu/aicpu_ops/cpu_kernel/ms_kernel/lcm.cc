@@ -135,9 +135,9 @@ uint32_t LcmCompute(CpuKernelContext &ctx) {
   Tensor *x1 = ctx.Input(kFirstInputIndex);
   Tensor *x2 = ctx.Input(kSecondInputIndex);
   Tensor *y = ctx.Output(kFirstOutputIndex);
-  const T1 *x1_ptr = reinterpret_cast<const T1 *>(x1->GetData());
-  const T2 *x2_ptr = reinterpret_cast<const T2 *>(x2->GetData());
-  T3 *y_ptr = reinterpret_cast<T3 *>(y->GetData());
+  const T1 *x1_ptr = static_cast<const T1 *>(x1->GetData());
+  const T2 *x2_ptr = static_cast<const T2 *>(x2->GetData());
+  T3 *y_ptr = static_cast<T3 *>(y->GetData());
   auto x1_shape = x1->GetTensorShape()->GetDimSizes();
   auto x2_shape = x2->GetTensorShape()->GetDimSizes();
   Bcast bcast(ctx, x1_shape, x2_shape);

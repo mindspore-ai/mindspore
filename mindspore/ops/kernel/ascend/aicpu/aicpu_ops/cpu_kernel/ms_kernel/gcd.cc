@@ -122,9 +122,9 @@ uint32_t GcdCompute(CpuKernelContext &ctx) {
   Tensor *x1 = ctx.Input(kFirstInputIndex);
   Tensor *x2 = ctx.Input(kSecondInputIndex);
   Tensor *y = ctx.Output(kFirstOutputIndex);
-  const T1 *x1_ptr = reinterpret_cast<const T1 *>(x1->GetData());
-  const T2 *x2_ptr = reinterpret_cast<const T2 *>(x2->GetData());
-  T3 *y_ptr = reinterpret_cast<T3 *>(y->GetData());
+  const T1 *x1_ptr = static_cast<const T1 *>(x1->GetData());
+  const T2 *x2_ptr = static_cast<const T2 *>(x2->GetData());
+  T3 *y_ptr = static_cast<T3 *>(y->GetData());
   auto x1_shape_ptr = x1->GetTensorShape();
   CUST_KERNEL_CHECK_NULLPTR(ctx, x1_shape_ptr, KERNEL_STATUS_INNER_ERROR, "%s: x1 shape is nullptr.", kGcd);
   auto x1_shape = x1_shape_ptr->GetDimSizes();

@@ -90,9 +90,9 @@ uint32_t FractionalMaxPool3DGradWithFixedKsizeCpuKernel::GetInputAndCheck(CpuKer
 template <typename backprop_t, typename argmax_t>
 uint32_t FractionalMaxPool3DGradWithFixedKsizeCpuKernel::FractionalMaxPool3DGradWithFixedKsizeOutCpuTemplate(
   CpuKernelContext &ctx) {
-  auto out_backprop_data = reinterpret_cast<backprop_t *>(ctx.Input(1)->GetData());
-  auto argmax_data = reinterpret_cast<argmax_t *>(ctx.Input(2)->GetData());
-  auto output_data = reinterpret_cast<backprop_t *>(ctx.Output(0)->GetData());
+  auto out_backprop_data = static_cast<backprop_t *>(ctx.Input(1)->GetData());
+  auto argmax_data = static_cast<argmax_t *>(ctx.Input(2)->GetData());
+  auto output_data = static_cast<backprop_t *>(ctx.Output(0)->GetData());
   int64_t input_dims = input_shape.size();
   std::string format = "NCDHW";
   AttrValue *data_format = ctx.GetAttr("data_format");

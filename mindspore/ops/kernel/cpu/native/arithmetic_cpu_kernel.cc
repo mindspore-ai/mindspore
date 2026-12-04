@@ -356,9 +356,9 @@ class ArithmeticMixedCpuTypeFunc : public CpuKernelFunc {
 
   bool RunFunc(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &,
                const std::vector<KernelTensor *> &outputs) override {
-    const auto *input1 = reinterpret_cast<IN1_T *>(inputs[0]->device_ptr());
-    const auto *input2 = reinterpret_cast<IN2_T *>(inputs[1]->device_ptr());
-    auto *output = reinterpret_cast<OUT_T *>(outputs[0]->device_ptr());
+    const auto *input1 = static_cast<IN1_T *>(inputs[0]->device_ptr());
+    const auto *input2 = static_cast<IN2_T *>(inputs[1]->device_ptr());
+    auto *output = static_cast<OUT_T *>(outputs[0]->device_ptr());
     if (output_size_ == 0) {
       MS_LOG(WARNING) << kernel_name_ << " output shape contain 0, output_shape: " << output_shape_;
       return true;

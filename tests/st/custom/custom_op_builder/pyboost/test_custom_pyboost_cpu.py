@@ -128,7 +128,7 @@ def test_pyboost_cpu_add():
     assert np.allclose(out.asnumpy(), expect, 1e-3, 1e-3)
 
 
-@arg_mark(plat_marks=["cpu_linux"], level_mark="level0", card_mark="onecard")
+@arg_mark(plat_marks=["cpu_linux"], level_mark="level1", card_mark="onecard")
 def test_workspace_remains_live_when_kernel_allocates_another_buffer(tmp_path):
     """
     Feature: PyboostRunner workspace lifetime.

@@ -57,7 +57,7 @@ Eigen::half log(Eigen::half &data) { return Eigen::half_impl::log(data); }
 namespace aicpu {
 template <typename T>
 T GetBatchSizeCheckDims(CpuKernelContext &ctx) {
-  auto output_shape = reinterpret_cast<T *>(ctx.Input(0)->GetData());
+  auto output_shape = static_cast<T *>(ctx.Input(0)->GetData());
   for (int i = 1; i < ctx.Input(0)->NumElements(); i++) {
     CUST_KERNEL_CHECK_FALSE(ctx, (output_shape[i] >= 0), KERNEL_STATUS_PARAM_INVALID,
                             "The output dimension must be >= 0.")
@@ -225,7 +225,7 @@ uint32_t BatchGenerate(CpuKernelContext &ctx) {
   Tensor *input_4 = ctx.Input(4);
   Tensor *output = ctx.Output(0);
 
-  auto output_shape = reinterpret_cast<T_shape *>(input_0->GetData());
+  auto output_shape = static_cast<T_shape *>(input_0->GetData());
   // check shape
   auto batch_size = output_shape[0];
   int sample_size = 1;
