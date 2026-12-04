@@ -6,12 +6,15 @@ functions to be run in multiprocessing. E.g., the data loading worker loop is
 in `./_utils/worker.py`.
 """
 
-import functools
+from contextlib import ExitStack
+import errno
 import itertools
 import logging
+from math import ceil
 import multiprocessing as python_multiprocessing
 import os
 import queue
+import tempfile
 import threading
 import warnings
 from typing import Any, Callable, Generic, Iterable, List, Optional, TypeVar, Union
@@ -21,12 +24,15 @@ import msadapter.distributed as dist
 # import msadapter.utils.data.graph_settings
 from msadapter._utils import ExceptionWrapper
 from msadapter.utils.data import _utils
+from msadapter.utils.data._utils.fetch import _IterableDatasetFetcher, _MapDatasetFetcher
+from msadapter.utils.data._utils.worker import _IterableDatasetStopIteration, _ResumeIteration
 # from msadapter.utils.data.datapipes.datapipe import (
 #     _IterDataPipeSerializationWrapper,
 #     _MapDataPipeSerializationWrapper,
 #     IterDataPipe,
 #     MapDataPipe,
 # )
+from msadapter.utils.data.datapipes.datapipe import IterDataPipe, MapDataPipe
 from msadapter.utils.data.dataset import Dataset, IterableDataset
 from msadapter.utils.data.sampler import (
     BatchSampler,
@@ -68,19 +74,34 @@ logger = logging.getLogger(__name__)
 
 
 class _DatasetKind:
+    """Select the fetcher for map-style or iterable-style input."""
+
     Map = 0
     Iterable = 1
 
     @staticmethod
-    def create_fetcher(kind, dataset, auto_collation, collate_fn, drop_last):
+    def create_fetcher(
+            kind: int, dataset: Dataset, auto_collation: bool,
+            collate_fn: _collate_fn_t, drop_last: bool) -> Union[_MapDatasetFetcher, _IterableDatasetFetcher]:
+        """Create a fetcher using the dataset kind and collation settings.
+
+        Args:
+            kind: Map-style or iterable-style dataset discriminator.
+            dataset: Input dataset.
+            auto_collation: Whether to fetch a batch of samples.
+            collate_fn: Function converting samples into the returned batch.
+            drop_last: Whether to discard an incomplete batch.
+
+        Returns:
+            A fetcher matching the dataset kind.
+        """
         if kind == _DatasetKind.Map:
-            return _utils.fetch._MapDatasetFetcher(
+            return _MapDatasetFetcher(
                 dataset, auto_collation, collate_fn, drop_last
             )
-        else:
-            return _utils.fetch._IterableDatasetFetcher(
-                dataset, auto_collation, collate_fn, drop_last
-            )
+        return _IterableDatasetFetcher(
+            dataset, auto_collation, collate_fn, drop_last
+        )
 
 
 class _InfiniteConstantSampler(Sampler):
@@ -97,11 +118,11 @@ class _InfiniteConstantSampler(Sampler):
 def _get_distributed_settings():
     if dist.is_available() and dist.is_initialized():
         return dist.get_world_size(), dist.get_rank()
-    else:
-        return 1, 0
+    return 1, 0
 
 
 def _sharding_worker_init_fn(worker_init_fn, world_size, rank_id, worker_id):
+    """Initialize DataPipe worker sharding before the user callback."""
     global_worker_id = worker_id
     info = msadapter.utils.data.get_worker_info()
     assert info is not None
@@ -130,6 +151,11 @@ def _share_dist_seed(generator, pg):
 class DataLoader(Generic[_T_co]):
     r"""
     Data loader combines a dataset and a sampler, and provides an iterable over the given dataset.
+
+    Note:
+        DataPipe inputs currently require ``num_workers=0`` and ``world_size=1``.
+        Automatic DataPipe worker/rank sharding is not implemented. Ordinary
+        Dataset and IterableDataset inputs retain their existing behavior.
 
     The :class:`~msadapter.utils.data.DataLoader` supports both map-style and
     iterable-style datasets with single- or multi-process loading, customizing
@@ -263,6 +289,12 @@ class DataLoader(Generic[_T_co]):
                 "use num_workers=0 to disable multiprocessing."
             )
 
+        if isinstance(dataset, (IterDataPipe, MapDataPipe)) and num_workers > 0:
+            raise NotImplementedError(
+                "MSAdapter DataLoader supports DataPipes only with num_workers=0; "
+                "automatic worker sharding is not supported."
+            )
+
         if timeout < 0:
             raise ValueError("timeout option should be non-negative")
 
@@ -271,7 +303,7 @@ class DataLoader(Generic[_T_co]):
                 "prefetch_factor option could only be specified in multiprocessing."
                 "let num_workers > 0 to enable multiprocessing, otherwise set prefetch_factor to None."
             )
-        elif num_workers > 0 and prefetch_factor is None:
+        if num_workers > 0 and prefetch_factor is None:
             prefetch_factor = 2
         elif prefetch_factor is not None and prefetch_factor < 0:
             raise ValueError("prefetch_factor option should be non-negative")
@@ -343,7 +375,7 @@ class DataLoader(Generic[_T_co]):
                 raise ValueError(
                     f"DataLoader with IterableDataset: expected unspecified sampler option, but got sampler={sampler}"
                 )
-            elif batch_sampler is not None:
+            if batch_sampler is not None:
                 # See NOTE [ Custom Samplers and IterableDataset ]
                 raise ValueError(
                     "DataLoader with IterableDataset: expected unspecified "
@@ -354,7 +386,7 @@ class DataLoader(Generic[_T_co]):
             self._dataset_kind = _DatasetKind.Map
 
         if sampler is not None and shuffle:
-            raise ValueError("sampler option is mutually exclusive with " "shuffle")
+            raise ValueError("sampler option is mutually exclusive with shuffle")
 
         if batch_sampler is not None:
             # auto_collation with custom batch_sampler
@@ -419,16 +451,23 @@ class DataLoader(Generic[_T_co]):
     def _get_iterator(self) -> "_BaseDataLoaderIter":
         if self.num_workers == 0:
             return _SingleProcessDataLoaderIter(self)
-        else:
-            self.check_worker_number_rationality()
-            return _MultiProcessingDataLoaderIter(self)
+        self.check_worker_number_rationality()
+        return _MultiProcessingDataLoaderIter(self)
 
     @property
-    def multiprocessing_context(self):
+    def multiprocessing_context(self) -> Optional[python_multiprocessing.context.BaseContext]:
+        """Return the configured worker process creation context."""
         return self.__multiprocessing_context
 
     @multiprocessing_context.setter
-    def multiprocessing_context(self, multiprocessing_context):
+    def multiprocessing_context(
+            self, multiprocessing_context: Optional[Union[str, python_multiprocessing.context.BaseContext]]) -> None:
+        """Validate and store the worker process creation context.
+
+        Args:
+            multiprocessing_context: Start-method name, context object, or None
+                to use the default multiprocessing context.
+        """
         if multiprocessing_context is not None:
             if self.num_workers > 0:
                 if isinstance(multiprocessing_context, str):
@@ -489,8 +528,7 @@ class DataLoader(Generic[_T_co]):
             else:
                 self._iterator._reset(self)
             return self._iterator
-        else:
-            return self._get_iterator()
+        return self._get_iterator()
 
     @property
     def _auto_collation(self):
@@ -498,6 +536,7 @@ class DataLoader(Generic[_T_co]):
 
     @property
     def _index_sampler(self):
+        """Return the sampler matching the current batching mode."""
         # The actual sampler used for generating indices for `_DatasetFetcher`
         # (see _utils/fetch.py) to read data at each time. This would be
         # `.batch_sampler` if in auto-collation mode, and `.sampler` otherwise.
@@ -505,8 +544,7 @@ class DataLoader(Generic[_T_co]):
         # reasons.
         if self._auto_collation:
             return self.batch_sampler
-        else:
-            return self.sampler
+        return self.sampler
 
     def __len__(self) -> int:
         if self._dataset_kind == _DatasetKind.Iterable:
@@ -530,17 +568,15 @@ class DataLoader(Generic[_T_co]):
             if (
                 self.batch_size is not None
             ):  # IterableDataset doesn't allow custom sampler or batch_sampler
-                from math import ceil
-
                 if self.drop_last:
                     length = length // self.batch_size
                 else:
                     length = ceil(length / self.batch_size)
             return length
-        else:
-            return len(self._index_sampler)
+        return len(self._index_sampler)
 
-    def check_worker_number_rationality(self):
+    def check_worker_number_rationality(self) -> None:
+        """Warn when worker count exceeds the available logical CPU count."""
         # This function check whether the dataloader's worker number is rational based on
         # current system's resource. Current rule is that if the number of workers this
         # Dataloader will create is bigger than the number of logical cpus that is allowed to
@@ -589,7 +625,8 @@ class DataLoader(Generic[_T_co]):
             )
 
             warn_msg = (
-                f"This DataLoader will create {num_worker_created} worker processes in total. {suggested_max_worker_msg} "
+                f"This DataLoader will create {num_worker_created} worker processes in total. "
+                f"{suggested_max_worker_msg} "
                 "Please be aware that excessive worker creation might get DataLoader running slow or even freeze, "
                 "lower the worker number to avoid potential slowness/freeze if necessary."
             )
@@ -605,7 +642,7 @@ class DataLoader(Generic[_T_co]):
             try:
                 max_num_worker_suggest = len(os.sched_getaffinity(0))
                 cpuset_checked = True
-            except Exception:
+            except (OSError, NotImplementedError):
                 pass
         if max_num_worker_suggest is None:
             # os.cpu_count() could return Optional[int]
@@ -631,6 +668,8 @@ class DataLoader(Generic[_T_co]):
 
 
 class _BaseDataLoaderIter:
+    """Shared sampling and lifecycle state for DataLoader iterators."""
+
     def __init__(self, loader: DataLoader) -> None:
         self._dataset = loader.dataset
         self._shared_seed = None
@@ -651,6 +690,11 @@ class _BaseDataLoaderIter:
         self._index_sampler = loader._index_sampler
         self._num_workers = loader.num_workers
         ws, rank = _get_distributed_settings()
+        if isinstance(self._dataset, (IterDataPipe, MapDataPipe)) and ws > 1:
+            raise NotImplementedError(
+                "MSAdapter DataLoader supports DataPipes only with world_size=1; "
+                "automatic distributed sharding is not supported."
+            )
         self._world_size = ws
         self._rank = rank
         # for other backends, pin_memory_device need to set. if not set
@@ -672,7 +716,7 @@ class _BaseDataLoaderIter:
         self._timeout = loader.timeout
         self._collate_fn = loader.collate_fn
         self._sampler_iter = iter(self._index_sampler)
-        
+
         # TODO, add generator
         self._base_seed = int(np.random.randint(0, 2**63, dtype=np.int64))
 
@@ -683,10 +727,11 @@ class _BaseDataLoaderIter:
     def __iter__(self) -> "_BaseDataLoaderIter":
         return self
 
-    def _reset(self, loader, first_iter=False):
+    def _reset(self, loader: DataLoader, first_iter=False):
         self._sampler_iter = iter(self._index_sampler)
         self._num_yielded = 0
-        self._IterableDataset_len_called = loader._IterableDataset_len_called
+        # DataLoader and its iterator share this internal length-warning state.
+        self._IterableDataset_len_called = loader._IterableDataset_len_called  # pylint: disable=protected-access
         # if isinstance(self._dataset, IterDataPipe):
         #     self._shared_seed = _share_dist_seed(loader.generator, self._pg)
         #     shared_rng = msadapter.Generator()
@@ -703,9 +748,6 @@ class _BaseDataLoaderIter:
 
     def __next__(self) -> Any:
         # with msadapter.autograd.profiler.record_function(self._profile_name):
-        if self._sampler_iter is None:
-            # TODO(https://github.com/pytorch/pytorch/issues/76750)
-            self._reset()  # type: ignore[call-arg]
         data = self._next_data()
         self._num_yielded += 1
         if (
@@ -735,10 +777,13 @@ class _BaseDataLoaderIter:
         # Probably the best way to do this is by moving the sample pushing
         # to a separate thread and then just sharing the data queue
         # but signalling the end is tricky without a non-blocking API
-        raise NotImplementedError("{} cannot be pickled", self.__class__.__name__)
+        raise NotImplementedError(f"{self.__class__.__name__} cannot be pickled")
 
 
-class _SingleProcessDataLoaderIter(_BaseDataLoaderIter):
+# __getstate__ intentionally rejects pickling; it is not a subclass extension point.
+class _SingleProcessDataLoaderIter(_BaseDataLoaderIter):  # pylint: disable=abstract-method
+    """Fetch samples synchronously in the caller process."""
+
     def __init__(self, loader):
         super().__init__(loader)
         assert self._timeout == 0
@@ -768,7 +813,8 @@ class _SingleProcessDataLoaderIter(_BaseDataLoaderIter):
         return data
 
 
-class _MultiProcessingDataLoaderIter(_BaseDataLoaderIter):
+# Inherit the base __getstate__ rejection instead of making iterators picklable.
+class _MultiProcessingDataLoaderIter(_BaseDataLoaderIter):  # pylint: disable=abstract-method
     r"""Iterates once over the DataLoader's dataset, as specified by the sampler."""
 
     # NOTE [ Data Loader Multiprocessing Shutdown Logic ]
@@ -1225,12 +1271,12 @@ class _MultiProcessingDataLoaderIter(_BaseDataLoaderIter):
         if not first_iter:
             for idx in range(self._num_workers):
                 self._index_queues[idx].put(
-                    _utils.worker._ResumeIteration(self._shared_seed)
+                    _ResumeIteration(self._shared_seed)
                 )
             resume_iteration_cnt = self._num_workers
             while resume_iteration_cnt > 0:
                 return_idx, return_data = self._get_data()
-                if isinstance(return_idx, _utils.worker._ResumeIteration):
+                if isinstance(return_idx, _ResumeIteration):
                     assert return_data is None
                     resume_iteration_cnt -= 1
         # prime the prefetch loop
@@ -1238,6 +1284,7 @@ class _MultiProcessingDataLoaderIter(_BaseDataLoaderIter):
             self._try_put_index()
 
     def _try_get_data(self, timeout=_utils.MP_STATUS_CHECK_INTERVAL):
+        """Poll for data and report dead workers or exhausted file descriptors."""
         # Tries to fetch data from `self._data_queue` once for a given timeout.
         # This can also be used as inner loop of fetching without timeout, with
         # the sender status as the loop condition.
@@ -1269,18 +1316,17 @@ class _MultiProcessingDataLoaderIter(_BaseDataLoaderIter):
             if isinstance(e, queue.Empty):
                 return (False, None)
 
-            import errno
-            import tempfile
-
             try:
                 # Raise an exception if we are this close to the FDs limit.
                 # Apparently, trying to open only one file is not a sufficient
                 # test.
                 # See NOTE [ DataLoader on Linux and open files limit ]
                 fds_limit_margin = 10
-                [tempfile.NamedTemporaryFile() for i in range(fds_limit_margin)]
-            except OSError as e:
-                if e.errno == errno.EMFILE:
+                with ExitStack() as temporary_files:
+                    for _ in range(fds_limit_margin):
+                        temporary_files.enter_context(tempfile.NamedTemporaryFile())
+            except OSError as fd_error:
+                if fd_error.errno == errno.EMFILE:
                     raise RuntimeError(
                         "Too many open files. Communication with the"
                         " workers is no longer possible. Please increase the"
@@ -1389,6 +1435,7 @@ class _MultiProcessingDataLoaderIter(_BaseDataLoaderIter):
     # (shell2) ./test_socket.py sock_tmp 1017 send
 
     def _get_data(self):
+        """Wait for a batch while checking worker and pin-memory liveness."""
         # Fetches data from `self._data_queue`.
         #
         # We check workers' status every `MP_STATUS_CHECK_INTERVAL` seconds,
@@ -1403,25 +1450,22 @@ class _MultiProcessingDataLoaderIter(_BaseDataLoaderIter):
             success, data = self._try_get_data(self._timeout)
             if success:
                 return data
-            else:
-                raise RuntimeError(
-                    f"DataLoader timed out after {self._timeout} seconds"
-                )
-        elif self._pin_memory:
+            raise RuntimeError(
+                f"DataLoader timed out after {self._timeout} seconds"
+            )
+        if self._pin_memory:
             while self._pin_memory_thread.is_alive():
                 success, data = self._try_get_data()
                 if success:
                     return data
-            else:
-                # while condition is false, i.e., pin_memory_thread died.
-                raise RuntimeError("Pin memory thread exited unexpectedly")
+            # while condition is false, i.e., pin_memory_thread died.
+            raise RuntimeError("Pin memory thread exited unexpectedly")
             # In this case, `self._data_queue` is a `queue.Queue`,. But we don't
             # need to call `.task_done()` because we don't use `.join()`.
-        else:
-            while True:
-                success, data = self._try_get_data()
-                if success:
-                    return data
+        while True:
+            success, data = self._try_get_data()
+            if success:
+                return data
 
     def _next_data(self):
         while True:
@@ -1461,7 +1505,7 @@ class _MultiProcessingDataLoaderIter(_BaseDataLoaderIter):
             self._tasks_outstanding -= 1
             if self._dataset_kind == _DatasetKind.Iterable:
                 # Check for _IterableDatasetStopIteration
-                if isinstance(data, _utils.worker._IterableDatasetStopIteration):
+                if isinstance(data, _IterableDatasetStopIteration):
                     if self._persistent_workers:
                         self._workers_status[data.worker_id] = False
                     else:
@@ -1482,6 +1526,7 @@ class _MultiProcessingDataLoaderIter(_BaseDataLoaderIter):
                 return self._process_data(data)
 
     def _try_put_index(self):
+        """Schedule the next index on an available worker."""
         assert self._tasks_outstanding < self._prefetch_factor * self._num_workers
 
         try:
@@ -1508,6 +1553,7 @@ class _MultiProcessingDataLoaderIter(_BaseDataLoaderIter):
         return data
 
     def _mark_worker_as_unavailable(self, worker_id, shutdown=False):
+        """Signal that a worker has exhausted its input or must shut down."""
         # Mark a worker as having finished its work e.g., due to
         # exhausting an `IterableDataset`. This should be used only when this
         # `_MultiProcessingDataLoaderIter` is going to continue running.
@@ -1536,6 +1582,7 @@ class _MultiProcessingDataLoaderIter(_BaseDataLoaderIter):
         assert self._workers_done_event.is_set() == shutdown
 
     def _shutdown_workers(self):
+        """Release worker processes and queues outside interpreter shutdown."""
         # Called when shutting down this `_MultiProcessingDataLoaderIter`.
         # See NOTE [ Data Loader Multiprocessing Shutdown Logic ] for details on
         # the logic of this function.
