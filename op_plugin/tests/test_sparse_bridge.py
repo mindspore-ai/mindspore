@@ -38,6 +38,8 @@ class Bridge(C.Structure):
         ('release', C.CFUNCTYPE(None, C.c_void_p)),
         ('execute_out', C.CFUNCTYPE(C.c_int, C.c_char_p, C.POINTER(Arg), C.c_uint64,
                                     C.POINTER(Desc), C.c_char_p, C.c_uint64)),
+        ('execute_dynamic_out', C.CFUNCTYPE(C.c_int, C.c_char_p, C.POINTER(Arg), C.c_uint64,
+                                            C.POINTER(Desc), C.POINTER(C.c_void_p), C.c_char_p, C.c_uint64)),
     ]
 
 
@@ -77,6 +79,25 @@ def allocate(desc):
     return torch.sparse_csr_tensor(*components, size=shape, check_invariants=False)
 
 
+def actual_view(desc, capacity):
+    """Publish actual shapes without replacing caller-owned storage."""
+    shape = tuple(desc.shape[i] for i in range(desc.ndim))
+    if desc.layout == 0:
+        stride, strides = 1, []
+        for size in reversed(shape):
+            strides.insert(0, stride)
+            stride *= size
+        return capacity.as_strided(shape, strides)
+    coo = desc.layout == 1
+    buffers = [capacity._indices(), capacity._values()] if coo else [
+        capacity.crow_indices(), capacity.col_indices(), capacity.values()]
+    buffers = [actual_view(desc.components[i], value) for i, value in enumerate(buffers)]
+    if coo:
+        return torch.sparse_coo_tensor(*buffers, size=shape, is_coalesced=bool(desc.coalesced),
+                                       check_invariants=False)
+    return torch.sparse_csr_tensor(*buffers, size=shape, check_invariants=False)
+
+
 @pytest.fixture(scope='module')
 def bridge():
     path = os.getenv('MS_SPARSE_PLUGIN_TEST_PATH', str(Path(__file__).resolve().parents[1] / 'build/libms_op_plugin.so'))
@@ -85,7 +106,7 @@ def bridge():
     api = library.OpPluginGetSparseBridgeV1().contents
     assert api.version == 1 and api.struct_size == C.sizeof(Bridge)
 
-    def call(name, *values, out=None):
+    def call(name, *values, out=None, dynamic=False):
         owners = []
         args = (Arg * len(values))()
         for i, value in enumerate(values):
@@ -108,6 +129,18 @@ def bridge():
         if out is not None:
             target = TensorDesc(out)
             error = C.create_string_buffer(4096)
+            if dynamic:
+                result = C.c_void_p()
+                try:
+                    status = api.execute_dynamic_out(name.encode(), args, len(args), C.byref(target.desc),
+                                                       C.byref(result), error, len(error))
+                    if status:
+                        raise RuntimeError(error.value.decode())
+                    desc = Desc(version=1, struct_size=C.sizeof(Desc))
+                    assert api.describe(result, C.byref(desc), error, len(error)) == 0, error.value
+                    return actual_view(desc, out)
+                finally:
+                    api.release(result)
             status = api.execute_out(name.encode(), args, len(args), C.byref(target.desc), error, len(error))
             if status:
                 raise RuntimeError(error.value.decode())
@@ -258,3 +291,67 @@ def test_csr_preallocated_copy_preserves_component_alias(bridge):
     bridge('SparseCopy', x, source, out=x)
     torch.testing.assert_close(alias, source.values())
     torch.testing.assert_close(x, source)
+
+
+@pytest.mark.parametrize('name', ['SparseCoalesce', 'SparseToCoo', 'SparseToCsr', 'SparseMask', 'Add', 'Mul'])
+def test_dynamic_caller_capacity_and_actual_shape(bridge, name):
+    """Data-dependent results use caller buffers and report exact nnz."""
+    x = sample()
+    dense = x.to_dense()
+    if name == 'SparseCoalesce':
+        args, expected = (x,), x.coalesce()
+    elif name == 'SparseToCoo':
+        args, expected = (dense, 2), dense.to_sparse()
+    elif name == 'SparseToCsr':
+        args, expected = (dense,), dense.to_sparse_csr()
+    elif name == 'SparseMask':
+        args, expected = (dense, x), dense.sparse_mask(x)
+    elif name == 'Add':
+        args, expected = (x, x), x + x
+    else:
+        args, expected = (x, dense), x * dense
+    capacity = 12
+    values = torch.empty(capacity, dtype=expected.dtype)
+    if expected.layout == torch.sparse_coo:
+        output = torch.sparse_coo_tensor(torch.empty((2, capacity), dtype=torch.int64), values,
+                                         expected.shape, check_invariants=False)
+    else:
+        output = torch.sparse_csr_tensor(torch.empty(3, dtype=torch.int64),
+                                         torch.empty(capacity, dtype=torch.int64), values,
+                                         expected.shape, check_invariants=False)
+    pointers = [v.desc.data for v in TensorDesc(output).owners]
+    actual = bridge(name, *args, out=output, dynamic=True)
+    torch.testing.assert_close(actual, expected)
+    assert pointers == [v.desc.data for v in TensorDesc(actual).owners]
+
+
+def test_dynamic_capacity_overflow_is_rejected(bridge):
+    """The plugin must never resize or replace a caller's insufficient allocation."""
+    x = sample().to_dense()
+    output = torch.sparse_coo_tensor(torch.empty((2, 0), dtype=torch.int64), torch.empty(0), x.shape)
+    with pytest.raises(RuntimeError, match='capacity'):
+        bridge('SparseToCoo', x, 2, out=output, dynamic=True)
+
+
+def test_preallocated_generic_fallback(bridge):
+    """A known output can use ATen temporary/copy without an out-specific kernel."""
+    x = sample()
+    expected = x.coalesce()
+    output = allocate(TensorDesc(expected).desc)
+    assert bridge('SparseCoalesce', x, out=output) is output
+    torch.testing.assert_close(output, expected)
+
+
+def test_preallocated_fallback_rejects_missing_components():
+    """Malformed caller descriptors must return an error instead of dereferencing null."""
+    path = os.getenv('MS_SPARSE_PLUGIN_TEST_PATH', str(Path(__file__).resolve().parents[1] / 'build/libms_op_plugin.so'))
+    library = C.CDLL(path)
+    library.OpPluginGetSparseBridgeV1.restype = C.POINTER(Bridge)
+    api = library.OpPluginGetSparseBridgeV1().contents
+    source = TensorDesc(sample())
+    target = TensorDesc(sample().coalesce())
+    target.desc.components = C.POINTER(Desc)()
+    args = (Arg * 1)(Arg(kind=1, tensor=C.pointer(source.desc)))
+    error = C.create_string_buffer(4096)
+    status = api.execute_out(b'SparseCoalesce', args, 1, C.byref(target.desc), error, len(error))
+    assert status != 0 and b'Missing result components' in error.value

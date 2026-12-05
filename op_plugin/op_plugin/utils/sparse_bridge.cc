@@ -410,7 +410,7 @@ int RunOut(const char *op, const Arg *args, uint64_t count, const Desc *dest, ch
       CopyDense(Execute(name, args, count), *dest);
       return;
     }
-    if (name == "Add" || name == "AddExt") {
+    if ((name == "Add" || name == "AddExt") && dest->layout == 0) {
       TORCH_CHECK(args[1].kind == 1 && args[1].tensor != nullptr, "Expected Tensor addend");
       auto other = Wrap(*args[1].tensor);
       TORCH_CHECK(dest->layout == 0 && input.sizes() == other.sizes(), "Sparse addition requires equal shapes");
@@ -426,7 +426,7 @@ int RunOut(const char *op, const Arg *args, uint64_t count, const Desc *dest, ch
       }
       return;
     }
-    if (name == "SparseCopy") {
+    if (name == "SparseCopy" && dest->layout == 2) {
       TORCH_CHECK(args[1].kind == 1 && args[1].tensor != nullptr, "Expected Tensor copy source");
       auto source = Wrap(*args[1].tensor);
       TORCH_CHECK(dest->layout == 2 && input.is_sparse_csr() && source.is_sparse_csr(),
@@ -438,8 +438,18 @@ int RunOut(const char *op, const Arg *args, uint64_t count, const Desc *dest, ch
       return;
     }
     const bool empty = name == "ZerosLike" || name == "ZerosLikeExt";
-    TORCH_CHECK(name == "Neg" || name == "Clone" || name == "Cast" || name == "Muls" || name == "MulScalar" || empty,
-                "No preallocated implementation for ", name);
+    if (name != "Neg" && name != "Clone" && name != "Cast" && name != "Muls" && name != "MulScalar" && !empty) {
+      Result result(Execute(name, args, count));
+      if (result.components.empty()) {
+        CopyDense(result.tensor, *dest);
+      } else {
+        TORCH_CHECK(dest->layout == result.desc.layout && dest->component_count == result.components.size(),
+                    "Result layout mismatch");
+        TORCH_CHECK(dest->components != nullptr, "Missing result components");
+        for (size_t i = 0; i < result.components.size(); ++i) CopyDense(result.components[i], dest->components[i]);
+      }
+      return;
+    }
     const auto &source = *args[0].tensor;
     TORCH_CHECK(source.layout != 0 && dest->layout == source.layout && dest->components != nullptr &&
                   dest->component_count == source.component_count &&
@@ -475,9 +485,42 @@ int RunOut(const char *op, const Arg *args, uint64_t count, const Desc *dest, ch
     }
   });
 }
+
+void CopyCapacity(const at::Tensor &source, const Desc &capacity) {
+  TORCH_CHECK(capacity.layout == 0 && source.scalar_type() == Dtype(capacity.dtype), "Output dtype/layout mismatch");
+  TORCH_CHECK(source.nbytes() <= capacity.capacity_bytes, "Dynamic sparse output exceeds allocated capacity");
+  auto actual = capacity;
+  actual.shape = source.sizes().data();
+  actual.ndim = source.dim();
+  if (source.sizes() != at::IntArrayRef(capacity.shape, capacity.ndim)) actual.strides = nullptr;
+  CopyDense(source, actual);
+}
+
+int RunDynamicOut(const char *op, const Arg *args, uint64_t count, const Desc *dest, void **result, char *error,
+                  uint64_t size) {
+  if (result != nullptr) *result = nullptr;
+  return Boundary(error, size, [&] {
+    TORCH_CHECK(op != nullptr && args != nullptr && dest != nullptr && result != nullptr,
+                "Null dynamic output argument");
+    CheckDesc(*dest);
+    auto value = Execute(op, args, count);
+    auto owned = std::make_unique<Result>(std::move(value));
+    TORCH_CHECK(dest->layout == owned->desc.layout && dest->component_count == owned->components.size(),
+                "Dynamic output layout mismatch");
+    if (owned->components.empty()) {
+      CopyCapacity(owned->tensor, *dest);
+    } else {
+      TORCH_CHECK(dest->components != nullptr, "Missing dynamic output components");
+      for (size_t i = 0; i < owned->components.size(); ++i) {
+        CopyCapacity(owned->components[i], dest->components[i]);
+      }
+    }
+    *result = owned.release();
+  });
+}
 void Release(void *result) { delete static_cast<Result *>(result); }
 const MsSparseBridgeV1 kBridge{
-  MS_SPARSE_BRIDGE_VERSION, sizeof(MsSparseBridgeV1), Supports, Run, Describe, Copy, Release, RunOut};
+  MS_SPARSE_BRIDGE_VERSION, sizeof(MsSparseBridgeV1), Supports, Run, Describe, Copy, Release, RunOut, RunDynamicOut};
 }  // namespace
 extern "C" {
 #if defined(_WIN32)
