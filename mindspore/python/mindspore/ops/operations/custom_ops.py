@@ -46,7 +46,7 @@ from mindspore.ops.primitive import Primitive, prim_arg_register
 from mindspore.ops import signature as sig
 from ._ms_kernel import determine_variable_usage
 from ._custom_grad import autodiff_bprop
-from ._pyfunc_registry import add_pyfunc
+from ._pyfunc_registry import PYFUNC_HANDLE_ATTR, PYFUNC_INFER_HANDLE_ATTR, register_pyfunc
 from ._custom_ops_utils import ExtensionBuilder, CustomCodeGenerator, CustomInfoGenerator
 
 if platform.system() != "Windows":
@@ -472,9 +472,9 @@ class Custom(ops.PrimitiveWithInfer):
 
         self.add_prim_attr("imply_path", self.imply_path)
         if self.func_type == "pyfunc":
-            func_id = id(self.func)
-            add_pyfunc(func_id, self.func)
+            func_id, func_handle = register_pyfunc(self.func)
             self.add_prim_attr("fn_id", func_id)
+            self.add_attr(PYFUNC_HANDLE_ATTR, func_handle)
 
         self._set_infer_flag()
         self._set_multi_output_flag()
@@ -1760,15 +1760,14 @@ def _ms_pyfunc(infer_func: Callable[..., Any]) -> Callable[[Callable[..., Any]],
         # Thread-safe registration through the private manager
         _registry_manager.register(op_name, builder)
 
-        func_id = id(pyfunc_fn)
-        infer_id = id(infer_func)
-        add_pyfunc(func_id, pyfunc_fn)
-        add_pyfunc(infer_id, infer_func)
-
         def __init__(self: Primitive) -> None:
             super(self.__class__, self).__init__(self.__class__.__name__)
+            func_id, func_handle = register_pyfunc(pyfunc_fn)
+            infer_id, infer_handle = register_pyfunc(infer_func)
             self.add_prim_attr("fn_id", func_id)
             self.add_prim_attr("infer_func_id", infer_id)
+            self.add_attr(PYFUNC_HANDLE_ATTR, func_handle)
+            self.add_attr(PYFUNC_INFER_HANDLE_ATTR, infer_handle)
             self.add_prim_attr("prim_py_func", True)
 
         _prim_cls = type(
