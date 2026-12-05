@@ -33,7 +33,7 @@ from mindspore.common.hook_handle import _TensorHookHandle
 
 from mindspore.common._register_for_tensor import tensor_operator_registry
 from mindspore._c_expression import TensorPy as TensorPy_
-from mindspore._c_expression import _swap_tensor_impl
+from mindspore._c_expression import _swap_tensor_impl, _sparse_inplace_result
 from mindspore._c_expression import _rmod_instance
 from mindspore import _checkparam as validator
 from mindspore._checkparam import is_stub_tensor, check_hook_fn
@@ -1187,9 +1187,7 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
         .. versionadded:: 3.0
         """
         from mindspore.ops.auto_generate import sparse_tensor_resize
-        result = sparse_tensor_resize(self, tuple(size), sparse_dim, dense_dim, False)
-        result.wait_pipeline()
-        return self
+        return _sparse_inplace_result(self, sparse_tensor_resize(self, tuple(size), sparse_dim, dense_dim, False))
 
     def sparse_resize_and_clear_(self, size, sparse_dim, dense_dim):
         """
@@ -1230,9 +1228,7 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
         .. versionadded:: 3.0
         """
         from mindspore.ops.auto_generate import sparse_tensor_resize
-        result = sparse_tensor_resize(self, tuple(size), sparse_dim, dense_dim, True)
-        result.wait_pipeline()
-        return self
+        return _sparse_inplace_result(self, sparse_tensor_resize(self, tuple(size), sparse_dim, dense_dim, True))
 
     def detach(self):
         """
@@ -1274,17 +1270,14 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
             from mindspore.ops.auto_generate import inplace_add_ext, inplace_adds_ext
             result = (inplace_add_ext(self, other, alpha) if isinstance(other, Tensor)
                       else inplace_adds_ext(self, other, alpha))
-            result.wait_pipeline()
-            return self
+            return _sparse_inplace_result(self, result)
         return TensorPy_.add_(self, other, alpha=alpha)
 
     def copy_(self, src, non_blocking=False):
         """Copy values and structure between Tensors of the same sparse layout."""
         if self.is_sparse or self.is_sparse_csr:
             from mindspore.ops.auto_generate import inplace_copy
-            result = inplace_copy(self, src, non_blocking)
-            result.wait_pipeline()
-            return self
+            return _sparse_inplace_result(self, inplace_copy(self, src, non_blocking))
         return TensorPy_.copy_(self, src, non_blocking=non_blocking)
 
     def __repr__(self):
@@ -4685,9 +4678,7 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
         """
         if self.is_sparse or self.is_sparse_csr:
             from mindspore.ops.auto_generate import zero_
-            result = zero_(self)
-            result.wait_pipeline()
-            return self
+            return _sparse_inplace_result(self, zero_(self))
         return tensor_operator_registry.get('zero_')(self)
 
     def sign(self):

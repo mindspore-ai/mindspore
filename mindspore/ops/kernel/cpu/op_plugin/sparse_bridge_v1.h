@@ -61,6 +61,10 @@ struct MsSparseBridgeV1 {
   // Kernels must preserve output bindings; unsupported operations return an error.
   int (*execute_out)(const char *op, const struct MsSparseArgV1 *args, uint64_t count,
                      const struct MsSparseTensorV1 *dest, char *error, uint64_t error_size);
+  // Optional dynamic-output tail. dest holds caller-owned capacity buffers.
+  // Returns actual metadata through describe/release; no result storage is adopted.
+  int (*execute_dynamic_out)(const char *op, const struct MsSparseArgV1 *args, uint64_t count,
+                             const struct MsSparseTensorV1 *dest, void **result, char *error, uint64_t error_size);
 };
 // Optional symbol: const MsSparseBridgeV1 *OpPluginGetSparseBridgeV1();
 #endif  // MS_OP_PLUGIN_SPARSE_BRIDGE_V1_H_

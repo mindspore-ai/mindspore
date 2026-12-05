@@ -304,6 +304,9 @@ void UpdateBackwardNodeMetaData(const TensorPtr &tensor) {
 extern PyObject *TensorPython_get_shape(PyObject *self, void *) {
   HANDLE_MS_EXCEPTION
   PyType<TensorPy> *obj = reinterpret_cast<PyType<TensorPy> *>(self);
+  if (obj->value.has_side_effect()) {
+    runtime::Pipeline::Get().WaitFrontend();
+  }
   py::tuple shape_tuple = obj->value.GetPyTupleShape();
   return shape_tuple.release().ptr();  // change to PyObject*
   HANDLE_MS_EXCEPTION_END
@@ -312,6 +315,9 @@ extern PyObject *TensorPython_get_shape(PyObject *self, void *) {
 extern PyObject *TensorPython_getShape(PyObject *self, void *) {
   HANDLE_MS_EXCEPTION
   PyType<TensorPy> *obj = reinterpret_cast<PyType<TensorPy> *>(self);
+  if (obj->value.has_side_effect()) {
+    runtime::Pipeline::Get().WaitFrontend();
+  }
   ShapeVector shape_tuple = obj->value.GetShape();
   return py::cast(shape_tuple).release().ptr();  // change to PyObject*
   HANDLE_MS_EXCEPTION_END
@@ -649,6 +655,8 @@ extern PyObject *TensorPython_get_version(PyObject *self, void *) {
     runtime::Pipeline::Get().WaitFrontend();
   }
   const auto &tensor = obj->value.GetTensor();
+  // Component aliases share a version counter; an inplace task may target their parent.
+  if (tensor->need_pipeline_sync()) runtime::Pipeline::Get().WaitFrontend();
   runtime::Pipeline::Get().WaitBpropStage();
   const auto version = tensor->version().current_version();
   return PyLong_FromSize_t(version);
@@ -2231,8 +2239,24 @@ void RegPyTensorMethods() {
 }
 void RegPyTensor(py::module *m) {
   m->def(
+    "_sparse_inplace_result",
+    [](const py::object &input, const py::object &result) {
+      // Resolve the framework's existing frontend future, including exceptions.
+      // Fixed-shape kernels can still be pending on the ordinary backend queue.
+      auto output_tensor = ConvertToTensor(result);
+      if (output_tensor != ConvertToTensor(input)) {
+        MS_EXCEPTION(RuntimeError) << "Sparse inplace result must retain the input Tensor.";
+      }
+      return input;
+    },
+    py::arg("input"), py::arg("result"));
+  m->def(
     "_sparse_tensor_metadata",
     [](const py::object &object) {
+      auto *wrapper = ConvertPyObject2TensorPyType(object);
+      if (wrapper->value.has_side_effect()) {
+        runtime::Pipeline::Get().WaitFrontend();
+      }
       auto tensor = ConvertToTensor(object);
       MS_EXCEPTION_IF_NULL(tensor);
       py::dict result;
