@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <limits>
 #include <memory>
+#include <cstring>
 #include <string>
 #include <sstream>
 #include <unordered_map>
@@ -206,6 +207,7 @@ TensorPtr AsTensor(const ValuePtr &value) {
 TensorPtr DetachedAlias(const TensorPtr &tensor) {
   auto alias = std::make_shared<tensor::Tensor>(*tensor);
   alias->set_auto_grad_meta_data(nullptr);
+  alias->set_need_pipeline_sync(true);
   return alias;
 }
 TypeId BridgeType(const char *dtype) {
@@ -217,36 +219,88 @@ TypeId BridgeType(const char *dtype) {
   if (dtype == nullptr || types.count(dtype) == 0) MS_EXCEPTION(TypeError) << "Unsupported sparse plugin result dtype.";
   return types.at(dtype);
 }
-TensorPtr AllocateResult(const Desc &desc) {
+// Publish concrete shapes only inside the existing frontend task, after execution.
+void UpdateResult(const TensorPtr &output, const Desc &desc) {
   if (desc.version != MS_SPARSE_BRIDGE_VERSION || desc.struct_size < sizeof(Desc) || desc.ndim > 64 ||
-      (desc.ndim != 0 && desc.shape == nullptr))
+      (desc.ndim != 0 && desc.shape == nullptr) || desc.layout != static_cast<uint32_t>(output->layout()) ||
+      BridgeType(desc.dtype) != output->data_type()) {
     MS_EXCEPTION(RuntimeError) << "Invalid plugin output spec.";
+  }
   ShapeVector shape;
   if (desc.ndim != 0) shape.assign(desc.shape, desc.shape + desc.ndim);
-  for (auto dim : shape)
-    if (dim < 0) MS_EXCEPTION(RuntimeError) << "Unresolved sparse output dimension.";
-  auto dtype = BridgeType(desc.dtype);
-  if (desc.layout == 0) return tensor::from_spec_fast(dtype, shape, device::DeviceType::kCPU);
-  if ((desc.layout != 1 && desc.layout != 2) || desc.components == nullptr ||
-      desc.component_count != (desc.layout == 1 ? 2 : 3)) {
+  size_t elements = 1;
+  for (auto dim : shape) {
+    if (dim < 0 || (dim != 0 && elements > std::numeric_limits<size_t>::max() / static_cast<size_t>(dim))) {
+      MS_EXCEPTION(RuntimeError) << "Invalid output shape.";
+    }
+    elements *= static_cast<size_t>(dim);
+  }
+  if (!output->has_sparse_storage()) {
+    if (elements > output->device_address()->GetSize() / output->DataItemSize()) {
+      MS_EXCEPTION(RuntimeError) << "Plugin output exceeds MindSpore allocated capacity.";
+    }
+    output->set_shape(shape);
+    return;
+  }
+  const bool coo = output->is_sparse();
+  if (desc.components == nullptr || desc.component_count != (coo ? 2 : 3)) {
     MS_EXCEPTION(RuntimeError) << "Invalid sparse output components.";
   }
-  for (uint64_t i = 0; i < desc.component_count; ++i) {
-    if (desc.components[i].layout != 0) MS_EXCEPTION(RuntimeError) << "Nested sparse components are unsupported.";
-  }
-  auto values = AllocateResult(desc.components[desc.component_count - 1]);
-  auto indices = AllocateResult(desc.components[desc.component_count - 2]);
-  if (values->data_type() != dtype) MS_EXCEPTION(RuntimeError) << "Sparse result dtype must match values dtype.";
-  if (desc.layout == 1) {
-    return std::make_shared<tensor::Tensor>(
+  if (coo) {
+    const auto &data = static_cast<const tensor::SparseCooTensorData &>(*output->sparse_data());
+    auto indices = data.indices();
+    auto values = data.values();
+    UpdateResult(indices, desc.components[0]);
+    UpdateResult(values, desc.components[1]);
+    output->SetSparseStorage(
       shape, std::make_shared<tensor::SparseCooTensorData>(indices, values, shape, desc.coalesced != 0));
+  } else {
+    const auto &data = static_cast<const tensor::SparseCompressedData &>(*output->sparse_data());
+    auto compressed = data.compressed_indices();
+    auto plain = data.plain_indices();
+    auto values = data.values();
+    UpdateResult(compressed, desc.components[0]);
+    UpdateResult(plain, desc.components[1]);
+    UpdateResult(values, desc.components[2]);
+    output->SetSparseStorage(
+      shape, std::make_shared<tensor::SparseCompressedData>(output->layout(), compressed, plain, values, shape));
   }
-  return std::make_shared<tensor::Tensor>(
-    shape, std::make_shared<tensor::SparseCompressedData>(Layout::kSparseCsr, AllocateResult(desc.components[0]),
-                                                          indices, values, shape));
 }
 
-TensorPtr PluginCall(const std::string &name, const ValuePtrList &values, const TensorPtr &output = nullptr) {
+void PackPluginArgument(const ValuePtr &value, Arg *arg, ShapeVector *list,
+                        std::vector<std::unique_ptr<TensorDescriptor>> *owners) {
+  if (value->isa<tensor::Tensor>()) {
+    owners->push_back(std::make_unique<TensorDescriptor>(AsTensor(value)));
+    arg->kind = 1;
+    arg->tensor = &owners->back()->desc;
+  } else if (value->isa<ValueSequence>()) {
+    *list = GetValue<ShapeVector>(value);
+    arg->kind = 4;
+    arg->integers = list->data();
+    arg->count = list->size();
+  } else if (value->isa<Int64Imm>()) {
+    arg->kind = 2;
+    arg->integer = GetValue<int64_t>(value);
+  } else if (value->isa<BoolImm>()) {
+    arg->kind = 2;
+    arg->integer = GetValue<bool>(value);
+  } else if (value->isa<FP32Imm>()) {
+    arg->kind = 3;
+    arg->real = GetValue<float>(value);
+  } else if (value->isa<FP64Imm>()) {
+    arg->kind = 3;
+    arg->real = GetValue<double>(value);
+  } else if (!value->isa<None>()) {
+    MS_EXCEPTION(TypeError) << "Unsupported sparse plugin argument " << value->ToString();
+  }
+}
+
+bool HasPluginDtypeArgument(const std::string &name, const ValuePtrList &values) {
+  return name == "Cast" || (name == "ZerosLikeExt" && !values[1]->isa<None>());
+}
+
+TensorPtr PluginCall(const std::string &name, const ValuePtrList &values, const TensorPtr &output = nullptr,
+                     bool dynamic = false) {
   const auto &api = Bridge();
   if (!api.supports(name.c_str())) MS_EXCEPTION(TypeError) << "CPU sparse plugin does not support " << name;
   std::vector<std::unique_ptr<TensorDescriptor>> owners;
@@ -254,39 +308,16 @@ TensorPtr PluginCall(const std::string &name, const ValuePtrList &values, const 
   std::vector<std::string> strings(values.size());
   std::vector<Arg> args(values.size());
   for (size_t i = 0; i < values.size(); ++i) {
-    const auto &value = values[i];
-    if (value->isa<tensor::Tensor>()) {
-      owners.push_back(std::make_unique<TensorDescriptor>(AsTensor(value)));
-      args[i].kind = 1;
-      args[i].tensor = &owners.back()->desc;
-    } else if (value->isa<ValueSequence>()) {
-      lists[i] = GetValue<ShapeVector>(value);
-      args[i].kind = 4;
-      args[i].integers = lists[i].data();
-      args[i].count = lists[i].size();
-    } else if (value->isa<Int64Imm>()) {
-      args[i].kind = 2;
-      args[i].integer = GetValue<int64_t>(value);
-    } else if (value->isa<BoolImm>()) {
-      args[i].kind = 2;
-      args[i].integer = GetValue<bool>(value);
-    } else if (value->isa<FP32Imm>()) {
-      args[i].kind = 3;
-      args[i].real = GetValue<float>(value);
-    } else if (value->isa<FP64Imm>()) {
-      args[i].kind = 3;
-      args[i].real = GetValue<double>(value);
-    } else if (!value->isa<None>()) {
-      MS_EXCEPTION(TypeError) << "Unsupported sparse plugin argument " << value->ToString();
-    }
+    PackPluginArgument(values[i], &args[i], &lists[i], &owners);
   }
-  if (name == "Cast" || (name == "ZerosLikeExt" && !values[1]->isa<None>())) {
+  if (HasPluginDtypeArgument(name, values)) {
     strings[1] = TypeIdToString(static_cast<TypeId>(GetValue<int64_t>(values[1])), true);
     args[1].kind = 5;
     args[1].text = strings[1].c_str();
   }
   std::array<char, 4096> error{};
-  if (output != nullptr && api.struct_size >= sizeof(MsSparseBridgeV1) && api.execute_out != nullptr) {
+  if (output != nullptr && !dynamic && api.struct_size >= offsetof(MsSparseBridgeV1, execute_dynamic_out) &&
+      api.execute_out != nullptr) {
     // Descriptor members are consumed by the external C ABI function pointer.
     // cppcheck-suppress unreadVariable
     TensorDescriptor target(output);
@@ -296,79 +327,197 @@ TensorPtr PluginCall(const std::string &name, const ValuePtrList &values, const 
     return output;
   }
   void *raw = nullptr;
-  auto status = api.execute(name.c_str(), args.data(), args.size(), &raw, error.data(), error.size());
+  const bool dynamic_out = dynamic && api.struct_size >= sizeof(MsSparseBridgeV1) && api.execute_dynamic_out != nullptr;
+  int status;
+  if (dynamic_out) {
+    // Descriptor members are consumed by the external C ABI function pointer.
+    // cppcheck-suppress unreadVariable
+    TensorDescriptor target(output);
+    status =
+      api.execute_dynamic_out(name.c_str(), args.data(), args.size(), &target.desc, &raw, error.data(), error.size());
+  } else {
+    status = api.execute(name.c_str(), args.data(), args.size(), &raw, error.data(), error.size());
+  }
   std::unique_ptr<void, decltype(api.release)> result(raw, api.release);
   if (status != 0) MS_EXCEPTION(RuntimeError) << "CPU sparse " << name << ": " << error.data();
   if (name == "InplaceAddExt" || name == "SparseValidate") return AsTensor(values[0]);
+  MS_EXCEPTION_IF_NULL(output);
   Desc spec{};
   spec.version = MS_SPARSE_BRIDGE_VERSION;
   spec.struct_size = sizeof(Desc);
   if (api.describe(result.get(), &spec, error.data(), error.size()) != 0) {
     MS_EXCEPTION(RuntimeError) << "Sparse output description failed: " << error.data();
   }
-  auto destination = output == nullptr ? AllocateResult(spec) : output;
-  // target.desc is consumed through the C ABI function pointer immediately below.
-  // cppcheck-suppress unreadVariable
-  TensorDescriptor target(destination);
-  if (api.copy_result(result.get(), &target.desc, error.data(), error.size()) != 0) {
-    MS_EXCEPTION(RuntimeError) << "Sparse output copy failed: " << error.data();
+  if (dynamic) UpdateResult(output, spec);
+  if (!dynamic_out) {
+    // Older V1 plugins still copy into the caller-owned output, never allocate it.
+    // Descriptor members are consumed by the external C ABI function pointer.
+    // cppcheck-suppress unreadVariable
+    TensorDescriptor target(output);
+    if (api.copy_result(result.get(), &target.desc, error.data(), error.size()) != 0) {
+      MS_EXCEPTION(RuntimeError) << "Sparse output copy failed: " << error.data();
+    }
   }
-  return destination;
+  return output;
 }
 
-TensorPtr Execute(const std::string &name, const ValuePtrList &args, const TensorPtr &prepared = nullptr) {
+TensorPtr ResizeCooComponent(const TensorPtr &component, const ShapeVector &new_shape,
+                             std::vector<std::pair<TensorPtr, TensorPtr>> *grown) {
+  auto result = DetachedAlias(component);
+  if (component->shape() == new_shape) return result;
+  size_t elements = 1;
+  for (auto size : new_shape) {
+    if (size != 0 && elements > std::numeric_limits<size_t>::max() / static_cast<size_t>(size)) {
+      MS_EXCEPTION(ValueError) << "Sparse resize capacity overflow.";
+    }
+    elements *= static_cast<size_t>(size);
+  }
+  const auto offset = component->storage_offset();
+  if (elements > std::numeric_limits<size_t>::max() - offset ||
+      elements + offset > static_cast<size_t>(std::numeric_limits<int64_t>::max()) / component->DataItemSize()) {
+    MS_EXCEPTION(ValueError) << "Sparse resize capacity overflow.";
+  }
+  const auto capacity = elements == 0 ? 0 : elements + offset;
+  const auto &address = component->device_address();
+  if (capacity * component->DataItemSize() > address->GetSize()) {
+    auto buffer =
+      tensor::from_spec_fast(component->data_type(), {static_cast<int64_t>(capacity)}, device::DeviceType::kCPU);
+    if (address->GetSize() != 0) {
+      std::memcpy(buffer->device_address()->GetMutablePtr(), address->GetMutablePtr(), address->GetSize());
+    }
+    result->set_device_address(buffer->device_address());
+    grown->emplace_back(component, result);
+  }
+  result->set_shape(new_shape);
+  ShapeVector strides(new_shape.size());
+  int64_t stride = 1;
+  for (size_t i = new_shape.size(); i > 0; --i) {
+    strides[i - 1] = stride;
+    const auto size = std::max<int64_t>(new_shape[i - 1], 1);
+    if (stride > std::numeric_limits<int64_t>::max() / size) {
+      MS_EXCEPTION(RuntimeError) << "Sparse resize stride calculation overflow.";
+    }
+    stride *= size;
+  }
+  result->set_storage_info(std::make_shared<TensorStorageInfo>(new_shape, strides, offset, new_shape, strides, true));
+  return result;
+}
+
+// sparse_resize_ changes component metadata like dense resize_: preserve offsets,
+// existing storage contents and aliases, and grow the shared allocation only when needed.
+TensorPtr ResizeCoo(const TensorPtr &input, const ValuePtrList &args) {
+  const auto shape = GetValue<ShapeVector>(args[1]);
+  const auto dim = GetValue<int64_t>(args[2]);
+  const auto dense_dim = GetValue<int64_t>(args[3]);
+  const auto &old = static_cast<const tensor::SparseCooTensorData &>(*input->sparse_data());
+  if (dim < 0 || dense_dim < 0 || dim > static_cast<int64_t>(shape.size()) ||
+      dense_dim != static_cast<int64_t>(shape.size()) - dim ||
+      std::any_of(shape.begin(), shape.end(), [](int64_t value) { return value < 0; })) {
+    MS_EXCEPTION(ValueError) << "Invalid sparse resize shape or dimensions.";
+  }
+  if (input->nnz() != 0) {
+    if (dim != old.sparse_dim() || dense_dim != old.dense_dim()) {
+      MS_EXCEPTION(RuntimeError) << "Cannot change sparse/dense dimensions of a nonempty sparse Tensor.";
+    }
+    for (size_t i = 0; i < shape.size(); ++i) {
+      if (shape[i] < input->shape()[i]) MS_EXCEPTION(RuntimeError) << "Cannot shrink a nonempty sparse Tensor.";
+    }
+  }
+  std::vector<std::pair<TensorPtr, TensorPtr>> grown;
+  ShapeVector values_shape{input->nnz()};
+  values_shape.insert(values_shape.end(), shape.begin() + dim, shape.end());
+  auto indices = ResizeCooComponent(old.indices(), {dim, input->nnz()}, &grown);
+  auto values = ResizeCooComponent(old.values(), values_shape, &grown);
+  auto data = std::make_shared<tensor::SparseCooTensorData>(indices, values, shape, old.is_coalesced());
+  // Mirror dense set_'s ownership transfer while keeping the shared DevicePointer.
+  for (const auto &[before, after] : grown) {
+    const auto &old_address = before->device_address();
+    const auto &new_address = after->device_address();
+    auto old_pointer = old_address->device_pointer();
+    auto replacement = new_address->device_pointer();
+    auto ptr = old_pointer->ptr();
+    auto deleter = old_pointer->deleter();
+    auto allocator = old_pointer->allocator();
+    auto from_pool = old_pointer->from_mem_pool();
+    old_pointer->set_ptr(replacement->ptr());
+    old_pointer->set_deleter(replacement->deleter());
+    old_pointer->set_allocator(replacement->allocator());
+    old_pointer->set_from_mem_pool(replacement->from_mem_pool());
+    replacement->set_ptr(ptr);
+    replacement->set_deleter(deleter);
+    replacement->set_allocator(allocator);
+    replacement->set_from_mem_pool(from_pool);
+    old_address->SetSize(new_address->GetSize());
+    after->set_device_address(old_address);
+  }
+  input->SetSparseStorage(shape, data);
+  input->BumpVersion();
+  return input;
+}
+
+TensorPtr MakeSparseTensor(const std::string &name, const ValuePtrList &args) {
+  const bool coo = name == "SparseTensorMakeCoo";
+  auto shape = GetValue<ShapeVector>(args[coo ? 2 : 3]);
+  auto indices = DetachedAlias(AsTensor(args[coo ? 0 : 1]));
+  auto values = DetachedAlias(AsTensor(args[coo ? 1 : 2]));
+  std::shared_ptr<const tensor::SparseTensorData> data;
+  if (coo) {
+    data = std::make_shared<tensor::SparseCooTensorData>(indices, values, shape, GetValue<bool>(args[3]));
+  } else {
+    if (shape.size() != 2 || indices->shape().size() != 1 || values->shape().size() != 1 ||
+        AsTensor(args[0])->shape().size() != 1) {
+      MS_EXCEPTION(ValueError) << "sparse_csr_tensor currently requires two-dimensional scalar CSR.";
+    }
+    data = std::make_shared<tensor::SparseCompressedData>(Layout::kSparseCsr, DetachedAlias(AsTensor(args[0])), indices,
+                                                          values, shape);
+  }
+  auto out = std::make_shared<tensor::Tensor>(shape, std::move(data));
+  if (GetValue<bool>(args[4])) {
+    runtime::Pipeline::Get().WaitForward();
+    (void)PluginCall("SparseValidate", {out, args[4]});
+  }
+  return out;
+}
+
+TensorPtr SparseComponentAlias(const std::string &name, const TensorPtr &input, const ValuePtrList &args) {
+  if (!input->has_sparse_storage()) MS_EXCEPTION(TypeError) << name << " requires sparse Tensor input.";
+  const auto *coo =
+    input->is_sparse() ? static_cast<const tensor::SparseCooTensorData *>(input->sparse_data().get()) : nullptr;
+  const auto *compressed = tensor::IsSparseCompressed(input->layout())
+                             ? static_cast<const tensor::SparseCompressedData *>(input->sparse_data().get())
+                             : nullptr;
+  if (name == "SparseTensorValues") {
+    if (input->is_sparse() && !input->is_coalesced()) {
+      MS_EXCEPTION(RuntimeError) << "Cannot access values of an uncoalesced COO Tensor; call coalesce() first.";
+    }
+    auto output = DetachedAlias(coo != nullptr ? coo->values() : compressed->values());
+    output->set_version(input->version());
+    return output;
+  }
+  const auto index = GetValue<int64_t>(args[1]);
+  TensorPtr component;
+  if (index == 0 && input->is_sparse()) component = coo->indices();
+  if (index == 1 && input->is_sparse()) component = coo->values();
+  if (index == 2 && input->is_sparse_csr()) component = compressed->compressed_indices();
+  if (index == 3 && input->is_sparse_csr()) component = compressed->plain_indices();
+  if (component != nullptr) {
+    auto output = DetachedAlias(component);
+    output->set_version(input->version());
+    return output;
+  }
+  MS_EXCEPTION(TypeError) << "Component accessor is incompatible with " << tensor::TensorLayoutName(input->layout());
+}
+
+TensorPtr Execute(const std::string &name, const ValuePtrList &args, const TensorPtr &prepared = nullptr,
+                  bool dynamic = false) {
   if (name == "SparseTensorMakeCoo" || name == "SparseTensorMakeCsr") {
-    const bool coo = name == "SparseTensorMakeCoo";
-    auto shape = GetValue<ShapeVector>(args[coo ? 2 : 3]);
-    auto indices = DetachedAlias(AsTensor(args[coo ? 0 : 1]));
-    auto values = DetachedAlias(AsTensor(args[coo ? 1 : 2]));
-    std::shared_ptr<const tensor::SparseTensorData> data;
-    if (coo) {
-      data = std::make_shared<tensor::SparseCooTensorData>(indices, values, shape, GetValue<bool>(args[3]));
-    } else {
-      if (shape.size() != 2 || indices->shape().size() != 1 || values->shape().size() != 1 ||
-          AsTensor(args[0])->shape().size() != 1) {
-        MS_EXCEPTION(ValueError) << "sparse_csr_tensor currently requires two-dimensional scalar CSR.";
-      }
-      data = std::make_shared<tensor::SparseCompressedData>(Layout::kSparseCsr, DetachedAlias(AsTensor(args[0])),
-                                                            indices, values, shape);
-    }
-    auto out = std::make_shared<tensor::Tensor>(shape, std::move(data));
-    if (GetValue<bool>(args[4])) {
-      runtime::Pipeline::Get().WaitForward();
-      (void)PluginCall("SparseValidate", {out, args[4]});
-    }
-    return out;
+    return MakeSparseTensor(name, args);
   }
   auto input = AsTensor(args[0]);
+  if (name == "SparseTensorResize" && !GetValue<bool>(args[4])) return ResizeCoo(input, args);
   if (name == "SparseTensorDetach") return DetachedAlias(input);
   if (name == "SparseTensorValues" || name == "SparseTensorComponent") {
-    if (!input->has_sparse_storage()) MS_EXCEPTION(TypeError) << name << " requires sparse Tensor input.";
-    const auto *coo =
-      input->is_sparse() ? static_cast<const tensor::SparseCooTensorData *>(input->sparse_data().get()) : nullptr;
-    const auto *compressed = tensor::IsSparseCompressed(input->layout())
-                               ? static_cast<const tensor::SparseCompressedData *>(input->sparse_data().get())
-                               : nullptr;
-    if (name == "SparseTensorValues") {
-      if (input->is_sparse() && !input->is_coalesced()) {
-        MS_EXCEPTION(RuntimeError) << "Cannot access values of an uncoalesced COO Tensor; call coalesce() first.";
-      }
-      auto output = DetachedAlias(coo != nullptr ? coo->values() : compressed->values());
-      output->set_version(input->version());
-      return output;
-    }
-    const auto index = GetValue<int64_t>(args[1]);
-    TensorPtr component;
-    if (index == 0 && input->is_sparse()) component = coo->indices();
-    if (index == 1 && input->is_sparse()) component = coo->values();
-    if (index == 2 && input->is_sparse_csr()) component = compressed->compressed_indices();
-    if (index == 3 && input->is_sparse_csr()) component = compressed->plain_indices();
-    if (component != nullptr) {
-      auto output = DetachedAlias(component);
-      output->set_version(input->version());
-      return output;
-    }
-    MS_EXCEPTION(TypeError) << "Component accessor is incompatible with " << tensor::TensorLayoutName(input->layout());
+    return SparseComponentAlias(name, input, args);
   }
   if (name == "SparseTensorCoalesce" && input->is_sparse() && input->is_coalesced()) return input;
   std::string plugin_name = IsSparseTensorOp(name) ? "Sparse" + name.substr(std::string("SparseTensor").size()) : name;
@@ -378,7 +527,7 @@ TensorPtr Execute(const std::string &name, const ValuePtrList &args, const Tenso
     plugin_name = "SparseCopy";
     plugin_args.resize(2);
   }
-  auto output = PluginCall(plugin_name, plugin_args, prepared);
+  auto output = PluginCall(plugin_name, plugin_args, prepared, dynamic);
   if (name == "SparseTensorResize" || name == "InplaceZero" || name == "InplaceCopy") {
     // Commit only after plugin validation, execution and result copying succeeded.
     // Explicit shape copy and shared component bindings; no implicit Tensor copy.
@@ -390,34 +539,13 @@ TensorPtr Execute(const std::string &name, const ValuePtrList &args, const Tenso
   return output;
 }
 
-// Infer only metadata here. Input contents are consumed in the ordinary backend
-// queue, after preceding producers. Operations with data-dependent nnz use the
-// existing CPU dynamic-output synchronization in RunLayoutOp instead.
-TensorPtr PrepareOutput(const std::string &name, const ValuePtrList &args) {
-  auto input = AsTensor(args[0]);
-  auto allocate = [](TypeId dtype, const ShapeVector &shape) {
-    auto output = tensor::from_spec_fast(dtype, shape, device::DeviceType::kCPU);
-    output->set_need_pipeline_sync(true);
-    return output;
-  };
-  if (name == "InplaceAddExt") return input;
-  if (name == "InplaceCopy" && input->is_sparse_csr()) {
-    auto source = AsTensor(args[1]);
-    if (input->shape() == source->shape() && input->nnz() == source->nnz()) return input;
-    return nullptr;
-  }
-  if (name == "SparseTensorToDense") return allocate(input->data_type(), input->shape());
-  if (name == "Add" || name == "AddExt") {
-    auto other = AsTensor(args[1]);
-    if (input->has_sparse_storage() == other->has_sparse_storage()) return nullptr;
-    if (input->shape() != other->shape()) MS_EXCEPTION(ValueError) << "Sparse addition requires equal shapes.";
-    auto dtype = ops::PromoteType(input->data_type(), other->data_type(), name);
-    return allocate(dtype, input->shape());
-  }
-  const bool empty = name == "ZerosLike" || name == "ZerosLikeExt";
-  if (name != "Neg" && name != "Clone" && name != "Cast" && name != "Muls" && name != "MulScalar" && !empty) {
-    return nullptr;
-  }
+TensorPtr AllocateSparseComponent(TypeId dtype, const ShapeVector &shape) {
+  auto output = tensor::from_spec_fast(dtype, shape, device::DeviceType::kCPU);
+  output->set_need_pipeline_sync(true);
+  return output;
+}
+
+TypeId UnaryOutputType(const std::string &name, const ValuePtrList &args, const TensorPtr &input) {
   auto dtype = input->data_type();
   if (name == "Cast" || (name == "ZerosLikeExt" && !args[1]->isa<None>())) {
     dtype = static_cast<TypeId>(GetValue<int64_t>(args[1]));
@@ -426,6 +554,10 @@ TensorPtr PrepareOutput(const std::string &name, const ValuePtrList &args) {
     const auto scalar_type = args[1]->isa<FP32Imm>() || args[1]->isa<FP64Imm>() ? kNumberTypeFloat32 : kNumberTypeInt64;
     dtype = ops::PromoteTensorScalarType(dtype, scalar_type);
   }
+  return dtype;
+}
+
+TensorPtr PrepareUnaryOutput(const TensorPtr &input, TypeId dtype, bool empty) {
   if (input->is_sparse()) {
     const auto &data = static_cast<const tensor::SparseCooTensorData &>(*input->sparse_data());
     auto indices_shape = data.indices()->shape();
@@ -435,9 +567,9 @@ TensorPtr PrepareOutput(const std::string &name, const ValuePtrList &args) {
       values_shape[0] = 0;
     }
     return std::make_shared<tensor::Tensor>(
-      input->shape(), std::make_shared<tensor::SparseCooTensorData>(allocate(kNumberTypeInt64, indices_shape),
-                                                                    allocate(dtype, values_shape), input->shape(),
-                                                                    empty || input->is_coalesced()));
+      input->shape(), std::make_shared<tensor::SparseCooTensorData>(
+                        AllocateSparseComponent(kNumberTypeInt64, indices_shape),
+                        AllocateSparseComponent(dtype, values_shape), input->shape(), empty || input->is_coalesced()));
   }
   const auto &data = static_cast<const tensor::SparseCompressedData &>(*input->sparse_data());
   auto indices_shape = data.plain_indices()->shape();
@@ -449,8 +581,204 @@ TensorPtr PrepareOutput(const std::string &name, const ValuePtrList &args) {
   auto index_type = data.plain_indices()->data_type();
   return std::make_shared<tensor::Tensor>(
     input->shape(), std::make_shared<tensor::SparseCompressedData>(
-                      input->layout(), allocate(index_type, data.compressed_indices()->shape()),
-                      allocate(index_type, indices_shape), allocate(dtype, values_shape), input->shape()));
+                      input->layout(), AllocateSparseComponent(index_type, data.compressed_indices()->shape()),
+                      AllocateSparseComponent(index_type, indices_shape), AllocateSparseComponent(dtype, values_shape),
+                      input->shape()));
+}
+
+// Infer only metadata here. Input contents are consumed in the ordinary backend
+// queue, after preceding producers. Operations with data-dependent nnz use the
+// existing CPU dynamic-output synchronization in RunLayoutOp instead.
+TensorPtr PrepareOutput(const std::string &name, const ValuePtrList &args) {
+  auto input = AsTensor(args[0]);
+  if (name == "InplaceAddExt") return input;
+  if (name == "InplaceCopy" && input->is_sparse_csr()) {
+    auto source = AsTensor(args[1]);
+    if (input->shape() == source->shape() && input->nnz() == source->nnz()) return input;
+    return nullptr;
+  }
+  if (name == "SparseTensorToDense") return AllocateSparseComponent(input->data_type(), input->shape());
+  if (name == "Add" || name == "AddExt") {
+    auto other = AsTensor(args[1]);
+    if (input->has_sparse_storage() == other->has_sparse_storage()) return nullptr;
+    if (input->shape() != other->shape()) MS_EXCEPTION(ValueError) << "Sparse addition requires equal shapes.";
+    auto dtype = ops::PromoteType(input->data_type(), other->data_type(), name);
+    return AllocateSparseComponent(dtype, input->shape());
+  }
+  const bool empty = name == "ZerosLike" || name == "ZerosLikeExt";
+  if (name != "Neg" && name != "Clone" && name != "Cast" && name != "Muls" && name != "MulScalar" && !empty) {
+    return nullptr;
+  }
+  const auto dtype = UnaryOutputType(name, args, input);
+  return PrepareUnaryOutput(input, dtype, empty);
+}
+
+TensorPtr AllocateCooOutput(const ShapeVector &shape, int64_t sparse_dim, int64_t nnz, TypeId dtype) {
+  if (sparse_dim < 0 || sparse_dim > static_cast<int64_t>(shape.size())) {
+    MS_EXCEPTION(ValueError) << "Invalid COO sparse dimension.";
+  }
+  ShapeVector values_shape{nnz};
+  values_shape.insert(values_shape.end(), shape.begin() + sparse_dim, shape.end());
+  return std::make_shared<tensor::Tensor>(
+    shape, std::make_shared<tensor::SparseCooTensorData>(AllocateSparseComponent(kNumberTypeInt64, {sparse_dim, nnz}),
+                                                         AllocateSparseComponent(dtype, values_shape), shape));
+}
+
+TensorPtr AllocateCsrOutput(const ShapeVector &shape, int64_t nnz, TypeId dtype, TypeId index_type) {
+  if (shape.size() != 2 || shape[0] == std::numeric_limits<int64_t>::max()) {
+    MS_EXCEPTION(ValueError) << "CSR requires two-dimensional scalar input.";
+  }
+  return std::make_shared<tensor::Tensor>(
+    shape, std::make_shared<tensor::SparseCompressedData>(
+             Layout::kSparseCsr, AllocateSparseComponent(index_type, {shape[0] + 1}),
+             AllocateSparseComponent(index_type, {nnz}), AllocateSparseComponent(dtype, {nnz}), shape));
+}
+
+int64_t SparseDim(const TensorPtr &value) {
+  return value->is_sparse() ? static_cast<const tensor::SparseCooTensorData &>(*value->sparse_data()).sparse_dim() : 2;
+}
+
+TensorPtr AllocateSameLayout(const TensorPtr &pattern, int64_t nnz, TypeId dtype) {
+  if (pattern->is_sparse()) return AllocateCooOutput(pattern->shape(), SparseDim(pattern), nnz, dtype);
+  const auto &data = static_cast<const tensor::SparseCompressedData &>(*pattern->sparse_data());
+  return AllocateCsrOutput(pattern->shape(), nnz, dtype, data.plain_indices()->data_type());
+}
+
+TensorPtr PrepareZeroOutput(const TensorPtr &input) {
+  if (input->is_sparse()) return AllocateSameLayout(input, 0, input->data_type());
+  const auto &data = static_cast<const tensor::SparseCompressedData &>(*input->sparse_data());
+  auto plain = DetachedAlias(data.plain_indices());
+  auto values = DetachedAlias(data.values());
+  plain->set_shape({0});
+  values->set_shape({0});
+  return std::make_shared<tensor::Tensor>(
+    input->shape(), std::make_shared<tensor::SparseCompressedData>(
+                      input->layout(), DetachedAlias(data.compressed_indices()), plain, values, input->shape()));
+}
+
+TensorPtr PrepareResizeOutput(const TensorPtr &input, const ValuePtrList &args) {
+  const auto shape = GetValue<ShapeVector>(args[1]);
+  const auto dim = GetValue<int64_t>(args[2]);
+  const auto dense_dim = GetValue<int64_t>(args[3]);
+  if (dim < 0 || dense_dim < 0 || dim > static_cast<int64_t>(shape.size()) ||
+      dense_dim != static_cast<int64_t>(shape.size()) - dim) {
+    MS_EXCEPTION(ValueError) << "Sparse and dense dimensions must match the requested shape.";
+  }
+  return AllocateCooOutput(shape, dim, 0, input->data_type());
+}
+
+TensorPtr PrepareCooConversion(const TensorPtr &input, const ValuePtrList &args) {
+  const auto dim = GetValue<int64_t>(args[1]);
+  int64_t capacity = input->has_sparse_storage() ? input->nnz() : 1;
+  if (!input->has_sparse_storage()) {
+    if (dim < 0 || dim > static_cast<int64_t>(input->shape().size())) {
+      MS_EXCEPTION(ValueError) << "Invalid sparse dimension.";
+    }
+    for (int64_t i = 0; i < dim; ++i) {
+      const auto size = input->shape()[i];
+      if (size != 0 && capacity > std::numeric_limits<int64_t>::max() / size) {
+        MS_EXCEPTION(ValueError) << "Sparse capacity overflow.";
+      }
+      capacity *= size;
+    }
+  }
+  return AllocateCooOutput(input->shape(), dim, capacity, input->data_type());
+}
+
+TensorPtr PrepareSparseAdd(const std::string &name, const TensorPtr &input, const ValuePtrList &args) {
+  auto other = AsTensor(args[1]);
+  if (input->nnz() > std::numeric_limits<int64_t>::max() - other->nnz()) {
+    MS_EXCEPTION(ValueError) << "Sparse capacity overflow.";
+  }
+  auto dtype = ops::PromoteType(input->data_type(), other->data_type(), name);
+  if (input->is_sparse_csr()) {
+    const auto &left = static_cast<const tensor::SparseCompressedData &>(*input->sparse_data());
+    const auto &right = static_cast<const tensor::SparseCompressedData &>(*other->sparse_data());
+    auto index_type = left.plain_indices()->data_type() == right.plain_indices()->data_type()
+                        ? left.plain_indices()->data_type()
+                        : kNumberTypeInt64;
+    return AllocateCsrOutput(input->shape(), input->nnz() + other->nnz(), dtype, index_type);
+  }
+  return AllocateSameLayout(input, input->nnz() + other->nnz(), dtype);
+}
+
+int64_t SparseBroadcastCapacity(const TensorPtr &pattern, const ShapeVector &shape, size_t dim) {
+  const auto leading = shape.size() - pattern->shape().size();
+  auto capacity = pattern->nnz();
+  for (size_t i = 0; i < dim; ++i) {
+    const auto old_size = i < leading ? 1 : pattern->shape()[i - leading];
+    if (old_size == 1 && shape[i] != 1) {
+      if (shape[i] != 0 && capacity > std::numeric_limits<int64_t>::max() / shape[i]) {
+        MS_EXCEPTION(ValueError) << "Sparse broadcast capacity overflow.";
+      }
+      capacity *= shape[i];
+    }
+  }
+  return capacity;
+}
+
+TensorPtr PrepareSparseMul(const TensorPtr &input, const ValuePtrList &args) {
+  auto other = AsTensor(args[1]);
+  auto pattern = input->has_sparse_storage() ? input : other;
+  const auto dtype = input->shape().empty()   ? ops::PromoteTensorScalarType(other->data_type(), input->data_type())
+                     : other->shape().empty() ? ops::PromoteTensorScalarType(input->data_type(), other->data_type())
+                                              : ops::PromoteType(input->data_type(), other->data_type(), "Mul");
+  const auto &left = input->shape();
+  const auto &right = other->shape();
+  ShapeVector shape(std::max(left.size(), right.size()), 1);
+  for (size_t i = 0; i < shape.size(); ++i) {
+    const auto a = i < left.size() ? left[left.size() - 1 - i] : 1;
+    const auto b = i < right.size() ? right[right.size() - 1 - i] : 1;
+    if (a != b && a != 1 && b != 1) MS_EXCEPTION(ValueError) << "Sparse multiply shapes cannot broadcast.";
+    shape[shape.size() - 1 - i] = a == 1 ? b : a;
+  }
+  if (pattern->is_sparse_csr()) {
+    const auto &data = static_cast<const tensor::SparseCompressedData &>(*pattern->sparse_data());
+    return AllocateCsrOutput(shape, pattern->nnz(), dtype, data.plain_indices()->data_type());
+  }
+  const auto dim = SparseDim(pattern) + shape.size() - pattern->shape().size();
+  const auto capacity = SparseBroadcastCapacity(pattern, shape, dim);
+  return AllocateCooOutput(shape, dim, capacity, dtype);
+}
+
+TensorPtr PrepareTransposeOutput(const TensorPtr &input, const ValuePtrList &args) {
+  auto shape = input->shape();
+  auto first = GetValue<int64_t>(args[1]);
+  auto second = GetValue<int64_t>(args[2]);
+  if (first < 0) first += shape.size();
+  if (second < 0) second += shape.size();
+  if (first < 0 || second < 0 || first >= SparseDim(input) || second >= SparseDim(input)) {
+    MS_EXCEPTION(ValueError) << "Transpose requires two sparse dimensions.";
+  }
+  std::swap(shape[first], shape[second]);
+  return AllocateCooOutput(shape, SparseDim(input), input->nnz(), input->data_type());
+}
+
+// Like dense NonZero/MaskedSelect, allocate capacity from metadata, then publish
+// the concrete component shapes before fulfilling the existing frontend future.
+TensorPtr PrepareDynamicOutput(const std::string &name, const ValuePtrList &args) {
+  auto input = AsTensor(args[0]);
+  if (name == "InplaceZero") return PrepareZeroOutput(input);
+  if (name == "InplaceCopy") {
+    auto source = AsTensor(args[1]);
+    return AllocateSameLayout(source, source->nnz(), input->data_type());
+  }
+  if (name == "SparseTensorResize") return PrepareResizeOutput(input, args);
+  if (name == "SparseTensorToCoo") return PrepareCooConversion(input, args);
+  if (name == "SparseTensorToCsr") {
+    if (input->shape().size() != 2) MS_EXCEPTION(ValueError) << "CSR requires two-dimensional scalar input.";
+    return AllocateCsrOutput(input->shape(), input->has_sparse_storage() ? input->nnz() : input->DataSize(),
+                             input->data_type(), kNumberTypeInt64);
+  }
+  if (name == "SparseTensorCoalesce") return AllocateSameLayout(input, input->nnz(), input->data_type());
+  if (name == "SparseTensorMask") {
+    auto mask = AsTensor(args[1]);
+    return AllocateSameLayout(mask, mask->nnz(), input->data_type());
+  }
+  if (name == "Add" || name == "AddExt") return PrepareSparseAdd(name, input, args);
+  if (name == "Mul") return PrepareSparseMul(input, args);
+  if (name == "SparseTensorTranspose") return PrepareTransposeOutput(input, args);
+  MS_EXCEPTION(TypeError) << "Missing sparse output inference for " << name;
 }
 
 }  // namespace
@@ -498,6 +826,7 @@ TensorPtr RunLayoutOp(const std::string &name, device::DeviceType device, const 
   // Match CPU NonZero/MaskedSelect: drain preceding work before a computation
   // whose actual output component shapes are needed by the frontend.
   runtime::Pipeline::Get().WaitForward();
-  return Execute(name, args);
+  if (name == "SparseTensorResize" && !GetValue<bool>(args[4])) return Execute(name, args);
+  return Execute(name, args, PrepareDynamicOutput(name, args), true);
 }
 }  // namespace mindspore::kernel::pyboost

@@ -19,7 +19,72 @@ import pytest
 import torch
 import mindspore as ms
 from mindspore import Tensor
+from mindspore.ops.auto_generate.gen_ops_def import as_strided
 from tests.st.pynative.test_unified_sparse_tensor import mark, pair, assert_tensor
+
+
+@mark
+@pytest.mark.parametrize('layout', ['coo', 'csr'])
+@pytest.mark.parametrize('operation', ['zero', 'copy', 'resize'])
+def test_sparse_inplace_component_alias_matches_torch(layout, operation):
+    """
+    Feature: sparse inplace component alias semantics.
+    Description: Retain every component view across zero, copy and COO shape growth.
+    Expectation: Old views, current structure and shared versions match PyTorch.
+    """
+    dense = np.array([[1., 0.], [0., 2.]], np.float32)
+    sparse = Tensor(dense).to_sparse()
+    reference = torch.tensor(dense).to_sparse()
+    if layout == 'csr':
+        sparse, reference = sparse.to_sparse_csr(), reference.to_sparse_csr()
+    names = ('_indices', '_values') if layout == 'coo' else ('crow_indices', 'col_indices', 'values')
+    views = [getattr(sparse, name)() for name in names]
+    ref_views = [getattr(reference, name)() for name in names]
+    if operation == 'zero':
+        assert sparse.zero_() is sparse
+        reference.zero_()
+    elif operation == 'copy':
+        assert sparse.copy_(sparse * 3) is sparse
+        reference.copy_(reference * 3)
+    elif layout == 'coo':
+        assert sparse.sparse_resize_((3, 3), 2, 0) is sparse
+        reference.sparse_resize_((3, 3), 2, 0)
+    else:
+        # CSR has no public sparse_resize_; exercise another same-structure copy.
+        assert sparse.copy_(sparse * 2) is sparse
+        reference.copy_(reference * 2)
+    assert sparse.shape == tuple(reference.shape)
+    assert sparse._nnz() == reference._nnz()
+    assert_tensor(sparse, reference)
+    for view, ref_view in zip(views, ref_views):
+        np.testing.assert_array_equal(view.asnumpy(), ref_view.numpy())
+        assert view._version == ref_view._version == sparse._version
+    views[-1].add_(10)
+    ref_views[-1].add_(10)
+    assert_tensor(sparse, reference)
+    np.testing.assert_array_equal(views[-1].asnumpy(), ref_views[-1].numpy())
+
+
+@mark
+def test_sparse_methods_use_framework_pipeline(monkeypatch):
+    """
+    Feature: existing PyNative dynamic output and inplace scheduling.
+    Description: Chain data-dependent sparse operations and immediate metadata reads.
+    Expectation: Results match PyTorch without Python wrappers calling wait_pipeline.
+    """
+    def unexpected_wait(_self):
+        raise AssertionError('Sparse Python methods must use the existing PyNative pipeline')
+    monkeypatch.setattr(Tensor, 'wait_pipeline', unexpected_wait)
+    sparse, reference = pair()
+    sparse = sparse.to_dense().to_sparse().coalesce()
+    reference = reference.to_dense().to_sparse().coalesce()
+    assert sparse.copy_(sparse * 2) is sparse
+    reference.copy_(reference * 2)
+    assert_tensor(sparse, reference)
+    sparse.sparse_resize_and_clear_((4, 5), 2, 0)
+    assert sparse.shape == (4, 5) and sparse._nnz() == 0
+    sparse.zero_()
+    assert sparse.values().shape == (0,)
 
 
 @pytest.fixture(autouse=True, scope='module')
@@ -309,3 +374,116 @@ def test_sparse_async_dense_output_read(layout):
     for _ in range(8):
         sparse, reference = ms.mint.neg(sparse), torch.neg(reference)
     np.testing.assert_array_equal(sparse.to_dense().asnumpy(), reference.to_dense().numpy())
+
+
+@mark
+@pytest.mark.parametrize('reverse', [False, True])
+def test_csr_add_promotes_index_dtype(reverse):
+    """
+    Feature: caller-allocated CSR addition output.
+    Description: Add int32 and int64 index tensors in either operand order.
+    Expectation: Values match the mathematical sum and index dtype promotes to int64.
+    """
+    def make(dtype, torch_dtype):
+        return (ms.sparse_csr_tensor(Tensor([0, 1, 2], dtype), Tensor([0, 1], dtype),
+                                    Tensor([2., 3.]), (2, 2)),
+                torch.sparse_csr_tensor(torch.tensor([0, 1, 2], dtype=torch_dtype),
+                                       torch.tensor([0, 1], dtype=torch_dtype),
+                                       torch.tensor([2., 3.]), (2, 2)))
+    left, ref_left = make(ms.int32, torch.int32)
+    right, ref_right = make(ms.int64, torch.int64)
+    if reverse:
+        left, right, ref_left, ref_right = right, left, ref_right, ref_left
+    result = ms.ops.add(left, right)
+    # This CPU Torch build lacks MKL CSR addition; use its dense sum as the value oracle.
+    expected = (ref_left.to_dense() + ref_right.to_dense()).to_sparse_csr()
+    assert_tensor(result, expected)
+    assert result.col_indices().dtype == ms.int64
+
+
+@mark
+@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize('target', [(2, 3), (4, 2, 3)])
+def test_hybrid_coo_mul_broadcast_capacity(reverse, target):
+    """
+    Feature: caller-allocated hybrid COO multiplication.
+    Description: Broadcast dense value dimensions and prepend dimensions in either order.
+    Expectation: Logical shape, components and dense result match PyTorch.
+    """
+    if len(target) == 2:
+        sparse = ms.sparse_coo_tensor([[0, 1]], [[2.], [3.]], (2, 1))
+        reference = torch.sparse_coo_tensor([[0, 1]], [[2.], [3.]], (2, 1))
+    else:
+        sparse = ms.sparse_coo_tensor([[0, 1], [0, 2]], [2., 3.], (2, 3))
+        reference = torch.sparse_coo_tensor([[0, 1], [0, 2]], [2., 3.], (2, 3))
+    dense, ref_dense = Tensor(np.ones(target, np.float32)), torch.ones(target)
+    result = dense * sparse if reverse else sparse * dense
+    expected = ref_dense * reference if reverse else reference * ref_dense
+    assert_tensor(result, expected)
+    np.testing.assert_array_equal(result._values().asnumpy(), expected._values().numpy())
+
+
+@mark
+@pytest.mark.parametrize('read', ['values', 'version'])
+def test_csr_old_view_read_waits_for_inplace(read):
+    """
+    Feature: component aliases participate in the PyNative pipeline.
+    Description: Read a materialized old row-pointer view immediately after parent zero_.
+    Expectation: Reads observe completed mutation without reading parent metadata first.
+    """
+    for _ in range(8):
+        sparse = Tensor(np.eye(2, dtype=np.float32)).to_sparse_csr()
+        view = sparse.crow_indices()
+        np.testing.assert_array_equal(view.asnumpy(), [0, 1, 2])
+        version = view._version
+        sparse.zero_()
+        if read == 'version':
+            assert view._version == version + 1
+        np.testing.assert_array_equal(view.asnumpy(), [0, 0, 0])
+
+
+@mark
+@pytest.mark.parametrize('offset,step,extent', [(3, 1, 3), (1, 2, 3), (3, 1, 12)])
+def test_hybrid_coo_resize_preserves_underlying_storage(offset, step, extent):
+    """
+    Feature: COO resize preserves dense component storage aliases.
+    Description: Grow value dimensions using offset and strided input views, with and without allocation growth.
+    Expectation: Old base contents survive and writes through the new values reach the original storage.
+    """
+    base = Tensor(np.arange(20, dtype=np.float32))
+    ref_base = torch.arange(20, dtype=torch.float32)
+    values = as_strided(base, (2, 2), (2 * step, step), offset)
+    ref_values = ref_base.as_strided((2, 2), (2 * step, step), offset)
+    sparse = ms.sparse_coo_tensor([[0, 1]], values, (2, 2))
+    reference = torch.sparse_coo_tensor([[0, 1]], ref_values, (2, 2))
+    old = sparse._values()
+    ref_old = reference._values()
+    old.asnumpy()
+    sparse.sparse_resize_((2, extent), 1, 1)
+    reference.sparse_resize_((2, extent), 1, 1)
+    np.testing.assert_array_equal(base.asnumpy(), ref_base.numpy())
+    np.testing.assert_array_equal(old.asnumpy(), ref_old.numpy())
+    assert sparse._values().storage_offset() == reference._values().storage_offset()
+    sparse._values().fill_(7.)
+    reference._values().fill_(7.)
+    np.testing.assert_array_equal(base.asnumpy(), ref_base.numpy())
+    np.testing.assert_array_equal(old.asnumpy(), ref_old.numpy())
+    assert_tensor(sparse, reference)
+
+
+@mark
+def test_empty_coo_resize_stride_overflow():
+    """
+    Feature: empty COO resize metadata validation.
+    Description: Request dimensions whose stride product exceeds signed int64.
+    Expectation: Both frameworks reject the request without changing the input shape.
+    """
+    sparse = ms.sparse_coo_tensor(Tensor(np.empty((1, 0), np.int64)),
+                                 Tensor(np.empty((0, 1, 1), np.float32)), (2, 1, 1))
+    reference = torch.sparse_coo_tensor(torch.empty((1, 0), dtype=torch.int64),
+                                        torch.empty((0, 1, 1)), (2, 1, 1))
+    with pytest.raises(RuntimeError, match='[Ss]tride'):
+        reference.sparse_resize_((2, 2**62, 4), 1, 2)
+    with pytest.raises(RuntimeError, match='[Ss]tride'):
+        sparse.sparse_resize_((2, 2**62, 4), 1, 2).wait_pipeline()
+    assert sparse.shape == tuple(reference.shape) == (2, 1, 1)
