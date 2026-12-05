@@ -31,8 +31,8 @@ namespace mindspore {
 namespace ops {
 namespace {
 constexpr int64_t kSoftmaxMaxLastDim = 8;
-constexpr size_t kRank3 = 3;
-constexpr size_t kRank4 = 4;
+constexpr size_t kNpuFusionAttentionRank3 = 3;
+constexpr size_t kNpuFusionAttentionRank4 = 4;
 
 std::string NpuFusionAttentionToUpper(std::string value) {
   std::transform(value.begin(), value.end(), value.begin(),
@@ -63,7 +63,7 @@ void NpuFusionAttentionCheckRank(const std::string &op_name, const std::string &
     return;
   }
   const auto rank = input->GetShape().size();
-  MS_CHECK_VALUE(rank == kRank3 || rank == kRank4, "For " + op_name + ", the rank of '" + arg_name +
+  MS_CHECK_VALUE(rank == kNpuFusionAttentionRank3 || rank == kNpuFusionAttentionRank4, "For " + op_name + ", the rank of '" + arg_name +
                                                      "' must be 3 or 4, but got " + std::to_string(rank) + ".");
 }
 
