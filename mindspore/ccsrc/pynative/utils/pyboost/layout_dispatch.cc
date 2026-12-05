@@ -18,7 +18,6 @@
 #include <array>
 #include <algorithm>
 #include <limits>
-#include <future>
 #include <memory>
 #include <string>
 #include <sstream>
@@ -135,9 +134,9 @@ const MsSparseBridgeV1 &Bridge() {
   // MS_EXCEPTION above throws; cppcheck 1.90 does not expand the logging macro.
   // cppcheck-suppress nullPointerRedundantCheck
   const auto *api = query();
-  if (api == nullptr || api->version != MS_SPARSE_BRIDGE_VERSION || api->struct_size < sizeof(MsSparseBridgeV1) ||
-      api->supports == nullptr || api->execute == nullptr || api->describe == nullptr || api->copy_result == nullptr ||
-      api->release == nullptr) {
+  if (api == nullptr || api->version != MS_SPARSE_BRIDGE_VERSION ||
+      api->struct_size < offsetof(MsSparseBridgeV1, execute_out) || api->supports == nullptr ||
+      api->execute == nullptr || api->describe == nullptr || api->copy_result == nullptr || api->release == nullptr) {
     MS_EXCEPTION(RuntimeError) << "Incompatible CPU sparse bridge ABI.";
   }
   // The incompatible-ABI branch above always throws.
@@ -247,7 +246,7 @@ TensorPtr AllocateResult(const Desc &desc) {
                                                           indices, values, shape));
 }
 
-TensorPtr PluginCall(const std::string &name, const ValuePtrList &values) {
+TensorPtr PluginCall(const std::string &name, const ValuePtrList &values, const TensorPtr &output = nullptr) {
   const auto &api = Bridge();
   if (!api.supports(name.c_str())) MS_EXCEPTION(TypeError) << "CPU sparse plugin does not support " << name;
   std::vector<std::unique_ptr<TensorDescriptor>> owners;
@@ -287,6 +286,15 @@ TensorPtr PluginCall(const std::string &name, const ValuePtrList &values) {
     args[1].text = strings[1].c_str();
   }
   std::array<char, 4096> error{};
+  if (output != nullptr && api.struct_size >= sizeof(MsSparseBridgeV1) && api.execute_out != nullptr) {
+    // Descriptor members are consumed by the external C ABI function pointer.
+    // cppcheck-suppress unreadVariable
+    TensorDescriptor target(output);
+    if (api.execute_out(name.c_str(), args.data(), args.size(), &target.desc, error.data(), error.size()) != 0) {
+      MS_EXCEPTION(RuntimeError) << "CPU sparse " << name << ": " << error.data();
+    }
+    return output;
+  }
   void *raw = nullptr;
   auto status = api.execute(name.c_str(), args.data(), args.size(), &raw, error.data(), error.size());
   std::unique_ptr<void, decltype(api.release)> result(raw, api.release);
@@ -298,17 +306,17 @@ TensorPtr PluginCall(const std::string &name, const ValuePtrList &values) {
   if (api.describe(result.get(), &spec, error.data(), error.size()) != 0) {
     MS_EXCEPTION(RuntimeError) << "Sparse output description failed: " << error.data();
   }
-  auto output = AllocateResult(spec);
+  auto destination = output == nullptr ? AllocateResult(spec) : output;
   // target.desc is consumed through the C ABI function pointer immediately below.
   // cppcheck-suppress unreadVariable
-  TensorDescriptor target(output);
+  TensorDescriptor target(destination);
   if (api.copy_result(result.get(), &target.desc, error.data(), error.size()) != 0) {
     MS_EXCEPTION(RuntimeError) << "Sparse output copy failed: " << error.data();
   }
-  return output;
+  return destination;
 }
 
-TensorPtr Execute(const std::string &name, const ValuePtrList &args) {
+TensorPtr Execute(const std::string &name, const ValuePtrList &args, const TensorPtr &prepared = nullptr) {
   if (name == "SparseTensorMakeCoo" || name == "SparseTensorMakeCsr") {
     const bool coo = name == "SparseTensorMakeCoo";
     auto shape = GetValue<ShapeVector>(args[coo ? 2 : 3]);
@@ -326,7 +334,10 @@ TensorPtr Execute(const std::string &name, const ValuePtrList &args) {
                                                             indices, values, shape);
     }
     auto out = std::make_shared<tensor::Tensor>(shape, std::move(data));
-    if (GetValue<bool>(args[4])) (void)PluginCall("SparseValidate", {out, args[4]});
+    if (GetValue<bool>(args[4])) {
+      runtime::Pipeline::Get().WaitForward();
+      (void)PluginCall("SparseValidate", {out, args[4]});
+    }
     return out;
   }
   auto input = AsTensor(args[0]);
@@ -343,6 +354,7 @@ TensorPtr Execute(const std::string &name, const ValuePtrList &args) {
         MS_EXCEPTION(RuntimeError) << "Cannot access values of an uncoalesced COO Tensor; call coalesce() first.";
       }
       auto output = DetachedAlias(coo != nullptr ? coo->values() : compressed->values());
+      output->set_version(input->version());
       return output;
     }
     const auto index = GetValue<int64_t>(args[1]);
@@ -353,6 +365,7 @@ TensorPtr Execute(const std::string &name, const ValuePtrList &args) {
     if (index == 3 && input->is_sparse_csr()) component = compressed->plain_indices();
     if (component != nullptr) {
       auto output = DetachedAlias(component);
+      output->set_version(input->version());
       return output;
     }
     MS_EXCEPTION(TypeError) << "Component accessor is incompatible with " << tensor::TensorLayoutName(input->layout());
@@ -365,17 +378,81 @@ TensorPtr Execute(const std::string &name, const ValuePtrList &args) {
     plugin_name = "SparseCopy";
     plugin_args.resize(2);
   }
-  auto output = PluginCall(plugin_name, plugin_args);
+  auto output = PluginCall(plugin_name, plugin_args, prepared);
   if (name == "SparseTensorResize" || name == "InplaceZero" || name == "InplaceCopy") {
     // Commit only after plugin validation, execution and result copying succeeded.
     // Explicit shape copy and shared component bindings; no implicit Tensor copy.
-    input->SetSparseStorage(ShapeVector(output->shape()), output->sparse_data());
+    if (output != input) input->SetSparseStorage(ShapeVector(output->shape()), output->sparse_data());
     // InplaceZero/Copy use their existing autograd/version path. Resize is not differentiable.
     if (name == "SparseTensorResize") input->BumpVersion();
     return input;
   }
   return output;
 }
+
+// Infer only metadata here. Input contents are consumed in the ordinary backend
+// queue, after preceding producers. Operations with data-dependent nnz use the
+// existing CPU dynamic-output synchronization in RunLayoutOp instead.
+TensorPtr PrepareOutput(const std::string &name, const ValuePtrList &args) {
+  auto input = AsTensor(args[0]);
+  auto allocate = [](TypeId dtype, const ShapeVector &shape) {
+    auto output = tensor::from_spec_fast(dtype, shape, device::DeviceType::kCPU);
+    output->set_need_pipeline_sync(true);
+    return output;
+  };
+  if (name == "InplaceAddExt") return input;
+  if (name == "InplaceCopy" && input->is_sparse_csr()) {
+    auto source = AsTensor(args[1]);
+    if (input->shape() == source->shape() && input->nnz() == source->nnz()) return input;
+    return nullptr;
+  }
+  if (name == "SparseTensorToDense") return allocate(input->data_type(), input->shape());
+  if (name == "Add" || name == "AddExt") {
+    auto other = AsTensor(args[1]);
+    if (input->has_sparse_storage() == other->has_sparse_storage()) return nullptr;
+    if (input->shape() != other->shape()) MS_EXCEPTION(ValueError) << "Sparse addition requires equal shapes.";
+    auto dtype = ops::PromoteType(input->data_type(), other->data_type(), name);
+    return allocate(dtype, input->shape());
+  }
+  const bool empty = name == "ZerosLike" || name == "ZerosLikeExt";
+  if (name != "Neg" && name != "Clone" && name != "Cast" && name != "Muls" && name != "MulScalar" && !empty) {
+    return nullptr;
+  }
+  auto dtype = input->data_type();
+  if (name == "Cast" || (name == "ZerosLikeExt" && !args[1]->isa<None>())) {
+    dtype = static_cast<TypeId>(GetValue<int64_t>(args[1]));
+  }
+  if (name == "Muls" || name == "MulScalar") {
+    const auto scalar_type = args[1]->isa<FP32Imm>() || args[1]->isa<FP64Imm>() ? kNumberTypeFloat32 : kNumberTypeInt64;
+    dtype = ops::PromoteTensorScalarType(dtype, scalar_type);
+  }
+  if (input->is_sparse()) {
+    const auto &data = static_cast<const tensor::SparseCooTensorData &>(*input->sparse_data());
+    auto indices_shape = data.indices()->shape();
+    auto values_shape = data.values()->shape();
+    if (empty) {
+      indices_shape[1] = 0;
+      values_shape[0] = 0;
+    }
+    return std::make_shared<tensor::Tensor>(
+      input->shape(), std::make_shared<tensor::SparseCooTensorData>(allocate(kNumberTypeInt64, indices_shape),
+                                                                    allocate(dtype, values_shape), input->shape(),
+                                                                    empty || input->is_coalesced()));
+  }
+  const auto &data = static_cast<const tensor::SparseCompressedData &>(*input->sparse_data());
+  auto indices_shape = data.plain_indices()->shape();
+  auto values_shape = data.values()->shape();
+  if (empty) {
+    indices_shape.back() = 0;
+    values_shape[data.batch_dim()] = 0;
+  }
+  auto index_type = data.plain_indices()->data_type();
+  return std::make_shared<tensor::Tensor>(
+    input->shape(), std::make_shared<tensor::SparseCompressedData>(
+                      input->layout(), allocate(index_type, data.compressed_indices()->shape()),
+                      allocate(index_type, indices_shape), allocate(dtype, values_shape), input->shape()));
+}
+
 }  // namespace
 
 bool HasSparseValue(const ValuePtr &value) {
@@ -396,19 +473,31 @@ TensorPtr RunLayoutOp(const std::string &name, device::DeviceType device, const 
                             << device::GetDeviceNameByType(device);
   }
   ValidateLayoutSignature(name, args);
-  // The actual computation runs in the existing device-task order. The local
-  // future publishes dynamic nnz and bound components; no resolver-wide barrier.
-  auto promise = std::make_shared<std::promise<TensorPtr>>();
-  auto result = promise->get_future();
-  PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([name, args, promise]() {
-    try {
+  RequireGradGuard no_nested_grad(false);
+  auto input = AsTensor(args[0]);
+  if (name == "SparseTensorMakeCoo" || name == "SparseTensorMakeCsr" || name == "SparseTensorDetach" ||
+      name == "SparseTensorValues" || name == "SparseTensorComponent") {
+    return Execute(name, args);
+  }
+  if (name == "SparseTensorCoalesce" && input->is_sparse() && input->is_coalesced()) return input;
+  if (name == "SparseTensorToCsr" && input->is_sparse_csr()) return input;
+  if (name == "SparseTensorToCoo" && input->is_sparse() &&
+      GetValue<int64_t>(args[1]) ==
+        static_cast<const tensor::SparseCooTensorData &>(*input->sparse_data()).sparse_dim()) {
+    return input;
+  }
+  auto output = PrepareOutput(name, args);
+  if (output != nullptr) {
+    output->set_need_pipeline_sync(true);
+    PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([name, args, output]() {
       RequireGradGuard no_nested_grad(false);
-      promise->set_value(Execute(name, args));
-    } catch (...) {
-      promise->set_exception(std::current_exception());
-    }
-  }));
-  GilReleaseWithCheck no_gil;
-  return result.get();
+      (void)Execute(name, args, output);
+    }));
+    return output;
+  }
+  // Match CPU NonZero/MaskedSelect: drain preceding work before a computation
+  // whose actual output component shapes are needed by the frontend.
+  runtime::Pipeline::Get().WaitForward();
+  return Execute(name, args);
 }
 }  // namespace mindspore::kernel::pyboost

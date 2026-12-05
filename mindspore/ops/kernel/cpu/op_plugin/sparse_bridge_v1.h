@@ -57,6 +57,10 @@ struct MsSparseBridgeV1 {
   int (*describe)(void *result, struct MsSparseTensorV1 *desc, char *error, uint64_t error_size);
   int (*copy_result)(void *result, const struct MsSparseTensorV1 *dest, char *error, uint64_t error_size);
   void (*release)(void *result);
+  // Optional tail, detected via struct_size. The caller owns all output buffers.
+  // Kernels must preserve output bindings; unsupported operations return an error.
+  int (*execute_out)(const char *op, const struct MsSparseArgV1 *args, uint64_t count,
+                     const struct MsSparseTensorV1 *dest, char *error, uint64_t error_size);
 };
 // Optional symbol: const MsSparseBridgeV1 *OpPluginGetSparseBridgeV1();
 #endif  // MS_OP_PLUGIN_SPARSE_BRIDGE_V1_H_

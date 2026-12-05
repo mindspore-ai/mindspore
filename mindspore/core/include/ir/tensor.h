@@ -152,7 +152,6 @@ struct DeviceInfo {
     data_type_ = device_info->data_type_;
     host_format_ = device_info->host_format_;
     device_id_ = device_info->device_id_;
-    device_type_ = device_info->device_type_;
   }
   explicit DeviceInfo(std::string format = "DefaultFormat", TypePtr data_type = nullptr,
                       std::string host_format = "DefaultFormat", int32_t device_id = 0)
@@ -164,7 +163,6 @@ struct DeviceInfo {
   TypePtr data_type_ = nullptr;
   std::string host_format_ = "DefaultFormat";
   int32_t device_id_ = 0;
-  device::DeviceType device_type_{device::DeviceType::kUnknown};
 };
 
 // Tensor entity class
@@ -399,7 +397,10 @@ class MS_CORE_API Tensor : public MetaTensor {
   const DeviceAddressPtr &device_address() const;
 
   device::DeviceType device_type() const {
-    if (sparse_data_ != nullptr) return device_info_->device_type_;
+    if (sparse_data_ != nullptr) {
+      if (is_sparse()) return static_cast<const SparseCooTensorData &>(*sparse_data_).values()->device_type();
+      return static_cast<const SparseCompressedData &>(*sparse_data_).values()->device_type();
+    }
     MS_EXCEPTION_IF_NULL(device_sync_);
     return device_sync_->GetDeviceType();
   }

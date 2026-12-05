@@ -14,7 +14,6 @@
 # ============================================================================
 """Native COO/CSR factories returning the ordinary MindSpore Tensor type."""
 from enum import Enum
-import numpy as np
 from mindspore.common import dtype as mstype
 # Tensor imports these factories only inside methods after its class is initialized.
 from mindspore.common.tensor import Tensor  # pylint: disable=cyclic-import
@@ -202,14 +201,3 @@ def sparse_csr_tensor(crow_indices, col_indices, values, size=None, *, dtype=Non
     # Resolve this constructor's validation before returning its Tensor.
     _sparse_tensor_metadata(result)
     return result
-
-
-class _SparseSize(int):
-    """Keep MindSpore's numeric size property while allowing sparse.size(dim)."""
-    def __new__(cls, shape):
-        result = super().__new__(cls, int(np.prod(shape, dtype=np.int64)))
-        result.shape = tuple(shape)
-        return result
-
-    def __call__(self, dim=None):
-        return self.shape if dim is None else self.shape[dim]

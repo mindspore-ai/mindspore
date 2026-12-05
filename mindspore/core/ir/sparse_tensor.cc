@@ -150,7 +150,6 @@ void SparseCompressedData::Validate(const ShapeVector &shape) const {
 void Tensor::InitializeSparseStorage() {
   const auto &values = GetValidatedSparseValues(shape_, sparse_data_);
   auto info = std::make_unique<DeviceInfo>();
-  info->device_type_ = values->device_type();
   info->device_id_ = values->device_address()->device_id();
   data_type_ = values->data_type();
   device_info_ = std::move(info);
