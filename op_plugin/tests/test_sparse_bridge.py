@@ -36,6 +36,8 @@ class Bridge(C.Structure):
         ('describe', C.CFUNCTYPE(C.c_int, C.c_void_p, C.POINTER(Desc), C.c_char_p, C.c_uint64)),
         ('copy_result', C.CFUNCTYPE(C.c_int, C.c_void_p, C.POINTER(Desc), C.c_char_p, C.c_uint64)),
         ('release', C.CFUNCTYPE(None, C.c_void_p)),
+        ('execute_out', C.CFUNCTYPE(C.c_int, C.c_char_p, C.POINTER(Arg), C.c_uint64,
+                                    C.POINTER(Desc), C.c_char_p, C.c_uint64)),
     ]
 
 
@@ -83,7 +85,7 @@ def bridge():
     api = library.OpPluginGetSparseBridgeV1().contents
     assert api.version == 1 and api.struct_size == C.sizeof(Bridge)
 
-    def call(name, *values):
+    def call(name, *values, out=None):
         owners = []
         args = (Arg * len(values))()
         for i, value in enumerate(values):
@@ -103,6 +105,13 @@ def bridge():
                 args[i] = Arg(kind=5, text=value.encode())
             elif value is not None:
                 raise TypeError(type(value))
+        if out is not None:
+            target = TensorDesc(out)
+            error = C.create_string_buffer(4096)
+            status = api.execute_out(name.encode(), args, len(args), C.byref(target.desc), error, len(error))
+            if status:
+                raise RuntimeError(error.value.decode())
+            return out
         result = C.c_void_p()
         error = C.create_string_buffer(4096)
         status = api.execute(name.encode(), args, len(args), C.byref(result), error, len(error))
@@ -207,3 +216,45 @@ def test_update_overlap_rejected_before_write(bridge):
     with pytest.raises(RuntimeError, match='overlapping'):
         bridge('InplaceAddExt', dense, sparse, 1)
     torch.testing.assert_close(dense, before)
+
+
+@pytest.mark.parametrize('layout', ['coo', 'hybrid', 'csr'])
+@pytest.mark.parametrize('name', ['Neg', 'Clone', 'Cast', 'Muls', 'ZerosLikeExt', 'Add', 'SparseToDense'])
+@pytest.mark.parametrize('dtype', [torch.float32, torch.float64, torch.int64])
+def test_preallocated_outputs(bridge, layout, name, dtype):
+    """Borrowed output buffers contain the result without rebinding storage."""
+    x = sample(hybrid=layout == 'hybrid').to(dtype)
+    if layout == 'csr':
+        x = x.coalesce().to_sparse_csr()
+    if name == 'Neg':
+        args, expected = (x,), -x
+    elif name == 'Clone':
+        args, expected = (x,), x.clone()
+    elif name == 'Cast':
+        args, expected = (x, 'float64'), x.to(torch.float64)
+    elif name == 'Muls':
+        args, expected = (x, 0.5), x * 0.5
+    elif name == 'ZerosLikeExt':
+        args, expected = (x, 'float64'), torch.zeros_like(x, dtype=torch.float64)
+    elif name == 'Add':
+        dense = torch.ones(x.shape)
+        args, expected = (dense, x), dense + x
+    else:
+        args, expected = (x, True), x.to_dense()
+    output = allocate(TensorDesc(expected).desc)
+    owner = TensorDesc(output)
+    addresses = [d.desc.data for d in getattr(owner, 'owners', [owner])]
+    assert bridge(name, *args, out=output) is output
+    torch.testing.assert_close(output, expected)
+    after = TensorDesc(output)
+    assert addresses == [d.desc.data for d in getattr(after, 'owners', [after])]
+
+
+def test_csr_preallocated_copy_preserves_component_alias(bridge):
+    """CSR copy_ writes the existing component buffers."""
+    x = sample().coalesce().to_sparse_csr()
+    source = x * 3
+    alias = x.values()
+    bridge('SparseCopy', x, source, out=x)
+    torch.testing.assert_close(alias, source.values())
+    torch.testing.assert_close(x, source)

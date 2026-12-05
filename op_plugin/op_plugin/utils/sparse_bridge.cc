@@ -26,6 +26,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -295,12 +296,12 @@ struct Result {
   std::vector<Desc> descs;
   Desc desc{};
   explicit Result(at::Tensor value) : tensor(std::move(value)) {
-    if (tensor.is_sparse())
+    if (tensor.is_sparse()) {
       components = {tensor._indices().contiguous(), tensor._values().contiguous()};
-    else if (tensor.is_sparse_csr())
+    } else if (tensor.is_sparse_csr()) {
       components = {tensor.crow_indices().contiguous(), tensor.col_indices().contiguous(),
                     tensor.values().contiguous()};
-    else {
+    } else {
       TORCH_CHECK(tensor.layout() == at::kStrided, "Unsupported result layout");
       tensor = tensor.contiguous();
     }
@@ -376,17 +377,107 @@ int Copy(void *result, const Desc *dest, char *error, uint64_t size) {
     auto &r = *static_cast<Result *>(result);
     TORCH_CHECK(dest->layout == r.desc.layout && dest->component_count == r.components.size(),
                 "Result layout mismatch");
-    if (r.components.empty())
+    if (r.components.empty()) {
       CopyDense(r.tensor, *dest);
-    else {
+    } else {
       TORCH_CHECK(dest->components != nullptr, "Missing result components");
       for (size_t i = 0; i < r.components.size(); ++i) CopyDense(r.components[i], dest->components[i]);
     }
   });
 }
+// Only fixed-structure operations are exposed through execute_out. Sparse
+// arithmetic below operates on values/components so ATen cannot replace the
+// caller's sparse component bindings (as several native sparse out ops do).
+int RunOut(const char *op, const Arg *args, uint64_t count, const Desc *dest, char *error, uint64_t size) {
+  return Boundary(error, size, [&] {
+    TORCH_CHECK(op != nullptr && args != nullptr && dest != nullptr, "Null sparse output argument");
+    const std::string name(op);
+    auto entry = kOps.find(name);
+    TORCH_CHECK(entry != kOps.end() && entry->second == count, "Unsupported sparse output signature");
+    TORCH_CHECK(args[0].kind == 1 && args[0].tensor != nullptr, "Expected Tensor input");
+    CheckDesc(*dest);
+    auto input = Wrap(*args[0].tensor);
+    if (name == "InplaceAddExt") {
+      TORCH_CHECK(dest->layout == 0 && dest->data == args[0].tensor->data &&
+                    dest->storage_offset == args[0].tensor->storage_offset,
+                  "add_ requires the original output");
+      (void)Execute(name, args, count);
+      return;
+    }
+    if (name == "SparseToDense") {
+      // ATen's dense out wrapper also computes a temporary result. Keep the
+      // established to_dense semantics and copy into the preallocated MS output.
+      CopyDense(Execute(name, args, count), *dest);
+      return;
+    }
+    if (name == "Add" || name == "AddExt") {
+      TORCH_CHECK(args[1].kind == 1 && args[1].tensor != nullptr, "Expected Tensor addend");
+      auto other = Wrap(*args[1].tensor);
+      TORCH_CHECK(dest->layout == 0 && input.sizes() == other.sizes(), "Sparse addition requires equal shapes");
+      auto output = WrapDense(*dest);
+      TORCH_CHECK(output.sizes() == input.sizes() && output.scalar_type() == at::result_type(input, other),
+                  "Sparse add output shape/dtype mismatch");
+      const auto alpha = count == 3 ? Scalar(args[2]) : at::Scalar(1);
+      if (input.layout() == at::kStrided) {
+        at::add_out(output, input, other, alpha);
+      } else {
+        TORCH_CHECK(name == "Add" && other.layout() == at::kStrided, "Unsupported sparse add output");
+        at::add_out(output, other, input);
+      }
+      return;
+    }
+    if (name == "SparseCopy") {
+      TORCH_CHECK(args[1].kind == 1 && args[1].tensor != nullptr, "Expected Tensor copy source");
+      auto source = Wrap(*args[1].tensor);
+      TORCH_CHECK(dest->layout == 2 && input.is_sparse_csr() && source.is_sparse_csr(),
+                  "Preallocated sparse copy requires CSR");
+      auto output = Wrap(*dest);
+      TORCH_CHECK(output.sizes() == source.sizes() && output._nnz() == source._nnz(),
+                  "Preallocated CSR copy requires equal shapes and nnz");
+      output.copy_(source);
+      return;
+    }
+    const bool empty = name == "ZerosLike" || name == "ZerosLikeExt";
+    TORCH_CHECK(name == "Neg" || name == "Clone" || name == "Cast" || name == "Muls" || name == "MulScalar" || empty,
+                "No preallocated implementation for ", name);
+    const auto &source = *args[0].tensor;
+    TORCH_CHECK(source.layout != 0 && dest->layout == source.layout && dest->components != nullptr &&
+                  dest->component_count == source.component_count &&
+                  at::IntArrayRef(dest->shape, dest->ndim) == input.sizes(),
+                "Sparse output structure mismatch");
+    auto expected_type = input.scalar_type();
+    if (name == "Cast" || (name == "ZerosLikeExt" && args[1].kind != 0)) {
+      TORCH_CHECK(args[1].kind == 5, "Expected output dtype");
+      expected_type = Dtype(args[1].text);
+    }
+    if (name == "Muls" || name == "MulScalar") expected_type = at::result_type(input, Scalar(args[1]));
+    TORCH_CHECK(Dtype(dest->dtype) == expected_type, "Sparse output dtype mismatch");
+    const auto last = dest->component_count - 1;
+    for (uint64_t i = 0; i < dest->component_count; ++i) {
+      auto output = WrapDense(dest->components[i]);
+      auto component = WrapDense(source.components[i]);
+      if (empty) {
+        // CSR row pointers remain sized rows+1; indices/values are empty.
+        TORCH_CHECK((dest->layout == 2 && i == 0 && output.sizes() == component.sizes()) || output.numel() == 0,
+                    "zeros_like output components must be empty");
+        output.zero_();
+        continue;
+      }
+      TORCH_CHECK(output.sizes() == component.sizes(), "Sparse output component shape mismatch");
+      TORCH_CHECK(output.scalar_type() == (i == last ? expected_type : component.scalar_type()),
+                  "Sparse output component dtype mismatch");
+      if (i != last || name == "Clone" || name == "Cast")
+        output.copy_(component);
+      else if (name == "Neg")
+        at::neg_out(output, component);
+      else
+        at::mul_out(output, component, Scalar(args[1]));
+    }
+  });
+}
 void Release(void *result) { delete static_cast<Result *>(result); }
 const MsSparseBridgeV1 kBridge{
-  MS_SPARSE_BRIDGE_VERSION, sizeof(MsSparseBridgeV1), Supports, Run, Describe, Copy, Release};
+  MS_SPARSE_BRIDGE_VERSION, sizeof(MsSparseBridgeV1), Supports, Run, Describe, Copy, Release, RunOut};
 }  // namespace
 extern "C" {
 #if defined(_WIN32)
