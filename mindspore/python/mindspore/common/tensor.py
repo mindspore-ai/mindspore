@@ -1558,7 +1558,10 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
     @property
     def size(self):
         """
-        For details, please refer to :func:`mindspore.ops.size`.
+        For strided tensors, please refer to :func:`mindspore.ops.size`.
+        For sparse tensors, this attribute exposes a method: ``size()`` returns
+        the logical shape and ``size(dim)`` returns the length of one dimension.
+        Use ``numel()`` to obtain the number of logical elements.
 
         .. warning::
             Non-backward-compatible change after version 2.9.0: the current
@@ -1573,9 +1576,20 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
             4
         """
         if self.is_sparse or self.is_sparse_csr:
-            from mindspore.common.sparse_tensor_factory import _SparseSize
-            return _SparseSize(self.shape)
+            return self._sparse_size
         return self._size
+
+    def _sparse_size(self, dim=None):
+        """Return the logical sparse shape or the size of one dimension."""
+        shape = self.shape
+        if dim is None:
+            return shape
+        if isinstance(dim, bool) or not hasattr(dim, "__index__"):
+            raise TypeError("size() dim must be an integer")
+        dim = dim.__index__()
+        if dim < -len(shape) or dim >= len(shape):
+            raise IndexError("Dimension out of range")
+        return shape[dim]
 
     @property
     def ndim(self):

@@ -206,3 +206,106 @@ def test_csr_factory_keeps_existing_kernel_boundary(kind, check_invariants):
         crow, col, values, size = [0, 1, 1], [0], [[1., 2.]], (2, 3, 2)
     with pytest.raises((ValueError, RuntimeError), match='two-dimensional scalar CSR'):
         ms.sparse_csr_tensor(crow, col, values, size, check_invariants=check_invariants)
+
+
+@mark
+@pytest.mark.parametrize('layout', ['coo', 'csr'])
+def test_component_views_share_parent_version(layout):
+    """
+    Feature: sparse component version sharing.
+    Description: Mutate returned components and original constructor inputs independently.
+    Expectation: Component views share the parent version, matching PyTorch.
+    """
+    values = Tensor(np.array([2., 3.], np.float32))
+    expected_values = torch.tensor([2., 3.])
+    if layout == 'coo':
+        sparse = ms.sparse_coo_tensor([[0, 1], [1, 0]], values, (2, 2), is_coalesced=True)
+        expected = torch.sparse_coo_tensor([[0, 1], [1, 0]], expected_values, (2, 2), is_coalesced=True)
+        index, expected_index = sparse.indices(), expected.indices()
+    else:
+        sparse = ms.sparse_csr_tensor([0, 1, 2], [1, 0], values, (2, 2))
+        expected = torch.sparse_csr_tensor([0, 1, 2], [1, 0], expected_values, (2, 2))
+        index, expected_index = sparse.col_indices(), expected.col_indices()
+    view, expected_view = sparse.values(), expected.values()
+    view.add_(1).wait_pipeline()
+    expected_view.add_(1)
+    assert (sparse._version, view._version, index._version, values._version) == (
+        expected._version, expected_view._version, expected_index._version, expected_values._version)
+    values.add_(2).wait_pipeline()
+    expected_values.add_(2)
+    assert (sparse._version, view._version, index._version, values._version) == (
+        expected._version, expected_view._version, expected_index._version, expected_values._version)
+    assert_tensor(sparse, expected)
+    index.copy_(index.clone()).wait_pipeline()
+    expected_index.copy_(expected_index.clone())
+    assert sparse._version == expected._version == view._version
+
+
+@mark
+@pytest.mark.parametrize('layout', ['coo', 'csr'])
+def test_sparse_size_is_method(layout):
+    """
+    Feature: sparse Tensor size interface.
+    Description: Query sparse size without treating the method as an element count.
+    Expectation: Method calls match PyTorch while dense size retains its existing contract.
+    """
+    import inspect
+    sparse, expected = pair()
+    if layout == 'csr':
+        sparse, expected = sparse.to_sparse_csr(), expected.to_sparse_csr()
+    assert inspect.ismethod(sparse.size)
+    assert not isinstance(sparse.size, int)
+    assert sparse.size() == tuple(expected.size())
+    assert sparse.size(dim=-1) == expected.size(dim=-1)
+    assert sparse.size(np.int64(0)) == expected.size(np.int64(0))
+    assert sparse.numel() == expected.numel()
+    for dim in (2, -3):
+        with pytest.raises(IndexError):
+            sparse.size(dim)
+    with pytest.raises(TypeError):
+        sparse.size(1.0)
+    assert Tensor(np.zeros((2, 3), np.float32)).size == 6
+
+
+@mark
+@pytest.mark.parametrize('layout', ['coo', 'csr'])
+def test_sparse_queued_fixed_outputs_then_dynamic_output(layout):
+    """
+    Feature: sparse operations reuse the CPU backend pipeline.
+    Description: Chain preallocated outputs, component views and dynamic structure operations.
+    Expectation: Consumers observe completed producer data without a per-op future.
+    """
+    sparse, expected = pair()
+    if layout == 'csr':
+        sparse, expected = sparse.to_sparse_csr(), expected.to_sparse_csr()
+    result, reference = sparse, expected
+    for _ in range(8):
+        result = ms.mint.neg(result).clone() * 0.5
+        reference = torch.neg(reference).clone() * 0.5
+    result = result.astype(ms.float64)
+    reference = reference.to(torch.float64)
+    values = result._values() if layout == 'coo' else result.values()
+    reference_values = reference._values() if layout == 'coo' else reference.values()
+    np.testing.assert_allclose(values.asnumpy(), reference_values.numpy())
+    dense = ms.ops.add(Tensor(np.ones(result.shape, np.float64)), result)
+    expected_dense = torch.add(torch.ones(reference.shape, dtype=torch.float64), reference)
+    np.testing.assert_allclose(dense.asnumpy(), expected_dense.numpy())
+    assert_tensor(result, reference)
+    coalesced = result.to_sparse_coo().coalesce()
+    assert_tensor(coalesced, reference.to_sparse_coo().coalesce())
+
+
+@mark
+@pytest.mark.parametrize('layout', ['coo', 'csr'])
+def test_sparse_async_dense_output_read(layout):
+    """
+    Feature: asynchronous sparse output synchronization.
+    Description: Read a dense result immediately after a chain of queued sparse producers.
+    Expectation: asnumpy waits for the ordinary pipeline and returns completed values.
+    """
+    sparse, reference = pair()
+    if layout == 'csr':
+        sparse, reference = sparse.to_sparse_csr(), reference.to_sparse_csr()
+    for _ in range(8):
+        sparse, reference = ms.mint.neg(sparse), torch.neg(reference)
+    np.testing.assert_array_equal(sparse.to_dense().asnumpy(), reference.to_dense().numpy())
