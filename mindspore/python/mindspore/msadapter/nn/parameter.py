@@ -1,27 +1,60 @@
 """new Parameter"""
 import uuid
 import copy
-from msadapter._C import _disabled_torch_function_impl
-import msadapter
 from mindspore import Tensor
 from mindspore._c_expression import ParamInfo # pylint: disable=no-name-in-module
+from mindspore.common._stub_tensor import StubTensor
 from mindspore.common.tensor import _TensorMeta
+# Keep MindSpore initialization before its Adapter alias to avoid import cycles.
+from msadapter._C import _disabled_torch_function_impl  # pylint: disable=wrong-import-order
+import msadapter  # pylint: disable=wrong-import-order
 
 class _ParameterMeta(_TensorMeta):
+    """Recognize custom parameters and avoid reinitializing wrapped Parameter subclasses."""
+
+    def __call__(cls, *args, **kwargs):
+        data = args[0] if args else kwargs.get("data")
+        data_type = type(data)
+        if cls is Parameter and data_type is not Parameter and issubclass(data_type, Parameter):
+            # __new__ already detaches and initializes the returned Parameter subclass.
+            # type.__call__ would invoke its __init__ again with the wrapper's arguments.
+            return cls.__new__(cls, *args, **kwargs)
+        return super().__call__(*args, **kwargs)
+
     def __instancecheck__(cls, instance):
         if cls is Parameter:
             if isinstance(instance, Tensor) and getattr(instance, "_is_param", False):
                 return True
         return super().__instancecheck__(instance)
 
-class Parameter(Tensor):
-    """A model parameter with its own autograd state."""
+class Parameter(Tensor, metaclass=_ParameterMeta):
+    """A model parameter, preserving custom Tensor subclasses and their metadata."""
+
+    def __new__(cls, data=None, requires_grad=True, **kwargs):
+        if not isinstance(requires_grad, bool):
+            raise TypeError("requires_grad must be a bool")
+        if isinstance(data, Tensor) and not isinstance(data, StubTensor) and type(data) not in (Tensor, Parameter):
+            detached = data.detach()
+            if type(detached) is not type(data) or detached is data:
+                raise RuntimeError(
+                    "Parameter requires detach() to return a new Tensor of the same subclass; "
+                    "implement a type-preserving detach() on the custom Tensor subclass.")
+            detached.param_info = ParamInfo()
+            detached.param_info.name = str(uuid.uuid4())
+            detached.param_info.parameter_shape = detached._shape
+            detached.param_info.requires_grad = requires_grad
+            detached.requires_grad_(requires_grad)
+            detached.meta = False
+            detached._is_param = True
+            return detached
+        # Tensor.__new__ is supplied by the native extension; cls is explicitly passed.
+        return super().__new__(cls)  # pylint: disable=no-value-for-parameter
 
     # Keep accepting compatibility keywords without changing the constructor contract.
     def __init__(self, data=None, requires_grad=True, **kwargs):  # pylint: disable=unused-argument
+        if data is None:
+            data = msadapter.empty(0)
         # Share storage without sharing the source tensor's autograd metadata.
-        # StubTensor and custom Tensor/Parameter subclasses retain their existing path;
-        # this isolation only covers the exact native Tensor and Adapter Parameter types.
         if type(data) in (Tensor, Parameter):
             data = data.detach()
         super().__init__(data)

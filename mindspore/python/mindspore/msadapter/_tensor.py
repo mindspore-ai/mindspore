@@ -868,9 +868,13 @@ def _reshape(self, *args, **kwargs):
 
 def tensor_init_wrapper(init_func):
     def wrapper(self, *args, **kwargs):
+        has_requires_grad = 'requires_grad' in kwargs
         requires_grad = kwargs.pop('requires_grad', False)
         init_func(self, *args, **kwargs)
-        self._requires_grad = requires_grad
+        if has_requires_grad and self._subclass_constructed:
+            self._init_subclass_grad(requires_grad)
+        elif not self._subclass_constructed:
+            self._requires_grad = requires_grad
     return wrapper
 
 def tensor_attr_del_wrapper(func):

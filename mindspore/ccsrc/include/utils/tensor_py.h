@@ -1,5 +1,5 @@
 /**
- * Copyright 2024-2024 Huawei Technologies Co., Ltd
+ * Copyright 2024-2026 Huawei Technologies Co., Ltd
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -116,6 +116,10 @@ class COMMON_EXPORT TensorPy {
   /// \brief Set the tensor initialization state.
   /// \param[in] flag [bool] The tensor initialization state.
   void SetInitFinished(bool flag);
+
+  // Only _make_subclass marks the Python wrapper; ordinary Tensor copies do not inherit this state.
+  bool IsSubclassConstructed() const { return subclass_constructed_; }
+  void SetSubclassConstructed() { subclass_constructed_ = true; }
 
   /// \brief Whether the tensor is a constant when it is used for the argument of a network.
   /// \return True or False, the tensor is constant or not.
@@ -349,6 +353,7 @@ class COMMON_EXPORT TensorPy {
 
  private:
   bool init_finished_flag_{false};
+  bool subclass_constructed_{false};
   bool const_arg_flag_{false};
   bool virtual_flag_{false};
   bool ms_parameter_output_{false};
