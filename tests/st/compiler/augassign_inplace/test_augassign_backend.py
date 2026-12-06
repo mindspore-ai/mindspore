@@ -204,7 +204,7 @@ def test_grad_validation():
     grad(foo)(x, y)
 
 
-@arg_mark(plat_marks=['platform_ascend'], level_mark='level0', card_mark='onecard', mem_peak=1024.00)
+@arg_mark(plat_marks=['platform_ascend'], level_mark='level0', card_mark='onecard', mem_peak=4.00)
 def test_if_in_while():
     """
     Feature: Support augassign inplace fallback
