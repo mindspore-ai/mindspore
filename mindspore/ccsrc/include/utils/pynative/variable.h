@@ -1,5 +1,5 @@
 /**
- * Copyright 2024 Huawei Technologies Co., Ltd
+ * Copyright 2024-2026 Huawei Technologies Co., Ltd
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -199,7 +199,7 @@ struct Edge {
 using EdgeList = std::vector<Edge>;
 
 using CppTensorHookList = std::vector<std::unique_ptr<CppTensorBackwardNodePreHook>>;
-using PyTensorHookMap = OrderedMap<uint64_t, std::unique_ptr<PyTensorBackwardNodePreHook>>;
+using PyTensorHookMap = OrderedMap<uint64_t, std::shared_ptr<PyTensorBackwardNodePreHook>>;
 using RetainGradHookMap = std::unordered_map<size_t, std::unique_ptr<RetainGradHook>>;
 
 class COMMON_EXPORT BackwardNode : public std::enable_shared_from_this<BackwardNode> {

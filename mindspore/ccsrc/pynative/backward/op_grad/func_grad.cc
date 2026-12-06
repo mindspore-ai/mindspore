@@ -1,5 +1,5 @@
 /**
- * Copyright 2024-2025 Huawei Technologies Co., Ltd
+ * Copyright 2024-2026 Huawei Technologies Co., Ltd
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -230,7 +230,10 @@ void RunPyTensorHook(const BackwardNodePtr &grad_node, ValuePtrList *grad_in) {
     static const std::string kTensorHook = "TensorHook";
     runtime::ProfilerRecorder profiler(runtime::ProfilerModule::kPynative, runtime::ProfilerEvent::kRunExpanderFunc,
                                        kTensorHook, false);
-    for (const auto &[hook_id, hook] : *py_tensor_pre_hooks) {
+    // Hooks may remove themselves or register other hooks. Keep this invocation's
+    // hooks alive and its iteration stable; mutations take effect on the next invocation.
+    const auto hooks = *py_tensor_pre_hooks;
+    for (const auto &[hook_id, hook] : hooks) {
       MS_LOG(DEBUG) << "Run hook id T" << hook_id;
       MS_EXCEPTION_IF_NULL(hook);
       (*hook)(grad_in);
@@ -2015,11 +2018,20 @@ void AutoDiff::AddFinalCallback(std::function<void()> callback) {
   (void)final_callbacks_.emplace_back(std::move(callback));
 }
 
-void AutoDiff::RunFinalCallback() const {
+void AutoDiff::RunFinalCallback() {
   MS_LOG(DEBUG) << "Begin run final callback";
-  for (const auto &func : final_callbacks_) {
-    func();
+  try {
+    for (size_t i = 0; i < final_callbacks_.size(); ++i) {
+      // A callback may append callbacks and reallocate the vector while it runs.
+      auto func = std::move(final_callbacks_[i]);
+      func();
+    }
+  } catch (...) {
+    // Release pending callbacks and their captures even when this engine stays alive.
+    final_callbacks_.clear();
+    throw;
   }
+  final_callbacks_.clear();
   MS_LOG(DEBUG) << "End run final callback";
 }
 
