@@ -14,7 +14,9 @@
 # ============================================================================
 """test checking for some ops"""
 import functools
+import gc
 import logging
+import weakref
 import pytest
 import numpy as np
 import mindspore.context as context
@@ -31,12 +33,30 @@ from ....mindspore_test_framework.pipeline.forward.verify_exception \
 logging.basicConfig(level=logging.WARNING)
 
 
+def test_invalid_pyfunc_releases_callback():
+    """
+    Feature: PyFunc callback registration.
+    Description: Construct PyFunc with an empty input type list and one input shape.
+    Expectation: Construction raises ValueError and the callback can be garbage collected.
+    """
+    def callback(x):
+        return x
+
+    callback_ref = weakref.ref(callback)
+    with pytest.raises(ValueError, match="in_types length"):
+        P.PyFunc(callback, [], [()], [], [])
+
+    del callback
+    gc.collect()
+    assert callback_ref() is None
+
+
 # pylint: disable=abstract-method
 class NetMissConstruct(nn.Cell):
     """ NetMissConstruct definition """
 
     def __init__(self):
-        super(NetMissConstruct, self).__init__()
+        super().__init__()
         self.conv1 = nn.Conv2d(1, 6, 5, pad_mode='valid')
         self.conv2 = nn.Conv2d(6, 16, 5, pad_mode='valid')
         self.fc1 = nn.Dense(16 * 5 * 5, 120)
@@ -69,7 +89,7 @@ class NetAddN(nn.Cell):
     """net for test AddN"""
 
     def __init__(self):
-        super(NetAddN, self).__init__()
+        super().__init__()
         self.net = P.AddN()
 
     def construct(self, x):
@@ -80,7 +100,7 @@ class NetSplit(nn.Cell):
     "net for test Split"
 
     def __init__(self):
-        super(NetSplit, self).__init__()
+        super().__init__()
         self.net = P.Split(1, 2)
 
     def construct(self, x):
@@ -91,7 +111,7 @@ class NetBatchMatMul(nn.Cell):
     """net for test BatchMatMul"""
 
     def __init__(self):
-        super(NetBatchMatMul, self).__init__()
+        super().__init__()
         self.op = P.BatchMatMul()
 
     def construct(self, x, y):
