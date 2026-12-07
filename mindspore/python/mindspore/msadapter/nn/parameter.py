@@ -25,17 +25,15 @@ class Parameter(Tensor):
         if type(data) in (Tensor, Parameter):
             data = data.detach()
         super().__init__(data)
-        self.meta = False
         self.param_info = ParamInfo()
         self.param_info.name = str(uuid.uuid4())
         self.param_info.parameter_shape = self._shape
         self.param_info.requires_grad = requires_grad
         self._requires_grad = requires_grad
-        self._is_meta = False
 
 
     def __deepcopy__(self, memodict):
-        new_obj = Parameter(self)
+        new_obj = Parameter(self, requires_grad=self.requires_grad)
         return new_obj
 
     def clone(self):
@@ -58,10 +56,6 @@ class Parameter(Tensor):
             'param1'
         """
         return self.param_info.name
-
-    @property
-    def is_meta(self):
-        return self._is_meta
 
 
 class UninitializedTensorMixin:
