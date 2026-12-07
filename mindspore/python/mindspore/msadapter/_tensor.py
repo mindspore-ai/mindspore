@@ -1,3 +1,8 @@
+"""Tensor monkey patches for the Torch-compatible MSAdapter frontend."""
+
+# Torch-compatible parameter names intentionally shadow module-level helpers, and
+# the wrapper has to touch MindSpore Tensor internals.
+# pylint: disable=protected-access,redefined-outer-name
 import math
 import warnings
 from types import FunctionType, MethodType
@@ -12,31 +17,32 @@ from mindspore._c_expression.typing import Type
 from mindspore import Tensor, ops, mint
 from mindspore._c_expression import pyboost_detach
 from mindspore.common.hook_handle import _TensorHookHandle
-from mindspore.common._register_for_tensor import tensor_operator_registry
 
 try:
     from mindspore.common._stub_tensor import StubTensor
-except:
-    class StubTensor: pass
+except ImportError:
+    class StubTensor:
+        """Fallback placeholder used when the runtime has no StubTensor."""
 
 try:
     from mindspore._c_expression import TensorPy as Tensor_
-except:
+except ImportError:
     from mindspore._c_expression import Tensor as Tensor_
 from .configs import use_pyboost, MS271, MS28, HAS_OP_PLUGIN
 
 from ._utils import _rebuild_tensor_v2
 from ._C.size import Size
 from .ops import (transpose, mean, repeat_interleave, unsqueeze, pow, clamp,
-                  split, norm, reshape, softmax, ceil, cos, log, round,
+                  split, norm, softmax, ceil, cos, log, round,
                   sin, sqrt, square, sub, trunc, abs, exp, floor, gather,
-                  matmul, mul, ne, absolute, amax, ones, equal, nan_to_num, addcdiv,
+                  matmul, mul, ne, absolute, amax, equal, nan_to_num, addcdiv,
                   addcmul, lerp, triu, as_strided, add as _add, unflatten as _unflatten,
                   unfold as _unfold)
 from .ops._promotion import normalize_scalar
 from .ops._inner import get_item
 from .ops.pointwise import real as _real, imag as _imag
 from .types import device as adapter_device
+from .overrides import DisableTorchFunction
 
 
 MS_PT_DTYPE_MAP = {
@@ -66,6 +72,8 @@ PT_MS_DEVICE_TYPE_MAP = {
 }
 
 def register_to_tensor(func=None, *, func_name=None, func_names: List[str] = None):
+    """Register a patched function on ``Tensor`` and ``StubTensor``."""
+
     def decorator(f):
         nonlocal func_name, func_names
         if func_name is not None and func_names is not None:
@@ -82,8 +90,7 @@ def register_to_tensor(func=None, *, func_name=None, func_names: List[str] = Non
         return f
     if func is None:
         return decorator
-    else:
-        return decorator(func)
+    return decorator(func)
 
 @register_to_tensor
 def _typed_storage(self):
@@ -91,15 +98,15 @@ def _typed_storage(self):
 
 class TypedStorageProxy:
     def __init__(self, tensor):
-        self.tensor = tensor 
+        self.tensor = tensor
         self.dtyped_size = msadapter._utils._element_size(self.tensor.dtype)
-    
+
     def _size(self):
         return self.tensor.untyped_storage().size() // self.dtyped_size
 
     def _resize_(self, new_size):
         return self.tensor.untyped_storage().resize_(new_size * self.dtyped_size)
-    
+
 @register_to_tensor
 def unflatten(self, dim, size):
     return _unflatten(self, dim, size)
@@ -217,6 +224,7 @@ def _bool(self):
 
 @register_to_tensor
 def register_hook(self, hook):
+    """Register a backward hook on the tensor."""
     def check_hook_fn(hook_fn):
         if not (isinstance(hook_fn, (FunctionType, MethodType)) or callable(hook_fn)):
             raise TypeError(f"When using 'hook_type(hook_fn)', the type of 'hook_fn' must be python "
@@ -299,6 +307,7 @@ def requires_grad(self, value=True):
 @register_to_tensor
 @property
 def grad(self):
+    """Return the gradient accumulated on this tensor."""
     if not self.is_leaf and self.requires_grad:
         warnings.warn(
             "The .grad attribute of a Tensor that is not a leaf Tensor is being accessed. "
@@ -311,6 +320,7 @@ def grad(self):
 @register_to_tensor
 @grad.setter
 def grad(self, value):
+    """Set the gradient of this tensor."""
     self._grad = value
 
 @register_to_tensor
@@ -324,6 +334,7 @@ def is_leaf(self):
 
 @register_to_tensor
 def requires_grad_(self, requires_grad=True):
+    """Set whether gradients are required for this tensor."""
     if not hasattr(self, "requires_grad"):
         raise AttributeError("Input must have 'requires_grad' attribute.")
     if requires_grad == self.requires_grad:
@@ -357,11 +368,6 @@ def backward(self, gradient=None, retain_graph=None, create_graph=False, inputs=
     msadapter.autograd.backward(self, gradient, retain_graph, create_graph, inputs=inputs)
 
 @register_to_tensor
-@property
-def is_floating_point(self):
-    return isinstance(self.dtype, (typing.Float, typing.BFloat))
-
-@register_to_tensor
 def is_floating_point(self):
     return isinstance(self.dtype, (typing.Float, typing.BFloat))
 
@@ -384,9 +390,10 @@ StubTensor.new = new
 
 if not HAS_OP_PLUGIN:
     npu_fill_ = Tensor.fill_
-    
+
     CACHE_DEVICE_TARGET = None
     def fill_(self, data=None):
+        """Fill the tensor in place with a scalar value."""
         if data is None:
             raise ValueError("fill_(): data cannot be None.")
         global CACHE_DEVICE_TARGET
@@ -456,8 +463,7 @@ def dim(self):
 def clone(self):
     if _device_to_ms(self.device.type) == 'CPU' and not HAS_OP_PLUGIN:
         return self.copy()
-    else:
-        return mindspore.mint.clone(self)
+    return mindspore.mint.clone(self)
 
 @register_to_tensor
 def log_softmax(self, dim=-1, dtype=None):
@@ -470,6 +476,7 @@ def log_softmax(self, dim=-1, dtype=None):
 
 @register_to_tensor
 def narrow(self, dim, start, length):
+    """Return a narrowed view of the tensor along a dimension."""
     if not isinstance(start, int):
         start = start.item()
     if not isinstance(length, int):
@@ -483,6 +490,7 @@ def narrow(self, dim, start, length):
 
 @register_to_tensor
 def diff(self, n=1, dim=-1, prepend=None, append=None):
+    """Compute the n-th discrete difference along a dimension."""
     from numbers import Integral
 
     if isinstance(n, bool) or not isinstance(n, Integral):
@@ -590,12 +598,16 @@ def detach_(self):
 
 @register_to_tensor
 def values(self):
-    warnings.warn("MindSpore's values() and _values() is not supported now. This func will return the tensor itself directly!")
+    warnings.warn(
+        "MindSpore's values() and _values() is not supported now. "
+        "This func will return the tensor itself directly!")
     return self
 
 @register_to_tensor
 def _values(self):
-    warnings.warn("MindSpore's values() and _values() is not supported now. This func will return the tensor itself directly!")
+    warnings.warn(
+        "MindSpore's values() and _values() is not supported now. "
+        "This func will return the tensor itself directly!")
     return self
 
 @register_to_tensor
@@ -603,7 +615,7 @@ def _values(self):
 def T(self):
     if self.ndim == 2:
         return transpose(self, 0, 1)
-    rank_list = [i for i in range(self.ndim - 1, -1, -1)]
+    rank_list = list(range(self.ndim - 1, -1, -1))
     return self.permute(rank_list)
 
 @register_to_tensor
@@ -650,17 +662,17 @@ def is_shared_(self,):
     return False
 
 def _device_to_ms(device):
+    """Map a Torch device description to a MindSpore device type."""
     if isinstance(device, str):
         torch_device_type = msadapter.device(device).type
         return PT_MS_DEVICE_TYPE_MAP[torch_device_type]
-    elif isinstance(device, msadapter.device):
+    if isinstance(device, msadapter.device):
         if device.type == "meta":
             return 'CPU'
-        elif device.type == 'cuda':
+        if device.type == 'cuda':
             return 'Ascend'
         return PT_MS_DEVICE_TYPE_MAP[device.type]
-    else:
-        raise TypeError(f"Argument 'device' must be str or torch.device, not {type(device).__name__}")
+    raise TypeError(f"Argument 'device' must be str or torch.device, not {type(device).__name__}")
 
 Tensor._ms_device = Tensor.device
 
@@ -678,6 +690,7 @@ if MS271:
     _ms_to = mindspore.Tensor.to
     @register_to_tensor(func_name="to")
     def _to_with_device(self, *args, **kwargs):
+        """Move the tensor to a device using Torch device naming."""
         if len(args) > 0:
             arg0 = args[0]
             if isinstance(arg0, (int, str, msadapter.device)):
@@ -691,6 +704,7 @@ if MS271:
 else:
     @register_to_tensor(func_name="to")
     def to_(self, *args, **kwargs):
+        """Move the tensor in place using Torch device and dtype semantics."""
         dtype_to = None
         if len(args) > 0:
             if isinstance(args[0], Type):
@@ -714,6 +728,8 @@ def get_device(self):
     return mindspore.get_current_device().device_id
 
 class ReturnTypes:
+    """Container for the values and indices returned by max and min."""
+
     def __init__(self, inputs):
         self.values = inputs[0]
         self.indices = inputs[1]
@@ -725,10 +741,9 @@ class ReturnTypes:
     def __getitem__(self, index):
         if index == 0:
             return self.values
-        elif index == 1:
+        if index == 1:
             return self.indices
-        else:
-            raise IndexError("index out of range")
+        raise IndexError("index out of range")
 
 
 @register_to_tensor(func_name='max')
@@ -740,7 +755,9 @@ def max_(self, *args, **kwargs):
 
 @register_to_tensor(func_name='is_conj')
 def is_conj_(self):
-    warnings.warn("MindSpore's conj() and is_conj() is different from PyTorch internally, current conj() and is_conj() are not supported")
+    warnings.warn(
+        "MindSpore's conj() and is_conj() is different from PyTorch internally, "
+        "current conj() and is_conj() are not supported")
     return False
 
 @register_to_tensor()
@@ -769,6 +786,7 @@ ori_new_full = Tensor.new_full
 @register_to_tensor
 def new_full(self, size, fill_value, *, dtype=None, device=None, requires_grad=False,
              layout=msadapter.strided, pin_memory=False):
+    """Create a tensor of the given shape filled with fill_value."""
     if dtype is None:
         dtype = self.dtype
     if mindspore.get_context('device_target') == 'CPU' and not HAS_OP_PLUGIN:
@@ -833,7 +851,7 @@ def _tile(self, *dims):
 def expand(self, *sizes):
     if len(sizes) == 1 and isinstance(sizes[0], Sequence):
         sizes = sizes[0]
-    sizes = tuple([get_item(t) for t in sizes])
+    sizes = tuple(get_item(t) for t in sizes)
     return self.broadcast_to(sizes)
 
 @register_to_tensor(func_name='split')
@@ -856,20 +874,21 @@ def tensor_init_wrapper(init_func):
     return wrapper
 
 def tensor_attr_del_wrapper(func):
+    """Build a wrapper for ``Tensor.__delattr__`` that validates deletions."""
+
     def wrapper(self, name):
         if name == 'grad':
             self.grad = None
-        elif name == 'data':
+            return
+        if name == 'data':
             raise RuntimeError("Deleting tensor data is not allowed. Delete tensor instead!")
-        elif name == 'requires_grad':
+        if name == 'requires_grad':
             raise RuntimeError("requires_grad must be a bool")
-        elif name == '_grad_fn':
+        if name == '_grad_fn':
             raise RuntimeError("Deletion of _grad_fn not allowed. Detach tensor instead!")
-        elif name == '_backward_hooks':
+        if name == '_backward_hooks':
             raise RuntimeError("Deletion of _backwards_hooks not allowed!")
-        else:
-            func(self, name)
-        return
+        func(self, name)
     return wrapper
 
 @register_to_tensor
@@ -912,9 +931,8 @@ def new_empty(self, size,  *, dtype=None, device=None):
 def new_tensor(self, data):
     if isinstance(data, mindspore.Tensor):
         return data.to(device=self.device.type, dtype=self.dtype)
-    else:
-        result = mindspore.Tensor(data, dtype=self.dtype)
-        return result.to(device=self.device.type)
+    result = mindspore.Tensor(data, dtype=self.dtype)
+    return result.to(device=self.device.type)
 
 @register_to_tensor
 @property
@@ -926,19 +944,50 @@ def is_cpu(self):
 def is_cuda(self):
     return super(Tensor, self).device != 'CPU'
 
-__TENSOR_PATCH_DICT__ = dict(
-        __init__=tensor_init_wrapper(Tensor.__init__),
-        __delattr__ = tensor_attr_del_wrapper(Tensor.__delattr__),
-        _base = None, mean = mean, clamp = clamp,
-        repeat_interleave = repeat_interleave, is_sparse = False, unsqueeze = unsqueeze,
-        softmax = softmax, amax=amax, ceil = ceil, cos = cos, log = log, round = round,
-        sin = sin, sqrt = sqrt, square = square, sub = sub, trunc = trunc, abs = abs,
-        exp = exp, floor = floor, gather = gather, matmul = matmul, mul = mul, ne = ne,
-        absolute = absolute, equal = equal
-)
+__TENSOR_PATCH_DICT__ = {
+    "__init__": tensor_init_wrapper(Tensor.__init__),
+    "__delattr__": tensor_attr_del_wrapper(Tensor.__delattr__),
+    "_base": None, "mean": mean, "clamp": clamp,
+    "repeat_interleave": repeat_interleave, "is_sparse": False, "unsqueeze": unsqueeze,
+    "softmax": softmax, "amax": amax, "ceil": ceil, "cos": cos, "log": log, "round": round,
+    "sin": sin, "sqrt": sqrt, "square": square, "sub": sub, "trunc": trunc, "abs": abs,
+    "exp": exp, "floor": floor, "gather": gather, "matmul": matmul, "mul": mul, "ne": ne,
+    "absolute": absolute, "equal": equal,
+}
 
 for func_name, func in __TENSOR_PATCH_DICT__.items():
     setattr(Tensor, func_name, func)
     setattr(StubTensor, func_name, func)
 
 StubTensor.__hash__ = Tensor.__hash__
+
+
+def _convert_torch_function_result(result, cls):
+    """Wrap Tensor results of the default hook back into the delegating subclass."""
+    if isinstance(result, Tensor) and not isinstance(result, cls):
+        return Tensor._make_subclass(cls, result)
+    if isinstance(result, (tuple, list)):
+        return type(result)(_convert_torch_function_result(item, cls) for item in result)
+    return result
+
+
+def _tensor_torch_function(cls, func, types, args=(), kwargs=None):
+    """Default ``Tensor.__torch_function__`` implementation.
+
+    Mirrors PyTorch's base implementation: Tensor subclasses that do not override
+    the protocol inherit this function, and adapter API guards treat it as the
+    default (non-overridden) implementation. Calling the original operator runs
+    with dispatch disabled so implementations may safely delegate without
+    re-entering the subclass hook. Applicable Tensor outputs are converted back
+    into ``cls`` so a subclass delegating through ``super()`` keeps its type.
+    """
+    kwargs = kwargs or {}
+    if not all(issubclass(t, Tensor) for t in types):
+        return NotImplemented
+    with DisableTorchFunction():
+        result = func(*args, **kwargs)
+    return _convert_torch_function_result(result, cls)
+
+
+Tensor.__torch_function__ = classmethod(_tensor_torch_function)
+StubTensor.__torch_function__ = classmethod(_tensor_torch_function)

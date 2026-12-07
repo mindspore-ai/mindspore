@@ -1,16 +1,23 @@
 """nn functional"""
+
+# Torch-compatible signatures intentionally reuse names such as ``pad``.
+# pylint: disable=redefined-outer-name
 import math
 import warnings
 from typing import Optional, Tuple, List
-import numpy as np
-import mindspore
 import msadapter
+import mindspore
 from mindspore import ops, Tensor, mint
 from mindspore.ops._primitive_cache import _get_cache_prim
 from mindspore.ops.function.random_func import _get_seed, _set_prim_op_user_data
 from mindspore.ops.operations import nn_ops
 
 from ..configs import DEVICE_TARGET, on_orange_pi, use_pyboost, HAS_OP_PLUGIN
+from ..overrides import (
+    get_dispatch_flags,
+    handle_torch_dispatch,
+    handle_torch_function,
+)
 
 def conv_transpose2d(input, weight, bias=None, stride=1, padding=0, output_padding=0, groups=1, dilation=1):
     return mint.nn.functional.conv_transpose2d(input, weight, bias=bias, stride=stride, padding=padding,
@@ -41,6 +48,7 @@ def sigmoid(input):
     return ops.sigmoid(input)
 
 def silu(input, inplace=False):
+    """Apply the SiLU activation function."""
     if DEVICE_TARGET == 'CPU' or on_orange_pi():
         output = input * sigmoid(input)
     elif use_pyboost():
@@ -142,7 +150,8 @@ def adaptive_avg_pool1d(input, output_size):
 def avg_pool1d(input, kernel_size, stride=None, padding=0, ceil_mode=False, count_include_pad=True):
     return mindspore.mint.nn.functional.avg_pool1d(input, kernel_size, stride, padding, ceil_mode, count_include_pad)
 
-def avg_pool2d(input, kernel_size, stride=None, padding=0, ceil_mode=False, count_include_pad=True, divisor_override=None):
+def avg_pool2d(input, kernel_size, stride=None, padding=0, ceil_mode=False, count_include_pad=True,
+               divisor_override=None):
     """
     Perform 2D average pooling on the input array.
 
@@ -158,7 +167,8 @@ def avg_pool2d(input, kernel_size, stride=None, padding=0, ceil_mode=False, coun
     - numpy array: The result of the average pooling operation.
     """
     if use_pyboost():
-        return mindspore.ops.function.nn_func.avg_pool2d_ext(input, kernel_size, stride, padding, ceil_mode, count_include_pad, divisor_override)
+        return mindspore.ops.function.nn_func.avg_pool2d_ext(
+            input, kernel_size, stride, padding, ceil_mode, count_include_pad, divisor_override)
     if stride is None:
         stride = 1
     if divisor_override is None:
@@ -194,6 +204,13 @@ def drop_and_mask(keep_prob, seed=None):
 
 dense_ = ops.Dense()
 def linear(input, weight, bias=None):
+    """Apply a linear transformation with optional bias."""
+    args = (input, weight, bias)
+    has_function, has_dispatch = get_dispatch_flags(args)
+    if has_function:
+        return handle_torch_function(linear, args, *args)
+    if has_dispatch:
+        return handle_torch_dispatch(linear, args, *args)
     if on_orange_pi():
         input = input.to(mindspore.float16)
         weight = weight.to(mindspore.float16)
@@ -209,10 +226,12 @@ def binary_cross_entropy_with_logits(input, target, weight=None, reduction='mean
     if input.shape != target.shape:
         target = target.unsqueeze(1).expand_as(input).to(input.dtype)
     if use_pyboost():
-        return mindspore.mint.nn.functional.binary_cross_entropy_with_logits(input, target, weight, reduction, pos_weight)
+        return mindspore.mint.nn.functional.binary_cross_entropy_with_logits(
+            input, target, weight, reduction, pos_weight)
     return ops.binary_cross_entropy_with_logits(input, target.astype(input.dtype), weight, pos_weight, reduction)
 
 def gumbel_softmax(logits: Tensor, tau: float = 1, hard: bool = False, eps: float = 1e-10, dim: int = -1) -> Tensor:
+    """Sample from a Gumbel-softmax distribution."""
     if eps != 1e-10:
         warnings.warn("`eps` parameter is deprecated and has no effect.")
 
@@ -243,10 +262,12 @@ def log_softmax(input, dim=None, dtype=None):
 
 def embedding(input, weight, padding_idx=None, max_norm=None, norm_type=2.0, scale_grad_by_freq=False):
     if use_pyboost():
-        return mindspore.mint.nn.functional.embedding(input, weight, padding_idx, max_norm, norm_type, scale_grad_by_freq)
+        return mindspore.mint.nn.functional.embedding(
+            input, weight, padding_idx, max_norm, norm_type, scale_grad_by_freq)
     return ops.gather(weight, input, 0)
 
 def rms_norm(input, normalized_shape, weight=None, eps=None):
+    """Apply RMS normalization."""
     if isinstance(normalized_shape, int):
         normalized_shape = (normalized_shape,)
     else:
@@ -332,6 +353,7 @@ def _cross_entropy(inputs, target, target_dim, weight=None, reduction='mean', la
     return -(inputs * target * weight).sum(class_dim)
 
 def _inner_nll_loss(inputs, target, weight=None, ignore_index=-100, reduction='mean', label_smoothing=0.0):
+    """Compute the inner negative log-likelihood loss."""
     ndim = inputs.ndim
     if ndim == 2:
         ret = _nll_loss(inputs, target, -1, weight, ignore_index, reduction, label_smoothing)
@@ -409,6 +431,7 @@ def l1_loss(input, target, reduction='mean'):
 
 def smooth_l1_loss(input, target, beta=1.0, reduction='none'):
     if use_pyboost():
+        # pylint: disable=arguments-out-of-order
         return mindspore.mint.nn.functional.smooth_l1_loss(input, target, beta, reduction)
     input = input.to(mindspore.float32)
     target = target.to(mindspore.float32)
@@ -424,6 +447,7 @@ def manual_softmax(x, dim=-1):
     return exp_x / ops.sum(exp_x, dim=dim, keepdim=True)
 
 def softmax(input, dim=-1, *, dtype=None):
+    """Apply the softmax function along a dimension."""
     if use_pyboost():
         return mindspore.mint.nn.functional.softmax(input, dim, dtype=dtype)
     if dtype is not None:
@@ -436,6 +460,7 @@ def softmax(input, dim=-1, *, dtype=None):
     return softmax_(input)
 
 def layer_norm(input, normalized_shape, weight=None, bias=None, eps=1e-5):
+    """Apply layer normalization."""
     if weight is None:
         weight = ops.ones(normalized_shape, dtype=input.dtype)
     if bias is None:
@@ -449,9 +474,11 @@ def layer_norm(input, normalized_shape, weight=None, bias=None, eps=1e-5):
     _layer_norm = _get_cache_prim(ops.LayerNorm)(begin_axis, begin_axis, epsilon=eps)
     return _layer_norm(input, weight, bias)[0]
 
-def interpolate(input, size=None, scale_factor=None, mode='nearest', align_corners=None, recompute_scale_factor=None, antialias=False):
+def interpolate(input, size=None, scale_factor=None, mode='nearest', align_corners=None,
+                recompute_scale_factor=None, antialias=False):
     if use_pyboost():
-        return mindspore.mint.nn.functional.interpolate(input, size, scale_factor, mode, align_corners, recompute_scale_factor)
+        return mindspore.mint.nn.functional.interpolate(
+            input, size, scale_factor, mode, align_corners, recompute_scale_factor)
     if input.dtype == mindspore.dtype.uint8 and input.device == 'cpu':
         input = input.to(mindspore.float32)
     return ops.interpolate(input, size, scale_factor, mode, align_corners, recompute_scale_factor)
@@ -473,13 +500,15 @@ def normalize(input, p=2.0, dim=1, eps=1e-6):
         ValueError: If the specified dimension is out of range or if the power parameter is not a positive number.
 
     This function normalizes the input tensor along the specified dimension using the power parameter 'p'.
-    The normalization is performed by dividing each element of the tensor by the Lp norm of the tensor along the specified dimension.
+    The normalization is performed by dividing each element of the tensor by the Lp norm of the tensor
+    along the specified dimension.
     The Lp norm is defined as the p-th root of the sum of the absolute values raised to the power of 'p'.
     The resulting tensor will have the same shape as the input tensor.
     """
     return input / ops.norm(input, ord=p, dim=dim, keepdim=True)
 
 def batch_norm(input, running_mean, running_var, weight=None, bias=None, training=False, momentum=0.1, eps=1e-05):
+    """Apply batch normalization."""
 
     if running_mean is None:
         running_mean = ops.ones(input.shape[1])
@@ -520,19 +549,26 @@ def conv2d(input, weight, bias=None, stride=1, padding=0, dilation=1, groups=1):
     if not isinstance(padding, (int, tuple)):
         pad_mode = padding
 
-    return ops.conv2d(input, weight, bias=bias, stride=stride, pad_mode=pad_mode, padding=padding, dilation=dilation, groups=groups)
+    return ops.conv2d(input, weight, bias=bias, stride=stride, pad_mode=pad_mode, padding=padding,
+                      dilation=dilation, groups=groups)
 
 def conv3d(input, weight, bias=None, stride=1, padding=0, dilation=1, groups=1):
     if use_pyboost():
         return mindspore.mint.nn.functional.conv3d(input, weight, bias, stride, padding, dilation, groups)
-    raise ValueError("Requires mindspore >= 2.3.0 by default, or set into pyboost mode by calling msadapter.config.set_byboost(True).")
+    raise ValueError(
+        "Requires mindspore >= 2.3.0 by default, or set into pyboost mode by calling "
+        "msadapter.config.set_byboost(True).")
 
 def max_pool2d(input, kernel_size, stride=None, padding=0, dilation=1, ceil_mode=False, return_indices=False):
     if use_pyboost():
-        return mindspore.mint.nn.functional.max_pool2d(input, kernel_size, stride, padding, dilation, ceil_mode=ceil_mode, return_indices=return_indices)
-    return ops.max_pool2d(input, kernel_size, stride, padding, dilation, ceil_mode=ceil_mode, return_indices=return_indices)
+        return mindspore.mint.nn.functional.max_pool2d(
+            input, kernel_size, stride, padding, dilation, ceil_mode=ceil_mode,
+            return_indices=return_indices)
+    return ops.max_pool2d(input, kernel_size, stride, padding, dilation, ceil_mode=ceil_mode,
+                          return_indices=return_indices)
 
 def max_pool1d(input, kernel_size, stride=None, padding=0, dilation=1, ceil_mode=False, return_indices=False):
+    """Apply 1D max pooling."""
     if stride is None:
         stride = kernel_size
 
@@ -548,12 +584,12 @@ def max_pool1d(input, kernel_size, stride=None, padding=0, dilation=1, ceil_mode
         output_1d = output_2d.squeeze(2)
         indices_1d = indices_2d.squeeze(2)
         return output_1d, indices_1d
-    else:
-        output_2d = max_pool2d(input_2d, kernel_size, stride, padding, dilation, ceil_mode)
-        output_1d = output_2d.squeeze(2)
-        return output_1d
+    output_2d = max_pool2d(input_2d, kernel_size, stride, padding, dilation, ceil_mode)
+    output_1d = output_2d.squeeze(2)
+    return output_1d
 
 def group_norm(input, num_groups, weight=None, bias=None, eps=1e-5):
+    """Apply group normalization."""
     if use_pyboost():
         return mindspore.mint.nn.functional.group_norm(input, num_groups, weight, bias, eps)
 
@@ -667,30 +703,30 @@ def _in_projection_packed(
         if q is k:
             # self-attention
             # proj = linear(q, w, b)
-            # # reshape to 3, E and not E, 3 is deliberate for better memory coalescing and keeping same order as chunk()
+            # # reshape to 3, E and not E, 3 is deliberate for better memory coalescing
+            # # and keeping same order as chunk()
             # proj = proj.unflatten(-1, (3, E)).unsqueeze(0).swapaxes(0, -2).squeeze(-2)
             # return proj[0], proj[1], proj[2]
             return linear(q, w, b).chunk(3, axis=-1)
-        else:
-            # encoder-decoder attention
-            w_q, w_kv = w.split([E, E * 2])
-            if b is None:
-                b_q = b_kv = None
-            else:
-                b_q, b_kv = b.split([E, E * 2])
-            # q_proj = linear(q, w_q, b_q)
-            # kv_proj = linear(k, w_kv, b_kv)
-            # # reshape to 2, E and not E, 2 is deliberate for better memory coalescing and keeping same order as chunk()
-            # kv_proj = kv_proj.unflatten(-1, (2, E)).unsqueeze(0).swapaxes(0, -2).squeeze(-2)
-            # return (q_proj, kv_proj[0], kv_proj[1])
-            return (linear(q, w_q, b_q),) + linear(k, w_kv, b_kv).chunk(2, axis=-1)
-    else:
-        w_q, w_k, w_v = w.chunk(3)
+        # encoder-decoder attention
+        w_q, w_kv = w.split([E, E * 2])
         if b is None:
-            b_q = b_k = b_v = None
+            b_q = b_kv = None
         else:
-            b_q, b_k, b_v = b.chunk(3)
-        return linear(q, w_q, b_q), linear(k, w_k, b_k), linear(v, w_v, b_v)
+            b_q, b_kv = b.split([E, E * 2])
+        # q_proj = linear(q, w_q, b_q)
+        # kv_proj = linear(k, w_kv, b_kv)
+        # # reshape to 2, E and not E, 2 is deliberate for better memory coalescing
+        # # and keeping same order as chunk()
+        # kv_proj = kv_proj.unflatten(-1, (2, E)).unsqueeze(0).swapaxes(0, -2).squeeze(-2)
+        # return (q_proj, kv_proj[0], kv_proj[1])
+        return (linear(q, w_q, b_q),) + linear(k, w_kv, b_kv).chunk(2, axis=-1)
+    w_q, w_k, w_v = w.chunk(3)
+    if b is None:
+        b_q = b_k = b_v = None
+    else:
+        b_q, b_k, b_v = b.chunk(3)
+    return linear(q, w_q, b_q), linear(k, w_k, b_k), linear(v, w_v, b_v)
 
 def repeat_kv(hidden_states, n_rep: int):
     """
@@ -705,6 +741,7 @@ def repeat_kv(hidden_states, n_rep: int):
 
 def scaled_dot_product_attention(query, key, value, attn_mask=None, dropout_p=0.0,
                                  is_causal=False, scale=None, enable_gqa=False):
+    """Apply scaled dot-product attention."""
     from ..configs import soc_version
     from ..ops.other import finfo
 
@@ -729,7 +766,8 @@ def scaled_dot_product_attention(query, key, value, attn_mask=None, dropout_p=0.
             sparse_mode = 3
 
         head_num = query.shape[1]
-        atten_out = ops.flash_attention_score(query, key, value, head_num=head_num, input_layout='BNSD', real_shift=None,
+        atten_out = ops.flash_attention_score(query, key, value, head_num=head_num,
+                                              input_layout='BNSD', real_shift=None,
                                               padding_mask=None, attn_mask=attn_mask,
                                               scalar_value=scale_factor, keep_prob=1 - dropout_p, pre_tokens=2147483647,
                                               next_tokens=2147483647, inner_precise=0,
@@ -763,6 +801,7 @@ def scaled_dot_product_attention(query, key, value, attn_mask=None, dropout_p=0.
     return attn_weight @ value
 
 def _mha_shape_check(query, key, value, key_padding_mask, attn_mask, num_heads):
+    """Validate multi-head attention input shapes."""
     # Verifies the expected shape for `query, `key`, `value`, `key_padding_mask` and `attn_mask`
     # and returns if the input is batched or not.
     # Raises an error if `query` is not 2-D (unbatched) or 3-D (batched) tensor.
@@ -1000,12 +1039,14 @@ def multi_head_attention_forward(
         if attn_mask.ndim == 2:
             correct_2d_size = (tgt_len, src_len)
             if attn_mask.shape != correct_2d_size:
-                raise RuntimeError(f"The shape of the 2D attn_mask is {attn_mask.shape}, but should be {correct_2d_size}.")
+                raise RuntimeError(
+                    f"The shape of the 2D attn_mask is {attn_mask.shape}, but should be {correct_2d_size}.")
             attn_mask = attn_mask.unsqueeze(0)
         elif attn_mask.ndim == 3:
             correct_3d_size = (bsz * num_heads, tgt_len, src_len)
             if attn_mask.shape != correct_3d_size:
-                raise RuntimeError(f"The shape of the 3D attn_mask is {attn_mask.shape}, but should be {correct_3d_size}.")
+                raise RuntimeError(
+                    f"The shape of the 3D attn_mask is {attn_mask.shape}, but should be {correct_3d_size}.")
         else:
             raise RuntimeError(f"attn_mask's dimension {attn_mask.ndim} is not supported")
 
@@ -1079,7 +1120,7 @@ def multi_head_attention_forward(
     #
 
     if need_weights:
-        B, Nt, E = q.shape
+        _, _, E = q.shape
         q_scaled = q / math.sqrt(E)
 
         assert not (is_causal and attn_mask is None), "FIXME: is_causal not implemented for need_weights"
@@ -1108,29 +1149,28 @@ def multi_head_attention_forward(
             attn_output = attn_output.squeeze(1)
             attn_output_weights = attn_output_weights.squeeze(0)
         return attn_output, attn_output_weights
-    else:
-        # attn_mask can be either (L,S) or (N*num_heads, L, S)
-        # if attn_mask's shape is (1, L, S) we need to unsqueeze to (1, 1, L, S)
-        # in order to match the input for SDPA of (N, num_heads, L, S)
-        if attn_mask is not None:
-            if attn_mask.shape[0] == 1 and attn_mask.ndim == 3:
-                attn_mask = attn_mask.unsqueeze(0)
-            else:
-                attn_mask = attn_mask.view(bsz, num_heads, -1, src_len)
+    # attn_mask can be either (L,S) or (N*num_heads, L, S)
+    # if attn_mask's shape is (1, L, S) we need to unsqueeze to (1, 1, L, S)
+    # in order to match the input for SDPA of (N, num_heads, L, S)
+    if attn_mask is not None:
+        if attn_mask.shape[0] == 1 and attn_mask.ndim == 3:
+            attn_mask = attn_mask.unsqueeze(0)
+        else:
+            attn_mask = attn_mask.view(bsz, num_heads, -1, src_len)
 
-        q = q.view(bsz, num_heads, tgt_len, head_dim)
-        k = k.view(bsz, num_heads, src_len, head_dim)
-        v = v.view(bsz, num_heads, src_len, head_dim)
+    q = q.view(bsz, num_heads, tgt_len, head_dim)
+    k = k.view(bsz, num_heads, src_len, head_dim)
+    v = v.view(bsz, num_heads, src_len, head_dim)
 
-        attn_output = scaled_dot_product_attention(q, k, v, attn_mask, dropout_p, is_causal)
-        attn_output = attn_output.permute(2, 0, 1, 3).view(bsz * tgt_len, embed_dim)
+    attn_output = scaled_dot_product_attention(q, k, v, attn_mask, dropout_p, is_causal)
+    attn_output = attn_output.permute(2, 0, 1, 3).view(bsz * tgt_len, embed_dim)
 
-        attn_output = linear(attn_output, out_proj_weight, out_proj_bias)
-        attn_output = attn_output.view(tgt_len, bsz, attn_output.shape[1])
-        if not is_batched:
-            # squeeze the output if input was unbatched
-            attn_output = attn_output.squeeze(1)
-        return attn_output, None
+    attn_output = linear(attn_output, out_proj_weight, out_proj_bias)
+    attn_output = attn_output.view(tgt_len, bsz, attn_output.shape[1])
+    if not is_batched:
+        # squeeze the output if input was unbatched
+        attn_output = attn_output.squeeze(1)
+    return attn_output, None
 
 def _canonical_mask(
         mask: Optional[mindspore.Tensor],
@@ -1140,6 +1180,7 @@ def _canonical_mask(
         target_type: int,
         check_other: bool = True,
 ) -> Optional[mindspore.Tensor]:
+    """Canonicalize an attention mask tensor."""
     if mask is not None:
         _mask_dtype = mask.dtype
         _mask_is_float = ops.is_floating_point(mask)
@@ -1164,11 +1205,12 @@ def _canonical_mask(
 def _none_or_dtype(input: Optional[mindspore.Tensor]) -> Optional[int]:
     if input is None:
         return None
-    elif isinstance(input, mindspore.Tensor):
+    if isinstance(input, mindspore.Tensor):
         return input.dtype
     raise RuntimeError("input to _none_or_dtype() must be None or mindspore.Tensor")
 
 def unfold(input, kernel_size, dilation=1, padding=0, stride=1):
+    """Extract sliding local blocks from an input tensor."""
     unbatched = input.ndim == 3
     if unbatched:
         input = input.expand_dims(0)
@@ -1188,10 +1230,13 @@ def fold(input, output_size, kernel_size, dilation=1, padding=0, stride=1):
 def conv1d(input, weight, bias=None, stride=1, padding=0, dilation=1, groups=1):
     if use_pyboost():
         return mindspore.mint.nn.functional.conv1d(input, weight, bias, stride, padding, dilation, groups)
-    raise ValueError("Requires mindspore >= 2.3.0 by default, or set into pyboost mode by calling msadapter.config.set_byboost(True).")
+    raise ValueError(
+        "Requires mindspore >= 2.3.0 by default, or set into pyboost mode by calling "
+        "msadapter.config.set_byboost(True).")
 
 
 def ctc_loss(log_probs, targets, input_lengths, target_lengths, blank=0, reduction='mean', zero_infinity=False):
+    """Compute the connectionist temporal classification loss."""
     ctc_loss_op = _get_cache_prim(nn_ops.CTCLossV2)(blank=blank, reduction="none", zero_infinity=zero_infinity)
     loss, _ = ctc_loss_op(log_probs, targets, input_lengths, target_lengths)
     if zero_infinity:
@@ -1264,6 +1309,7 @@ def bicubic_grid_sample(input, grid, padding_mode: str = 'zeros', align_corners:
     return output
 
 def grid_sample(input, grid, mode='bilinear', padding_mode='zeros', align_corners=False):
+    """Sample an input tensor at a grid of coordinates."""
     if mode == 'bicubic':
         if input.ndim != 4:
             raise ValueError(
