@@ -19,7 +19,7 @@
 #include "kernel/gpu/cuda_impl/cuda_ops/cuda_device_info.h"
 #include "kernel/gpu/cuda_impl/cuda_ops/complex.h"
 #include "include/cuda_fp16.h"
-#include "kernel/tracev2_grad_utils.h"
+#include "ops_utils/tracev2_grad_utils.h"
 
 template <typename T>
 CUDA_LIB_EXPORT cudaError_t Tracev2GradCalc(T *din_addr, const T *dout_addr, size_t dout_size,

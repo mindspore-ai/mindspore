@@ -22,7 +22,7 @@
 #include <algorithm>
 #include <complex>
 #include "kernel/cpu/cpu_kernel.h"
-#include "kernel/tracev2_grad_utils.h"
+#include "ops_utils/tracev2_grad_utils.h"
 #include "include/runtime/hardware_abstract/kernel_base/ms_factory.h"
 
 namespace mindspore {

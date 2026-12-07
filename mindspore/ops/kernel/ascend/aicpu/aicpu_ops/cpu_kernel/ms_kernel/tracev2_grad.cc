@@ -16,7 +16,7 @@
 
 #include "cpu_kernel/ms_kernel/tracev2_grad.h"
 #include "Eigen/Core"
-#include "kernel/tracev2_grad_utils.h"
+#include "ops_utils/tracev2_grad_utils.h"
 #include "utils/kernel_util.h"
 #include "utils/eigen_tensor.h"
 

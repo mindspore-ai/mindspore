@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-#ifndef MINDSPORE_OPS_KERNEL_TRACEV2_GRAD_UTILS_H_
-#define MINDSPORE_OPS_KERNEL_TRACEV2_GRAD_UTILS_H_
+#ifndef MINDSPORE_OPS_OPS_UTILS_TRACEV2_GRAD_UTILS_H_
+#define MINDSPORE_OPS_OPS_UTILS_TRACEV2_GRAD_UTILS_H_
 
 #include <algorithm>
 #include <cstddef>
@@ -141,4 +141,4 @@ void ScatterTraceV2Grad(const TraceV2GradLayout &layout, const T *dout, T *din) 
 }
 }  // namespace mindspore::kernel
 
-#endif  // MINDSPORE_OPS_KERNEL_TRACEV2_GRAD_UTILS_H_
+#endif  // MINDSPORE_OPS_OPS_UTILS_TRACEV2_GRAD_UTILS_H_
