@@ -2459,7 +2459,7 @@ Status LFCC(const std::shared_ptr<Tensor> &input, std::shared_ptr<Tensor> *outpu
   TensorShape sf_shape(sf_shape_vec);
   RETURN_IF_NOT_OK(Tensor::CreateFromVector(sf_temp, sf_shape, &spectrogramxfilter));
 
-  if (log_lf == true) {
+  if (log_lf) {
     float log_offset = 1e-6;
     for (auto itr = spectrogramxfilter->begin<float>(); itr != spectrogramxfilter->end<float>(); ++itr) {
       *itr = log(*itr + log_offset);
@@ -2660,7 +2660,9 @@ Status PitchShiftImpl(const std::shared_ptr<Tensor> &input, std::shared_ptr<Tens
     for (int i = 0; i < num_waveform; i++) {
       std::shared_ptr<Tensor> wave_final;
       RETURN_IF_NOT_OK(Tensor::CreateEmpty(TensorShape({ori_len}), input->type(), &wave_final));
-      if (i != 0) ind += shift_len - ori_len;
+      if (i != 0) {
+        ind += shift_len - ori_len;
+      }
       for (auto atr = wave_final->begin<T>(); atr != wave_final->end<T>(); atr++) {
         *atr = *(ind++);
       }
