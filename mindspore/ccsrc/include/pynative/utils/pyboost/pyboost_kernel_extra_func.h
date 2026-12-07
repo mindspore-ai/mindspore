@@ -17,6 +17,7 @@
 #ifndef MINDSPORE_MINDSPORE_CCSRC_KERNEL_PYBOOST_PYBOOST_KERNEL_EXTRA_FUNC_H_
 #define MINDSPORE_MINDSPORE_CCSRC_KERNEL_PYBOOST_PYBOOST_KERNEL_EXTRA_FUNC_H_
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -36,6 +37,7 @@ class PYBOOST_API PyboostKernelExtraFunc {
   virtual void LaunchKernelWithProfiler(const std::string &op_name, const device::DeviceContext *device_context,
                                         const std::vector<BaseShapePtr> &base_shape,
                                         const std::function<void()> &func) = 0;
+  virtual void DispatchCustomLaunchTask(std::function<void()> &&launch) const;
 };
 
 using PyboostKernelExtraFuncPtr = std::shared_ptr<PyboostKernelExtraFunc>;

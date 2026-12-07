@@ -28,6 +28,35 @@ from tests.mark_utils import arg_mark
 RUN_OPS = []
 
 
+@arg_mark(plat_marks=["platform_ascend910b"], level_mark="level1", card_mark="onecard", mem_peak=6.0)
+def test_same_stream_launches_reuse_workspace_while_runners_are_alive(tmp_path):
+    """
+    Feature: PyboostRunner workspace lifetime on Ascend.
+    Description: Queue 32 fills on one stream. Hold the first async launch until the second workspace is prepared.
+    Expectation: The backend keeps submitting, one workspace covers the burst, and live memory returns to baseline.
+    """
+    if ms.get_current_device().device_target != "Ascend":
+        ms.set_device("Ascend")
+    source = os.path.join(os.path.dirname(__file__), "jit_test_files", "pyboost_ascend_workspace.cpp")
+    module = CustomOpBuilder("pyboost_ascend_workspace", [source], backend="Ascend", build_dir=str(tmp_path)).load()
+    runners = [module.WorkspaceFill() for _ in range(32)]
+    ms.runtime.synchronize()
+    before = ms.runtime.memory_allocated()
+    ms.runtime.reset_max_memory_allocated()
+    module.WorkspaceFill().submit()
+    ms.runtime.synchronize()
+    single_peak = ms.runtime.max_memory_allocated()
+
+    runners[0].wait_for_preparation_of(runners[1])
+    ms.runtime.reset_max_memory_allocated()
+    for runner in runners:
+        runner.submit()
+    ms.runtime.synchronize()
+
+    assert ms.runtime.max_memory_allocated() == single_peak > before
+    assert ms.runtime.memory_allocated() == before
+
+
 def _local_ccsrc_include_path():
     test_dir = os.path.dirname(os.path.abspath(__file__))
     repo_root = os.path.abspath(os.path.join(test_dir, "../../../../.."))

@@ -283,7 +283,9 @@ class PYBOOST_API PyboostRunner : public std::enable_shared_from_this<PyboostRun
 
   /**
    * @brief [API] Retrieves the workspace pointer for the operation.
-   * @return A pointer to the workspace memory.
+   * @return The workspace address, or nullptr for a zero-sized workspace.
+   * @details The backend holds the block through CPU kernel execution or Ascend launch-task enqueue.
+   * On Ascend, queue device access on stream() in launch order.
    */
   void *workspace_ptr() { return _workspace_ptr_; }
 
@@ -309,7 +311,7 @@ class PYBOOST_API PyboostRunner : public std::enable_shared_from_this<PyboostRun
   virtual void _MallocDeviceAddress();
 
   /**
-   * @brief Allocates workspace memory.
+   * @brief Prepares the workspace allocated by the backend task.
    */
   virtual void _MallocWorkspace();
 
