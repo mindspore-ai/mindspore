@@ -65,7 +65,9 @@ $$
 
 $$
 grad\_V_{t,i,h} = grad\_output_{t,h} \cdot probs_{t,i} + grad\_k_{t,i,h} \cdot inv\_norm_{t,i}
+
                 - \frac{grad\_inv\_norm_{t,i} \cdot inv\_norm_{t,i}^{3}}{H} \cdot V_{t,i,h}
+
 $$
 
 $$

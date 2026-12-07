@@ -26,7 +26,7 @@
     "test_dht.py": "fla/ops/ascendc/gdn/chunk_gdn_bwd/chunk_gated_delta_rule_bwd_dhu/test/test_dht.py",
     "reference_cpu.py": "torch_custom/fla_npu/test/test_bwd_dhu.py"
   },
-  "notes": "Vendored byte-identical from the frozen snapshot. reference_cpu.py is the optional CPU diagnostic the upstream ATK executor calls; the primary comparison is real torch_npu on the same saved inputs. The upstream ATK executor resolves its ATK helper and CPU golden through repository-relative paths that only exist in the upstream checkout, so the paired plugin reuses the same vendored helpers and case manifest rather than rewriting the original file.",
+  "notes": "Vendored from the frozen snapshot; local non-executable annotations are listed in local_adjustments. reference_cpu.py is the optional CPU diagnostic the upstream ATK executor calls; the primary comparison is real torch_npu on the same saved inputs. The upstream ATK executor resolves its ATK helper and CPU golden through repository-relative paths that only exist in the upstream checkout, so the paired plugin reuses the same vendored helpers and case manifest rather than rewriting the original file.",
   "cpu_versions": {
     "ATK": "26.9.8",
     "torch": "2.13.0+cpu",
@@ -37,5 +37,13 @@
     "tasks/post_process/mixed_tolerance_benchmark_compare.py": "2c3dbaec8b114cf846be5c493822d23074edbed11f50a30e6d28f2ba14f274be",
     "tasks/post_process/single_benchmark_compare.py": "d8e9694c997985213cb5408c8991feec0fb7fd456765fa7c1f89ed15934d1cbb",
     "configs/mixed_tolerance_benchmark_config.py": "99bd0d7a6466f0083677b554077359f4299d1eb5f0eeded86b2549008f464de9"
+  },
+  "local_adjustments": {
+    "files": [
+      "test_chunk_gated_delta_rule_bwd_dhu.py",
+      "test_dht.py"
+    ],
+    "scope": "Only test-design docstrings or Markdown presentation; executable test statements, parameters, references and comparison standards are unchanged.",
+    "hash_scope": "Existing files hashes identify the original pinned upstream bytes, not locally annotated or formatted copies."
   }
 }

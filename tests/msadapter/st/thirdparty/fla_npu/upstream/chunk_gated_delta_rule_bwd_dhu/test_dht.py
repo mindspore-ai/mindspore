@@ -82,10 +82,20 @@ def _check_terminal_gradient(dtype, use_gk, varlen, v_first, v_dim, chunk_size, 
 @pytest.mark.parametrize("dtype,use_gk,varlen,v_first,v_dim,chunk_size", itertools.product(
     (torch.bfloat16, torch.float16), (False, True), (False, True), (False, True), (128, 256), (64, 128)))
 def test_dht_terminal_gradient(dtype, use_gk, varlen, v_first, v_dim, chunk_size):
+    """
+    Feature: Terminal-state gradients in chunked backward.
+    Description: Exercise both dtypes, gate modes, sequence modes and state orientations.
+    Expectation: State and value gradients match the exact terminal-gradient reference.
+    """
     _check_terminal_gradient(dtype, use_gk, varlen, v_first, v_dim, chunk_size)
 
 
 @pytest.mark.parametrize("v_first", (False, True))
 def test_dht_across_task_reuse(v_first):
     # More sequence/head-window tasks than cores, including a partial head window.
+    """
+    Feature: Terminal-state gradients across reused task buffers.
+    Description: Run 65 sequences with a partial head window in both state orientations.
+    Expectation: Every reused task retains its own terminal-state gradient.
+    """
     _check_terminal_gradient(torch.bfloat16, True, True, v_first, 256, 64, seq_count=65)

@@ -178,5 +178,12 @@
       "LICENSE": "5e408422d37691beb3cec0f22c3de6deeb42eba3a12ad64a42885a3b3fdbcb58",
       "NOTICE": "3723c0aef6eeced66291ca08db26a477495758d5e3a60878223177981f14b308"
     }
+  },
+  "local_adjustments": {
+    "files": [
+      "upstream/causal_conv1d_bwd/test_npu_causal_conv1d_bwd.py"
+    ],
+    "scope": "Only test-design docstrings or Markdown presentation; executable test statements, parameters, references and comparison standards are unchanged.",
+    "hash_scope": "Existing files hashes identify the original pinned upstream bytes, not locally annotated or formatted copies."
   }
 }

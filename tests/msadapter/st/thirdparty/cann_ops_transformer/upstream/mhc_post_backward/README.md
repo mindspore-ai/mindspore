@@ -14,19 +14,19 @@
 ## 功能说明
 
 - 算子功能：mhc_post基于一系列计算对MHC（Manifold-Constrained Hyper-Connection）架构中上一层输出$h_{t}^{out}$进行Post Mapping，对上一层的输入$x_j$进行ResMapping，然后对二者进行残差连接，得到下一层的输入$x_{l+1}$。该算子实现前述过程的反向功能。
-  
+
 - 计算公式：
   $$
   grad\_x = H_{l}^{res} \times grad\_y\\
   grad\_h\_res = x_{l} \times {grad\_y}^{T}
   $$
   $$
-  grad\_h\_out=({grad\_y} * (H_{l}^{post}.unsqueeze(-1))).sum(dim=-2)\\
-  grad\_h\_post=({grad\_y} * (h_{l}^{out}.unsqueeze(-2))).sum(dim=-1)
+  grad\_h\_out=({grad\_y} \times (H_{l}^{post}.unsqueeze(-1))).sum(dim=-2)\\
+  grad\_h\_post=({grad\_y} \times (h_{l}^{out}.unsqueeze(-2))).sum(dim=-1)
   $$
 
 ## 参数说明
-   
+
 <table style="undefined;table-layout: fixed; width: 952px"><colgroup>
 <col style="width: 106px">
 <col style="width: 87px">

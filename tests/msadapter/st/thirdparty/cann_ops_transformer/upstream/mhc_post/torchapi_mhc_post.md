@@ -3,22 +3,37 @@
 ## 产品支持情况
 
 <!-- npu="950" id1 -->
+
 - <term>Ascend 950PR/Ascend 950DT</term>：支持
+
 <!-- end id1 -->
+
 <!-- npu="A3" id2 -->
+
 - <term>Atlas A3 训练系列产品/Atlas A3 推理系列产品</term>：支持
+
 <!-- end id2 -->
+
 <!-- npu="910b" id3 -->
+
 - <term>Atlas A2 训练系列产品/Atlas A2 推理系列产品</term>：支持
+
 <!-- end id3 -->
-<!-- npu="310b" id5 -->
+
 - <term>Atlas 200I/500 A2 推理产品</term>：不支持
+
 <!-- end id5 -->
+
 <!-- npu="310p" id4 -->
+
 - <term>Atlas 推理系列产品</term>：不支持
+
 <!-- end id4 -->
+
 <!-- npu="910" id6 -->
+
 - <term>Atlas 训练系列产品</term>：不支持
+
 <!-- end id6 -->
 
 ## 功能说明
@@ -29,37 +44,37 @@
 
 - 计算公式：
 
-  - MHC Post算子的核心计算公式为：
+    - MHC Post算子的核心计算公式为：
 
-    $$x_{l+1} = (H_{l}^{res})^{T} \cdot x_{l} + h_{l}^{out} \cdot H_{t}^{post}$$
+        $$x_{l+1} = (H_{l}^{res})^{T} \cdot x_{l} + h_{l}^{out} \cdot H_{t}^{post}$$
 
-    其中：
+        其中：
 
-    - $(H_{l}^{res})^{T} \cdot x_{l}$ 表示对输入$x_{l}$进行残差矩阵的转置矩阵乘法。对于输出中的第$i$行（对应第$i$个head），计算过程为：
+        - $(H_{l}^{res})^{T} \cdot x_{l}$ 表示对输入$x_{l}$进行残差矩阵的转置矩阵乘法。对于输出中的第$i$行（对应第$i$个head），计算过程为：
 
-      $$x_{l+1}[i] = \sum_{j=0}^{n-1} H_{l}^{res}[j, i] \cdot x_{l}[j]$$
+            $$x_{l+1}[i] = \sum_{j=0}^{n-1} H_{l}^{res}[j, i] \cdot x_{l}[j]$$
 
-      即将$H_{l}^{res}$矩阵按转置方式与$x_{l}$做矩阵乘法，$H_{l}^{res}[j, i]$为标量，对$x_{l}$的第$j$行做标量乘法后累加到第$i$行输出。
+            即将$H_{l}^{res}$矩阵按转置方式与$x_{l}$做矩阵乘法，$H_{l}^{res}[j, i]$为标量，对$x_{l}$的第$j$行做标量乘法后累加到第$i$行输出。
 
-    - $h_{l}^{out} \cdot H_{t}^{post}$ 表示输出状态$h_{l}^{out}$与后处理权重$H_{t}^{post}$的逐元素乘法与广播。对于第$i$个head：
+        - $h_{l}^{out} \cdot H_{t}^{post}$ 表示输出状态$h_{l}^{out}$与后处理权重$H_{t}^{post}$的逐元素乘法与广播。对于第$i$个head：
 
-      $$x_{l+1}[i] += H_{t}^{post}[i] \cdot h_{l}^{out}$$
+            $$x_{l+1}[i] += H_{t}^{post}[i] \cdot h_{l}^{out}$$
 
-      即$H_{t}^{post}[i]$为标量，对$h_{l}^{out}$整行做标量乘法后加到第$i$行输出。
+            即$H_{t}^{post}[i]$为标量，对$h_{l}^{out}$整行做标量乘法后加到第$i$行输出。
 
-  - 综合完整计算过程为：
+    - 综合完整计算过程为：
 
-    $$x_{l+1}[i, :] = H_{t}^{post}[i] \cdot h_{l}^{out}[:] + \sum_{j=0}^{n-1} H_{l}^{res}[j, i] \cdot x_{l}[j, :]$$
+        $$x_{l+1}[i, :] = H_{t}^{post}[i] \cdot h_{l}^{out}[:] + \sum_{j=0}^{n-1} H_{l}^{res}[j, i] \cdot x_{l}[j, :]$$
 
-    其中，$x_{l}$表示参数`x`，$H_{l}^{res}$表示参数`h_res`，$h_{l}^{out}$表示参数`h_out`，$H_{t}^{post}$表示参数`h_post`，$x_{l+1}$表示输出`y`。
+        其中，$x_{l}$表示参数`x`，$H_{l}^{res}$表示参数`h_res`，$h_{l}^{out}$表示参数`h_out`，$H_{t}^{post}$表示参数`h_post`，$x_{l+1}$表示输出`y`。
 
-  - 当`h_res`传入None时，跳过Res Mapping，计算公式退化为直接残差连接：
+    - 当`h_res`传入None时，跳过Res Mapping，计算公式退化为直接残差连接：
 
-    $$x_{l+1} = x_{l} + h_{l}^{out} \cdot H_{t}^{post}$$
+        $$x_{l+1} = x_{l} + h_{l}^{out} \cdot H_{t}^{post}$$
 
-  >**说明：**
-  >
-  > 输入支持两种维度格式：BSND（4维）和TND（3维）。其中B（Batch）表示批量大小，S（Seq-Length）表示序列长度，T表示所有Batch序列长度的累加和（$T = B \times S$），n表示头数（head数量），D表示每个头的隐藏维度大小（headdim）。
+> **说明：**
+>
+> 输入支持两种维度格式：BSND（4维）和TND（3维）。其中B（Batch）表示批量大小，S（Seq-Length）表示序列长度，T表示所有Batch序列长度的累加和（$T = B \times S$），n表示头数（head数量），D表示每个头的隐藏维度大小（headdim）。
 
 ## 函数原型
 
@@ -187,25 +202,25 @@ cann_ops_transformer.mhc_post(x, h_res, h_out, h_post) -> Tensor
 - 该接口支持训练、推理场景下使用。
 - 该接口支持单算子模式和图模式调用。
 - 数据类型约束：
-  - `x`和`h_out`的数据类型必须相同。
-  - 输出`y`的数据类型与`x`保持一致。
+    - `x`和`h_out`的数据类型必须相同。
+    - 输出`y`的数据类型与`x`保持一致。
 
 - `h_res`可选约束：
-  - `h_res`传入None时跳过Res Mapping，仅Ascend 950PR/Ascend 950DT支持；Atlas A2/A3系列产品`h_res`为必传参数，传入None会报错。
-  - `h_res`传入None仅支持单算子模式调用；图模式（torch.compile）下`h_res`必须传入，传入None会在GE编译阶段报错。
+    - `h_res`传入None时跳过Res Mapping，仅Ascend 950PR/Ascend 950DT支持；Atlas A2/A3系列产品`h_res`为必传参数，传入None会报错。
+    - `h_res`传入None仅支持单算子模式调用；图模式（torch.compile）下`h_res`必须传入，传入None会在GE编译阶段报错。
 
 - 维度约束：
-  - `h_res`的维度需与`x`维度格式匹配：4维时为(B, S, n, n)，3维时为(T, n, n)。
+    - `h_res`的维度需与`x`维度格式匹配：4维时为(B, S, n, n)，3维时为(T, n, n)。
 
 - Shape一致性约束：
-  - 4维（BSND）格式下：
-    - `h_res`的(B, S)维度需与`x`的(B, S)维度一致，`h_res`的后两维为(n, n)，其中n与`x`的第3维一致。
-    - `h_out`的(B, S)维度需与`x`的(B, S)维度一致，`h_out`的D维度需与`x`的D维度一致。
-    - `h_post`的(B, S)维度需与`x`的(B, S)维度一致，`h_post`的n维度需与`x`的n维度一致。
-  - 3维（TND）格式下：
-    - `h_res`的T维度需与`x`的T维度一致，后两维为(n, n)。
-    - `h_out`的T维度需与`x`的T维度一致，D维度需与`x`的D维度一致。
-    - `h_post`的T维度需与`x`的T维度一致，n维度需与`x`的n维度一致。
+    - 4维（BSND）格式下：
+        - `h_res`的(B, S)维度需与`x`的(B, S)维度一致，`h_res`的后两维为(n, n)，其中n与`x`的第3维一致。
+        - `h_out`的(B, S)维度需与`x`的(B, S)维度一致，`h_out`的D维度需与`x`的D维度一致。
+        - `h_post`的(B, S)维度需与`x`的(B, S)维度一致，`h_post`的n维度需与`x`的n维度一致。
+    - 3维（TND）格式下：
+        - `h_res`的T维度需与`x`的T维度一致，后两维为(n, n)。
+        - `h_out`的T维度需与`x`的T维度一致，D维度需与`x`的D维度一致。
+        - `h_post`的T维度需与`x`的T维度一致，n维度需与`x`的n维度一致。
 
 - 所有输入Tensor的shape各维度值必须为正数（大于0）。
 

@@ -36,5 +36,12 @@
     "configs/single_benchmark_config.py": "ee8eac5384bf31bbdd5617524692b27b897e6f7b37647ef6a6267a688c49575c",
     "configs/dataset_config.py": "d6f1dc760da8427763901c7e3f99a1afde3c0afdaf40902a42f35474b3fadcaa",
     "tasks/opp_tasks.py": "11e84cf2e1615b48025082862c9c7b8f65c38ed5edae94b8c67c3c5329526490"
+  },
+  "local_adjustments": {
+    "files": [
+      "upstream/block_attention_residuals/torchapi_block_attention_residuals.md"
+    ],
+    "scope": "Only test-design docstrings or Markdown presentation; executable test statements, parameters, references and comparison standards are unchanged.",
+    "hash_scope": "Existing files hashes identify the original pinned upstream bytes, not locally annotated or formatted copies."
   }
 }

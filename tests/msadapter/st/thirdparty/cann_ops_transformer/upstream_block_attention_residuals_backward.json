@@ -68,5 +68,13 @@
       }
     ],
     "disclosure": "These are real installed-provider constraints. They are stricter than both the README prose and the frozen 0b08075 op_host source, which is recorded here rather than silently following either source."
+  },
+  "local_adjustments": {
+    "files": [
+      "upstream/block_attention_residuals_grad/README.md",
+      "upstream/block_attention_residuals_grad/aclnnBlockAttentionResidualsGrad.md"
+    ],
+    "scope": "Only test-design docstrings or Markdown presentation; executable test statements, parameters, references and comparison standards are unchanged.",
+    "hash_scope": "Existing files hashes identify the original pinned upstream bytes, not locally annotated or formatted copies."
   }
 }

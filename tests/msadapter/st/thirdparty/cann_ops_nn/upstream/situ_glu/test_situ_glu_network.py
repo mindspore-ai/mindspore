@@ -69,6 +69,11 @@ def _make_x(shape, dtype):
 @pytest.mark.parametrize("shape", NETWORK_SHAPES)
 @pytest.mark.parametrize("dtype", DTYPES)
 def test_situ_glu_network(shape, dtype):
+    """
+    Feature: SiTU GLU network shapes.
+    Description: Run both floating dtypes with the fixed network activation parameters.
+    Expectation: Preserve output dtype and satisfy the upstream CPU comparator.
+    """
     x = _make_x(shape, dtype)
     y = cann_ops_nn.situ_glu(
         x,

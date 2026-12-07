@@ -184,7 +184,7 @@ void RunBwdDhu(const BwdDhuArgs &args, const std::vector<ms::Tensor> &inputs, co
   runner->Run(inputs, outputs);
 }
 
-void CheckArguments(const BwdDhuArgs &args) {
+void CheckDefinedInputs(const BwdDhuArgs &args) {
   if (!args.q.is_defined() || !args.k.is_defined() || !args.w.is_defined() || !args.d_o.is_defined() ||
       !args.dv.is_defined()) {
     MS_LOG(EXCEPTION) << "chunk_gated_delta_rule_bwd_dhu: q, k, w, d_o and dv must be defined Tensors.";
@@ -195,6 +195,10 @@ void CheckArguments(const BwdDhuArgs &args) {
   if (args.g_k.is_defined() && !args.use_exp2) {
     MS_LOG(EXCEPTION) << "chunk_gated_delta_rule_bwd_dhu: use_exp2 must be true when gK is provided.";
   }
+}
+
+void CheckArguments(const BwdDhuArgs &args) {
+  CheckDefinedInputs(args);
   const auto &q = args.q.shape();
   if (q.size() != 4 || args.k.shape().size() != 4 || args.w.shape().size() != 4 || args.d_o.shape().size() != 4 ||
       args.dv.shape().size() != 4) {

@@ -53,5 +53,12 @@
       "test_mhc_post_infershape.cpp": "mhc/mhc_post/tests/ut/op_host/test_mhc_post_infershape.cpp"
     },
     "reason": "Recorded by path and sha256 instead of vendored. The C++ ACLNN example and the host gtests are upstream sources in the upstream tree's own style and are not clang-format clean under this repository's .clang-format (the project check formats every changed C/C++ file); they also carry no numeric assertion, so they serve only as shape/attribute/rejection references. aclnnMhcPost.md is referenced from torchapi_mhc_post.md rather than duplicated. Note that the frozen arch22 tiling UT expects n=7 and D=30000 to reach GRAPH_SUCCESS, which contradicts the A2 CheckSpecConstraints rule (n==4, D%128==0); that inconsistency is recorded here rather than resolved by widening the adapter."
+  },
+  "local_adjustments": {
+    "files": [
+      "upstream/mhc_post/torchapi_mhc_post.md"
+    ],
+    "scope": "Only test-design docstrings or Markdown presentation; executable test statements, parameters, references and comparison standards are unchanged.",
+    "hash_scope": "Existing files hashes identify the original pinned upstream bytes, not locally annotated or formatted copies."
   }
 }

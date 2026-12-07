@@ -126,11 +126,7 @@ class CausalConv1dBwdRunner final : public ms::pynative::PyboostRunner {
   ascend::aclOpExecutor *executor_{nullptr};
 };
 
-std::vector<ms::Tensor> CausalConv1dBwd(const ms::Tensor &x, const std::optional<ms::Tensor> &y,
-                                        const ms::Tensor &weight, const ms::Tensor &dy,
-                                        const std::optional<ms::Tensor> &initial_state,
-                                        const std::optional<ms::Tensor> &dht, int64_t activation,
-                                        const std::string &input_layout, const HostInts &query_start_loc) {
+void CheckBackwardLayout(const std::optional<ms::Tensor> &y, int64_t activation, const std::string &input_layout) {
   if (input_layout != "BSND" && input_layout != "BSH" && input_layout != "BNSD" && input_layout != "TND" &&
       input_layout != "NTD") {
     MS_LOG(EXCEPTION) << "causal_conv1d_bwd: input_layout must be BSND, BSH, BNSD, TND or NTD, got " << input_layout;
@@ -141,6 +137,14 @@ std::vector<ms::Tensor> CausalConv1dBwd(const ms::Tensor &x, const std::optional
   if (activation != 0 && !y.has_value()) {
     MS_LOG(EXCEPTION) << "causal_conv1d_bwd: y is required when activation is 1 or 2";
   }
+}
+
+std::vector<ms::Tensor> CausalConv1dBwd(const ms::Tensor &x, const std::optional<ms::Tensor> &y,
+                                        const ms::Tensor &weight, const ms::Tensor &dy,
+                                        const std::optional<ms::Tensor> &initial_state,
+                                        const std::optional<ms::Tensor> &dht, int64_t activation,
+                                        const std::string &input_layout, const HostInts &query_start_loc) {
+  CheckBackwardLayout(y, activation, input_layout);
   const auto &x_shape = x.shape();
   const auto &weight_shape = weight.shape();
   if (weight_shape.size() != 2) {

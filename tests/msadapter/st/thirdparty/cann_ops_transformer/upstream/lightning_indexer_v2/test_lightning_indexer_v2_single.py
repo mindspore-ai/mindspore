@@ -132,6 +132,11 @@ for paramset_index, (paramset_name, params) in enumerate(ENABLED_PARAMSETS):
     @pytest.mark.ci
     @pytest.mark.parametrize("param_combinations", locals()["param_combinations"])
     def test_liv2(param_combinations):  # 初始化参数和tensor
+        """
+        Feature: Lightning indexer v2.
+        Description: Exercise the upstream parameterized input shapes and dtypes.
+        Expectation: The original indexer reference comparison succeeds.
+        """
         batch_size = param_combinations["batch_size"]
         q_seq = param_combinations["q_seq"]
         k_seq = param_combinations["k_seq"]

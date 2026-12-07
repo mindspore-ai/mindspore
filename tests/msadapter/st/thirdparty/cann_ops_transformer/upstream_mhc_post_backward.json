@@ -50,5 +50,12 @@
       "mhc_post_backward_binary.json (ascend950)": "mhc/mhc_post_backward/op_host/config/ascend950/mhc_post_backward_binary.json"
     },
     "reason": "These are recorded by path and sha256 instead of vendored. The C++ gtest files and the ACLNN example are upstream sources written in the upstream tree's own style, are not clang-format clean under this repository's .clang-format, and the project check formats every changed C/C++ file; they also carry no numeric assertion, so they are shape/rejection references only. The ACLNN markdown contract is referenced from README.md rather than duplicated. The ascend950 binary config documents the A5 key set that this installed CANN artifact does not ship."
+  },
+  "local_adjustments": {
+    "files": [
+      "upstream/mhc_post_backward/README.md"
+    ],
+    "scope": "Only test-design docstrings or Markdown presentation; executable test statements, parameters, references and comparison standards are unchanged.",
+    "hash_scope": "Existing files hashes identify the original pinned upstream bytes, not locally annotated or formatted copies."
   }
 }

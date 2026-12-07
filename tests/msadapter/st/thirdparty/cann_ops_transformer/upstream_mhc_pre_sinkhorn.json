@@ -31,5 +31,12 @@
     "configs/case_config.py": "d62ff59cac15cad6f9318600920be1e93bf731710e90f3e5babe4096583070bd"
   },
   "comparison_source": "mhc/mhc_pre_sinkhorn/tests/st/ttk_aclnn_mhc_pre_sinkhorn.csv precision_tolerances / absolute_precision columns (per-output (rtol, atol)); the ATK main standard compares real torch_npu vs MSAdapter on the same saved inputs, CPU golden is diagnostic only",
-  "a2_scope_note": "rank-3 TND rows are Ascend950-only and excluded from this A2 denominator; all 50 frozen ACLNN rows are rank-4 BSND so the A2 count equals the CSV row count"
+  "a2_scope_note": "rank-3 TND rows are Ascend950-only and excluded from this A2 denominator; all 50 frozen ACLNN rows are rank-4 BSND so the A2 count equals the CSV row count",
+  "local_adjustments": {
+    "files": [
+      "upstream/mhc_pre_sinkhorn/torchapi_mhc_pre_sinkhorn.md"
+    ],
+    "scope": "Only test-design docstrings or Markdown presentation; executable test statements, parameters, references and comparison standards are unchanged.",
+    "hash_scope": "Existing files hashes identify the original pinned upstream bytes, not locally annotated or formatted copies."
+  }
 }

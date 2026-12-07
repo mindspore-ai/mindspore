@@ -108,13 +108,8 @@ class BlockAttentionResidualsRunner final : public ms::pynative::PyboostRunner {
   ascend::aclOpExecutor *executor_{nullptr};
 };
 
-ms::Tensor BlockAttentionResiduals(const ms::Tensor &partial_block, const ms::Tensor &block_res,
-                                   const ms::Tensor &proj_weight, const ms::Tensor &norm_weight,
-                                   int64_t valid_block_num, double norm_eps) {
-  const auto partial_shape = partial_block.shape();
-  const auto block_shape = block_res.shape();
-  const auto proj_shape = proj_weight.shape();
-  const auto norm_shape = norm_weight.shape();
+void CheckResidualRanks(const ShapeVector &partial_shape, const ShapeVector &block_shape, const ShapeVector &proj_shape,
+                        const ShapeVector &norm_shape) {
   if (static_cast<int64_t>(partial_shape.size()) != kPartialBlockRank ||
       static_cast<int64_t>(block_shape.size()) != kBlockResRank ||
       static_cast<int64_t>(norm_shape.size()) != kNormWeightRank ||
@@ -123,6 +118,16 @@ ms::Tensor BlockAttentionResiduals(const ms::Tensor &partial_block, const ms::Te
     MS_LOG(EXCEPTION) << "block_attention_residuals: expected partial_block [T,H], block_res [T,N,H], proj_weight [H] "
                          "or [1,H] and norm_weight [H].";
   }
+}
+
+ms::Tensor BlockAttentionResiduals(const ms::Tensor &partial_block, const ms::Tensor &block_res,
+                                   const ms::Tensor &proj_weight, const ms::Tensor &norm_weight,
+                                   int64_t valid_block_num, double norm_eps) {
+  const auto partial_shape = partial_block.shape();
+  const auto block_shape = block_res.shape();
+  const auto proj_shape = proj_weight.shape();
+  const auto norm_shape = norm_weight.shape();
+  CheckResidualRanks(partial_shape, block_shape, proj_shape, norm_shape);
   const auto tokens = partial_shape[0];
   const auto hidden_size = partial_shape[kHiddenSizeAxis];
   const auto block_num = block_shape[1];

@@ -84,101 +84,58 @@ def causal_conv1d_fn(x, weight, bias, conv_states=None,
                      validate_data=False, *, query_start_loc_cpu=None,
                      cache_indices_cpu=None, has_initial_state_cpu=None,
                      head_num=0):
-    r"""Convolve ``x`` and roll its tail into ``conv_states`` (FN/prefill).
+    r"""Convolve x and update conv_states in place (FN/prefill).
 
     Note:
-        Only Ascend PyNative execution is supported. This raw forward stage
-        has no autograd rule; upstream binds backward through the separate
-        ``causal_conv1d_bwd`` operator. ``conv_states`` is written in place
-        and must not require gradients.
-
-        A compatible upstream fla_npu OPP must be on ``ASCEND_CUSTOM_OPP_PATH``
-        before MindSpore initializes. The shared C++ bridge is prebuilt with
-        MindSpore and loaded on first use.
+        Ascend PyNative only; this raw forward stage has no autograd rule; backward is a separate API.
+        Mutable conv_states must not require gradients. Install a compatible fla_npu OPP and configure
+        ASCEND_CUSTOM_OPP_PATH before initialization. The shared bridge is prebuilt and loads lazily.
 
     Args:
-        x (Tensor): Dim-last FP16/BF16 input, shape :math:`(T, D)` for packed
-            sequences or :math:`(B, S, D)` for a fixed batch.
-        weight (Tensor): FP16/BF16 convolution weight, shape :math:`(W, D)`,
-            where ``W`` is 2, 3 or 4 and ``D`` is a multiple of 16.
-        bias (Union[Tensor, None]): Optional FP16/BF16 bias, shape :math:`(D,)`.
-        conv_states (Union[Tensor, None], optional): FP16/BF16 state rows,
-            shape :math:`(N, L, D)` with ``L >= W - 1``. Omitted state starts
-            from zero history. Default: ``None``.
+        x (Tensor): Dim-last FP16/BF16 input, shape (T, D) or (B, S, D).
+        weight (Tensor): Matching dtype, shape (W, D); W in {2, 3, 4}, D divisible by 16.
+        bias (Union[Tensor, None]): Matching-dtype bias, shape (D,).
+        conv_states (Tensor, optional): Matching-dtype state, shape (N, L, D), L >= W-1; None uses zero history.
+        query_start_loc (Tensor, optional): INT32 device offsets of length B+1; required for 2-D x. Default: None.
+        cache_indices (Tensor, optional): INT32 device state-row indices of length B. Default: None.
+        has_initial_state (Tensor, optional): BOOL/INT32 flags of length B selecting history. Default: None.
+        activation (str, optional): silu/swish/none, or None for no activation. Default: "silu".
+        pad_slot_id (int, optional): Padding row to skip. Default: -1.
+        null_block_id (int, optional): Skip non-negative reserved rows; None disables filtering. Default: 0.
+        block_idx_first_scheduled_token (Tensor, optional): Unsupported scheduling input. Default: None.
+        block_idx_last_scheduled_token (Tensor, optional): Unsupported scheduling input. Default: None.
+        initial_state_idx (Tensor, optional): Unsupported block-cache scheduling input. Default: None.
+        num_computed_tokens (Tensor, optional): Unsupported APC scheduling input. Default: None.
+        block_size_to_align (int, optional): Alignment argument; only 0 or None accepted. Default: 0.
+        metadata (object, optional): Unsupported scheduling input. Default: None.
+        validate_data (bool, optional): Compatibility argument; native validation still runs. Default: False.
 
     Keyword Args:
-        query_start_loc (Union[Tensor, None], optional): INT32 device sequence
-            offsets of length ``B + 1``, required for a 2-D ``x``.
-            Default: ``None``.
-        cache_indices (Union[Tensor, None], optional): INT32 device state-row
-            indices of length ``B``. Default: ``None``.
-        has_initial_state (Union[Tensor, None], optional): BOOL/INT32 device
-            flag of length ``B`` selecting which rows start from history.
-            Default: ``None``.
-        activation (Union[str, None], optional): ``"silu"``, ``"swish"`` or
-            ``"none"``, where ``None`` also means no activation.
-            Default: ``"silu"``.
-        pad_slot_id (int, optional): Padding row skipped by FN.
-            Default: ``-1``.
-        null_block_id (Union[int, None], optional): Reserved null-block rows
-            skipped when non-negative; ``None`` disables the filter.
-            Default: ``0``.
-        block_idx_first_scheduled_token (Union[Tensor, None], optional):
-            Unsupported block-cache scheduling input. Default: ``None``.
-        block_idx_last_scheduled_token (Union[Tensor, None], optional):
-            Unsupported block-cache scheduling input. Default: ``None``.
-        initial_state_idx (Union[Tensor, None], optional): Unsupported
-            block-cache scheduling input. Default: ``None``.
-        num_computed_tokens (Union[Tensor, None], optional): Unsupported APC
-            input. Default: ``None``.
-        block_size_to_align (int, optional): Unsupported alignment argument;
-            only 0 is accepted. Default: ``0``.
-        metadata (object, optional): Unsupported scheduling metadata object.
-            Default: ``None``.
-        validate_data (bool, optional): Accepted for signature compatibility;
-            the operator performs its own validation. Default: ``False``.
-        query_start_loc_cpu (Union[list[int], tuple[int], Tensor, None],
-            optional): Host copy of ``query_start_loc`` used instead of the
-            device tensor. Default: ``None``.
-        cache_indices_cpu (Union[list[int], tuple[int], Tensor, None],
-            optional): Host copy of ``cache_indices``. Default: ``None``.
-        has_initial_state_cpu (Union[list[int], tuple[int], Tensor, None],
-            optional): Host copy of ``has_initial_state``.
-            Default: ``None``.
-        head_num (int, optional): Positive values return the head-split view
-            :math:`(B, head\\_num, S, D / head\\_num)` or
-            :math:`(head\\_num, T, D / head\\_num)`; ``head_num`` must divide
-            ``D`` with a per-head size divisible by 16. Default: ``0``.
+        query_start_loc_cpu (Union[list[int], tuple[int], Tensor, None]): Host offsets override. Default: None.
+        cache_indices_cpu (Union[list[int], tuple[int], Tensor, None]): Host state-row indices. Default: None.
+        has_initial_state_cpu (Union[list[int], tuple[int], Tensor, None]): Host history flags. Default: None.
+        head_num (int): 0 or a divisor of D with D/head_num divisible by 16. Default: 0.
 
     Returns:
-        Tensor, FP16/BF16 result with ``x``'s shape, or the head-split shape
-        when ``head_num`` is positive.
+        Tensor matching x; head_num > 0 returns (B, head_num, S, D/head_num) or (head_num, T, D/head_num).
 
     Raises:
-        ValueError: If ``activation`` is not one of the accepted names,
-            ``weight``/``conv_states`` structures or ``x``'s shape and
-            ``head_num`` violate the contract, or a 3-D ``x`` is given
-            ``query_start_loc``.
-        TypeError: If ``weight``/``bias``/``conv_states`` dtype differs from
-            ``x``.
-        NotImplementedError: If block-cache/APC scheduling arguments are set.
-        RuntimeError: If the OPP is unavailable, the input contract is
-            violated, ``conv_states`` requires gradients, or the operator
-            rejects the descriptors.
+        ValueError: If activation, shape, head_num or sequence-offset arguments are invalid.
+        TypeError: If weight/bias/conv_states dtype differs from x.
+        NotImplementedError: If unsupported scheduling arguments are set.
+        RuntimeError: If state requires gradients, or the OPP is missing or rejects the inputs.
 
     Supported Platforms:
         ``Ascend``
 
     Examples:
         >>> import mindspore as ms
-        >>> import msadapter as torch
         >>> from fla_npu.ops.ascendc import causal_conv1d_fn
         >>> ms.set_context(mode=ms.PYNATIVE_MODE)
         >>> ms.set_device("Ascend", 0)
-        >>> x = torch.randn((8, 16), dtype=torch.bfloat16)
-        >>> w = torch.randn((4, 16), dtype=torch.bfloat16)
-        >>> y = causal_conv1d_fn(x, w, None, activation=None,
-        ...                      query_start_loc=torch.tensor([0, 8], dtype=torch.int32))
+        >>> x = ms.mint.zeros((8, 16), dtype=ms.bfloat16)
+        >>> w = ms.mint.zeros((4, 16), dtype=ms.bfloat16)
+        >>> y = causal_conv1d_fn(x, w, None, activation=None, query_start_loc_cpu=[0, 8])
         >>> print(y.shape)
         (8, 16)
     """

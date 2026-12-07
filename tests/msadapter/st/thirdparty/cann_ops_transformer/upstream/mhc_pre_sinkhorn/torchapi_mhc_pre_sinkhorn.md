@@ -3,22 +3,33 @@
 ## 产品支持情况
 
 <!-- npu="950" id1 -->
+
 - <term>Ascend 950PR/Ascend 950DT</term>：支持
+
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
+
 - <term>Atlas A3 训练系列产品/Atlas A3 推理系列产品</term>：支持
+
 <!-- end id2 -->
 <!-- npu="910b" id3 -->
+
 - <term>Atlas A2 训练系列产品/Atlas A2 推理系列产品</term>：支持
+
 <!-- end id3 -->
-<!-- npu="310b" id4 -->
+
 - <term>Atlas 200I/500 A2 推理产品</term>：不支持
+
 <!-- end id4 -->
 <!-- npu="310p" id5 -->
+
 - <term>Atlas 推理系列产品</term>：不支持
+
 <!-- end id5 -->
 <!-- npu="910" id6 -->
+
 - <term>Atlas 训练系列产品</term>：不支持
+
 <!-- end id6 -->
 
 ## 功能说明
@@ -244,7 +255,7 @@ cann_ops_transformer.mhc_pre_sinkhorn(x, phi, alpha, bias, hcMult, numIters, hcE
 - 该接口支持单算子模式和图模式调用。
 - 参数约束：x、phi、alpha、bias不支持空Tensor。
 - 规格约束：
-  - numIters：表示迭代次数，目前仅支持20。
+    - numIters：表示迭代次数，目前仅支持20。
   - N：目前仅支持4。
   <!-- npu="A3,910b" id7 -->
   - <term>Atlas A3 训练系列产品/Atlas A3 推理系列产品</term>、<term>Atlas A2 训练系列产品/Atlas A2 推理系列产品</term>：

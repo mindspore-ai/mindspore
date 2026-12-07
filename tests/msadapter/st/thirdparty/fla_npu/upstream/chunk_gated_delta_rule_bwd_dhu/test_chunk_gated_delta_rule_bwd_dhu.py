@@ -459,6 +459,11 @@ def test_fix(
     gtype,
     seed: int = 0,
 ):
+    """
+    Feature: Gated delta-rule state backward for fixed sequences.
+    Description: Use the upstream batch, head, chunk-size and dtype parameters.
+    Expectation: The original state and value-gradient comparisons pass.
+    """
     if Hv % Hk != 0:
         raise ValueError(f"GVA: 要求 Hv % Hk == 0，当前 Hk={Hk}, Hv={Hv}")
     scale = scale_for_compute_dtype(effective_scale(scale, K), ktype)
@@ -525,6 +530,11 @@ def test_variable(
     gtype,
     seed: int = 0,
 ):
+    """
+    Feature: Gated delta-rule state backward for variable sequences.
+    Description: Use the upstream sequence offsets, chunk sizes and dtypes.
+    Expectation: The original state and value-gradient comparisons pass.
+    """
     if Hv % Hk != 0:
         raise ValueError(f"GVA: 要求 Hv % Hk == 0，当前 Hk={Hk}, Hv={Hv}")
     scale = scale_for_compute_dtype(effective_scale(scale, K), ktype)

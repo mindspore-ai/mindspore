@@ -232,6 +232,11 @@ class TestCausalConv1dBwd(unittest.TestCase):
             )
 
     def test_fixed_bsh_all_activations_matches_cpu_golden(self):
+        """
+        Feature: Causal convolution backward for fixed BSH inputs.
+        Description: Exercise the original activation variants against the CPU golden.
+        Expectation: All original gradient comparisons pass.
+        """
         batch, seqlen, dim, width = 2, 17, 80, 4
         for dtype in (torch.float16, torch.bfloat16, torch.float32):
             x = make_tensor((batch, seqlen, dim), dtype=dtype, offset=1)
@@ -273,6 +278,11 @@ class TestCausalConv1dBwd(unittest.TestCase):
                     )
 
     def test_bnsd_matches_cpu_golden(self):
+        """
+        Feature: Causal convolution backward for BNSD inputs.
+        Description: Run the original head-major inputs against the CPU golden.
+        Expectation: All original gradient comparisons pass.
+        """
         batch, num_heads, seqlen, head_dim, width = 2, 2, 9, 16, 2
         dim = num_heads * head_dim
         dtype = torch.bfloat16
@@ -301,6 +311,11 @@ class TestCausalConv1dBwd(unittest.TestCase):
         self.assertOutputsClose(actual, expected)
 
     def test_varlen_tnd_and_ntd_match_cpu_golden(self):
+        """
+        Feature: Causal convolution backward for packed sequences.
+        Description: Exercise both TND and NTD layouts with the upstream offsets.
+        Expectation: All original gradient comparisons pass.
+        """
         query_start_loc = [0, 5, 13]
         batch, total_tokens, dim, width = 2, query_start_loc[-1], 32, 4
         num_heads = 2
