@@ -1249,7 +1249,8 @@ op_db: Dict[str, OpInfo] = {
         ),
         convert_half_to_float=False,
         ascend910b_backward_loss_override={ms.float16: 0.004},
-        not_support_dtypes=tuple(d for d in dtypes_as_torch if d not in (ms.float32, ms.float16)),
+        # BF16 support on Ascend depends on the CANN build.
+        not_support_dtypes=tuple(d for d in dtypes_as_torch if d not in (ms.float32, ms.float16, ms.bfloat16)),
     ),
     'mint.eq': BinaryOpInfo(
         name='mint.eq',
