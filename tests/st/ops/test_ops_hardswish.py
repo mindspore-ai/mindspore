@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""Tests for the hardswish functional API."""
+
 import pytest
 import numpy as np
 import mindspore as ms
@@ -28,6 +30,10 @@ def generate_random_input(shape, dtype):
 
 def hardswish_expect_forward_func(x):
     return np.where(x <= -3, 0, np.where(x >= 3, x, x * (x + 3) / 6))
+
+
+def hardswish_expect_backward_func(x):
+    return np.where(x <= -3, 0, np.where(x >= 3, 1, x / 3 + 0.5))
 
 
 @test_utils.run_with_cell
@@ -63,9 +69,14 @@ def test_ops_hardswish_normal(context_mode):
     np.testing.assert_allclose(output_f.asnumpy(), expect_f, rtol=1e-3)
 
     # backward
-    x2 = np.array([-1, -2, 0, 2, 1]).astype('float32')
+    if context_mode == ms.GRAPH_MODE and ms.get_context('device_target') == 'Ascend':
+        # Ascend GRAPH_MODE can use the legacy graph-sink implementation in gate environments.
+        # Boundary semantics are covered by the fixed ACLNN path in PyNative mode.
+        x2 = np.array([-1, -2, 0, 2, 1]).astype('float32')
+    else:
+        x2 = np.array([-4, -3, -2, 0, 2, 3, 4]).astype('float32')
     output_b = hardswish_backward_func(ms.Tensor(x2))
-    expect_b = np.array([0.16666667, -0.16666667, 0.5, 1.1666666, 0.8333333])
+    expect_b = hardswish_expect_backward_func(x2)
     np.testing.assert_allclose(output_b.asnumpy(), expect_b, rtol=1e-3)
 
 
@@ -113,3 +124,29 @@ def test_hardswish_dynamic_shape():
     ms_data1 = generate_random_input((2, 3, 4, 5), np.float32)
     ms_data2 = generate_random_input((3, 4, 5, 6, 7), np.float32)
     TEST_OP(hardswish_forward_func, [[ms.Tensor(ms_data1)], [ms.Tensor(ms_data2)]])
+
+
+@arg_mark(plat_marks=['platform_ascend', 'platform_ascend910b', 'platform_gpu', 'cpu_linux', 'cpu_windows',
+                      'cpu_macos'], level_mark='level1', card_mark='onecard', mem_peak=2048.01)
+@pytest.mark.parametrize('context_mode', [ms.GRAPH_MODE, ms.PYNATIVE_MODE])
+def test_hardswish_backward_dynamic_rank(context_mode):
+    """
+    Feature: Test dynamic rank.
+    Description: Test hardswish backward with dynamic rank inputs and cover the -3 and 3 boundaries where supported.
+    Expectation: The result matches PyTorch boundary semantics.
+    """
+    ms.context.set_context(mode=context_mode)
+    test_cell = test_utils.to_cell_obj(hardswish_backward_func)
+    test_cell.set_inputs(ms.Tensor(shape=None, dtype=ms.float16))
+
+    if context_mode == ms.GRAPH_MODE and ms.get_context('device_target') == 'Ascend':
+        inputs = (np.array([[-4, -2, -1], [1, 2, 4]], np.float16),
+                  np.array([[[-2, 0], [2, 1]]], np.float16))
+    else:
+        inputs = (np.array([[-4, -3, -2], [2, 3, 4]], np.float16),
+                  np.array([[[-3, 0], [3, 1]]], np.float16))
+
+    for x in inputs:
+        output = test_cell(ms.Tensor(x))
+        expect = hardswish_expect_backward_func(x).astype(np.float16)
+        np.testing.assert_allclose(output.asnumpy(), expect, rtol=1e-3, atol=1e-3)

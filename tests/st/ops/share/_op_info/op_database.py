@@ -907,7 +907,6 @@ op_db: Dict[str, OpInfo] = {
         ref=torch.nn.functional.hardswish,
         dtypes_ascend=(ms.float16, ms.float32),
         dtypes_ascend910b=(ms.bfloat16, ms.float16, ms.float32),
-        exclude_value=(-3.0, 3.0,),
         dtypes_cpu=(),
         dtypes_gpu=(),
         not_support_dtypes=(ms.bool_, ms.uint8, ms.complex64, ms.complex128,),

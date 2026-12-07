@@ -74,9 +74,9 @@ bool HSwishGradCpuKernelMod::LaunchKernel(const std::vector<kernel::KernelTensor
 
   auto task = [&](size_t start, size_t end) {
     for (uint64_t i = start; i < end; ++i) {
-      if (x[i] + three < zero) {
+      if (x[i] <= -three) {
         out[i] = zero;
-      } else if (x[i] > three) {
+      } else if (x[i] >= three) {
         out[i] = dy[i];
       } else {
         out[i] = dy[i] * (two * x[i] + three) / six;
@@ -108,9 +108,9 @@ bool HSwishGradCpuKernelMod::LaunchKernel<float16>(const std::vector<kernel::Ker
     for (uint64_t i = start; i < end; ++i) {
       float x_val = static_cast<float>(x[i]);
       float dy_val = static_cast<float>(dy[i]);
-      if (x_val + three < zero) {
+      if (x_val <= -three) {
         out[i] = static_cast<float16>(zero);
-      } else if (x_val > three) {
+      } else if (x_val >= three) {
         out[i] = dy[i];
       } else {
         out[i] = static_cast<float16>(dy_val * (two * x_val + three) / six);
