@@ -44,6 +44,9 @@ class LayerNorm(Module):
         eps: a value added to the denominator for numerical stability. Default: 1e-5
         elementwise_affine: a boolean value that when set to ``True``, this module
             has learnable per-element affine parameters. Default: ``True``
+        bias: whether to learn an additive bias when elementwise_affine is True. Default: ``True``
+        device: the desired device of the module parameters. Default: ``None``
+        dtype: the desired dtype of the module parameters. Default: ``None``
 
     Shape:
         - Input: :math:`(N, *)`
@@ -65,9 +68,9 @@ class LayerNorm(Module):
 
     .. _`Layer Normalization`: https://arxiv.org/abs/1607.06450
     """
-    def __init__(self, normalized_shape, eps=1e-5, elementwise_affine=True, bias: bool = True,dtype=None):
-        factory_kwargs = {'dtype': dtype}
-        super(LayerNorm, self).__init__()
+    def __init__(self, normalized_shape, eps=1e-5, elementwise_affine=True, bias: bool = True, device=None, dtype=None):
+        factory_kwargs = {'dtype': dtype, 'device': device}
+        super().__init__()
         if isinstance(normalized_shape, numbers.Integral):
             normalized_shape = (normalized_shape,)
         self.normalized_shape = tuple(normalized_shape)
@@ -148,7 +151,7 @@ class RMSNorm(Module):
         device=None,
         dtype=None,
     ):
-        super(RMSNorm, self).__init__()
+        super().__init__()
         if isinstance(normalized_shape, numbers.Integral):
             normalized_shape = (normalized_shape,)
         self.normalized_shape = tuple(normalized_shape)
@@ -219,7 +222,7 @@ class GroupNorm(Module):
     """
     def __init__(self, num_groups, num_channels, eps=1e-5, affine=True, dtype=None):
         factory_kwargs = {'dtype': dtype}
-        super(GroupNorm, self).__init__()
+        super().__init__()
         self.num_groups = num_groups
         self.num_channels = num_channels
         self.eps = eps
