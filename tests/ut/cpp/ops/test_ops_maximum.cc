@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include <exception>
 #include <memory>
 #include "common/common_test.h"
 #include "infer/ops_func_impl/maximum.h"
@@ -35,5 +36,15 @@ OP_FUNC_IMPL_TEST_CASES(
                            MultiInputOpParams{{{2, 3}, {-2}}, {kFloat32, kFloat32}, {{-2}}, {kFloat32}},
                            MultiInputOpParams{{{-2}, {2, 1}}, {kFloat32, kFloat32}, {{-2}}, {kFloat32}},
                            MultiInputOpParams{{{-2}, {-2}}, {kFloat32, kFloat32}, {{-2}}, {kFloat32}}));
+
+/// Feature: Maximum operator.
+/// Description: Call InferShape with only one input tensor.
+/// Expectation: Throw an exception instead of accessing the missing input.
+TEST_F(TestMaximum, infer_shape_rejects_missing_input) {
+  const auto primitive = std::make_shared<Primitive>("Maximum");
+  const auto input = std::make_shared<abstract::AbstractTensor>(kFloat32, ShapeVector{2, 2});
+  const MaximumFuncImpl infer_impl;
+  EXPECT_THROW(infer_impl.InferShape(primitive, {input}), std::exception);
+}
 }  // namespace ops
 }  // namespace mindspore

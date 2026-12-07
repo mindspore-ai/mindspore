@@ -140,6 +140,8 @@ std::vector<int64_t> CalBroadCastShapeV2(const std::vector<int64_t> &x_shape, co
 }
 
 abstract::ShapePtr BroadCastInferShape(const std::string &op_name, const std::vector<AbstractBasePtr> &input_args) {
+  (void)CheckAndConvertUtils::CheckInteger("input number", SizeToLong(input_args.size()), kGreaterEqual, kIndex2,
+                                           op_name);
   MS_EXCEPTION_IF_NULL(input_args[kIndex0]);
   MS_EXCEPTION_IF_NULL(input_args[kIndex1]);
   ShapeVector x_shape;
@@ -157,6 +159,10 @@ abstract::ShapePtr BroadCastInferShape(const std::string &op_name, const std::ve
 }
 
 ShapeVector BroadCastInferShape(const std::string &op_name, const ValuePtrList &input_values) {
+  (void)CheckAndConvertUtils::CheckInteger("input number", SizeToLong(input_values.size()), kGreaterEqual, kIndex2,
+                                           op_name);
+  MS_EXCEPTION_IF_NULL(input_values[kIndex0]);
+  MS_EXCEPTION_IF_NULL(input_values[kIndex1]);
   const auto &x_tensor = input_values[kIndex0]->cast<tensor::TensorPtr>();
   const auto &y_tensor = input_values[kIndex1]->cast<tensor::TensorPtr>();
   MS_EXCEPTION_IF_NULL(x_tensor);

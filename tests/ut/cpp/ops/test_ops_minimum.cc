@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include <exception>
 #include <vector>
 #include <memory>
 #include "abstract/abstract_value.h"
@@ -20,8 +21,10 @@
 #include "common/common_test.h"
 #include "ir/dtype/type.h"
 #include "ir/primitive.h"
+#include "ir/tensor.h"
 #include "infer/ops_func_impl/minimum.h"
 #include "ops/test_ops.h"
+#include "ops_utils/op_utils.h"
 
 namespace mindspore {
 namespace ops {
@@ -58,5 +61,36 @@ INSTANTIATE_TEST_CASE_P(
                   BroadcastOpParams{{-1, 1, 3}, kFloat32, {1, -1, 3}, kFloat32, {-1, -1, 3}, kFloat32},
                   BroadcastOpParams{{-1, 2, 3}, kFloat32, {2, -1, 3}, kFloat32, {2, 2, 3}, kFloat32},
                   BroadcastOpParams{{-2}, kFloat32, {2, 3}, kFloat32, {-2}, kFloat32}));
+
+/// Feature: Minimum operator.
+/// Description: Call InferShape with zero or one input tensor.
+/// Expectation: Throw an exception instead of accessing the missing input.
+TEST_F(TestMinimum, infer_shape_rejects_missing_input) {
+  const auto primitive = std::make_shared<Primitive>("Minimum");
+  const auto input = std::make_shared<abstract::AbstractTensor>(kFloat32, ShapeVector{2, 2});
+  const MinimumFuncImpl infer_impl;
+  EXPECT_THROW(infer_impl.InferShape(primitive, {}), std::exception);
+  EXPECT_THROW(infer_impl.InferShape(primitive, {input}), std::exception);
+}
+
+/// Feature: BroadCastInferShape ValuePtrList overload.
+/// Description: Pass empty, one-element and null-pointer input lists.
+/// Expectation: Throw an exception for each invalid input list.
+TEST(TestBroadcastShape, rejects_missing_and_null_value_inputs) {
+  const auto input = std::make_shared<tensor::Tensor>(kNumberTypeFloat32, ShapeVector{2, 2});
+  EXPECT_THROW(BroadCastInferShape("LogicalAnd", ValuePtrList{}), std::exception);
+  EXPECT_THROW(BroadCastInferShape("LogicalAnd", ValuePtrList{input}), std::exception);
+  EXPECT_THROW(BroadCastInferShape("LogicalAnd", ValuePtrList{input, nullptr}), std::exception);
+}
+
+/// Feature: BroadCastInferShape ValuePtrList overload.
+/// Description: Pass two tensors plus an extra gradient tensor.
+/// Expectation: Return the broadcast shape of the first two tensors.
+TEST(TestBroadcastShape, accepts_additional_arguments) {
+  const auto x = std::make_shared<tensor::Tensor>(kNumberTypeFloat32, ShapeVector{2, 1});
+  const auto y = std::make_shared<tensor::Tensor>(kNumberTypeBool, ShapeVector{1, 3});
+  const auto dout = std::make_shared<tensor::Tensor>(kNumberTypeFloat32, ShapeVector{6});
+  EXPECT_EQ(BroadCastInferShape("MaskedSelectGrad", ValuePtrList{x, y, dout}), (ShapeVector{2, 3}));
+}
 }  // namespace ops
 }  // namespace mindspore
