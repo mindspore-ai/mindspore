@@ -666,6 +666,7 @@ Algorithms
     mindspore.mint._fused_adamw_
     mindspore.mint.optim.Adam
     mindspore.mint.optim.AdamW
+    mindspore.mint.optim.SparseAdam
     mindspore.mint.optim.FusedAdamW
     mindspore.mint.optim.SGD
 
