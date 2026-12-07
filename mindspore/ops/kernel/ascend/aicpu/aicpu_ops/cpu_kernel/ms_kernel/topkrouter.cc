@@ -18,6 +18,7 @@
 #include "utils/eigen_tensor.h"
 #include "utils/kernel_util.h"
 #include "topkrouter.h"
+#include <algorithm>
 #include <vector>
 
 namespace {
@@ -53,65 +54,88 @@ uint32_t TopKRouterCpuKernel::Compute(CpuKernelContext &ctx) {
 }
 
 template <typename T>
-uint32_t TopKRouterCpuKernel::TopKRouterCompute(const CpuKernelContext &ctx) {
-  auto input_data = static_cast<T *>(ctx.Input(0)->GetData());
-  auto capacity_ptr = static_cast<int64_t *>(ctx.Input(1)->GetData());
-  auto expert_num_ptr = static_cast<int64_t *>(ctx.Input(2)->GetData());
-  auto drop_type_ptr = static_cast<int64_t *>(ctx.Input(3)->GetData());
-  auto dispatch_index = static_cast<T *>(ctx.Output(0)->GetData());
-  auto combine_index = static_cast<T *>(ctx.Output(1)->GetData());
-  auto input_shape = ctx.Input(0)->GetTensorShape();
-  auto batch = input_shape->GetDimSize(0);
-  auto length = input_shape->GetDimSize(1);
-  auto k = input_shape->GetDimSize(2);
-  auto capacity = *capacity_ptr;
-  auto expert_num = *expert_num_ptr;
-  auto drop_type = *drop_type_ptr;
+uint32_t TopKRouterCpuKernel::TopKRouterCompute(CpuKernelContext &ctx) {
+  const auto *input = ctx.Input(0);
+  const auto *dispatch = ctx.Output(0);
+  const auto *combine = ctx.Output(1);
+  int64_t capacity;
+  int64_t expert_num;
+  int64_t drop_type;
+  CUST_KERNEL_CHECK_FALSE(ctx,
+                          GetInt64Scalar(ctx.Input(1), &capacity) && GetInt64Scalar(ctx.Input(2), &expert_num) &&
+                            GetInt64Scalar(ctx.Input(3), &drop_type) && capacity >= 0 && expert_num >= 0,
+                          KERNEL_STATUS_PARAM_INVALID, "TopKRouter requires valid int64 scalar inputs.");
+  const auto input_shape = input->GetTensorShape()->GetDimSizes();
+  constexpr size_t kInputRank = 3;
+  CUST_KERNEL_CHECK_FALSE(ctx, input_shape.size() == kInputRank, KERNEL_STATUS_PARAM_INVALID,
+                          "TopKRouter requires a rank-3 input.");
+  const auto batch = input_shape[0];
+  const auto length = input_shape[1];
+  const auto k = input_shape[2];
+  const std::vector<int64_t> dispatch_shape = {batch, expert_num, capacity};
+  CUST_KERNEL_CHECK_FALSE(ctx,
+                          dispatch->GetTensorShape()->GetDimSizes() == dispatch_shape &&
+                            combine->GetTensorShape()->GetDimSizes() == input_shape &&
+                            input->GetDataType() == dispatch->GetDataType() &&
+                            input->GetDataType() == combine->GetDataType(),
+                          KERNEL_STATUS_PARAM_INVALID, "TopKRouter input and output tensors are inconsistent.");
 
-  // init dispatch index
-  auto dispatch_shape = ctx.Output(0)->GetTensorShape();
-  auto dispatch_num = dispatch_shape->NumElements();
-  for (int i = 0; i < dispatch_num; i++) {
-    dispatch_index[i] = 0;
+  int64_t routes_per_batch;
+  int64_t dispatch_per_batch;
+  int64_t routes;
+  int64_t dispatch_count;
+  int64_t counters;
+  int64_t expert_stride;
+  int64_t combine_limit;
+  CUST_KERNEL_CHECK_FALSE(ctx,
+                          MulWithoutOverflow(ctx, length, k, routes_per_batch) &&
+                            MulWithoutOverflow(ctx, expert_num, capacity, dispatch_per_batch) &&
+                            MulWithoutOverflow(ctx, batch, routes_per_batch, routes) &&
+                            MulWithoutOverflow(ctx, batch, dispatch_per_batch, dispatch_count) &&
+                            MulWithoutOverflow(ctx, batch, expert_num, counters) &&
+                            AddWithoutOverflow(capacity, 1, expert_stride) &&
+                            MulWithoutOverflow(ctx, expert_num, expert_stride, combine_limit),
+                          KERNEL_STATUS_PARAM_INVALID, "TopKRouter dimensions are invalid or too large.");
+  CUST_KERNEL_CHECK_FALSE(ctx,
+                          static_cast<uint64_t>(routes) <= input->GetDataSize() / sizeof(T) &&
+                            static_cast<uint64_t>(routes) <= combine->GetDataSize() / sizeof(T) &&
+                            static_cast<uint64_t>(dispatch_count) <= dispatch->GetDataSize() / sizeof(T),
+                          KERNEL_STATUS_PARAM_INVALID, "TopKRouter buffer sizes do not match the tensor shapes.");
+
+  const auto *input_data = static_cast<const T *>(input->GetData());
+  auto *dispatch_index = static_cast<T *>(dispatch->GetData());
+  auto *combine_index = static_cast<T *>(combine->GetData());
+  if (routes > 0) {
+    CUST_KERNEL_CHECK_FALSE(ctx,
+                            std::all_of(input_data, input_data + routes,
+                                        [expert_num](T id) { return id >= 0 && id < expert_num; }),
+                            KERNEL_STATUS_PARAM_INVALID, "TopKRouter expert IDs must be in [0, expert_num).");
   }
-  // init counter
-  std::vector<int64_t> expert_counter(batch * expert_num, 0);
-  if (drop_type == 0) {
-    for (int bs = 0; bs < batch; bs++) {
-      for (int i = 0; i < length; i++) {
-        for (int j = 0; j < k; j++) {
-          auto token_index = i;
-          auto expert_id = input_data[bs * length * k + i * k + j];
-          auto position_in_expert = expert_counter[bs * expert_num + expert_id];
-          if (position_in_expert < capacity) {
-            dispatch_index[bs * expert_num * capacity + expert_id * capacity + position_in_expert] =
-              static_cast<T>(token_index + 1);
-            combine_index[bs * length * k + i * k + j] =
-              static_cast<T>(expert_id * (capacity + 1) + position_in_expert + 1);
-            expert_counter[bs * expert_num + expert_id] = static_cast<T>(position_in_expert + 1);
-          } else {
-            combine_index[bs * length * k + i * k + j] = static_cast<T>(expert_id * (capacity + 1));
-          }
+  if (dispatch_count > 0) {
+    std::fill_n(dispatch_index, dispatch_count, static_cast<T>(0));
+  }
+  if (routes == 0) {
+    return KERNEL_STATUS_OK;
+  }
+
+  std::vector<int64_t> expert_counter(counters, 0);
+  const bool token_first = drop_type == 0;
+  const auto outer_size = token_first ? length : k;
+  const auto inner_size = token_first ? k : length;
+  for (int64_t bs = 0; bs < batch; ++bs) {
+    for (int64_t outer = 0; outer < outer_size; ++outer) {
+      for (int64_t inner = 0; inner < inner_size; ++inner) {
+        const auto token_index = token_first ? outer : inner;
+        const auto topk_index = token_first ? inner : outer;
+        const auto route_index = bs * routes_per_batch + token_index * k + topk_index;
+        const auto expert_id = input_data[route_index];
+        auto &position = expert_counter[bs * expert_num + expert_id];
+        auto combine_value = expert_id * expert_stride;
+        if (position < capacity) {
+          dispatch_index[bs * dispatch_per_batch + expert_id * capacity + position] = static_cast<T>(token_index + 1);
+          combine_value += ++position;
         }
-      }
-    }
-  } else {
-    for (int bs = 0; bs < batch; bs++) {
-      for (int j = 0; j < k; j++) {
-        for (int i = 0; i < length; i++) {
-          auto token_index = i;
-          auto expert_id = input_data[bs * length * k + i * k + j];
-          auto position_in_expert = expert_counter[bs * expert_num + expert_id];
-          if (position_in_expert < capacity) {
-            dispatch_index[bs * expert_num * capacity + expert_id * capacity + position_in_expert] =
-              static_cast<T>(token_index + 1);
-            combine_index[bs * length * k + i * k + j] =
-              static_cast<T>(expert_id * (capacity + 1) + position_in_expert + 1);
-            expert_counter[bs * expert_num + expert_id] = static_cast<T>(position_in_expert + 1);
-          } else {
-            combine_index[bs * length * k + i * k + j] = static_cast<T>(expert_id * (capacity + 1));
-          }
-        }
+        combine_index[route_index] = static_cast<T>(combine_value);
       }
     }
   }

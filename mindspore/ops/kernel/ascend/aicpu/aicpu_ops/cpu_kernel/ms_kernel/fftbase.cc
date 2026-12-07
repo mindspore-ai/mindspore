@@ -28,7 +28,6 @@
 #include "inc/kernel_log.h"
 #include "base/bfloat16.h"
 #include <vector>
-#include "include/securec.h"
 
 namespace aicpu {
 const char *const kInputNName = "n";
@@ -44,242 +43,136 @@ constexpr int kOnesideDivisor = 2;
 using complex64 = std::complex<float>;
 using complex128 = std::complex<double>;
 
-uint32_t FFTBaseCpuKernel::ParseKernelParam(CpuKernelContext &ctx) {
-  auto output_tensor = ctx.Output(0);
-  output_type_ = output_tensor->GetDataType();
-  auto input_tensor = ctx.Input(0);
-  input_type_ = input_tensor->GetDataType();
-  return kAicpuKernelStateSucess;
+namespace {
+struct FftParameters {
+  std::vector<int64_t> input_shape;
+  std::vector<int64_t> calculate_shape;
+  std::vector<int64_t> axes;
+  int64_t calculate_count;
+  double norm_weight;
+  bool forward;
+};
+
+uint32_t GetFftParameters(CpuKernelContext &ctx, FftParameters *params) {
+  const auto op_name = GetOpName(ctx);
+  const auto *n_tensor = ctx.Input(kFftNIndex);
+  const bool n_is_none = n_tensor == nullptr || CpuKernelUtils::GetTensorName(n_tensor) != kInputNName;
+  const auto dim_index = n_is_none ? kFftDimIndex - 1 : kFftDimIndex;
+  const auto norm_index = n_is_none ? kFftNormIndex - 1 : kFftNormIndex;
+  const auto *norm_tensor = ctx.Input(norm_index);
+  params->input_shape = ctx.Input(kIndex0)->GetTensorShape()->GetDimSizes();
+
+  const auto rank = static_cast<int64_t>(params->input_shape.size());
+  int64_t dim;
+  CUST_KERNEL_CHECK_FALSE(ctx, GetInt64Scalar(ctx.Input(dim_index), &dim) && NormalizeKernelAxis(rank, &dim),
+                          KERNEL_STATUS_PARAM_INVALID, "FFT dim must be in [-rank, rank).");
+  const auto input_length = params->input_shape[dim];
+  int64_t input_count;
+  CUST_KERNEL_CHECK_FALSE(ctx, GetFftElementCount(ctx, params->input_shape, &input_count), KERNEL_STATUS_PARAM_INVALID,
+                          "FFT input shape contains invalid dimensions.");
+
+  int64_t n = input_length;
+  if (!n_is_none) {
+    CUST_KERNEL_CHECK_FALSE(ctx, GetInt64Scalar(n_tensor, &n), KERNEL_STATUS_PARAM_INVALID,
+                            "FFT n must be an int64 scalar.");
+  } else if (op_name == kIRFFT || op_name == kHFFT) {
+    CUST_KERNEL_CHECK_FALSE(ctx, MulWithoutOverflow(ctx, input_length - 1, kOnesideDivisor, n),
+                            KERNEL_STATUS_PARAM_INVALID, "FFT transform length is too large.");
+  }
+  int64_t norm = NormMode::BACKWARD;
+  if (norm_tensor != nullptr && CpuKernelUtils::GetTensorName(norm_tensor) == kInputNormName) {
+    CUST_KERNEL_CHECK_FALSE(ctx, GetInt64Scalar(norm_tensor, &norm), KERNEL_STATUS_PARAM_INVALID,
+                            "FFT norm must be an int64 scalar.");
+  }
+
+  params->calculate_shape = params->input_shape;
+  params->calculate_shape[dim] = n;
+  CUST_KERNEL_CHECK_FALSE(ctx, GetFftElementCount(ctx, params->calculate_shape, &params->calculate_count),
+                          KERNEL_STATUS_PARAM_INVALID, "FFT transform dimensions are invalid or too large.");
+  auto output_shape = params->calculate_shape;
+  if (op_name == kRFFT || op_name == kIHFFT) {
+    output_shape[dim] = n / kOnesideDivisor + 1;
+  }
+  CUST_KERNEL_CHECK_FALSE(ctx,
+                          ctx.Output(kIndex0)->GetTensorShape()->GetDimSizes() == output_shape &&
+                            CheckFftTensorSize(ctx.Input(kIndex0)) && CheckFftTensorSize(ctx.Output(kIndex0)),
+                          KERNEL_STATUS_PARAM_INVALID, "FFT tensor sizes do not match the transform shape.");
+  params->axes = {dim};
+  params->forward = IsForwardOp(op_name);
+  params->norm_weight = GetNormalized(n, static_cast<NormMode>(norm), params->forward);
+  return KERNEL_STATUS_OK;
 }
+}  // namespace
 
 template <typename T_in, typename T_out>
 uint32_t FFTBaseCpuKernel::FFTBaseComputeR2C(CpuKernelContext &ctx) {
-  auto input_ptr = reinterpret_cast<T_in *>(ctx.Input(kIndex0)->GetData());
-  auto output_ptr = reinterpret_cast<std::complex<T_out> *>(ctx.Output(kIndex0)->GetData());
-  std::vector<int64_t> tensor_shape = ctx.Input(kIndex0)->GetTensorShape()->GetDimSizes();
-  int64_t x_rank = ctx.Input(kIndex0)->GetTensorShape()->GetDims();
-
-  std::size_t dim_index = kFftDimIndex;
-  std::size_t norm_index = kFftNormIndex;
-  auto op_name = GetOpName(ctx);
-
-  int64_t n;
-  bool n_is_none =
-    (ctx.Input(kFftNIndex) == nullptr) || (CpuKernelUtils::GetTensorName(ctx.Input(kFftNIndex)) != kInputNName);
-  if (n_is_none) {
-    dim_index--;
-    norm_index--;
-  } else {
-    n = reinterpret_cast<int64_t *>(ctx.Input(kFftNIndex)->GetData())[0];
-  }
-
-  int64_t dim = reinterpret_cast<int64_t *>(ctx.Input(dim_index)->GetData())[0];
-  dim = dim < 0 ? x_rank + dim : dim;
-  if (n_is_none) {
-    n = tensor_shape[dim];
-  }
-
-  NormMode norm;
-  bool norm_is_none =
-    (ctx.Input(norm_index) == nullptr) || (CpuKernelUtils::GetTensorName(ctx.Input(norm_index)) != kInputNormName);
-  if (norm_is_none) {
-    norm = NormMode::BACKWARD;
-  } else {
-    norm = static_cast<NormMode>(reinterpret_cast<int64_t *>(ctx.Input(norm_index)->GetData())[0]);
-  }
-
-  bool forward = IsForwardOp(op_name);
-  int64_t input_element{ctx.Input(kIndex0)->NumElements()};
-  int64_t calculate_element = input_element / tensor_shape[dim] * n;
-  std::vector<int64_t> calculate_shape(tensor_shape.begin(), tensor_shape.end());
-  calculate_shape[dim] = n;
-  double norm_weight = GetNormalized(n, norm, forward);
-  T_out fct = static_cast<T_out>(norm_weight);
-
-  // step3：Allocate temporary memory of the required type and size and copy the input into this space.
-  T_out *calculate_input = static_cast<T_out *>(malloc(sizeof(T_out) * calculate_element));
-  auto ret = memset_s(calculate_input, sizeof(T_out) * calculate_element, 0, sizeof(T_out) * calculate_element);
-  if (ret != EOK) {
-    free(calculate_input);
-    CUST_AICPU_LOGE(ctx, "memset_s failed.");
-    return KERNEL_STATUS_PARAM_INVALID;
-  }
-  ShapeCopy<T_in, T_out>(input_ptr, calculate_input, tensor_shape, calculate_shape);
-
-  // step4：Run FFT according to parameters
-  std::vector<int64_t> dim_vec(1, dim);
-  forward = op_name == kIHFFT ? !forward : forward;
-  PocketFFTR2C<T_out>(calculate_input, output_ptr, forward, fct, calculate_shape, dim_vec);
-
-  if (op_name == kHFFT || op_name == kIHFFT) {
+  FftParameters params;
+  CUST_KERNEL_HANDLE_ERROR(ctx, GetFftParameters(ctx, &params), "FFT parameter validation failed.");
+  auto input_ptr = static_cast<T_in *>(ctx.Input(kIndex0)->GetData());
+  auto output_ptr = static_cast<std::complex<T_out> *>(ctx.Output(kIndex0)->GetData());
+  auto calculate_input = AllocateFftBuffer<T_out>(params.calculate_count);
+  CUST_KERNEL_CHECK_NULLPTR(ctx, calculate_input, KERNEL_STATUS_PARAM_INVALID, "FFT allocation failed.");
+  ShapeCopy<T_in, T_out>(input_ptr, calculate_input.get(), params.input_shape, params.calculate_shape);
+  const bool inverse_hermitian = GetOpName(ctx) == kIHFFT;
+  const bool forward = inverse_hermitian ? !params.forward : params.forward;
+  PocketFFTR2C<T_out>(calculate_input.get(), output_ptr, forward, static_cast<T_out>(params.norm_weight),
+                      params.calculate_shape, params.axes);
+  if (inverse_hermitian) {
     std::transform(output_ptr, output_ptr + ctx.Output(kIndex0)->NumElements(), output_ptr,
                    [](std::complex<T_out> x) { return std::conj(x); });
   }
-  // step5: Release temporary memory
-  free(calculate_input);
-  calculate_input = nullptr;
   return KERNEL_STATUS_OK;
-};
+}
 
 template <typename T_in, typename T_out>
 uint32_t FFTBaseCpuKernel::FFTBaseComputeC2R(CpuKernelContext &ctx) {
-  auto input_ptr = reinterpret_cast<T_in *>(ctx.Input(kIndex0)->GetData());
-  auto output_ptr = reinterpret_cast<T_out *>(ctx.Output(kIndex0)->GetData());
-  std::vector<int64_t> tensor_shape = ctx.Input(kIndex0)->GetTensorShape()->GetDimSizes();
-  int64_t x_rank = ctx.Input(kIndex0)->GetTensorShape()->GetDims();
-
-  std::size_t dim_index = kFftDimIndex;
-  std::size_t norm_index = kFftNormIndex;
-  auto op_name = GetOpName(ctx);
-
-  // step1：optional input will be null, we need to adapt the corresponding input index
-  int64_t n;
-  bool n_is_none =
-    (ctx.Input(kFftNIndex) == nullptr) || (CpuKernelUtils::GetTensorName(ctx.Input(kFftNIndex)) != kInputNName);
-  if (n_is_none) {
-    dim_index--;
-    norm_index--;
-  } else {
-    n = reinterpret_cast<int64_t *>(ctx.Input(kFftNIndex)->GetData())[0];
-  }
-
-  int64_t dim = reinterpret_cast<int64_t *>(ctx.Input(dim_index)->GetData())[0];
-  dim = dim < 0 ? x_rank + dim : dim;
-  if (n_is_none) {
-    if (op_name == kHFFT || op_name == kIRFFT) {
-      n = (tensor_shape[dim] - 1) * kOnesideDivisor;
-    } else {
-      n = tensor_shape[dim];
-    }
-  }
-
-  NormMode norm;
-  bool norm_is_none =
-    (ctx.Input(norm_index) == nullptr) || (CpuKernelUtils::GetTensorName(ctx.Input(norm_index)) != kInputNormName);
-  if (norm_is_none) {
-    norm = NormMode::BACKWARD;
-  } else {
-    norm = static_cast<NormMode>(reinterpret_cast<int64_t *>(ctx.Input(norm_index)->GetData())[0]);
-  }
-
-  bool forward = IsForwardOp(op_name);
-  int64_t input_element{ctx.Input(kIndex0)->NumElements()};
-  int64_t calculate_element = input_element / tensor_shape[dim] * n;
-  std::vector<int64_t> calculate_shape(tensor_shape.begin(), tensor_shape.end());
-  calculate_shape[dim] = n;
-  double norm_weight = GetNormalized(n, norm, forward);
-  T_out fct = static_cast<T_out>(norm_weight);
-
-  // step3：Allocate temporary memory of the required type and size and copy the input into this space.
-  std::complex<T_out> *calculate_input =
-    static_cast<std::complex<T_out> *>(malloc(sizeof(std::complex<T_out>) * calculate_element));
-  auto ret = memset_s(calculate_input, sizeof(std::complex<T_out>) * calculate_element, 0,
-                      sizeof(std::complex<T_out>) * calculate_element);
-  if (ret != EOK) {
-    free(calculate_input);
-    CUST_AICPU_LOGE(ctx, "memset_s failed.");
-    return KERNEL_STATUS_PARAM_INVALID;
-  }
-  ShapeCopy<T_in, std::complex<T_out>>(input_ptr, calculate_input, tensor_shape, calculate_shape);
-
-  if (op_name == kHFFT) {
-    std::transform(calculate_input, calculate_input + calculate_element, calculate_input,
+  FftParameters params;
+  CUST_KERNEL_HANDLE_ERROR(ctx, GetFftParameters(ctx, &params), "FFT parameter validation failed.");
+  auto input_ptr = static_cast<T_in *>(ctx.Input(kIndex0)->GetData());
+  auto output_ptr = static_cast<T_out *>(ctx.Output(kIndex0)->GetData());
+  auto calculate_input = AllocateFftBuffer<std::complex<T_out>>(params.calculate_count);
+  CUST_KERNEL_CHECK_NULLPTR(ctx, calculate_input, KERNEL_STATUS_PARAM_INVALID, "FFT allocation failed.");
+  ShapeCopy<T_in, std::complex<T_out>>(input_ptr, calculate_input.get(), params.input_shape, params.calculate_shape);
+  if (GetOpName(ctx) == kHFFT) {
+    std::transform(calculate_input.get(), calculate_input.get() + params.calculate_count, calculate_input.get(),
                    [](std::complex<T_out> x) { return std::conj(x); });
-    forward = !forward;
+    params.forward = !params.forward;
   }
-  // step4：Run FFT according to parameters
-  std::vector<int64_t> dim_vec(1, dim);
-  PocketFFTC2R<T_out>(calculate_input, output_ptr, forward, fct, calculate_shape, dim_vec);
-
-  // step5: Release temporary memory
-  free(calculate_input);
-  calculate_input = nullptr;
+  PocketFFTC2R<T_out>(calculate_input.get(), output_ptr, params.forward, static_cast<T_out>(params.norm_weight),
+                      params.calculate_shape, params.axes);
   return KERNEL_STATUS_OK;
-};
+}
 
 template <typename T_in, typename T_out>
 uint32_t FFTBaseCpuKernel::FFTBaseComputeC2C(CpuKernelContext &ctx) {
-  auto input_ptr = reinterpret_cast<T_in *>(ctx.Input(kIndex0)->GetData());
-  auto output_ptr = reinterpret_cast<std::complex<T_out> *>(ctx.Output(kIndex0)->GetData());
-  std::vector<int64_t> tensor_shape = ctx.Input(kIndex0)->GetTensorShape()->GetDimSizes();
-  int64_t x_rank = ctx.Input(kIndex0)->GetTensorShape()->GetDims();
-
-  std::size_t dim_index = kFftDimIndex;
-  std::size_t norm_index = kFftNormIndex;
-  auto op_name = GetOpName(ctx);
-
-  int64_t n;
-  bool n_is_none =
-    (ctx.Input(kFftNIndex) == nullptr) || (CpuKernelUtils::GetTensorName(ctx.Input(kFftNIndex)) != kInputNName);
-  if (n_is_none) {
-    dim_index--;
-    norm_index--;
-  } else {
-    n = reinterpret_cast<int64_t *>(ctx.Input(kFftNIndex)->GetData())[0];
-  }
-
-  int64_t dim = reinterpret_cast<int64_t *>(ctx.Input(dim_index)->GetData())[0];
-  dim = dim < 0 ? x_rank + dim : dim;
-  if (n_is_none) {
-    n = op_name == kHFFT ? (tensor_shape[dim] - 1) * kOnesideDivisor : tensor_shape[dim];
-  }
-
-  NormMode norm;
-  bool norm_is_none =
-    (ctx.Input(norm_index) == nullptr) || (CpuKernelUtils::GetTensorName(ctx.Input(norm_index)) != kInputNormName);
-  if (norm_is_none) {
-    norm = NormMode::BACKWARD;
-  } else {
-    norm = static_cast<NormMode>(reinterpret_cast<int64_t *>(ctx.Input(norm_index)->GetData())[0]);
-  }
-
-  bool forward = IsForwardOp(op_name);
-  int64_t input_element{ctx.Input(kIndex0)->NumElements()};
-  int64_t calculate_element = input_element / tensor_shape[dim] * n;
-  std::vector<int64_t> calculate_shape(tensor_shape.begin(), tensor_shape.end());
-  calculate_shape[dim] = n;
-  double norm_weight = GetNormalized(n, norm, forward);
-  T_out fct = static_cast<T_out>(norm_weight);
-
-  // step3：Allocate temporary memory of the required type and size and copy the input into this space.
-  std::complex<T_out> *calculate_input =
-    static_cast<std::complex<T_out> *>(malloc(sizeof(std::complex<T_out>) * calculate_element));
-  auto ret = memset_s(calculate_input, sizeof(std::complex<T_out>) * calculate_element, 0,
-                      sizeof(std::complex<T_out>) * calculate_element);
-  if (ret != EOK) {
-    free(calculate_input);
-    CUST_AICPU_LOGE(ctx, "memset_s failed.");
-    return KERNEL_STATUS_PARAM_INVALID;
-  }
-  ShapeCopy<T_in, std::complex<T_out>>(input_ptr, calculate_input, tensor_shape, calculate_shape);
-
-  // step4：Run FFT according to parameters
-  std::vector<int64_t> dim_vec(1, dim);
-  PocketFFTC2C<T_out>(calculate_input, output_ptr, forward, fct, calculate_shape, dim_vec);
-
-  // step5: Release temporary memory
-  free(calculate_input);
-  calculate_input = nullptr;
+  FftParameters params;
+  CUST_KERNEL_HANDLE_ERROR(ctx, GetFftParameters(ctx, &params), "FFT parameter validation failed.");
+  auto input_ptr = static_cast<T_in *>(ctx.Input(kIndex0)->GetData());
+  auto output_ptr = static_cast<std::complex<T_out> *>(ctx.Output(kIndex0)->GetData());
+  auto calculate_input = AllocateFftBuffer<std::complex<T_out>>(params.calculate_count);
+  CUST_KERNEL_CHECK_NULLPTR(ctx, calculate_input, KERNEL_STATUS_PARAM_INVALID, "FFT allocation failed.");
+  ShapeCopy<T_in, std::complex<T_out>>(input_ptr, calculate_input.get(), params.input_shape, params.calculate_shape);
+  PocketFFTC2C<T_out>(calculate_input.get(), output_ptr, params.forward, static_cast<T_out>(params.norm_weight),
+                      params.calculate_shape, params.axes);
   return KERNEL_STATUS_OK;
-};
+}
 
 template <typename T_in, typename T_out>
 uint32_t FFTBaseCpuKernel::FFTBaseCompute(CpuKernelContext &ctx) {
-  auto op_name = GetOpName(ctx);
+  const auto op_name = GetOpName(ctx);
   if (op_name == kRFFT || op_name == kIHFFT) {
-    FFTBaseCpuKernel::FFTBaseComputeR2C<T_in, T_out>(ctx);
+    return FFTBaseComputeR2C<T_in, T_out>(ctx);
   }
   if (op_name == kIRFFT || op_name == kHFFT) {
-    FFTBaseCpuKernel::FFTBaseComputeC2R<T_in, T_out>(ctx);
+    return FFTBaseComputeC2R<T_in, T_out>(ctx);
   }
-  if (op_name == kFFT || op_name == kIFFT) {
-    FFTBaseCpuKernel::FFTBaseComputeC2C<T_in, T_out>(ctx);
-  }
-  return KERNEL_STATUS_OK;
-};
+  return FFTBaseComputeC2C<T_in, T_out>(ctx);
+}
 
 uint32_t FFTBaseCpuKernel::Compute(CpuKernelContext &ctx) {
-  ParseKernelParam(ctx);
+  CUST_KERNEL_HANDLE_ERROR(ctx, NormalCheck(ctx, 1, 1), "FFT input or output validation failed.");
+  const auto input_type = ctx.Input(kIndex0)->GetDataType();
+  const auto output_type = ctx.Output(kIndex0)->GetDataType();
   std::map<int, std::map<int, std::function<uint32_t(CpuKernelContext &)>>> calls;
   calls[DT_INT16][DT_COMPLEX64] = FFTBaseCompute<int16_t, float>;
   calls[DT_INT32][DT_COMPLEX64] = FFTBaseCompute<int32_t, float>;
@@ -299,7 +192,9 @@ uint32_t FFTBaseCpuKernel::Compute(CpuKernelContext &ctx) {
   calls[DT_DOUBLE][DT_DOUBLE] = FFTBaseCompute<double, double>;
   calls[DT_COMPLEX64][DT_FLOAT] = FFTBaseComputeC2R<complex64, float>;
   calls[DT_COMPLEX128][DT_DOUBLE] = FFTBaseComputeC2R<complex128, double>;
-  return calls[input_type_][output_type_](ctx);
+  CUST_KERNEL_CHECK_FALSE(ctx, calls.count(input_type) != 0 && calls.at(input_type).count(output_type) != 0,
+                          KERNEL_STATUS_PARAM_INVALID, "FFT input or output data type is unsupported.");
+  return calls.at(input_type).at(output_type)(ctx);
 }
 
 REGISTER_MS_CPU_KERNEL(kFFT, FFTBaseCpuKernel);

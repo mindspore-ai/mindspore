@@ -48,41 +48,24 @@ int TraceV2GradCpuKernelMod::Resize(const std::vector<KernelTensor *> &inputs,
     return ret;
   }
   std::vector<int64_t> input_shape = inputs[kIndexInShape]->GetValueWithCheck<std::vector<int64_t>>();
-  int64_t in_rank = static_cast<int64_t>(input_shape.size());
-  din_size_ = SizeOf(input_shape);
-  offset_ = inputs[kIndexOffset]->GetValueWithCheck<int64_t>();
+  int64_t offset = inputs[kIndexOffset]->GetValueWithCheck<int64_t>();
   int64_t axis1 = inputs[kIndexAxis1]->GetValueWithCheck<int64_t>();
   int64_t axis2 = inputs[kIndexAxis2]->GetValueWithCheck<int64_t>();
-  axis1 = axis1 < 0 ? axis1 + in_rank : axis1;
-  axis2 = axis2 < 0 ? axis2 + in_rank : axis2;
-  mat_size_ = input_shape[axis1] * input_shape[axis2];
-  mat_row_size_ = input_shape[axis2];
-  mat_col_size_ = input_shape[axis1];
 
-  std::vector<int64_t> trans_input_shape;
-  std::vector<int64_t> rev_perm_vec;
-  batch_size_ = 1;
-
-  for (int64_t i = 0; i < in_rank; i++) {
-    if (i != axis1 && i != axis2) {
-      trans_input_shape.emplace_back(input_shape[i]);
-      rev_perm_vec.emplace_back(i);
-      batch_size_ *= input_shape[i];
-    }
+  TraceV2GradLayout layout;
+  if (!GetTraceV2GradLayout(input_shape, axis1, axis2, offset, &layout)) {
+    MS_LOG(ERROR) << "For '" << kernel_name_ << "', the input shape and trace axes are invalid.";
+    return KRET_RESIZE_FAILED;
   }
-  trans_input_shape.emplace_back(input_shape[axis1]);
-  trans_input_shape.emplace_back(input_shape[axis2]);
-  rev_perm_vec.emplace_back(axis1);
-  rev_perm_vec.emplace_back(axis2);
-
-  TransposeIterator rev_iter(trans_input_shape, LongVecToSizeVec(rev_perm_vec), input_shape);
-  rev_tanspose_index_.clear();
-  rev_iter.SetPos(0);
-  for (size_t i = 0; i < din_size_; i++) {
-    rev_tanspose_index_.emplace_back(rev_iter.GetPos());
-    rev_iter.GenNextPos();
+  size_t dout_count;
+  if (outputs[kIndexDin]->GetShapeVector() != input_shape ||
+      !GetTraceV2GradElementCount(inputs[kIndexDout]->GetShapeVector(), &dout_count) ||
+      dout_count != layout.batch_size) {
+    MS_LOG(ERROR) << "For '" << kernel_name_ << "', the gradient shapes do not match the trace layout.";
+    return KRET_RESIZE_FAILED;
   }
 
+  layout_ = layout;
   return KRET_OK;
 }
 
@@ -141,33 +124,18 @@ bool TraceV2GradCpuKernelMod::Launch(const std::vector<kernel::KernelTensor *> &
 template <typename T>
 void TraceV2GradCpuKernelMod::LaunchKernel(const std::vector<KernelTensor *> &inputs,
                                            const std::vector<KernelTensor *> &outputs) {
-  T *dout_addr = reinterpret_cast<T *>(inputs[kIndexDout]->device_ptr());
+  if (layout_.element_count == 0) {
+    return;
+  }
+  if (inputs[kIndexDout]->size() / sizeof(T) < layout_.batch_size ||
+      outputs[kIndexDin]->size() / sizeof(T) < layout_.element_count) {
+    MS_LOG(EXCEPTION) << "For '" << kernel_name_ << "', a gradient buffer is smaller than its shape.";
+  }
+  const auto *dout_addr = static_cast<const T *>(inputs[kIndexDout]->device_ptr());
+  auto *din_addr = static_cast<T *>(outputs[kIndexDin]->device_ptr());
   MS_EXCEPTION_IF_NULL(dout_addr);
-  T *din_addr = reinterpret_cast<T *>(outputs[kIndexDin]->device_ptr());
   MS_EXCEPTION_IF_NULL(din_addr);
-
-  auto ret = memset_s(din_addr, din_size_ * sizeof(T), 0, din_size_ * sizeof(T));
-  if (ret != EOK) {
-    MS_LOG(EXCEPTION) << "For 'TraceV2', memset_s failed, ret=" << ret;
-  }
-
-  for (int64_t i = 0; i < batch_size_; i++) {
-    int64_t row_idx;
-    int64_t col_idx;
-    if (offset_ > 0) {
-      row_idx = 0;
-      col_idx = offset_;
-    } else {
-      col_idx = 0;
-      row_idx = -offset_;
-    }
-    while (row_idx < mat_col_size_ && col_idx < mat_row_size_) {
-      int64_t idx = row_idx * mat_row_size_ + col_idx + i * mat_size_;
-      din_addr[rev_tanspose_index_[idx]] = dout_addr[i];
-      row_idx++;
-      col_idx++;
-    }
-  }
+  ScatterTraceV2Grad(layout_, dout_addr, din_addr);
 }
 MS_KERNEL_FACTORY_REG(NativeCpuKernelMod, TraceV2Grad, TraceV2GradCpuKernelMod);
 }  // namespace tracev2_grad_cpu

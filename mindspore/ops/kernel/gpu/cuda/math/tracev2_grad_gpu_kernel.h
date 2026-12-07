@@ -25,21 +25,18 @@
 #include <map>
 #include "include/runtime/hardware_abstract/kernel_base/ms_factory.h"
 #include "kernel/gpu/gpu_kernel.h"
-#include "kernel/gpu/gpu_kernel_factory.h"
 #include "kernel/gpu/cuda_impl/cuda_ops/tracev2_grad_impl.cuh"
-#include "kernel/gpu/cuda_impl/cuda_ops/transpose_impl.cuh"
 
 namespace mindspore {
 namespace kernel {
 class TraceV2GradGpuKernelMod : public NativeGpuKernelMod {
  public:
-  TraceV2GradGpuKernelMod() { ResetResource(); }
+  TraceV2GradGpuKernelMod() = default;
   ~TraceV2GradGpuKernelMod() override = default;
 
-  bool Launch(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &workspace,
+  bool Launch(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &,
               const std::vector<KernelTensor *> &outputs, void *cuda_stream) override {
-    cuda_stream_ = cuda_stream;
-    return kernel_func_(this, inputs, workspace, outputs);
+    return kernel_func_(this, inputs, outputs, reinterpret_cast<cudaStream_t>(cuda_stream));
   }
 
   bool Init(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &outputs) override;
@@ -47,43 +44,22 @@ class TraceV2GradGpuKernelMod : public NativeGpuKernelMod {
   int Resize(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &outputs) override;
 
  protected:
-  void ResetResource() noexcept {
-    offset_ = 1;
-    axis1_ = 0;
-    axis2_ = 1;
-    din_size_ = 0;
-    mat_size_ = 0;
-    min_size_ = 0;
-    mat_row_size_ = 0;
-    data_unit_size_ = 0;
-    output_size_list_.clear();
-    workspace_size_list_.clear();
-  }
-
   std::vector<KernelAttr> GetOpSupport() override;
 
  private:
   template <typename T>
-  bool LaunchKernel(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &workspace,
-                    const std::vector<KernelTensor *> &outputs);
+  bool LaunchKernel(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &outputs,
+                    cudaStream_t stream);
 
   using TraceV2GradFunc =
     std::function<bool(TraceV2GradGpuKernelMod *, const std::vector<kernel::KernelTensor *> &,
-                       const std::vector<kernel::KernelTensor *> &, const std::vector<kernel::KernelTensor *> &)>;
+                       const std::vector<kernel::KernelTensor *> &, cudaStream_t)>;
 
  private:
-  int64_t offset_;
-  int64_t axis1_;
-  int64_t axis2_;
-  int64_t din_size_;
-  int64_t mat_size_;
-  int64_t min_size_;
-  int64_t mat_row_size_;
-  size_t data_unit_size_;
-  std::vector<int64_t> input_shape_;
-  std::vector<int32_t> input_perm_;
+  size_t din_size_{0};
+  size_t dout_size_{0};
+  size_t data_unit_size_{0};
   TraceV2GradFunc kernel_func_{};
-  void *cuda_stream_{nullptr};
   static std::vector<std::pair<KernelAttr, TraceV2GradFunc>> func_list_;
 };
 }  // namespace kernel

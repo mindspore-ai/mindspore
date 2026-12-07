@@ -27,7 +27,7 @@ class TopKRouterCpuKernel : public CpuKernel {
 
  private:
   template <typename T>
-  uint32_t TopKRouterCompute(const CpuKernelContext &ctx);
+  uint32_t TopKRouterCompute(CpuKernelContext &ctx);
 };
 }  // namespace aicpu
 #endif  // AICPU_KERNELS_NORMALIZED_TOPKROUTER_H

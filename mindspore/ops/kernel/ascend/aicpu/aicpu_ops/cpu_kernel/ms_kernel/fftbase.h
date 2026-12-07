@@ -29,9 +29,6 @@ class FFTBaseCpuKernel : public CpuKernel {
  public:
   ~FFTBaseCpuKernel() = default;
 
-  DataType input_type_;
-  DataType output_type_;
-
  protected:
   uint32_t Compute(CpuKernelContext &ctx) override;
 
@@ -46,9 +43,6 @@ class FFTBaseCpuKernel : public CpuKernel {
 
   template <typename T_in, typename T_out>
   static uint32_t FFTBaseComputeC2R(CpuKernelContext &ctx);
-
- private:
-  uint32_t ParseKernelParam(CpuKernelContext &ctx);
 };
 }  // namespace aicpu
 #endif  //  AICPU_FFTBASE_H

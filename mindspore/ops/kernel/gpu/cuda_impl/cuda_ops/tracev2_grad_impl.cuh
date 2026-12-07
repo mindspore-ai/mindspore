@@ -14,15 +14,16 @@
  * limitations under the License.
  */
 
-#ifndef MINDSPORE_CCSRC_PLUGIN_DEVICE_GPU_KERNEL_CUDA_IMPL_CUDA_OPS_CORRELATE_IMPL_CUH_
-#define MINDSPORE_CCSRC_PLUGIN_DEVICE_GPU_KERNEL_CUDA_IMPL_CUDA_OPS_CORRELATE_IMPL_CUH_
+#ifndef MINDSPORE_CCSRC_PLUGIN_DEVICE_GPU_KERNEL_CUDA_IMPL_CUDA_OPS_TRACEV2_GRAD_IMPL_CUH_
+#define MINDSPORE_CCSRC_PLUGIN_DEVICE_GPU_KERNEL_CUDA_IMPL_CUDA_OPS_TRACEV2_GRAD_IMPL_CUH_
 #include "kernel/gpu/cuda_impl/cuda_ops/cuda_device_info.h"
 #include "kernel/gpu/cuda_impl/cuda_ops/complex.h"
 #include "include/cuda_fp16.h"
+#include "kernel/tracev2_grad_utils.h"
 
 template <typename T>
-CUDA_LIB_EXPORT cudaError_t Tracev2GradCalc(T *din_addr, const T *dout_addr, const size_t row_st, const size_t col_st,
-                                            const size_t diag_count, const size_t row_size, const size_t mat_size,
-                                            const size_t batch_size, const uint32_t &device_id, cudaStream_t stream);
+CUDA_LIB_EXPORT cudaError_t Tracev2GradCalc(T *din_addr, const T *dout_addr, size_t dout_size,
+                                          const mindspore::kernel::TraceV2GradLayout &layout, const uint32_t &device_id,
+                                          cudaStream_t stream);
 
-#endif  // MINDSPORE_CCSRC_PLUGIN_DEVICE_GPU_KERNEL_CUDA_IMPL_CUDA_OPS_CORRELATE_IMPL_CUH_
+#endif  // MINDSPORE_CCSRC_PLUGIN_DEVICE_GPU_KERNEL_CUDA_IMPL_CUDA_OPS_TRACEV2_GRAD_IMPL_CUH_
