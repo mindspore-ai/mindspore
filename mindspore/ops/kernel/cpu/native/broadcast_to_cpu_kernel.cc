@@ -34,93 +34,48 @@ constexpr size_t kBroadcastToOutputsNum = 1;
   KernelAttr().AddInputAttr(MS_T).AddInputAttr(kObjectTypeTuple, kNumberTypeInt64).AddOutputAttr(MS_T), \
     &BroadcastToCpuKernelMod::LaunchKernel<T>
 
+#define DYNAMIC_BROADCAST_TO_CPU_REG(MS_T, T)                                                             \
+  {                                                                                                       \
+    KernelAttr().AddInputAttr(MS_T).AddInputAttr(kObjectTypeTuple, kNumberTypeInt32).AddOutputAttr(MS_T), \
+    &BroadcastToCpuKernelMod::LaunchKernel<T>,                                                            \
+  },                                                                                                      \
+  {                                                                                                       \
+    KernelAttr().AddInputAttr(MS_T).AddInputAttr(kObjectTypeTuple, kNumberTypeInt64).AddOutputAttr(MS_T), \
+      &BroadcastToCpuKernelMod::LaunchKernel<T>                                                           \
+  }
+
 std::map<std::string, std::vector<std::pair<KernelAttr, BroadcastToCpuKernelMod::BroadcastToFunc>>>
-  BroadcastToCpuKernelMod::func_list_ = {{kBroadcastTo,
-                                          {{BROADCAST_TO_CPU_REG(kNumberTypeInt8, int8_t)},
-                                           {BROADCAST_TO_CPU_REG(kNumberTypeInt16, int16_t)},
-                                           {BROADCAST_TO_CPU_REG(kNumberTypeInt32, int32_t)},
-                                           {BROADCAST_TO_CPU_REG(kNumberTypeInt64, int64_t)},
-                                           {BROADCAST_TO_CPU_REG(kNumberTypeUInt8, uint8_t)},
-                                           {BROADCAST_TO_CPU_REG(kNumberTypeUInt16, uint16_t)},
-                                           {BROADCAST_TO_CPU_REG(kNumberTypeUInt32, uint32_t)},
-                                           {BROADCAST_TO_CPU_REG(kNumberTypeUInt64, uint64_t)},
-                                           {BROADCAST_TO_CPU_REG(kNumberTypeFloat16, float16)},
-                                           {BROADCAST_TO_CPU_REG(kNumberTypeFloat32, float)},
-                                           {BROADCAST_TO_CPU_REG(kNumberTypeFloat64, double)},
-                                           {BROADCAST_TO_CPU_REG(kNumberTypeComplex64, complex64)},
-                                           {BROADCAST_TO_CPU_REG(kNumberTypeComplex128, complex128)},
-                                           {BROADCAST_TO_CPU_REG(kNumberTypeBool, bool)}}},
-                                         {kDynamicBroadcastTo,
-                                          {{KernelAttr()
-                                              .AddInputAttr(kNumberTypeFloat32)
-                                              .AddInputAttr(kObjectTypeTuple, kNumberTypeInt32)
-                                              .AddOutputAttr(kNumberTypeFloat32),
-                                            &BroadcastToCpuKernelMod::LaunchKernel<float>},
-                                           {KernelAttr()
-                                              .AddInputAttr(kNumberTypeFloat32)
-                                              .AddInputAttr(kObjectTypeTuple, kNumberTypeInt64)
-                                              .AddOutputAttr(kNumberTypeFloat32),
-                                            &BroadcastToCpuKernelMod::LaunchKernel<float>},
-                                           {KernelAttr()
-                                              .AddInputAttr(kNumberTypeInt32)
-                                              .AddInputAttr(kObjectTypeTuple, kNumberTypeInt32)
-                                              .AddOutputAttr(kNumberTypeInt32),
-                                            &BroadcastToCpuKernelMod::LaunchKernel<int>},
-                                           {KernelAttr()
-                                              .AddInputAttr(kNumberTypeBool)
-                                              .AddInputAttr(kObjectTypeTuple, kNumberTypeInt32)
-                                              .AddOutputAttr(kNumberTypeBool),
-                                            &BroadcastToCpuKernelMod::LaunchKernel<bool>},
-                                           {KernelAttr()
-                                              .AddInputAttr(kNumberTypeInt8)
-                                              .AddInputAttr(kObjectTypeTuple, kNumberTypeInt32)
-                                              .AddOutputAttr(kNumberTypeInt8),
-                                            &BroadcastToCpuKernelMod::LaunchKernel<int>},
-                                           {KernelAttr()
-                                              .AddInputAttr(kNumberTypeFloat32)
-                                              .AddInputAttr(kObjectTypeTuple, kNumberTypeInt64)
-                                              .AddOutputAttr(kNumberTypeFloat32),
-                                            &BroadcastToCpuKernelMod::LaunchKernel<float>},
-                                           {KernelAttr()
-                                              .AddInputAttr(kNumberTypeInt32)
-                                              .AddInputAttr(kObjectTypeTuple, kNumberTypeInt64)
-                                              .AddOutputAttr(kNumberTypeInt32),
-                                            &BroadcastToCpuKernelMod::LaunchKernel<int>},
-                                           {KernelAttr()
-                                              .AddInputAttr(kNumberTypeBool)
-                                              .AddInputAttr(kObjectTypeTuple, kNumberTypeInt64)
-                                              .AddOutputAttr(kNumberTypeBool),
-                                            &BroadcastToCpuKernelMod::LaunchKernel<bool>},
-                                           {KernelAttr()
-                                              .AddInputAttr(kNumberTypeInt8)
-                                              .AddInputAttr(kObjectTypeTuple, kNumberTypeInt64)
-                                              .AddOutputAttr(kNumberTypeInt8),
-                                            &BroadcastToCpuKernelMod::LaunchKernel<int>},
-                                           {KernelAttr()
-                                              .AddInputAttr(kNumberTypeUInt8)
-                                              .AddInputAttr(kObjectTypeTuple, kNumberTypeInt64)
-                                              .AddOutputAttr(kNumberTypeUInt8),
-                                            &BroadcastToCpuKernelMod::LaunchKernel<int>},
-                                           {KernelAttr()
-                                              .AddInputAttr(kNumberTypeUInt16)
-                                              .AddInputAttr(kObjectTypeTuple, kNumberTypeInt64)
-                                              .AddOutputAttr(kNumberTypeUInt16),
-                                            &BroadcastToCpuKernelMod::LaunchKernel<int>},
-                                           {KernelAttr()
-                                              .AddInputAttr(kNumberTypeUInt32)
-                                              .AddInputAttr(kObjectTypeTuple, kNumberTypeInt64)
-                                              .AddOutputAttr(kNumberTypeUInt32),
-                                            &BroadcastToCpuKernelMod::LaunchKernel<int>},
-                                           {KernelAttr()
-                                              .AddInputAttr(kNumberTypeUInt64)
-                                              .AddInputAttr(kObjectTypeTuple, kNumberTypeInt64)
-                                              .AddOutputAttr(kNumberTypeUInt64),
-                                            &BroadcastToCpuKernelMod::LaunchKernel<int>},
-                                           {KernelAttr()
-                                              .AddInputAttr(kNumberTypeInt64)
-                                              .AddInputAttr(kObjectTypeTuple, kNumberTypeInt64)
-                                              .AddOutputAttr(kNumberTypeUInt64),
-                                            &BroadcastToCpuKernelMod::LaunchKernel<int64_t>}}}};
+  BroadcastToCpuKernelMod::func_list_ = {
+    {kBroadcastTo,
+     {{BROADCAST_TO_CPU_REG(kNumberTypeInt8, int8_t)},
+      {BROADCAST_TO_CPU_REG(kNumberTypeInt16, int16_t)},
+      {BROADCAST_TO_CPU_REG(kNumberTypeInt32, int32_t)},
+      {BROADCAST_TO_CPU_REG(kNumberTypeInt64, int64_t)},
+      {BROADCAST_TO_CPU_REG(kNumberTypeUInt8, uint8_t)},
+      {BROADCAST_TO_CPU_REG(kNumberTypeUInt16, uint16_t)},
+      {BROADCAST_TO_CPU_REG(kNumberTypeUInt32, uint32_t)},
+      {BROADCAST_TO_CPU_REG(kNumberTypeUInt64, uint64_t)},
+      {BROADCAST_TO_CPU_REG(kNumberTypeFloat16, float16)},
+      {BROADCAST_TO_CPU_REG(kNumberTypeFloat32, float)},
+      {BROADCAST_TO_CPU_REG(kNumberTypeFloat64, double)},
+      {BROADCAST_TO_CPU_REG(kNumberTypeComplex64, complex64)},
+      {BROADCAST_TO_CPU_REG(kNumberTypeComplex128, complex128)},
+      {BROADCAST_TO_CPU_REG(kNumberTypeBool, bool)}}},
+    {kDynamicBroadcastTo,
+     {DYNAMIC_BROADCAST_TO_CPU_REG(kNumberTypeInt8, int8_t), DYNAMIC_BROADCAST_TO_CPU_REG(kNumberTypeInt16, int16_t),
+      DYNAMIC_BROADCAST_TO_CPU_REG(kNumberTypeInt32, int32_t), DYNAMIC_BROADCAST_TO_CPU_REG(kNumberTypeInt64, int64_t),
+      DYNAMIC_BROADCAST_TO_CPU_REG(kNumberTypeUInt8, uint8_t),
+      DYNAMIC_BROADCAST_TO_CPU_REG(kNumberTypeUInt16, uint16_t),
+      DYNAMIC_BROADCAST_TO_CPU_REG(kNumberTypeUInt32, uint32_t),
+      DYNAMIC_BROADCAST_TO_CPU_REG(kNumberTypeUInt64, uint64_t),
+      DYNAMIC_BROADCAST_TO_CPU_REG(kNumberTypeFloat16, float16),
+      DYNAMIC_BROADCAST_TO_CPU_REG(kNumberTypeFloat32, float), DYNAMIC_BROADCAST_TO_CPU_REG(kNumberTypeFloat64, double),
+      DYNAMIC_BROADCAST_TO_CPU_REG(kNumberTypeComplex64, complex64),
+      DYNAMIC_BROADCAST_TO_CPU_REG(kNumberTypeComplex128, complex128),
+      DYNAMIC_BROADCAST_TO_CPU_REG(kNumberTypeBool, bool)}}};
+
+#undef BROADCAST_TO_CPU_REG
+#undef DYNAMIC_BROADCAST_TO_CPU_REG
 
 bool BroadcastToCpuKernelMod::Init(const std::vector<KernelTensor *> &inputs,
                                    const std::vector<KernelTensor *> &outputs) {
