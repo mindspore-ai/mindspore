@@ -20,7 +20,7 @@ set -e
 process_options()
 {
   # Process the options
-  while getopts 'RdfhiorvyzB:D:F:G:H:K:L:M:P:S:V:W:a:b:c:e:g:j:k:l:p:s:t:' opt
+  while getopts 'RdfhiorvyzB:D:F:G:H:K:L:M:P:S:V:W:a:b:c:C:e:g:j:k:l:p:s:t:' opt
   do
     CASE_SENSIVE_ARG=${OPTARG}
     OPTARG=$(echo ${OPTARG} | tr '[A-Z]' '[a-z]')
@@ -37,6 +37,8 @@ process_options()
         export THREAD_NUM=$OPTARG ;;
       c)
         build_option_proc_c ;;
+      C)
+        build_option_proc_C ;;
       t)
         build_option_proc_t ;;
       g)

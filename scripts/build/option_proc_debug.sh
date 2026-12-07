@@ -28,6 +28,11 @@ build_option_proc_c()
   export ENABLE_COVERAGE="$OPTARG"
 }
 
+build_option_proc_C()
+{
+  export COVERAGE_FILTER_FILES="$OPTARG"
+}
+
 build_option_proc_t()
 {
   if [[ "X$OPTARG" == "Xon" || "X$OPTARG" == "Xut" ]]; then
