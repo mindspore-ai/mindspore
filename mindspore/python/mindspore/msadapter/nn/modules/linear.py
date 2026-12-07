@@ -35,7 +35,7 @@ class Linear(Module):
     """
 
     def __init__(self, in_features, out_features, bias=True, dtype=None, device=None) -> None:
-        factory_kwargs = {'dtype': dtype}
+        factory_kwargs = {'dtype': dtype, 'device': device}
         super().__init__()
         self.in_features = in_features
         self.out_features = out_features
@@ -53,7 +53,8 @@ class Linear(Module):
         # <https://github.com/pytorch/pytorch/issues/57109>
         init.kaiming_uniform_(self.weight, a=math.sqrt(5))
         if self.bias is not None:
-            fan_in, _ = init._calculate_fan_in_and_fan_out(self.weight)
+            # Share the initializer fan calculation for the bias bound.
+            fan_in, _ = init._calculate_fan_in_and_fan_out(self.weight)  # pylint: disable=protected-access
             bound = 1 / math.sqrt(fan_in) if fan_in > 0 else 0
             init.uniform_(self.bias, -bound, bound)
 
