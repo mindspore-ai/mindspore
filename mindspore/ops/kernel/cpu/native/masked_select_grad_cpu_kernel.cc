@@ -88,11 +88,19 @@ bool MaskedSelectGradCpuKernelMod::LaunchKernel(const std::vector<kernel::Kernel
   }
 
   uint64_t output_size = outputs[0]->size() / sizeof(T);
+  const auto grad_size = inputs[kIndexGrad]->size() / sizeof(T);
   uint64_t j = 0;
+  const auto next_grad = [&]() {
+    if (j >= grad_size) {
+      MS_LOG(EXCEPTION) << "For '" << kernel_name_ << "', grad index " << j << " is out of range for " << grad_size
+                        << " elements.";
+    }
+    return grad[j++];
+  };
   if (input_shape_a_ == input_shape_b_) {
     for (uint64_t i = 0; i < output_size; ++i) {
       if (mask[i]) {
-        dx[i] += grad[j++];
+        dx[i] += next_grad();
       }
     }
   } else {
@@ -100,7 +108,7 @@ bool MaskedSelectGradCpuKernelMod::LaunchKernel(const std::vector<kernel::Kernel
     iter.SetPos(0);
     for (uint64_t i = 0; i < LongToUlong(tensor_size_); ++i) {
       if (mask[iter.GetInputPosB()]) {
-        dx[i] += grad[j++];
+        dx[i] += next_grad();
       }
       iter.GenNextPos();
     }
