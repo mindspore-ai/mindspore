@@ -1774,13 +1774,15 @@ class Module:
             destination (dict): a dict where state will be stored
             prefix (str): the prefix for parameters and buffers used in this
                 module
+            keep_vars (bool): preserve the original tensors when True; otherwise
+                detach parameters and persistent buffers without moving devices.
         """
         for name, param in self._parameters.items():
             if param is not None:
-                destination[prefix + name] = param.cpu()
+                destination[prefix + name] = param if keep_vars else param.detach()
         for name, buf in self._buffers.items():
             if buf is not None and name not in self._non_persistent_buffers_set:
-                destination[prefix + name] = buf
+                destination[prefix + name] = buf if keep_vars else buf.detach()
         extra_state_key = prefix + _EXTRA_STATE_KEY_SUFFIX
         if getattr(self.__class__, "get_extra_state", Module.get_extra_state) is not Module.get_extra_state:
             destination[extra_state_key] = self.get_extra_state()
