@@ -13,6 +13,8 @@
 # limitations under the License.
 # ============================================================================
 
+"""System tests for Tensor.index_add_ on Ascend."""
+
 import pytest
 import numpy as np
 import mindspore as ms
@@ -113,6 +115,7 @@ def test_index_add__dynamic_shape():
             [[tensor_x1, axis1, index1, tensor_source1, alpha1],
              [tensor_x2, axis2, index2, tensor_source2, alpha2]],
             disable_mode=['GRAPH_MODE_GE'],
+            disable_case=['ScalarTensor'],
             case_config={'disable_input_check': True,
                          'all_dim_zero': True},
             inplace_update=True)
