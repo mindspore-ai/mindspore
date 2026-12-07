@@ -15,6 +15,7 @@
  */
 
 #include "kernel/gpu/cuda/math/tracev2_grad_gpu_kernel.h"
+#include <limits>
 #include "kernel/gpu/cuda_impl/cuda_ops/complex.h"
 
 namespace mindspore {
@@ -22,6 +23,7 @@ namespace kernel {
 constexpr size_t kInputNum = 5;
 constexpr size_t kOutputNum = 1;
 constexpr size_t kIndexDout = 0;
+constexpr size_t kIndexInShape = 1;
 constexpr size_t kIndexOffset = 2;
 constexpr size_t kIndexAxis1 = 3;
 constexpr size_t kIndexAxis2 = 4;
@@ -33,9 +35,8 @@ bool TraceV2GradGpuKernelMod::Init(const std::vector<KernelTensor *> &inputs,
   auto prim = primitive_;
   MS_EXCEPTION_IF_NULL(prim);
 
-  if (inputs.size() != kInputNum || outputs.size() != kOutputNum) {
-    MS_LOG(ERROR) << "For '" << kernel_name_ << "', expected " << kInputNum << " inputs and " << kOutputNum
-                  << " output.";
+  if (inputs.empty() || outputs.empty()) {
+    MS_LOG(ERROR) << "For '" << kernel_name_ << "' got empty inputs or outputs, which is invalid.";
     return false;
   }
   auto kernel_attr = GetKernelAttrFromTensors(inputs, outputs);
@@ -52,76 +53,117 @@ bool TraceV2GradGpuKernelMod::Init(const std::vector<KernelTensor *> &inputs,
   return true;
 }
 int TraceV2GradGpuKernelMod::Resize(const std::vector<KernelTensor *> &inputs,
-                                   const std::vector<KernelTensor *> &outputs) {
-  for (const auto &input : inputs) {
-    if (!IsValidShape(input->GetShapeVector())) {
-      return KRET_UNKNOWN_SHAPE;
-    }
+                                    const std::vector<KernelTensor *> &outputs) {
+  if (std::any_of(inputs.begin(), inputs.end(),
+                  [this](const auto *input) { return !IsValidShape(input->GetShapeVector()); })) {
+    return KRET_UNKNOWN_SHAPE;
   }
+  ResetResource();
+  auto kernel_attr = GetKernelAttrFromTensors(inputs, outputs);
+  data_unit_size_ = abstract::TypeIdSize(kernel_attr.GetInputAttr(kIndexDout).dtype);
   const auto &din_shape = outputs.at(kIndexDin)->GetShapeVector();
   if (!IsValidShape(din_shape)) {
     return KRET_UNKNOWN_OUT_SHAPE;
   }
-  if (!GetTraceV2GradElementCount(din_shape, &din_size_) ||
-      !GetTraceV2GradElementCount(inputs.at(kIndexDout)->GetShapeVector(), &dout_size_) ||
-      din_size_ > std::numeric_limits<size_t>::max() / data_unit_size_) {
-    MS_LOG(ERROR) << "For '" << kernel_name_ << "', the gradient shape is too large.";
+  const auto din_size = SizeOf(din_shape);
+  if (din_size > static_cast<size_t>(std::numeric_limits<int64_t>::max()) || data_unit_size_ == 0 ||
+      din_size > std::numeric_limits<size_t>::max() / data_unit_size_) {
+    MS_LOG(ERROR) << "For '" << kernel_name_ << "', the gradient buffer size is invalid.";
     return KRET_RESIZE_FAILED;
   }
+  din_size_ = static_cast<int64_t>(din_size);
+
+  workspace_size_list_ = {din_size_ * data_unit_size_};
   output_size_list_ = {din_size_ * data_unit_size_};
   return KRET_OK;
 }
 
 template <typename T>
 bool TraceV2GradGpuKernelMod::LaunchKernel(const std::vector<KernelTensor *> &inputs,
-                                          const std::vector<KernelTensor *> &outputs, cudaStream_t stream) {
-  if (inputs[kIndexOffset]->size() != sizeof(int64_t) || inputs[kIndexAxis1]->size() != sizeof(int64_t) ||
-      inputs[kIndexAxis2]->size() != sizeof(int64_t)) {
-    MS_LOG(ERROR) << "For '" << kernel_name_ << "', offset and axes must be int64 scalars.";
-    return false;
-  }
-
-  auto *offset_addr = GetDeviceAddress<int64_t>(inputs, kIndexOffset);
-  auto *axis1_addr = GetDeviceAddress<int64_t>(inputs, kIndexAxis1);
-  auto *axis2_addr = GetDeviceAddress<int64_t>(inputs, kIndexAxis2);
-  MS_EXCEPTION_IF_NULL(offset_addr);
-  MS_EXCEPTION_IF_NULL(axis1_addr);
-  MS_EXCEPTION_IF_NULL(axis2_addr);
-  int64_t offset;
-  int64_t axis1;
-  int64_t axis2;
-  CHECK_CUDA_RET_WITH_ERROR_NOTRACE(cudaMemcpyAsync(&offset, offset_addr, sizeof(offset), cudaMemcpyDeviceToHost, stream),
-                                   "TraceV2Grad failed to copy offset to the host.");
-  CHECK_CUDA_RET_WITH_ERROR_NOTRACE(cudaMemcpyAsync(&axis1, axis1_addr, sizeof(axis1), cudaMemcpyDeviceToHost, stream),
-                                   "TraceV2Grad failed to copy axis1 to the host.");
-  CHECK_CUDA_RET_WITH_ERROR_NOTRACE(cudaMemcpyAsync(&axis2, axis2_addr, sizeof(axis2), cudaMemcpyDeviceToHost, stream),
-                                   "TraceV2Grad failed to copy axis2 to the host.");
-  CHECK_CUDA_RET_WITH_ERROR_NOTRACE(cudaStreamSynchronize(stream), "TraceV2Grad failed to synchronize scalar inputs.");
-
-  TraceV2GradLayout layout;
-  if (!GetTraceV2GradLayout(outputs[kIndexDin]->GetShapeVector(), axis1, axis2, offset, &layout)) {
-    MS_LOG(ERROR) << "For '" << kernel_name_ << "', the input shape and trace axes are invalid.";
-    return false;
-  }
-  if (layout.batch_size != dout_size_ || layout.element_count != din_size_ ||
-      inputs[kIndexDout]->size() / sizeof(T) < dout_size_ || outputs[kIndexDin]->size() / sizeof(T) < din_size_) {
-    MS_LOG(ERROR) << "For '" << kernel_name_ << "', the gradient tensors do not match the trace layout.";
-    return false;
-  }
+                                           const std::vector<KernelTensor *> &workspace,
+                                           const std::vector<KernelTensor *> &outputs) {
   if (din_size_ == 0) {
     return true;
   }
+  cudaStream_t stream = reinterpret_cast<cudaStream_t>(cuda_stream_);
+  if (std::any_of(inputs.begin() + kIndexOffset, inputs.end(),
+                  [](const auto *input) { return input->size() != sizeof(int64_t); })) {
+    MS_LOG(ERROR) << "For '" << kernel_name_ << "', offset and axes must be int64 scalars.";
+    return false;
+  }
+  int64_t axis1;
+  int64_t axis2;
+  int64_t offset;
+  CHECK_CUDA_RET_WITH_ERROR_NOTRACE(cudaMemcpyAsync(&axis1, GetDeviceAddress<int64_t>(inputs, kIndexAxis1),
+                                                    sizeof(axis1), cudaMemcpyDeviceToHost, stream),
+                                    "TraceV2Grad: failed to copy axis1 to the host.");
+  CHECK_CUDA_RET_WITH_ERROR_NOTRACE(cudaMemcpyAsync(&axis2, GetDeviceAddress<int64_t>(inputs, kIndexAxis2),
+                                                    sizeof(axis2), cudaMemcpyDeviceToHost, stream),
+                                    "TraceV2Grad: failed to copy axis2 to the host.");
+  CHECK_CUDA_RET_WITH_ERROR_NOTRACE(cudaMemcpyAsync(&offset, GetDeviceAddress<int64_t>(inputs, kIndexOffset),
+                                                    sizeof(offset), cudaMemcpyDeviceToHost, stream),
+                                    "TraceV2Grad: failed to copy offset to the host.");
+  CHECK_CUDA_RET_WITH_ERROR_NOTRACE(cudaStreamSynchronize(stream), "TraceV2Grad: failed to read axes and offset.");
 
-  auto *din_addr = GetDeviceAddress<T>(outputs, kIndexDin);
+  const auto &din_shape = outputs.at(kIndexDin)->GetShapeVector();
+  const auto din_rank = static_cast<int64_t>(din_shape.size());
+  axis1 = axis1 < 0 ? axis1 + din_rank : axis1;
+  axis2 = axis2 < 0 ? axis2 + din_rank : axis2;
+  if (axis1 < 0 || axis1 >= din_rank || axis2 < 0 || axis2 >= din_rank || axis1 == axis2) {
+    MS_LOG(ERROR) << "For '" << kernel_name_ << "', the trace axes are invalid.";
+    return false;
+  }
+  const int64_t row_size = din_shape[axis2];
+  const int64_t col_size = din_shape[axis1];
+  const int64_t mat_size = row_size * col_size;
+  const auto batch_size = static_cast<size_t>(din_size_ / mat_size);
+  if (SizeOf(inputs[kIndexDout]->GetShapeVector()) != batch_size ||
+      inputs[kIndexDout]->size() / sizeof(T) < batch_size) {
+    MS_LOG(ERROR) << "For '" << kernel_name_ << "', the upstream gradient does not match the batch size.";
+    return false;
+  }
+  T *din_addr = GetDeviceAddress<T>(outputs, kIndexDin);
   MS_EXCEPTION_IF_NULL(din_addr);
-  CHECK_CUDA_RET_WITH_ERROR_NOTRACE(cudaMemsetAsync(din_addr, 0, din_size_ * sizeof(T), stream),
-                                   "TraceV2Grad failed to initialize the output.");
-  if (layout.diagonal_size == 0) {
+  if (offset <= -col_size || offset >= row_size) {
+    CHECK_CUDA_STATUS(cudaMemsetAsync(din_addr, 0, din_size_ * data_unit_size_, stream), kernel_name_);
     return true;
   }
-  const auto *dout_addr = GetDeviceAddress<T>(inputs, kIndexDout);
+
+  T *dout_addr = GetDeviceAddress<T>(inputs, kIndexDout);
+  T *trans_input_addr = GetDeviceAddress<T>(workspace, kIndex0);
   MS_EXCEPTION_IF_NULL(dout_addr);
-  CHECK_CUDA_STATUS(Tracev2GradCalc(din_addr, dout_addr, dout_size_, layout, device_id_, stream), kernel_name_);
+  MS_EXCEPTION_IF_NULL(trans_input_addr);
+  CHECK_CUDA_STATUS(cudaMemsetAsync(trans_input_addr, 0, din_size_ * data_unit_size_, stream), kernel_name_);
+
+  const int64_t row_st = offset < 0 ? -offset : 0;
+  const int64_t col_st = offset > 0 ? offset : 0;
+  const int64_t diag_count = std::min(row_size - col_st, col_size - row_st);
+  CHECK_CUDA_STATUS(Tracev2GradCalc(trans_input_addr, dout_addr, row_st, col_st, diag_count, row_size, mat_size,
+                                    batch_size, device_id_, stream),
+                    kernel_name_);
+  std::vector<int64_t> input_shape;
+  std::vector<int32_t> input_perm;
+  int32_t idx = 0;
+  for (int64_t i = 0; i < din_rank; i++) {
+    if (i == axis1) {
+      input_perm.emplace_back(static_cast<int32_t>(din_rank) - kIndex2);
+    } else if (i == axis2) {
+      input_perm.emplace_back(static_cast<int32_t>(din_rank) - kIndex1);
+    } else {
+      input_perm.emplace_back(idx);
+      idx++;
+      input_shape.emplace_back(din_shape[i]);
+    }
+  }
+  input_shape.emplace_back(din_shape[axis1]);
+  input_shape.emplace_back(din_shape[axis2]);
+  SimplifyTranspose(input_shape, input_perm, &input_shape_, &input_perm_);
+  TransposeInfo info;
+  info.input_shape = input_shape_;
+  info.perm = input_perm_;
+  auto status_trans = CalTranspose<T, false>(din_size_, trans_input_addr, info, din_addr, stream);
+
+  CHECK_CUDA_STATUS(status_trans, kernel_name_);
   return true;
 }
 

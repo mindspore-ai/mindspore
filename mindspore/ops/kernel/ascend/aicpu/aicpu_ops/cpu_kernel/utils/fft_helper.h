@@ -17,9 +17,7 @@
 #ifndef AICPU_UTILS_FFT_HELPER_H_
 #define AICPU_UTILS_FFT_HELPER_H_
 #include <cmath>
-#include <cstdlib>
 #include <limits>
-#include <memory>
 #include <string>
 #include <vector>
 #include <numeric>
@@ -34,17 +32,9 @@ enum NormMode : int64_t { BACKWARD = 0, FORWARD = 1, ORTHO = 2 };
 bool GetFftElementCount(CpuKernelContext &ctx, const std::vector<int64_t> &shape, int64_t *count);
 
 bool GetFftAxesAndLengths(const std::vector<int64_t> &shape, const Tensor *axis_tensor, const Tensor *length_tensor,
-                         std::vector<int64_t> *axes, std::vector<int64_t> *lengths);
+                          std::vector<int64_t> *axes, std::vector<int64_t> *lengths);
 
 bool CheckFftTensorSize(const Tensor *tensor);
-
-template <typename T>
-std::unique_ptr<T, decltype(&std::free)> AllocateFftBuffer(int64_t count) {
-  if (count <= 0 || static_cast<uint64_t>(count) > std::numeric_limits<ptrdiff_t>::max() / sizeof(T)) {
-    return {nullptr, std::free};
-  }
-  return {static_cast<T *>(std::calloc(static_cast<size_t>(count), sizeof(T))), std::free};
-}
 
 double GetNormalized(int64_t, NormMode, bool);
 

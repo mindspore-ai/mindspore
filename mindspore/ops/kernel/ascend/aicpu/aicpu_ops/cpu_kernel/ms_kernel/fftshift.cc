@@ -79,9 +79,14 @@ template <typename T>
 uint32_t FFTShiftCpuKernel::FFTShiftCompute(CpuKernelContext &ctx) {
   auto input_x = reinterpret_cast<T *>(ctx.Input(kIndex0)->GetData());
   auto output_y = reinterpret_cast<T *>(ctx.Output(kIndex0)->GetData());
-  const auto tensor_shape = ctx.Input(kIndex0)->GetTensorShape()->GetDimSizes();
-  const auto x_rank = static_cast<int64_t>(tensor_shape.size());
+  int64_t x_rank = ctx.Input(kIndex0)->GetTensorShape()->GetDims();
+  // step 1: No need to process when input is empty tensor.
+  if (x_rank == 0) {
+    output_y[0] = input_x[0];
+    return KERNEL_STATUS_OK;
+  }
 
+  // step 2: Get or set attribute dim
   std::vector<int64_t> dim;
   if (ctx.Input(kDimIndex) == nullptr) {
     for (int64_t i = 0; i < x_rank; ++i) {
@@ -101,24 +106,10 @@ uint32_t FFTShiftCpuKernel::FFTShiftCompute(CpuKernelContext &ctx) {
   }
   bool forward = (op_name == kFFTShift);
 
-  CUST_KERNEL_CHECK_FALSE(ctx, ctx.Output(kIndex0)->GetTensorShape()->GetDimSizes() == tensor_shape &&
-                                ctx.Output(kIndex0)->GetDataType() == ctx.Input(kIndex0)->GetDataType(),
-                          KERNEL_STATUS_PARAM_INVALID, "[%s] input and output tensors must match.", op_name.c_str());
-  int64_t element_nums = 1;
-  for (const auto extent : tensor_shape) {
-    CUST_KERNEL_CHECK_FALSE(ctx, MulWithoutOverflow(ctx, element_nums, extent, element_nums),
-                            KERNEL_STATUS_PARAM_INVALID, "[%s] tensor shape is invalid or too large.", op_name.c_str());
-  }
-  if (element_nums == 0) {
-    return KERNEL_STATUS_OK;
-  }
-  CUST_KERNEL_CHECK_FALSE(ctx,
-                          static_cast<uint64_t>(element_nums) <= ctx.Input(kIndex0)->GetDataSize() / sizeof(T) &&
-                            static_cast<uint64_t>(element_nums) <= ctx.Output(kIndex0)->GetDataSize() / sizeof(T),
-                          KERNEL_STATUS_PARAM_INVALID, "[%s] a tensor buffer is smaller than its shape.",
-                          op_name.c_str());
+  std::vector<int64_t> tensor_shape = ctx.Input(kIndex0)->GetTensorShape()->GetDimSizes();
+  std::int64_t element_nums{ctx.Input(kIndex0)->NumElements()};
 
-  // Calculate the offset of input[i].
+  // step 3: Calculate the offset of input[i]
   std::vector<int64_t> offsets(element_nums, 0);
   for (size_t j = 0; j < dim.size(); j++) {
     int64_t size_j = tensor_shape[dim[j]];
@@ -144,7 +135,7 @@ uint32_t FFTShiftCpuKernel::FFTShiftCompute(CpuKernelContext &ctx) {
     }
   }
 
-  // Update output according to offset.
+  // step 4: update output according to offset
   for (int64_t i = 0; i < element_nums; i++) {
     output_y[i + offsets[i]] = input_x[i];
   }

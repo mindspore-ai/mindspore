@@ -22,7 +22,6 @@
 #include <algorithm>
 #include <complex>
 #include "kernel/cpu/cpu_kernel.h"
-#include "ops_utils/tracev2_grad_utils.h"
 #include "include/runtime/hardware_abstract/kernel_base/ms_factory.h"
 
 namespace mindspore {
@@ -139,7 +138,13 @@ class TraceV2GradCpuKernelMod : public NativeCpuKernelMod {
   }
 
  private:
-  TraceV2GradLayout layout_{};
+  int64_t offset_;
+  int64_t mat_size_;
+  int64_t mat_row_size_;
+  int64_t mat_col_size_;
+  size_t din_size_;
+  std::vector<size_t> rev_tanspose_index_;
+  int64_t batch_size_{1};
 };
 }  // namespace tracev2_grad_cpu
 }  // namespace kernel

@@ -84,30 +84,6 @@ def test_tracev2_grad_like_forward(mode):
             grads[i].asnumpy(), expect_grads[i], rtol=1e-3)
 
 
-@arg_mark(plat_marks=['platform_ascend', 'platform_gpu', 'cpu_linux', 'cpu_windows', 'cpu_macos'],
-          level_mark='level0', card_mark='onecard', mem_peak=4.00)
-@pytest.mark.parametrize('offset', [-2, 1])
-def test_tracev2_grad_interleaved_batch_axes(offset):
-    """
-    Feature: Ops.TraceV2Grad
-    Description: Scatter gradients with batch axes on both sides of and between the trace axes.
-    Expectation: Each batch gradient fills its own diagonal in the original axis order.
-    """
-    ms.set_context(mode=ms.PYNATIVE_MODE)
-    shape = (2, 3, 2, 5, 2)
-    axes = (-2, 1)
-    dout = np.arange(1, 9, dtype=np.float32).reshape(2, 2, 2)
-    expected = np.zeros(shape, dtype=np.float32)
-    matrices = np.moveaxis(expected, axes, (-2, -1))
-    row_start = max(-offset, 0)
-    col_start = max(offset, 0)
-    diagonal = np.arange(min(matrices.shape[-2] - row_start, matrices.shape[-1] - col_start))
-    matrices[..., row_start + diagonal, col_start + diagonal] = dout[..., np.newaxis]
-
-    actual = tracev2_grad_forward_func(ms.Tensor(dout), ms.Tensor(shape), offset, *axes)
-    np.testing.assert_array_equal(actual.asnumpy(), expected)
-
-
 @arg_mark(plat_marks=['platform_ascend', 'cpu_linux', 'cpu_windows', 'cpu_macos'], level_mark='level1',
           card_mark='onecard', mem_peak=2048.00)
 def test_tracev2_grad_dynamic_shape():

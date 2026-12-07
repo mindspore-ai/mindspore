@@ -37,9 +37,29 @@ class DCTNCpuKernel : public CpuKernel {
  public:
   ~DCTNCpuKernel() = default;
 
+  DataType input_type_;
+  DataType output_type_;
+  std::string op_name_;
+
  protected:
   uint32_t Compute(CpuKernelContext &ctx) override;
 
+ private:
+  uint32_t ParseKernelParam(CpuKernelContext &ctx);
+  uint32_t DCTNGetInputs(CpuKernelContext &ctx);
+
+  bool forward_;
+  bool is_ortho_;
+  int64_t calculate_element_nums_;
+  int64_t fft_nums_;
+  double norm_weight_;
+  NormMode norm_;
+
+  int64_t dct_type_;
+  std::vector<int64_t> dim_;
+  std::vector<int64_t> s_;
+  std::vector<int64_t> tensor_shape_;
+  std::vector<int64_t> calculate_shape_;
 };
 }  // namespace aicpu
 #endif  //  AICPU_DCTN_H

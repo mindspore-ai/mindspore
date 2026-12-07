@@ -46,8 +46,9 @@ constexpr int kOnsideDivisor = 2;
   }
 
 template <typename T>
-void PartialDouble(T *input, T *output, const std::vector<int64_t> &input_shape, int64_t input_nums, int64_t n,
-                   int64_t dim) {
+bool PartialDouble(T *input, T *output, const std::vector<int64_t> &input_shape, int64_t n, int64_t dim) {
+  int64_t input_nums =
+    std::accumulate(input_shape.begin(), input_shape.end(), static_cast<int64_t>(1), std::multiplies<int64_t>());
   int64_t start_pos{1};
   int64_t end_pos = start_pos + n - (n / kOnsideDivisor + 1);
 
@@ -74,6 +75,7 @@ void PartialDouble(T *input, T *output, const std::vector<int64_t> &input_shape,
     }
     output[i] = ele_val;
   }
+  return true;
 }
 }  // namespace
 
@@ -99,21 +101,20 @@ uint32_t IRFFTDoubleCpuKernel::IRFFTDoubleCompute(CpuKernelContext &ctx) {
   auto output_ptr = reinterpret_cast<T *>(ctx.Output(kIndex0)->GetData());
 
   std::vector<int64_t> tensor_shape = ctx.Input(kIndex0)->GetTensorShape()->GetDimSizes();
-  const auto x_rank = static_cast<int64_t>(tensor_shape.size());
+  int64_t x_rank = ctx.Input(kIndex0)->GetTensorShape()->GetDims();
+
+  // step1：Get or set attribute.
   int64_t dim;
-  int64_t n;
   CUST_KERNEL_CHECK_FALSE(ctx, GetInt64Scalar(ctx.Input(kDimIndex), &dim) && NormalizeKernelAxis(x_rank, &dim),
                           KERNEL_STATUS_PARAM_INVALID, "IRFFTDouble dim must be in [-rank, rank).");
-  CUST_KERNEL_CHECK_FALSE(ctx, GetInt64Scalar(ctx.Input(kNIndex), &n) && n > 0, KERNEL_STATUS_PARAM_INVALID,
-                          "IRFFTDouble n must be a positive int64 scalar.");
-  int64_t input_count;
-  CUST_KERNEL_CHECK_FALSE(ctx,
-                          GetFftElementCount(ctx, tensor_shape, &input_count) &&
-                            ctx.Output(kIndex0)->GetTensorShape()->GetDimSizes() == tensor_shape &&
-                            ctx.Output(kIndex0)->GetDataType() == ctx.Input(kIndex0)->GetDataType() &&
-                            CheckFftTensorSize(ctx.Input(kIndex0)) && CheckFftTensorSize(ctx.Output(kIndex0)),
-                          KERNEL_STATUS_PARAM_INVALID, "IRFFTDouble input and output tensors must match.");
-  PartialDouble<T>(input_ptr, output_ptr, tensor_shape, input_count, n, dim);
+
+  int64_t n = reinterpret_cast<int64_t *>(ctx.Input(kNIndex)->GetData())[0];
+
+  auto output_nums = ctx.Output(kIndex0)->NumElements();
+  auto ret = memset_s(output_ptr, output_nums * sizeof(T), 0, output_nums * sizeof(T));
+  CUST_KERNEL_CHECK_FALSE(ctx, (ret == EOK), KERNEL_STATUS_PARAM_INVALID, "memset_s failed.");
+
+  PartialDouble<T>(input_ptr, output_ptr, tensor_shape, n, dim);
   return KERNEL_STATUS_OK;
 };
 

@@ -16,6 +16,7 @@
 
 #include "cpu_kernel/utils/fft_helper.h"
 #include <algorithm>
+#include <iterator>
 #include <numeric>
 #include "utils/kernel_util.h"
 
@@ -56,7 +57,7 @@ bool GetFftElementCount(CpuKernelContext &ctx, const std::vector<int64_t> &shape
 }
 
 bool GetFftAxesAndLengths(const std::vector<int64_t> &shape, const Tensor *axis_tensor, const Tensor *length_tensor,
-                         std::vector<int64_t> *axes, std::vector<int64_t> *lengths) {
+                          std::vector<int64_t> *axes, std::vector<int64_t> *lengths) {
   const auto rank = static_cast<int64_t>(shape.size());
   if (rank == 0 || !ReadFftVector(axis_tensor, rank, axes) || !ReadFftVector(length_tensor, rank, lengths)) {
     return false;
@@ -73,9 +74,8 @@ bool GetFftAxesAndLengths(const std::vector<int64_t> &shape, const Tensor *axis_
     seen[axis] = true;
   }
   if (lengths->empty()) {
-    for (auto axis : *axes) {
-      lengths->push_back(shape[axis]);
-    }
+    std::transform(axes->begin(), axes->end(), std::back_inserter(*lengths),
+                   [&shape](int64_t axis) { return shape[axis]; });
   }
   return axes->size() == lengths->size() &&
          std::all_of(lengths->begin(), lengths->end(), [](int64_t length) { return length > 0; });

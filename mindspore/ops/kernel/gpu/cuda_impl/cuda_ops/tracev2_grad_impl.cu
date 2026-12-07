@@ -16,53 +16,103 @@
 
 #include "tracev2_grad_impl.cuh"
 
-using mindspore::kernel::GetTraceV2GradBatchOffset;
-using mindspore::kernel::TraceV2GradLayout;
-
 template <typename T>
-__global__ void Tracev2GradKernel(T *din_addr, const T *dout_addr, TraceV2GradLayout layout) {
-  const size_t step = static_cast<size_t>(blockDim.x) * gridDim.x;
-  for (size_t batch = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x; batch < layout.batch_size;
-       batch += step) {
-    const auto batch_offset = GetTraceV2GradBatchOffset(layout, batch);
-    const T grad = dout_addr[batch];
-    for (size_t i = 0; i < layout.diagonal_size; ++i) {
-      const auto row = layout.row_start + i;
-      const auto col = layout.col_start + i;
-      din_addr[batch_offset + row * layout.row_stride + col * layout.col_stride] = grad;
+__global__ void Tracev2GradKernel(T *din_addr, const T *dout_addr, const size_t row_st, const size_t col_st,
+                                  const size_t diag_count, const size_t row_size, const size_t mat_size,
+                                  const size_t batch_size) {
+  for (size_t pos = blockIdx.x * blockDim.x + threadIdx.x; pos < batch_size; pos += blockDim.x * gridDim.x) {
+    T temp = dout_addr[pos];
+    T *din_mat_addr = din_addr + pos * mat_size;
+    for (size_t i = 0; i < diag_count; i++) {
+      size_t offset = (row_st + i) * row_size + (col_st + i);
+      din_mat_addr[offset] = temp;
     }
   }
 }
 
 template <typename T>
-cudaError_t Tracev2GradCalc(T *din_addr, const T *dout_addr, size_t dout_size, const TraceV2GradLayout &layout,
-                           const uint32_t &device_id, cudaStream_t stream) {
-  if (dout_size != layout.batch_size) {
-    return cudaErrorInvalidValue;
-  }
-  if (layout.batch_size == 0 || layout.diagonal_size == 0) {
-    return cudaSuccess;
-  }
-  Tracev2GradKernel<<<CUDA_BLOCKS(device_id, layout.batch_size), CUDA_THREADS(device_id), 0, stream>>>(din_addr,
-                                                                                                    dout_addr, layout);
+cudaError_t Tracev2GradCalc(T *din_addr, const T *dout_addr, const size_t row_st, const size_t col_st,
+                            const size_t diag_count, const size_t row_size, const size_t mat_size,
+                            const size_t batch_size, const uint32_t &device_id, cudaStream_t stream) {
+  Tracev2GradKernel<<<CUDA_BLOCKS(device_id, batch_size), CUDA_THREADS(device_id), 0, stream>>>(
+    din_addr, dout_addr, row_st, col_st, diag_count, row_size, mat_size, batch_size);
   return GetCudaStatus();
 }
 
-#define REGISTER_TRACEV2_GRAD(T)                                                                                     \
-  template CUDA_LIB_EXPORT cudaError_t Tracev2GradCalc(T *din_addr, const T *dout_addr, size_t dout_size,                \
-                                                       const TraceV2GradLayout &layout, const uint32_t &device_id,     \
-                                                       cudaStream_t stream)
+template CUDA_LIB_EXPORT cudaError_t Tracev2GradCalc(half *din_addr, const half *dout_addr, const size_t row_st,
+                                                     const size_t col_st, const size_t diag_count,
+                                                     const size_t row_size, const size_t mat_size,
+                                                     const size_t batch_size, const uint32_t &device_id,
+                                                     cudaStream_t stream);
 
-REGISTER_TRACEV2_GRAD(half);
-REGISTER_TRACEV2_GRAD(float);
-REGISTER_TRACEV2_GRAD(double);
-REGISTER_TRACEV2_GRAD(Complex<float>);
-REGISTER_TRACEV2_GRAD(Complex<double>);
-REGISTER_TRACEV2_GRAD(int8_t);
-REGISTER_TRACEV2_GRAD(int16_t);
-REGISTER_TRACEV2_GRAD(int32_t);
-REGISTER_TRACEV2_GRAD(int64_t);
-REGISTER_TRACEV2_GRAD(uint8_t);
-REGISTER_TRACEV2_GRAD(uint16_t);
-REGISTER_TRACEV2_GRAD(uint32_t);
-REGISTER_TRACEV2_GRAD(uint64_t);
+template CUDA_LIB_EXPORT cudaError_t Tracev2GradCalc(float *din_addr, const float *dout_addr, const size_t row_st,
+                                                     const size_t col_st, const size_t diag_count,
+                                                     const size_t row_size, const size_t mat_size,
+                                                     const size_t batch_size, const uint32_t &device_id,
+                                                     cudaStream_t stream);
+
+template CUDA_LIB_EXPORT cudaError_t Tracev2GradCalc(double *din_addr, const double *dout_addr, const size_t row_st,
+                                                     const size_t col_st, const size_t diag_count,
+                                                     const size_t row_size, const size_t mat_size,
+                                                     const size_t batch_size, const uint32_t &device_id,
+                                                     cudaStream_t stream);
+
+template CUDA_LIB_EXPORT cudaError_t Tracev2GradCalc(Complex<float> *din_addr, const Complex<float> *dout_addr,
+                                                     const size_t row_st, const size_t col_st, const size_t diag_count,
+                                                     const size_t row_size, const size_t mat_size,
+                                                     const size_t batch_size, const uint32_t &device_id,
+                                                     cudaStream_t stream);
+
+template CUDA_LIB_EXPORT cudaError_t Tracev2GradCalc(Complex<double> *din_addr, const Complex<double> *dout_addr,
+                                                     const size_t row_st, const size_t col_st, const size_t diag_count,
+                                                     const size_t row_size, const size_t mat_size,
+                                                     const size_t batch_size, const uint32_t &device_id,
+                                                     cudaStream_t stream);
+
+template CUDA_LIB_EXPORT cudaError_t Tracev2GradCalc(int8_t *din_addr, const int8_t *dout_addr, const size_t row_st,
+                                                     const size_t col_st, const size_t diag_count,
+                                                     const size_t row_size, const size_t mat_size,
+                                                     const size_t batch_size, const uint32_t &device_id,
+                                                     cudaStream_t stream);
+
+template CUDA_LIB_EXPORT cudaError_t Tracev2GradCalc(int16_t *din_addr, const int16_t *dout_addr, const size_t row_st,
+                                                     const size_t col_st, const size_t diag_count,
+                                                     const size_t row_size, const size_t mat_size,
+                                                     const size_t batch_size, const uint32_t &device_id,
+                                                     cudaStream_t stream);
+
+template CUDA_LIB_EXPORT cudaError_t Tracev2GradCalc(int32_t *din_addr, const int32_t *dout_addr, const size_t row_st,
+                                                     const size_t col_st, const size_t diag_count,
+                                                     const size_t row_size, const size_t mat_size,
+                                                     const size_t batch_size, const uint32_t &device_id,
+                                                     cudaStream_t stream);
+
+template CUDA_LIB_EXPORT cudaError_t Tracev2GradCalc(int64_t *din_addr, const int64_t *dout_addr, const size_t row_st,
+                                                     const size_t col_st, const size_t diag_count,
+                                                     const size_t row_size, const size_t mat_size,
+                                                     const size_t batch_size, const uint32_t &device_id,
+                                                     cudaStream_t stream);
+
+template CUDA_LIB_EXPORT cudaError_t Tracev2GradCalc(uint8_t *din_addr, const uint8_t *dout_addr, const size_t row_st,
+                                                     const size_t col_st, const size_t diag_count,
+                                                     const size_t row_size, const size_t mat_size,
+                                                     const size_t batch_size, const uint32_t &device_id,
+                                                     cudaStream_t stream);
+
+template CUDA_LIB_EXPORT cudaError_t Tracev2GradCalc(uint16_t *din_addr, const uint16_t *dout_addr, const size_t row_st,
+                                                     const size_t col_st, const size_t diag_count,
+                                                     const size_t row_size, const size_t mat_size,
+                                                     const size_t batch_size, const uint32_t &device_id,
+                                                     cudaStream_t stream);
+
+template CUDA_LIB_EXPORT cudaError_t Tracev2GradCalc(uint32_t *din_addr, const uint32_t *dout_addr, const size_t row_st,
+                                                     const size_t col_st, const size_t diag_count,
+                                                     const size_t row_size, const size_t mat_size,
+                                                     const size_t batch_size, const uint32_t &device_id,
+                                                     cudaStream_t stream);
+
+template CUDA_LIB_EXPORT cudaError_t Tracev2GradCalc(uint64_t *din_addr, const uint64_t *dout_addr, const size_t row_st,
+                                                     const size_t col_st, const size_t diag_count,
+                                                     const size_t row_size, const size_t mat_size,
+                                                     const size_t batch_size, const uint32_t &device_id,
+                                                     cudaStream_t stream);
