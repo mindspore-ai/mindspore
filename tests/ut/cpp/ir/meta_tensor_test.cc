@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include <cstring>
+#include <fstream>
 #include <iostream>
 #include <cstdint>
 #include <memory>
@@ -486,6 +488,134 @@ TEST_F(TestTensor, TensorOffloadTest) {
   for (size_t i = 0; i < kElemNum; ++i) {
     ASSERT_EQ(load_data[i], init_data[i]);
   }
+}
+
+/// Feature: CPU access to an offloaded tensor.
+/// Description: Reload [10, 20] with cpu(), change its first element to 90, and call cpu() again.
+/// Expectation: The second CPU access reads 90.
+TEST_F(TestTensor, RepeatedCpuAccessPreservesEditsAfterReload) {
+  auto tensor = from_vector<int32_t>({10, 20});
+  ASSERT_TRUE(tensor->Offload("./test_resident_tensor"));
+
+  auto resident = tensor->cpu();
+  auto values = static_cast<int32_t *>(resident->data_c());
+  ASSERT_EQ(values[0], 10);
+  values[0] = 90;
+
+  EXPECT_EQ(static_cast<int32_t *>(tensor->cpu()->data_c())[0], 90);
+}
+
+/// Feature: ValueEqual for fixed-width NumPy strings.
+/// Description: Compare ["abc", "xyz"] with an identical array and with ["abc", "xyZ"].
+/// Expectation: Only the identical arrays compare equal.
+TEST_F(TestTensor, FixedWidthNumpyStringsCompareAllCharacters) {
+  auto original = MakeTensorOfNumpy(py::array(py::make_tuple("abc", "xyz")));
+  auto equal = MakeTensorOfNumpy(py::array(py::make_tuple("abc", "xyz")));
+  auto different = MakeTensorOfNumpy(py::array(py::make_tuple("abc", "xyZ")));
+
+  EXPECT_TRUE(original->ValueEqual(*equal));
+  EXPECT_FALSE(original->ValueEqual(*different));
+}
+
+/// Feature: Compressed Tensor ValueEqual
+/// Description: ValueEqual compares compressed tensor backing buffers by their actual allocated size instead of
+///              logical shape-derived DataNBytes, and distinguishes compression types.
+/// Expectation: No out-of-bounds read and exact byte-level equality semantics for compressed tensors.
+TEST_F(TestTensor, CompressedTensorValueEqualTest) {
+  const ShapeVector large_shape({1024, 1024});
+  constexpr size_t kCompSize = 16;
+  auto t1 = std::make_shared<Tensor>(TypeId::kNumberTypeFloat32, large_shape, kCompSize, kFSE);
+  auto t2 = std::make_shared<Tensor>(TypeId::kNumberTypeFloat32, large_shape, kCompSize, kFSE);
+  auto t3 = std::make_shared<Tensor>(TypeId::kNumberTypeFloat32, large_shape, kCompSize, kIndexing);
+  auto t4 = std::make_shared<Tensor>(TypeId::kNumberTypeFloat32, large_shape, kCompSize * 2, kFSE);
+
+  std::vector<uint8_t> payload(kCompSize);
+  for (size_t i = 0; i < kCompSize; ++i) {
+    payload[i] = static_cast<uint8_t>(0x30 + i);
+  }
+  ASSERT_EQ(EOK, memcpy_s(t1->data_c(), kCompSize, payload.data(), kCompSize));
+  ASSERT_EQ(EOK, memcpy_s(t2->data_c(), kCompSize, payload.data(), kCompSize));
+  ASSERT_EQ(EOK, memcpy_s(t3->data_c(), kCompSize, payload.data(), kCompSize));
+  ASSERT_EQ(EOK, memset_s(t4->data_c(), kCompSize * 2, 0x30, kCompSize * 2));
+
+  ASSERT_TRUE(t1->ValueEqual(*t2));
+  ASSERT_FALSE(t1->ValueEqual(*t3));
+  ASSERT_FALSE(t1->ValueEqual(*t4));
+
+  static_cast<uint8_t *>(t2->data_c())[kCompSize - 1] ^= 0xFF;
+  ASSERT_FALSE(t1->ValueEqual(*t2));
+
+  // Compressed vs uncompressed with identical logical shape, dtype, and backing buffer length must not be equal.
+  const ShapeVector small_shape({4});
+  auto comp_small = std::make_shared<Tensor>(TypeId::kNumberTypeFloat32, small_shape, kCompSize, kFSE);
+  auto raw_small = tensor::from_spec(TypeId::kNumberTypeFloat32, small_shape, device::DeviceType::kCPU);
+  ASSERT_EQ(EOK, memcpy_s(comp_small->data_c(), kCompSize, payload.data(), kCompSize));
+  ASSERT_EQ(EOK, memcpy_s(raw_small->data_c(), kCompSize, payload.data(), kCompSize));
+  ASSERT_FALSE(comp_small->ValueEqual(*raw_small));
+  ASSERT_FALSE(raw_small->ValueEqual(*comp_small));
+
+  // Compressed buffer larger than logical DataNBytes must compare the full compressed buffer.
+  const ShapeVector tiny_shape({2});
+  constexpr size_t kLargerCompSize = 32;
+  auto big_comp1 = std::make_shared<Tensor>(TypeId::kNumberTypeFloat32, tiny_shape, kLargerCompSize, kFSE);
+  auto big_comp2 = std::make_shared<Tensor>(TypeId::kNumberTypeFloat32, tiny_shape, kLargerCompSize, kFSE);
+  ASSERT_EQ(EOK, memset_s(big_comp1->data_c(), kLargerCompSize, 0x42, kLargerCompSize));
+  ASSERT_EQ(EOK, memset_s(big_comp2->data_c(), kLargerCompSize, 0x42, kLargerCompSize));
+  ASSERT_TRUE(big_comp1->ValueEqual(*big_comp2));
+  static_cast<uint8_t *>(big_comp2->data_c())[kLargerCompSize - 1] = 0x24;
+  ASSERT_FALSE(big_comp1->ValueEqual(*big_comp2));
+
+  // Zero-byte compressed tensors.
+  auto zero_comp1 = std::make_shared<Tensor>(TypeId::kNumberTypeFloat32, large_shape, 0, kFSE);
+  auto zero_comp2 = std::make_shared<Tensor>(TypeId::kNumberTypeFloat32, large_shape, 0, kFSE);
+  ASSERT_TRUE(zero_comp1->ValueEqual(*zero_comp2));
+  ASSERT_FALSE(zero_comp1->ValueEqual(*t1));
+}
+
+/// Feature: Compressed Tensor Offload
+/// Description: Offload writes only the actual compressed backing buffer size to disk and reloads the same size.
+/// Expectation: Offloaded file length equals compression_data_size (no heap over-read/leak) and round-trips cleanly.
+TEST_F(TestTensor, CompressedTensorOffloadTest) {
+  const ShapeVector large_shape({1024, 1024});
+  constexpr size_t kCompSize = 16;
+  auto tensor = std::make_shared<Tensor>(TypeId::kNumberTypeFloat32, large_shape, kCompSize, kFSE);
+  auto ref = std::make_shared<Tensor>(TypeId::kNumberTypeFloat32, large_shape, kCompSize, kFSE);
+
+  std::vector<uint8_t> payload(kCompSize);
+  for (size_t i = 0; i < kCompSize; ++i) {
+    payload[i] = static_cast<uint8_t>(0xA0 + i);
+  }
+  ASSERT_EQ(EOK, memcpy_s(tensor->data_c(), kCompSize, payload.data(), kCompSize));
+  ASSERT_EQ(EOK, memcpy_s(ref->data_c(), kCompSize, payload.data(), kCompSize));
+
+  const std::string kTmpFilePath = "./test_compressed_offload_file";
+  ASSERT_TRUE(tensor->Offload(kTmpFilePath));
+  ASSERT_EQ(tensor->GetOffloadFilePath(), kTmpFilePath);
+  ASSERT_EQ(tensor->unsafe_data(), nullptr);
+  ASSERT_EQ(tensor->device_address()->GetSize(), kCompSize);
+
+  // Verify exact file size and bytes on disk.
+  std::ifstream ifs(kTmpFilePath, std::ios::binary | std::ios::ate);
+  ASSERT_TRUE(ifs.is_open());
+  ASSERT_EQ(static_cast<size_t>(ifs.tellg()), kCompSize);
+  std::vector<uint8_t> disk_bytes(kCompSize, 0);
+  ifs.seekg(0, std::ios::beg);
+  ifs.read(reinterpret_cast<char *>(disk_bytes.data()), kCompSize);
+  ASSERT_TRUE(ifs.good());
+  ASSERT_EQ(disk_bytes, payload);
+  ifs.close();
+
+  // Offloading again to the same path must preserve data and exact file size.
+  ASSERT_TRUE(tensor->Offload(kTmpFilePath));
+  std::ifstream ifs2(kTmpFilePath, std::ios::binary | std::ios::ate);
+  ASSERT_TRUE(ifs2.is_open());
+  ASSERT_EQ(static_cast<size_t>(ifs2.tellg()), kCompSize);
+  ifs2.close();
+
+  // Reloading via data_c() and ValueEqual() must recover exact compressed payload with exact buffer size.
+  ASSERT_TRUE(tensor->ValueEqual(*ref));
+  ASSERT_EQ(tensor->device_address()->GetSize(), kCompSize);
+  ASSERT_EQ(0, std::memcmp(tensor->data_c(), payload.data(), kCompSize));
 }
 
 /// Feature: SparseTensor
