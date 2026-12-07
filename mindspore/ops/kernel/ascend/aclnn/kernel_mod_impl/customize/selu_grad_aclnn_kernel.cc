@@ -24,6 +24,7 @@ KernelTensorPtr ExpandScalarView(KernelTensor *tensor) {
   view->SetShapeVector({1});
   const auto &storage = tensor->tensor_storage_info();
   if (storage != nullptr) {
+    // Preserve the storage offset when a scalar is a view into another tensor.
     auto expanded = ops::ExpandDimsStrideCalc(tensor->GetShapeVector(), storage->strides, storage, 0)[kIndex0];
     if (expanded->ori_shape.empty()) {
       expanded->ori_shape = expanded->shape;
@@ -37,16 +38,18 @@ KernelTensorPtr ExpandScalarView(KernelTensor *tensor) {
 
 void SeluGradAscend::GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs,
                                       const std::vector<KernelTensor *> &outputs) {
-  if (inputs[kIndex0]->GetShapeVector().empty() && inputs[kIndex1]->GetShapeVector().empty()) {
+  // Resize can switch between scalar and non-scalar inputs for dynamic rank.
+  gradient_view_.reset();
+  result_view_.reset();
+  output_view_.reset();
+  if (inputs[kIndex0]->GetShapeVector().empty() && inputs[kIndex1]->GetShapeVector().empty() &&
+      outputs[kIndex0]->GetShapeVector().empty()) {
     // aclnnSeluBackward requires tensors with rank at least one.
     gradient_view_ = ExpandScalarView(inputs[kIndex0]);
     result_view_ = ExpandScalarView(inputs[kIndex1]);
     output_view_ = ExpandScalarView(outputs[kIndex0]);
     GetWorkspaceForResize(gradient_view_.get(), result_view_.get(), output_view_.get());
   } else {
-    gradient_view_.reset();
-    result_view_.reset();
-    output_view_.reset();
     GetWorkspaceForResize(inputs[kIndex0], inputs[kIndex1], outputs[kIndex0]);
   }
 }

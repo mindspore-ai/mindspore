@@ -25,15 +25,18 @@
 
 namespace mindspore::kernel::pyboost {
 tensor::TensorPtr SeluGradAscendCustomize(const tensor::TensorPtr &gradient, const tensor::TensorPtr &result) {
-  // aclnnSeluBackward requires tensors with rank at least one.
-  const bool is_scalar = gradient->shape().empty() && result->shape().empty();
+  auto output = InferOutput<1>(prim::kPrimSeluGrad, gradient, result);
+  TensorToDevice(gradient, result);
+  TensorMalloc(output);
+
   RequireGradGuard require_grad_guard(false);
+  // aclnnSeluBackward requires tensors with rank at least one.
+  const bool is_scalar = output->shape().empty();
   const auto acl_gradient = is_scalar ? reshape(gradient, {1}) : gradient;
   const auto acl_result = is_scalar ? reshape(result, {1}) : result;
-  auto output = InferOutput<1>(prim::kPrimSeluGrad, acl_gradient, acl_result);
-  TensorToDevice(acl_gradient, acl_result);
-  TensorMalloc(output);
-  DISPATCH_ACLNN(aclnnSeluBackward, acl_gradient, acl_result, output);
-  return is_scalar ? reshape(output, {}) : output;
+  // Keep the inferred output shape and pass a view sharing its storage to ACLNN.
+  const auto acl_output = is_scalar ? reshape(output, {1}) : output;
+  DISPATCH_ACLNN(aclnnSeluBackward, acl_gradient, acl_result, acl_output);
+  return output;
 }
 }  // namespace mindspore::kernel::pyboost

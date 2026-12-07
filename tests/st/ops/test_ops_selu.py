@@ -19,7 +19,7 @@ import mindspore as ms
 from mindspore import ops, jit
 from mindspore.mint.nn import SELU
 from mindspore.mint.nn.functional import selu
-from mindspore.ops.auto_generate import selu_grad
+from mindspore.ops.auto_generate import SeluGrad, selu_grad
 from tests.st.utils import test_utils
 from tests.mark_utils import arg_mark
 from tests.st.ops.test_tools.test_op import TEST_OP
@@ -54,6 +54,10 @@ def selu_forward_func(x):
 @test_utils.run_with_cell
 def selu_backward_func(x):
     return ms.grad(selu_forward_func, (0))(x)
+
+
+def selu_grad_forward_func(gradient, result):
+    return SeluGrad()(gradient, result)
 
 
 @jit(backend="ms_backend")
@@ -133,6 +137,61 @@ def test_selu_grad_scalar_view(context_mode):
     dx = scalar_grad(gradient, result)
     assert dx.shape == ()
     np.testing.assert_allclose(dx.asnumpy(), 2 * generate_expect_backward_output(x), rtol=1e-3)
+
+
+@arg_mark(plat_marks=['platform_ascend', 'platform_ascend910b'],
+          level_mark='level0', card_mark='onecard', mem_peak=2048.01)
+@pytest.mark.parametrize('mode', ['pynative', 'kbk'])
+@pytest.mark.parametrize('dtype', [np.float16, np.float32])
+def test_ops_selu_scalar_backward(mode, dtype):
+    """
+    Feature: SELU scalar backward on Ascend.
+    Description: Differentiate positive and negative zero-dimensional inputs.
+    Expectation: The gradient matches SELU's derivative and remains a scalar.
+    """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    backward = selu_backward_func
+    if mode == 'kbk':
+        backward = jit(backward, backend="ms_backend", jit_level="O0")
+    for value in (2.880859375, -1.0):
+        x = ms.Tensor(np.array(value, dtype=dtype))
+        output = backward(x)
+        assert output.shape == ()
+        assert x.shape == ()
+        expect = generate_expect_backward_output(x.asnumpy().astype(np.float32))
+        np.testing.assert_allclose(output.asnumpy(), expect, rtol=1e-3, atol=1e-3)
+
+
+@arg_mark(plat_marks=['platform_ascend', 'platform_ascend910b'],
+          level_mark='level1', card_mark='onecard', mem_peak=2048.01)
+@pytest.mark.parametrize('mode', ['pynative', 'kbk'])
+@pytest.mark.parametrize('dtype', [ms.float16, ms.float32])
+def test_ops_selu_grad_dynamic_rank_scalar(mode, dtype):
+    """
+    Feature: SeluGrad scalar adaptation with dynamic rank.
+    Description: Reuse the primitive across ranks with non-unit gradients and explicit scalar views.
+    Expectation: Values and shapes remain correct when rank changes, including scalar views.
+    """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    backward = selu_grad_forward_func
+    if mode == 'kbk':
+        signature = [ms.Tensor(shape=None, dtype=dtype), ms.Tensor(shape=None, dtype=dtype)]
+        backward = jit(backward, backend="ms_backend", jit_level="O0", input_signature=signature)
+    for shape in ((), (1,), (2, 2), ()):
+        if not shape:
+            gradient = ms.Tensor([99.0, 2.5], dtype=dtype).select(0, 1)
+            result = ms.Tensor([99.0, -0.5], dtype=dtype).select(0, 1)
+            assert gradient.storage_offset() == 1
+            assert result.storage_offset() == 1
+        else:
+            gradient = ms.Tensor(np.full(shape, 2.5), dtype=dtype)
+            result = ms.Tensor(np.full(shape, -0.5), dtype=dtype)
+        output = backward(gradient, result)
+        expected = 2.5 * (-0.5 + 1.0507009873554805 * 1.6732632423543772)
+        assert output.shape == shape
+        assert gradient.shape == shape
+        assert result.shape == shape
+        np.testing.assert_allclose(output.asnumpy(), expected, rtol=1e-3, atol=1e-3)
 
 
 @arg_mark(plat_marks=['platform_ascend', 'platform_ascend910b'],
