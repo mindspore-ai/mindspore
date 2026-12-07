@@ -17,6 +17,8 @@ __all__ = ["AdamW"]
 
 
 class AdamW(Optimizer):
+    """Implement Adam with decoupled weight decay and optional AMSGrad."""
+
     def __init__(
         self,
         params: ParamsT,
@@ -82,7 +84,11 @@ class AdamW(Optimizer):
             amsgrad = group['amsgrad']
             maximize = group["maximize"]
             for p in group['params']:
-                grad = p.grad if not maximize else -p.grad
+                grad = p.grad
+                if grad is None:
+                    continue
+                if maximize:
+                    grad = -grad
 
                 state = self.state[p]
 
@@ -109,8 +115,10 @@ class AdamW(Optimizer):
                 beta1_power = beta1 ** state['step']
                 beta2_power = beta2 ** state['step']
                 if amsgrad:
-                    ops.optim.raw_adam_amsgrad(p, exp_avg, exp_avg_sq, max_exp_avg_sq,
-                                                       beta1_power, beta2_power, group['lr'], beta1, beta2, group['eps'], grad)
+                    ops.optim.raw_adam_amsgrad(
+                        p, exp_avg, exp_avg_sq, max_exp_avg_sq,
+                        beta1_power, beta2_power, group['lr'], beta1, beta2, group['eps'], grad,
+                    )
                 else:
                     ops.optim.raw_adam(p, exp_avg, exp_avg_sq, beta1_power, beta2_power,
                                                group['lr'], beta1, beta2, group['eps'], grad)
