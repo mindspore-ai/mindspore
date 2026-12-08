@@ -1,0 +1,23 @@
+# operator npu_rms_norm
+npu_rms_norm:
+  args:
+    input:
+      dtype: tensor
+    gamma:
+      dtype: tensor
+    epsilon:
+      dtype: float
+      type_cast: int, bool
+      default: 1e-6
+  returns:
+    y:
+      dtype: tensor
+    rstd:
+      dtype: tensor
+  function:
+    disable: True
+  dispatch:
+    enable: True
+    Ascend: NpuRmsNormAscend
+    CPU: None
+    GPU: None

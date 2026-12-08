@@ -763,3 +763,13 @@ mindspore.mint.distributed
     mindspore.mint.distributed.send
     mindspore.mint.distributed.send_object_list
     mindspore.mint.distributed.TCPStore
+
+NPU Custom Operators
+--------------------
+
+.. autosummary::
+    :toctree: mint
+    :nosignatures:
+    :template: classtemplate.rst
+
+    mindspore.mint.npu.npu_rms_norm

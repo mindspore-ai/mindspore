@@ -3870,6 +3870,18 @@ REG_BPROP_BUILDER("NsaSelectAttention").SetBody((BODYFUNC(ib) {
           ib->OutZeros(actual_seq_kvlen)};
 }));
 
+REG_BPROP_BUILDER("NpuRmsNorm").FreeUselessValues_IO({i2}, {i0}).SetBody((BODYFUNC(ib) {
+  auto input = ib->GetInput(i0);
+  auto gamma = ib->GetInput(i1);
+  auto epsilon = ib->GetInput(i2);
+  auto out = ib->GetInput(i3);
+  auto dout = ib->GetInput(i4);
+  auto grad = ib->Emit("NpuRmsNormBackward", {ib->TupleGetItem(dout, i0), input, gamma, ib->TupleGetItem(out, i1)});
+  auto dx = ib->TupleGetItem(grad, i0);
+  auto dgamma = ib->Cast(ib->TupleGetItem(grad, i1), ib->GetDtype(gamma));
+  return {dx, dgamma, ib->OutZeros(epsilon)};
+}));
+
 REG_BPROP_BUILDER("RmsNorm").FreeUselessValues_IO({i2}, {i0}).SetBody((BODYFUNC(ib) {
   auto x = ib->GetInput(i0);
   auto gamma = ib->GetInput(i1);
