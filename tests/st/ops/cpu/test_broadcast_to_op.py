@@ -12,13 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""Tests for static and dynamic BroadcastTo kernels."""
+
 from tests.mark_utils import arg_mark
 
 import numpy as np
 import pytest
 
+import mindspore as ms
 import mindspore.context as context
 from mindspore.ops import operations as P
+from mindspore.ops.operations import _inner_ops as inner
 from mindspore import Tensor
 from mindspore.nn import Cell
 from mindspore.graph.api import _pynative_executor
@@ -187,3 +191,82 @@ def test_broadcast_exception():
         assert "ValueError: For 'BroadcastTo', each dimension pair, input_x shape and target shape must be equal or \
         input dimension is 1 or target dimension is -1. But got input_x shape: [const vector][], target shape: \
         [const vector][0]." in str(info.value)
+
+
+class DynamicBroadcastToNet(Cell):
+    """
+    Construct of dynamic shape DynamicBroadcastTo.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.shape = P.Shape()
+        self.d_broadcastto = inner.DynamicBroadcastTo()
+
+    def construct(self, input_x, target):
+        return self.d_broadcastto(input_x, self.shape(target))
+
+
+@arg_mark(plat_marks=["cpu_linux", "cpu_windows", "cpu_macos"], level_mark="level1", card_mark="onecard")
+def test_dynamic_broadcast_to_all_dtypes():
+    """
+    Feature: Test DynamicBroadcastTo CPU kernel across all supported dtypes.
+    Description: Run DynamicBroadcastTo in dynamic graph mode and PyNative mode with tensor shape
+                 for narrow, wide, float, complex, and bool dtypes (regression for 4-byte OOB R/W).
+    Expectation: Outputs match numpy.broadcast_to bit-for-bit without memory corruption or crash.
+    """
+    cases = [
+        (ms.int8, np.array([[10, -20, 30, -40]], dtype=np.int8)),
+        (ms.int16, np.array([[10, -20, 300, -400]], dtype=np.int16)),
+        (ms.int32, np.array([[10, -20, 300000, -400000]], dtype=np.int32)),
+        (ms.int64, np.array([[-1, -2, (1 << 62) + 7, -(1 << 62) - 9]], dtype=np.int64)),
+        (ms.uint8, np.array([[10, 20, 200, 250]], dtype=np.uint8)),
+        (ms.uint16, np.array([[10, 20, 40000, 65535]], dtype=np.uint16)),
+        (ms.uint32, np.array([[10, 20, 3000000000, 4000000000]], dtype=np.uint32)),
+        (ms.uint64, np.array([[0x1122334455667788, 0x99AABBCCDDEEFF00]], dtype=np.uint64)),
+        (ms.float16, np.array([[1.5, -2.5, 3.25, 4.0]], dtype=np.float16)),
+        (ms.float32, np.array([[1.25, -2.5, 3.75, 4.5]], dtype=np.float32)),
+        (ms.float64, np.array([[1.123456789012345, -2.987654321098765]], dtype=np.float64)),
+        (ms.complex64, np.array([[1.5 + 2.5j, -3.5 + 4.5j]], dtype=np.complex64)),
+        (ms.complex128, np.array([[1.123456789012345 + 2.987654321098765j]], dtype=np.complex128)),
+        (ms.bool_, np.array([[True, False, True, False]], dtype=np.bool_)),
+    ]
+
+    context.set_context(mode=context.GRAPH_MODE, device_target="CPU")
+    for ms_dtype, x_np in cases:
+        target_shape = (3, x_np.shape[1])
+        net = DynamicBroadcastToNet()
+        net.set_inputs(Tensor(shape=[None, None], dtype=ms_dtype), Tensor(shape=[None, None], dtype=ms.float32))
+        out = net(Tensor(x_np), Tensor(np.zeros(target_shape, dtype=np.float32)))
+        expect = np.broadcast_to(x_np, target_shape)
+        assert out.dtype == ms_dtype
+        assert np.array_equal(out.asnumpy(), expect)
+
+    context.set_context(mode=context.PYNATIVE_MODE, device_target="CPU")
+    dyn_bcast = inner.DynamicBroadcastTo()
+    for shape_dtype in (ms.int32, ms.int64):
+        for ms_dtype, x_np in cases:
+            target_shape = (2, x_np.shape[1])
+            out = dyn_bcast(Tensor(x_np), Tensor(list(target_shape), shape_dtype))
+            expect = np.broadcast_to(x_np, target_shape)
+            assert out.dtype == ms_dtype
+            assert np.array_equal(out.asnumpy(), expect)
+
+
+@arg_mark(plat_marks=["cpu_linux", "cpu_windows", "cpu_macos"], level_mark="level1", card_mark="onecard")
+def test_dynamic_broadcast_to_narrow_dtype_large_buffer():
+    """
+    Feature: Test DynamicBroadcastTo CPU kernel for narrow dtypes on large buffers.
+    Description: Broadcast large int8, uint8, and uint16 tensors in dynamic graph mode to catch OOB writes.
+    Expectation: Outputs match numpy.broadcast_to without buffer overflow or segmentation fault.
+    """
+    context.set_context(mode=context.GRAPH_MODE, device_target="CPU")
+    num_elems = 1024 * 1024
+    for ms_dtype, np_dtype in ((ms.int8, np.int8), (ms.uint8, np.uint8), (ms.uint16, np.uint16)):
+        x_np = (np.arange(num_elems, dtype=np.int64) % 127).astype(np_dtype).reshape(1, num_elems)
+        target_shape = (2, num_elems)
+        net = DynamicBroadcastToNet()
+        net.set_inputs(Tensor(shape=[None, None], dtype=ms_dtype), Tensor(shape=[None, None], dtype=ms.float32))
+        out = net(Tensor(x_np), Tensor(np.zeros(target_shape, dtype=np.float32)))
+        expect = np.broadcast_to(x_np, target_shape)
+        assert np.array_equal(out.asnumpy(), expect)

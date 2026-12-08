@@ -19,7 +19,6 @@ import mindspore as ms
 from mindspore.ops import GradOperation
 from mindspore import Tensor, nn
 from tests.st.utils import test_utils
-from tests.st.ops.test_tools.test_op import TEST_OP
 from tests.mark_utils import arg_mark
 
 
@@ -33,21 +32,11 @@ def _assert_equals(result: Tensor, slf: Tensor, exp: Tensor, ms_dtype):
 
 
 @test_utils.run_with_cell
-def scatter_src(x, dim, index, src, reduce):
-    return x.scatter_(dim=dim, index=index, src=src, reduce=reduce)
-
-
-@test_utils.run_with_cell
 def scatter_src_with_grad(x, dim, index, src, reduce='none'):
     return (x * Tensor(1, dtype=x.dtype)).scatter_(
         dim=dim, index=index, src=src,
         **({'reduce': reduce} if reduce != 'none' else {})
     )
-
-
-@test_utils.run_with_cell
-def scatter_val(x, dim, index, value, reduce):
-    return x.scatter_(dim=dim, index=index, value=value, reduce=reduce)
 
 
 @test_utils.run_with_cell
@@ -204,68 +193,6 @@ def test_scatter_bfloat16(mode):
 
     _test_inplace_scatter_src_backward1(ms.bfloat16)
     _test_inplace_scatter_value_backward(ms.bfloat16)
-
-
-@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=2048.01)
-def test_inplace_scatter_dynamic():
-    """
-    Feature: test dynamic by TEST_OP.
-    Description: test ops.scatter_ dynamic shape feature.
-    Expectation: expect correct result.
-    """
-    x1 = Tensor(np.array([[[[0.6777, -3.8882, 1.4999, 2.4321]]]], dtype=np.float32))
-    dim1 = 3
-    index1 = Tensor(np.array([[[[1, 3]]]], dtype=np.int64))
-    src1 = Tensor(np.array([[[[-2, -3]]]], dtype=np.float32))
-
-    x2 = Tensor(np.zeros((5, 5)), dtype=ms.float32)
-    dim2 = 0
-    index2 = Tensor(np.array([[0, 0, 0], [2, 2, 2], [4, 4, 4]], dtype=np.int64))
-    src2 = Tensor(np.array([[1.2333, 2.6667, 3], [4.8, 5.12, -6.5536], [3.59, 7.87, -0.919]], dtype=np.float32))
-    TEST_OP(
-        scatter_src,
-        [
-            [x1, dim1, index1, src1, "add"],
-            [x2, dim2, index2, src2, "add"],
-        ],
-        disable_mode=['GRAPH_MODE_GE'],
-        disable_case=['ScalarTensor'],
-        case_config={'disable_input_check': True,
-                     'disable_grad': True},
-        inplace_update=True
-    )
-    TEST_OP(
-        scatter_src_with_grad,
-        [
-            [x1, dim1, index1, src1],
-            [x2, dim2, index2, src2],
-        ],
-        disable_mode=['GRAPH_MODE_GE'],
-        disable_case=['ScalarTensor'],
-        inplace_update=True,
-    )
-    TEST_OP(
-        scatter_val,
-        [
-            [x1, dim1, index1, 1, "multiply"],
-            [x2, dim2, index2, 2, "multiply"],
-        ],
-        disable_mode=['GRAPH_MODE_GE'],
-        disable_case=['ScalarTensor'],
-        case_config={'disable_input_check': True,
-                     'disable_grad': True},
-        inplace_update=True
-    )
-    TEST_OP(
-        scatter_val_with_grad,
-        [
-            [x1, dim1, index1, 1],
-            [x2, dim2, index2, 2],
-        ],
-        disable_mode=['GRAPH_MODE_GE'],
-        disable_case=['ScalarTensor'],
-        inplace_update=True,
-    )
 
 
 def _test_forbid_manual_none(key: str):

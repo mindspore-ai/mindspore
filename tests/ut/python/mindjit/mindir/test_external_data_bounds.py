@@ -327,3 +327,36 @@ def test_load_mindir_reads_only_declared_external_segment(tmp_path):
         assert graph is not None
     finally:
         os.chdir(cwd)
+
+
+def test_offload_compressed_mindir_tensor_uses_backing_buffer_size(tmp_path):
+    """
+    Feature: Compressed Tensor offload bounds.
+    Description: Offload a compressed MindIR tensor whose logical shape-derived DataNBytes far exceeds its
+             allocated compressed buffer size.
+    Expectation: Offload succeeds and writes only the allocated compressed payload size to disk without
+             reading past the backing buffer.
+    """
+    cwd = os.getcwd()
+    os.chdir(tmp_path)
+    try:
+        graph_file = _export_mindir_with_external_data("compressed_offload")
+        tampered_file = _tamper_tensor_shape_and_compression(
+            graph_file, [1024, 1024], mindir_tensor.FSE)
+        graph = load(tampered_file)
+        cell = nn.GraphCell(graph)
+        params = list(cell.get_parameters())
+        assert params, "Loaded compressed MindIR has no parameters"
+        param = params[0]
+        offload_path = str(tmp_path / "compressed_param.offload")
+        assert param.data.offload(offload_path) is True
+        assert os.path.getsize(offload_path) == 16
+        with open(offload_path, "rb") as f:
+            first_bytes = f.read()
+        # Re-offloading to the same path must reload and preserve the exact compressed payload.
+        assert param.data.offload(offload_path) is True
+        assert os.path.getsize(offload_path) == 16
+        with open(offload_path, "rb") as f:
+            assert f.read() == first_bytes
+    finally:
+        os.chdir(cwd)

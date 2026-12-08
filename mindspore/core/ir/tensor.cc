@@ -18,6 +18,7 @@
 
 #include <cstdint>
 #include <exception>
+#include <limits>
 #include <iomanip>
 #include <functional>
 #include <memory>
@@ -53,6 +54,54 @@ static uint64_t MakeId() {
 std::unique_ptr<DeviceInfo> CopyDeviceInfo(const std::unique_ptr<DeviceInfo> &device_info) {
   return device_info == nullptr ? nullptr : std::make_unique<DeviceInfo>(device_info);
 }
+
+namespace {
+size_t GetBackingBufferNBytes(const Tensor &tensor) {
+  const auto &device_address = tensor.device_address();
+  if (!device_address->has_data()) {
+    return device_address->GetSize();
+  }
+  const auto &data = device_address->data();
+  const auto data_nbytes = data->nbytes();
+  if (data_nbytes < 0) {
+    return 0;
+  }
+  // A string address is sized from the type ID. Its TensorData knows the actual width of each element.
+  if (tensor.compression_type() == kNoCompression && tensor.data_type() == kObjectTypeString &&
+      data->const_data() == device_address->GetPtr()) {
+    return static_cast<size_t>(data_nbytes);
+  }
+  return std::min(device_address->GetSize(), static_cast<size_t>(data_nbytes));
+}
+
+bool GetTensorAccessibleNBytes(const Tensor &tensor, size_t *out_nbytes) {
+  MS_EXCEPTION_IF_NULL(out_nbytes);
+  const auto &device_address = tensor.device_address();
+  if (device_address == nullptr) {
+    return false;
+  }
+  const size_t backing_nbytes = GetBackingBufferNBytes(tensor);
+  if (tensor.compression_type() != kNoCompression) {
+    *out_nbytes = backing_nbytes;
+    return true;
+  }
+  const ssize_t item_size = tensor.DataItemSize();
+  if (item_size < 0) {
+    return false;
+  }
+  const size_t data_size = tensor.DataSize();
+  const size_t u_item_size = static_cast<size_t>(item_size);
+  if (u_item_size != 0 && data_size > std::numeric_limits<size_t>::max() / u_item_size) {
+    return false;
+  }
+  const size_t logical_nbytes = data_size * u_item_size;
+  if (logical_nbytes > backing_nbytes) {
+    return false;
+  }
+  *out_nbytes = logical_nbytes;
+  return true;
+}
+}  // namespace
 
 Tensor::Tensor(const Tensor &tensor)
     : MetaTensor(tensor),
@@ -234,6 +283,9 @@ abstract::AbstractBasePtr Tensor::ToAbstract() {
 }
 
 bool TensorEqual(const Tensor &self, const Tensor &other) {
+  if (self.compression_type() != other.compression_type() || self.DataNDim() != other.DataNDim()) {
+    return false;
+  }
   auto self_cpu = self.cpu();
   auto other_cpu = other.cpu();
   auto self_ptr = static_cast<const uint8_t *>(self_cpu->data_c());
@@ -241,11 +293,19 @@ bool TensorEqual(const Tensor &self, const Tensor &other) {
   if (self_ptr == nullptr || other_ptr == nullptr) {
     return false;
   }
+  size_t self_nbytes = 0;
+  size_t other_nbytes = 0;
+  if (!GetTensorAccessibleNBytes(*self_cpu, &self_nbytes) || !GetTensorAccessibleNBytes(*other_cpu, &other_nbytes)) {
+    MS_LOG(WARNING) << "Tensor data size exceeds backing buffer size in TensorEqual.";
+    return false;
+  }
+  if (self_nbytes != other_nbytes) {
+    return false;
+  }
   if (self_ptr == other_ptr) {
     return true;
   }
-  return self.DataNDim() == other.DataNDim() && self.DataNBytes() == other.DataNBytes() &&
-         std::equal(self_ptr, self_ptr + self.DataNBytes(), other_ptr);
+  return std::equal(self_ptr, self_ptr + self_nbytes, other_ptr);
 }
 
 bool Tensor::ValueEqual(const Tensor &tensor) const {
@@ -253,6 +313,9 @@ bool Tensor::ValueEqual(const Tensor &tensor) const {
     return false;
   }
   if (is_parameter_ && param_info_->name() != tensor.param_info_->name()) {
+    return false;
+  }
+  if (compression_type_ != tensor.compression_type_) {
     return false;
   }
   return (&tensor == this || (MetaTensor::operator==(tensor) && TensorEqual(*this, tensor)));
@@ -436,13 +499,26 @@ void *Tensor::data_c() const {
     MS_EXCEPTION_IF_NULL(fs);
     if (fs->FileExist(offload_file_)) {
       auto file = fs->CreateWriteFile(offload_file_, "r+");
-      if (device_sync_->GetMutablePtr() == nullptr) {
-        device_sync_ = MakeDeviceAddress(data_type_, shape_, true);
-      }
       MS_EXCEPTION_IF_NULL(file);
-      bool success = file->PRead(device_sync_->GetMutablePtr(), DataNBytes(), 0);
-      if (!success) {
-        MS_LOG(WARNING) << "Tensor load data from file: " << offload_file_ << " failed!";
+      if (device_sync_->GetMutablePtr() == nullptr) {
+        if (compression_type_ != kNoCompression) {
+          const size_t compressed_nbytes = device_sync_->GetSize();
+          if (compressed_nbytes > static_cast<size_t>(std::numeric_limits<int64_t>::max())) {
+            MS_LOG(EXCEPTION) << "Compressed tensor offload size exceeds int64 max: " << compressed_nbytes;
+          }
+          device_sync_ = MakeDeviceAddress(kNumberTypeInt8, ShapeVector{static_cast<int64_t>(compressed_nbytes)}, true);
+        } else {
+          device_sync_ = MakeDeviceAddress(data_type_, shape_, true);
+        }
+      }
+      size_t read_nbytes = 0;
+      if (!GetTensorAccessibleNBytes(*this, &read_nbytes)) {
+        MS_LOG(WARNING) << "Tensor data size exceeds backing buffer size, skip loading from file: " << offload_file_;
+      } else {
+        bool success = file->PRead(device_sync_->GetMutablePtr(), read_nbytes, 0);
+        if (!success) {
+          MS_LOG(WARNING) << "Tensor load data from file: " << offload_file_ << " failed!";
+        }
       }
       if (!file->Close()) {
         MS_LOG(WARNING) << "Close tensor file: " << offload_file_ << " failed!";
@@ -475,10 +551,15 @@ TensorPtr Tensor::cpu() const {
     return ret;
   }
   if (device_address->GetDeviceType() == device::DeviceType::kCPU) {
+    if (contiguous_address == nullptr && !offload_file_.empty() && device_address->GetPtr() == nullptr) {
+      (void)data_c();
+      device_address = device_sync_;
+    }
     auto ret = std::make_shared<Tensor>(data_type_, shape_, device_address);
     ret->set_format(format_);
     ret->set_storage_info(storage_info);
     ret->set_need_pipeline_sync(true);
+    ret->compression_type_ = compression_type_;
     return ret;
   }
 
@@ -555,12 +636,27 @@ bool Tensor::Offload(const std::string &file_path) {
     return false;
   }
 
+  auto *data_ptr = data_c();
+  size_t nbytes = 0;
+  if (!GetTensorAccessibleNBytes(*this, &nbytes)) {
+    MS_LOG(ERROR) << "Tensor data size exceeds backing buffer size, cannot offload tensor to file: " << file_path;
+    return false;
+  }
+  if (nbytes > 0 && data_ptr == nullptr) {
+    MS_LOG(ERROR) << "Tensor data pointer is null, cannot offload tensor to file: " << file_path;
+    return false;
+  }
+  if (compression_type_ != kNoCompression && nbytes > static_cast<size_t>(std::numeric_limits<int64_t>::max())) {
+    MS_LOG(ERROR) << "Compressed tensor size exceeds int64 max, cannot offload tensor to file: " << file_path;
+    return false;
+  }
+
   auto fs = mindspore::system::Env::GetFileSystem();
   MS_EXCEPTION_IF_NULL(fs);
   auto file = fs->CreateWriteFile(file_path);
   MS_EXCEPTION_IF_NULL(file);
   TempFileManager::GetInstance().Register(file_path);
-  bool success = file->PWrite(data_c(), DataNBytes(), 0);
+  bool success = file->PWrite(data_ptr, nbytes, 0);
   if (!file->Close()) {
     MS_LOG(WARNING) << "Close tensor file: " << file_path << " failed!";
   }
@@ -574,7 +670,11 @@ bool Tensor::Offload(const std::string &file_path) {
   }
 
   // Make CPU device address and not init the data in device address.
-  device_sync_ = MakeDeviceAddress(data_type_, shape_, false);
+  if (compression_type_ != kNoCompression) {
+    device_sync_ = MakeDeviceAddress(kNumberTypeInt8, ShapeVector{static_cast<int64_t>(nbytes)}, false);
+  } else {
+    device_sync_ = MakeDeviceAddress(data_type_, shape_, false);
+  }
   offload_file_ = file_path;
   return true;
 }

@@ -600,6 +600,20 @@ std::vector<kernel::KernelTensorPtr> PyBoostUtils::CreateWorkSpaceKernelTensors(
   return workspaces_kernel_tensors;
 }
 
+void PyboostKernelExtraFunc::DispatchCustomLaunchTask(std::function<void()> &&launch) const {
+  runtime::OpExecutor::DispatchLaunchTask(std::move(launch));
+}
+
+void PyboostKernelExtraFuncFactory::DispatchCustomLaunchTask(device::DeviceType device,
+                                                             std::function<void()> &&launch) const {
+  auto iter = kernel_func_map_.find(device);
+  if (iter != kernel_func_map_.end()) {
+    iter->second->DispatchCustomLaunchTask(std::move(launch));
+    return;
+  }
+  runtime::OpExecutor::DispatchLaunchTask(std::move(launch));
+}
+
 PyboostKernelExtraFuncFactory &PyboostKernelExtraFuncFactory::GetInstance() {
   static PyboostKernelExtraFuncFactory instance;
   return instance;

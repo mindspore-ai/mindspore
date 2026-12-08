@@ -120,7 +120,7 @@ class ContiguousTensorsHandle:
             raise TypeError("slice input must be "
                             "1.index -> int."
                             "2.[start: end: step] -> [int: int: int].")
-        if item < 0 or item > self.handle_shape:
+        if item < 0 or item + 1 > self.handle_shape:
             raise ValueError("slice input is out of tensor_list size.")
         return _convert_python_data(slice_by_padding_shape(self.tensor_list[0], item, item + 1))
 

@@ -381,6 +381,7 @@ std::vector<T> ConvertValueTupleToVector(const std::optional<ValueTuplePtr> &tup
 class PYBOOST_API PyboostKernelExtraFuncFactory {
  public:
   static PyboostKernelExtraFuncFactory &GetInstance();
+  void DispatchCustomLaunchTask(device::DeviceType device, std::function<void()> &&launch) const;
   PyboostKernelExtraFuncFactory() = default;
   ~PyboostKernelExtraFuncFactory() = default;
   void AddPyboostKernelExtraFunc(device::DeviceType device, const PyboostKernelExtraFuncPtr &func) {

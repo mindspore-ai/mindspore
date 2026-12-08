@@ -25,6 +25,12 @@ from tests.mark_utils import arg_mark
 RUN_OPS = []
 
 
+def setup_module():
+    """Reuse the CPU context if an earlier test has already selected it."""
+    if ms.get_current_device().device_target != "CPU":
+        ms.set_device("CPU")
+
+
 def _local_ccsrc_include_path():
     test_dir = os.path.dirname(os.path.abspath(__file__))
     repo_root = os.path.abspath(os.path.join(test_dir, "../../../../.."))
@@ -79,7 +85,6 @@ def test_pyboost_cpu_add():
     Description: Custom add op.
     Expectation: success.
     """
-    ms.set_device("CPU")
     my_ops = CustomOpBuilder("pyboost_cpu_add", ['jit_test_files/pyboost_cpu_add.cpp'], backend="CPU",
                              include_paths=[_local_ccsrc_include_path()]).load()
     x = np.random.randint(0, 100, size=(10, 10, 10)).astype(np.int32)
@@ -124,6 +129,22 @@ def test_pyboost_cpu_add():
 
 
 @arg_mark(plat_marks=["cpu_linux"], level_mark="level0", card_mark="onecard")
+def test_workspace_remains_live_when_kernel_allocates_another_buffer(tmp_path):
+    """
+    Feature: PyboostRunner workspace lifetime.
+    Description: Allocate another buffer after workspace preparation and before reading it in the kernel.
+    Expectation: The allocations do not alias, and the workspace retains its prepared value.
+    """
+    source = os.path.join(os.path.dirname(__file__), "jit_test_files", "pyboost_cpu_workspace.cpp")
+    my_ops = CustomOpBuilder("pyboost_cpu_workspace", [source], backend="CPU", build_dir=str(tmp_path)).load()
+
+    result = my_ops.probe().asnumpy()
+
+    # [whether the two allocations alias, value prepared in ProcessWithWorkspace]
+    np.testing.assert_array_equal(result, np.array([0, 123], dtype=np.int32))
+
+
+@arg_mark(plat_marks=["cpu_linux"], level_mark="level0", card_mark="onecard")
 def test_pyboost_cpu_swap():
     """
     Feature: CustomOpBuilder.
@@ -131,7 +152,6 @@ def test_pyboost_cpu_swap():
     Expectation: success.
     """
 
-    ms.set_device("CPU")
     my_ops = CustomOpBuilder("pyboost_cpu_swap", ['jit_test_files/pyboost_cpu_swap.cpp'], backend="CPU").load()
     x = np.random.randint(0, 100, (10, 10, 10)).astype(np.int32)
     y = np.random.randint(0, 100, (10, 10, 10)).astype(np.int32)

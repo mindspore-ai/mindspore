@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 #include <memory>
+#include <utility>
 
 #include "utils/current_state.h"
 #include "include/pynative/utils/pyboost/custom/tensor.h"
@@ -64,25 +65,32 @@ struct MemBlock {
    * @param stream_id The stream ID for the memory allocation.
    * @throws If memory allocation fails.
    */
-  MemBlock(const mindspore::device::DeviceContext *device_context, size_t size, uint32_t stream_id) {
-    ptr_ = device_context->device_res_manager_->AllocateMemory(size, stream_id);
-    if (ptr_ == nullptr) {
-      MS_LOG(EXCEPTION) << "Alloc workspace failed, size:" << size << ", stream_id:" << stream_id;
+  MemBlock(const mindspore::device::DeviceContext *device_context, size_t size, uint32_t stream_id)
+      : device_context_(device_context) {
+    if (size != 0) {
+      ptr_ = device_context_->device_res_manager_->AllocateMemory(size, stream_id);
+      if (ptr_ == nullptr) {
+        MS_LOG(EXCEPTION) << "Alloc workspace failed, size:" << size << ", stream_id:" << stream_id;
+      }
     }
-    device_context_ = device_context;
   }
+  MemBlock(const MemBlock &) = delete;
+  MemBlock &operator=(const MemBlock &) = delete;
 
   /**
    * @brief Destructor for MemBlock. Frees the allocated memory.
    */
-  ~MemBlock() { device_context_->device_res_manager_->FreeMemory(ptr_); }
+  ~MemBlock() {
+    if (ptr_ != nullptr) {
+      device_context_->device_res_manager_->FreeMemory(ptr_);
+    }
+  }
 
   // Pointer to the allocated memory block.
-  void *ptr_;
+  void *ptr_{nullptr};
   // The device context used for allocation.
   const mindspore::device::DeviceContext *device_context_;
 };
-using MemBlockPtr = std::shared_ptr<MemBlock>;
 
 mindspore::device::DeviceType GetDeviceTarget() { return mindspore::DeviceManagerConf::GetInstance()->device_type(); }
 }  // namespace inner
@@ -104,6 +112,8 @@ void PyboostRunner::_Run() {
   PyBoostUtils::DispatchRun(std::make_shared<mindspore::runtime::PyBoostDeviceTask>([runner = shared_from_this()]() {
     static auto simu = mindspore::common::IsCompileSimulation();
     runner->_MallocDeviceAddress();
+    inner::MemBlock workspace(runner->_device_context_, runner->CalcWorkspace(), runner->stream_id());
+    runner->_workspace_ptr_ = workspace.ptr_;
     runner->_MallocWorkspace();
     if (simu) {
       return;
@@ -164,18 +174,7 @@ void PyboostRunner::_MallocDeviceAddress() {
   }
 }
 
-void PyboostRunner::_MallocWorkspace() {
-  // calculate and alloc workspace
-  inner::MemBlockPtr ws_mng;
-  auto workspace_size = this->CalcWorkspace();
-  if (workspace_size > 0) {
-    ws_mng = std::make_shared<inner::MemBlock>(_device_context_, workspace_size, _stream_id_);
-    this->_workspace_ptr_ = ws_mng->ptr_;
-  } else {
-    this->_workspace_ptr_ = nullptr;
-  }
-  this->ProcessWithWorkspace();
-}
+void PyboostRunner::_MallocWorkspace() { ProcessWithWorkspace(); }
 
 void PyboostRunner::ProcessCrossStreamAddress() {
   mindspore::tensor::TensorPtrList tensors;
@@ -194,7 +193,7 @@ void PyboostRunner::ProcessCrossStreamAddress() {
 }
 
 void PyboostRunner::_DispatchLaunchTask() {
-  mindspore::runtime::OpExecutor::DispatchLaunchTask([runner = shared_from_this()]() {
+  auto launch = [runner = shared_from_this()]() {
     mindspore::runtime::ProfilerRecorder profiler(mindspore::runtime::ProfilerModule::kPynative,
                                                   mindspore::runtime::ProfilerEvent::kPyNativeLaunchTask,
                                                   runner->op_name(), false);
@@ -207,7 +206,9 @@ void PyboostRunner::_DispatchLaunchTask() {
     } else {
       runner->ProcessCrossStreamAddress();
     }
-  });
+  };
+  mindspore::kernel::pyboost::PyboostKernelExtraFuncFactory::GetInstance().DispatchCustomLaunchTask(
+    _device_context_->GetDeviceType(), std::move(launch));
 }
 }  // namespace pynative
 }  // namespace ms
