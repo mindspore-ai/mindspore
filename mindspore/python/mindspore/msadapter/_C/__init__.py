@@ -19,6 +19,9 @@ from mindspore.common.api import _pynative_executor
 # intentionally not emulated.
 from mindspore._c_expression import FunctionBase as _FunctionBase
 
+# The raw native swap, for subclasses that keep their Python state in place.
+from mindspore._c_expression import _swap_tensor_impl  # pylint: disable=unused-import
+
 
 class _DeviceMeta(type):
     """Metaclass that forwards ``device`` construction to the canonical ``msadapter.device``."""
