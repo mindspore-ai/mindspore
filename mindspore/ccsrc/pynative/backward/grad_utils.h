@@ -28,6 +28,7 @@
 #include "pynative/backward/op_grad/func_builder.h"
 #include "include/frontend/operator/primitive_py.h"
 #include "include/utils/pynative/variable.h"
+#include "include/utils/visible.h"
 
 namespace mindspore {
 namespace pynative {
@@ -63,7 +64,7 @@ class AutoGradGuard {
 
 struct AutoGradUtil {
   // Common grad function
-  static InputType SetValueGradInfo(const ValuePtr &value, InputType grad_type);
+  PYNATIVE_EXPORT static InputType SetValueGradInfo(const ValuePtr &value, InputType grad_type);
   static InputType SetTensorGradInfo(const tensor::TensorPtr &tensor);
   static ValuePtr BaseRefToValue(const BaseRef &value, bool requires_grad, bool is_out_sequence);
   static ValuePtr VectorRefToValue(const VectorRef &vec_ref, bool requires_grad, bool is_out_sequence);
