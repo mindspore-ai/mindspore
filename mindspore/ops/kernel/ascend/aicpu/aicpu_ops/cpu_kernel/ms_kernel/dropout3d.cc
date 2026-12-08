@@ -31,7 +31,7 @@ namespace aicpu {
 template <typename T>
 static uint32_t CalDropout3d(float p, CpuKernelContext &ctx, std::vector<int64_t> &shape) {
   // inputs
-  T *input = reinterpret_cast<T *>(ctx.Input(0)->GetData());
+  T *input = static_cast<T *>(ctx.Input(0)->GetData());
   // outputs
   T *output = static_cast<T *>(ctx.Output(0)->GetData());
   bool *mask = static_cast<bool *>(ctx.Output(1)->GetData());

@@ -201,9 +201,9 @@ uint32_t FloorDivCpuKernel::SpecialCompute(CpuKernelContext &ctx, BcastShapeType
 
 template <typename T>
 uint32_t FloorDivCpuKernel::NoBcastCompute(CpuKernelContext &ctx) {
-  auto in0 = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto in1 = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto out = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto in0 = static_cast<T *>(ctx.Input(0)->GetData());
+  auto in1 = static_cast<T *>(ctx.Input(1)->GetData());
+  auto out = static_cast<T *>(ctx.Output(0)->GetData());
   int64_t in0_elements_nums = ctx.Input(0)->NumElements();
   int64_t in1_elements_nums = ctx.Input(1)->NumElements();
   int64_t data_num = ctx.Output(0)->NumElements();
@@ -241,9 +241,9 @@ uint32_t FloorDivCpuKernel::NoBcastCompute(CpuKernelContext &ctx) {
 
 template <typename T>
 uint32_t FloorDivCpuKernel::BcastParallelCompute(CpuKernelContext &ctx, const Bcast &bcast) {
-  auto in0 = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto in1 = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto out = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto in0 = static_cast<T *>(ctx.Input(0)->GetData());
+  auto in1 = static_cast<T *>(ctx.Input(1)->GetData());
+  auto out = static_cast<T *>(ctx.Output(0)->GetData());
 
   uint32_t min_core_num = 1;
   int64_t max_core_num = std::max(min_core_num, aicpu::CpuKernelUtils::GetCPUNum(ctx) - kResvCpuNum);
@@ -275,9 +275,9 @@ uint32_t FloorDivCpuKernel::BcastParallelCompute(CpuKernelContext &ctx, const Bc
 
 template <typename T>
 uint32_t FloorDivCpuKernel::BcastCompute(CpuKernelContext &ctx, const Bcast &bcast) {
-  auto in0 = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto in1 = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto out = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto in0 = static_cast<T *>(ctx.Input(0)->GetData());
+  auto in1 = static_cast<T *>(ctx.Input(1)->GetData());
+  auto out = static_cast<T *>(ctx.Output(0)->GetData());
 
   int64_t data_num = ctx.Output(0)->NumElements();
   if (data_num >= kParallelDataNum) {

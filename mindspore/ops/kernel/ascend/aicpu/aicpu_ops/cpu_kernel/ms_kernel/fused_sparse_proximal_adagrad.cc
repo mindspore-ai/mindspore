@@ -73,13 +73,13 @@ void ComputeProximalAdagrad(CpuKernelContext &ctx, MultiThreadComputeParams *inp
 
 uint32_t FusedSparseProximalAdagradCpuKernel::DoCompute(CpuKernelContext &ctx) {
   // input  0~10
-  auto var = reinterpret_cast<float *>(ctx.Input(kVarIndex)->GetData());
-  auto accum = reinterpret_cast<float *>(ctx.Input(kAccumIndex)->GetData());
-  auto lr = reinterpret_cast<float *>(ctx.Input(kLrIndex)->GetData())[0];
-  auto l1 = reinterpret_cast<float *>(ctx.Input(kL1Index)->GetData())[0];
-  auto l2 = reinterpret_cast<float *>(ctx.Input(kL2Index)->GetData())[0];
-  auto grad = reinterpret_cast<float *>(ctx.Input(kGradIndex)->GetData());
-  auto indices = reinterpret_cast<int *>(ctx.Input(kIndicesIndex)->GetData());
+  auto var = static_cast<float *>(ctx.Input(kVarIndex)->GetData());
+  auto accum = static_cast<float *>(ctx.Input(kAccumIndex)->GetData());
+  auto lr = static_cast<float *>(ctx.Input(kLrIndex)->GetData())[0];
+  auto l1 = static_cast<float *>(ctx.Input(kL1Index)->GetData())[0];
+  auto l2 = static_cast<float *>(ctx.Input(kL2Index)->GetData())[0];
+  auto grad = static_cast<float *>(ctx.Input(kGradIndex)->GetData());
+  auto indices = static_cast<int *>(ctx.Input(kIndicesIndex)->GetData());
   // output 7~8
 
   float *new_grad;
@@ -131,7 +131,9 @@ uint32_t FusedSparseProximalAdagradCpuKernel::Compute(CpuKernelContext &ctx) {
   auto indices_shape = indices->GetTensorShape()->GetDimSizes();
 
   for (size_t i = 0; i < kFusedSparseProximalAdagradInputNum; ++i) {
-    if (i == kIndicesIndex) continue;
+    if (i == kIndicesIndex) {
+      continue;
+    }
     auto dtype = ctx.Input(i)->GetDataType();
     if (dtype != DT_FLOAT) {
       CUST_KERNEL_LOG_ERROR(ctx, "Only support data type 'float', but got [%s]", DTypeStr(dtype).c_str());

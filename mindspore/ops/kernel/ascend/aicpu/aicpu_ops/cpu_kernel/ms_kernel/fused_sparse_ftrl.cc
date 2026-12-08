@@ -66,11 +66,11 @@ uint32_t FusedSparseFtrlKernel::Compute(CpuKernelContext &ctx) {
   RETURN_IF_FAILURE(ParseKernelParam(ctx));
   // start
   // input  0~4
-  auto var = reinterpret_cast<float *>(ctx.Input(0)->GetData());
-  auto accum = reinterpret_cast<float *>(ctx.Input(1)->GetData());
-  auto linear = reinterpret_cast<float *>(ctx.Input(2)->GetData());
-  auto grad = reinterpret_cast<float *>(ctx.Input(3)->GetData());
-  auto indices = reinterpret_cast<int *>(ctx.Input(4)->GetData());
+  auto var = static_cast<float *>(ctx.Input(0)->GetData());
+  auto accum = static_cast<float *>(ctx.Input(1)->GetData());
+  auto linear = static_cast<float *>(ctx.Input(2)->GetData());
+  auto grad = static_cast<float *>(ctx.Input(3)->GetData());
+  auto indices = static_cast<int *>(ctx.Input(4)->GetData());
   // output 5~7
 
   float *new_grad;

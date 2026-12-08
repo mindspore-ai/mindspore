@@ -35,8 +35,8 @@ namespace {
 template <typename T>
 KernelStatus PaddingTask(CpuKernelContext &ctx, int64_t &pad_dim_size, int64_t &val_size, int64_t &out_size,
                          size_t &type_size) {
-  T *input = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  T *output = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  T *input = static_cast<T *>(ctx.Input(0)->GetData());
+  T *output = static_cast<T *>(ctx.Output(0)->GetData());
   auto ret = memset_s(output, out_size * type_size, 0x00, out_size * type_size);
   CUST_KERNEL_CHECK_FALSE(ctx, ret == EOK, KERNEL_STATUS_INNER_ERROR, "memset failed.");
   auto shardCopy = [&](int64_t start, int64_t end) {

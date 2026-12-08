@@ -110,7 +110,7 @@ std::optional<T> GetScalarValue(const ValuePtr &value) {
                                  std::to_string(kernel_tensor_value->GetDataSize()) +
                                  "] is not equal to the data type size [" + std::to_string(sizeof(T)) + "]");
 
-    const T *data_ptr = reinterpret_cast<const T *>(kernel_tensor_value->GetDataPtr());
+    const T *data_ptr = static_cast<const T *>(kernel_tensor_value->GetDataPtr());
     MS_EXCEPTION_IF_NULL(data_ptr);
     return *data_ptr;
   }
@@ -212,7 +212,7 @@ std::optional<ArrayValue<T>> GetArrayValue(const ValuePtr &value) {
 
     size_t element_size = kernel_tensor_value->GetDataSize() / sizeof(T);
     if (element_size != 0) {
-      const T *data_ptr = reinterpret_cast<const T *>(kernel_tensor_value->GetDataPtr());
+      const T *data_ptr = static_cast<const T *>(kernel_tensor_value->GetDataPtr());
       MS_EXCEPTION_IF_NULL(data_ptr);
       array_data.assign(data_ptr, data_ptr + element_size);
     }

@@ -102,15 +102,15 @@ uint32_t OneHotCpuKernel::OneHotCompute(CpuKernelContext &ctx) {
   // 输出张量
   Tensor *output = ctx.Output(0);
   // 输入张量数据
-  auto indices_data = reinterpret_cast<TI *>(indices->GetData());
+  auto indices_data = static_cast<TI *>(indices->GetData());
   // 输出张量数据
-  auto output_data = reinterpret_cast<T *>(output->GetData());
+  auto output_data = static_cast<T *>(output->GetData());
   // depth值
-  auto depth = reinterpret_cast<int32_t *>(ctx.Input(1)->GetData());
+  auto depth = static_cast<int32_t *>(ctx.Input(1)->GetData());
   // on_value值
-  auto on_value = reinterpret_cast<T *>(ctx.Input(2)->GetData());
+  auto on_value = static_cast<T *>(ctx.Input(2)->GetData());
   // off_value值
-  auto off_value = reinterpret_cast<T *>(ctx.Input(3)->GetData());
+  auto off_value = static_cast<T *>(ctx.Input(3)->GetData());
   // 输入张量形状
   auto indices_shape = indices->GetTensorShape();
   // axis值

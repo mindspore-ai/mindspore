@@ -150,7 +150,7 @@ int LaunchOpPluginKernel(const std::string &op_name, size_t nparam, void **param
 
 int LaunchOpPluginKernel(const std::string &op_name, OpPluginKernelParam *param) {
   return LaunchOpPluginKernel(op_name, param->params.size(), param->params.data(), param->ndims.data(),
-                              param->shapes.data(), param->dtypes.data(), reinterpret_cast<void *>(&param->kernel_info),
+                              param->shapes.data(), param->dtypes.data(), static_cast<void *>(&param->kernel_info),
                               param->stream);
 }
 

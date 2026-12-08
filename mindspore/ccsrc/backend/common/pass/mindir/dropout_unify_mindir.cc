@@ -142,7 +142,7 @@ AnfNodePtr CreateKeepProbValueNode(const FuncGraphPtr &func_graph, const AnfNode
     auto *valb16 = reinterpret_cast<bfloat16 *>(data_ptr);
     *valb16 = bfloat16(keep_prob);
   } else {
-    auto *val = reinterpret_cast<float *>(data_ptr);
+    auto *val = static_cast<float *>(data_ptr);
     *val = keep_prob;
   }
   auto kernel_graph = func_graph->cast<KernelGraphPtr>();

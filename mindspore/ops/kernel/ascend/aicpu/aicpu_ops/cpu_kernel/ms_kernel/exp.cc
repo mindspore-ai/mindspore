@@ -98,8 +98,8 @@ uint32_t ExpCpuKernel::ExpCheck(CpuKernelContext &ctx) {
 
 template <typename T>
 uint32_t ExpCpuKernel::ExpCompute(CpuKernelContext &ctx) {
-  auto input_x = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto output_y = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto input_x = static_cast<T *>(ctx.Input(0)->GetData());
+  auto output_y = static_cast<T *>(ctx.Output(0)->GetData());
   AttrValue *base_ptr = ctx.GetAttr("base");
   T base_ = static_cast<T>(base_ptr->GetFloat());
   if (base_ == static_cast<T>(-1.0)) {

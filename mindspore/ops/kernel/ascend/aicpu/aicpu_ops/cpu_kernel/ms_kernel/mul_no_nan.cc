@@ -105,8 +105,8 @@ void MulNoNanCpuKernel::SpecialCompute(CpuKernelContext &ctx, BcastShapeType typ
   switch (type) {
     case BcastShapeType::SAME_SHAPE:
       for (int64_t i = start; i < end; ++i) {
-        if (*(input2 + i) == (T)0) {
-          *(output + i) = (T)0;
+        if (*(input2 + i) == static_cast<T>(0)) {
+          *(output + i) = static_cast<T>(0);
         } else {
           *(output + i) = *(input1 + i) * *(input2 + i);
         }
@@ -114,8 +114,8 @@ void MulNoNanCpuKernel::SpecialCompute(CpuKernelContext &ctx, BcastShapeType typ
       break;
     case BcastShapeType::X_ONE_ELEMENT:
       for (int64_t i = start; i < end; ++i) {
-        if (*(input2 + i) == (T)0) {
-          *(output + i) = (T)0;
+        if (*(input2 + i) == static_cast<T>(0)) {
+          *(output + i) = static_cast<T>(0);
         } else {
           *(output + i) = *input1 * *(input2 + i);
         }
@@ -124,7 +124,7 @@ void MulNoNanCpuKernel::SpecialCompute(CpuKernelContext &ctx, BcastShapeType typ
     case BcastShapeType::Y_ONE_ELEMENT:
       if (*input2 == (T)0) {
         for (int64_t i = start; i < end; ++i) {
-          *(output + i) = (T)0;
+          *(output + i) = static_cast<T>(0);
         }
       } else {
         for (int64_t i = start; i < end; ++i) {
@@ -140,9 +140,9 @@ void MulNoNanCpuKernel::SpecialCompute(CpuKernelContext &ctx, BcastShapeType typ
 
 template <typename T>
 uint32_t MulNoNanCpuKernel::NoBcastCompute(CpuKernelContext &ctx) {
-  auto in0 = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto in1 = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto out = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto in0 = static_cast<T *>(ctx.Input(0)->GetData());
+  auto in1 = static_cast<T *>(ctx.Input(1)->GetData());
+  auto out = static_cast<T *>(ctx.Output(0)->GetData());
   int64_t in0_elements_nums = ctx.Input(0)->NumElements();
   int64_t in1_elements_nums = ctx.Input(1)->NumElements();
   int64_t data_num = ctx.Output(0)->NumElements();
@@ -182,9 +182,9 @@ uint32_t MulNoNanCpuKernel::NoBcastCompute(CpuKernelContext &ctx) {
 
 template <typename T>
 uint32_t MulNoNanCpuKernel::BcastCompute(CpuKernelContext &ctx, Bcast &bcast) {
-  auto in0 = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto in1 = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto out = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto in0 = static_cast<T *>(ctx.Input(0)->GetData());
+  auto in1 = static_cast<T *>(ctx.Input(1)->GetData());
+  auto out = static_cast<T *>(ctx.Output(0)->GetData());
   int64_t data_num = ctx.Output(0)->NumElements();
 
   if (data_num >= kParallelDataNum) {
@@ -201,8 +201,8 @@ uint32_t MulNoNanCpuKernel::BcastCompute(CpuKernelContext &ctx, Bcast &bcast) {
 
     auto sharder_mul_no_nan = [&](int64_t start, int64_t end) {
       for (int64_t i = start; i < end; ++i) {
-        if (*(in1 + bcast.GetBroadcastYIndex(i)) == (T)0) {
-          *(out + i) = (T)0;
+        if (*(in1 + bcast.GetBroadcastYIndex(i)) == static_cast<T>(0)) {
+          *(out + i) = static_cast<T>(0);
         } else {
           *(out + i) = *(in0 + bcast.GetBroadcastXIndex(i)) * *(in1 + bcast.GetBroadcastYIndex(i));
         }
@@ -219,8 +219,8 @@ uint32_t MulNoNanCpuKernel::BcastCompute(CpuKernelContext &ctx, Bcast &bcast) {
 
   } else {
     for (int64_t i = 0; i < data_num; ++i) {
-      if (*(in1 + bcast.GetBroadcastYIndex(i)) == (T)0) {
-        *(out + i) = (T)0;
+      if (*(in1 + bcast.GetBroadcastYIndex(i)) == static_cast<T>(0)) {
+        *(out + i) = static_cast<T>(0);
       } else {
         *(out + i) = *(in0 + bcast.GetBroadcastXIndex(i)) * *(in1 + bcast.GetBroadcastYIndex(i));
       }

@@ -194,8 +194,8 @@ uint32_t PadV3CpuKernel::EdgeCompute3D(T *input, T *output, int64_t p) {
 
 template <typename T>
 uint32_t PadV3CpuKernel::EdgeModeCompute(CpuKernelContext &ctx, int64_t p) {
-  auto input = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto output = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto input = static_cast<T *>(ctx.Input(0)->GetData());
+  auto output = static_cast<T *>(ctx.Output(0)->GetData());
   if (paddings_num == kPadding1D) {
     EdgeCompute1D<T>(input, output, p);
   } else if (paddings_num == kPadding2D) {
@@ -299,8 +299,8 @@ uint32_t PadV3CpuKernel::ReflectCompute3D(T *input, T *output, int64_t p) {
 
 template <typename T>
 uint32_t PadV3CpuKernel::ReflectModeCompute(CpuKernelContext &ctx, int64_t p) {
-  auto input = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto output = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto input = static_cast<T *>(ctx.Input(0)->GetData());
+  auto output = static_cast<T *>(ctx.Output(0)->GetData());
   if (paddings_num == kPadding1D) {
     ReflectCompute1D<T>(input, output, p);
   } else if (paddings_num == kPadding2D) {
@@ -420,8 +420,8 @@ void PadV3CpuKernel::CircularModeCompute(CpuKernelContext &ctx, int64_t p) {
 
 template <typename T>
 uint32_t PadV3CpuKernel::ConstantModeCompute(CpuKernelContext &ctx, T constant_values) {
-  auto input_ptr = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto output_ptr = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto input_ptr = static_cast<T *>(ctx.Input(0)->GetData());
+  auto output_ptr = static_cast<T *>(ctx.Output(0)->GetData());
   int64_t output_num = ctx.Output(0)->NumElements();
   int64_t input_num = 1;
   std::vector<int64_t> input_strides(input_dims, 0);
@@ -504,7 +504,7 @@ uint32_t PadV3CpuKernel::DoCompute(CpuKernelContext &ctx) {
   if (mode == "constant") {
     T constant_values = static_cast<T>(0);
     if (ctx.Input(kNum2) != nullptr) {
-      constant_values = *(reinterpret_cast<T *>(ctx.Input(kNum2)->GetData()));
+      constant_values = *(static_cast<T *>(ctx.Input(kNum2)->GetData()));
     } else {
       CUST_KERNEL_LOG_DEBUG(ctx, "Get attr [constant_values] failed, use default value [0]");
     }
@@ -610,7 +610,7 @@ uint32_t PadV3CpuKernel::CheckAndInitParams(CpuKernelContext &ctx) {
 
 template <typename T>
 uint32_t PadV3CpuKernel::GetPaddingsAndSetOutputShape(CpuKernelContext &ctx) {
-  auto paddings_ptr = reinterpret_cast<T *>(ctx.Input(1)->GetData());
+  auto paddings_ptr = static_cast<T *>(ctx.Input(1)->GetData());
   paddings = std::vector<int64_t>(input_dims * kNum2, 0);
   for (int64_t i = 0; i < paddings_num; ++i) {
     paddings[i] = static_cast<int64_t>(paddings_ptr[i]);

@@ -92,16 +92,16 @@ uint32_t UpperBoundCpuKernel::Compute(CpuKernelContext &ctx) {
 template <typename T1, typename T2>
 uint32_t UpperBoundCpuKernel::UpperBoundCompute(CpuKernelContext &ctx) {
   Tensor *sorted_x_data = ctx.Input(0);
-  auto sorted_x_data_addr = reinterpret_cast<T1 *>(sorted_x_data->GetData());
+  auto sorted_x_data_addr = static_cast<T1 *>(sorted_x_data->GetData());
   auto sorted_x_data_shape = sorted_x_data->GetTensorShape();
   std::vector<int64_t> sorted_x_data_shape_dims = sorted_x_data_shape->GetDimSizes();
   Tensor *values_data = ctx.Input(1);
-  auto values_data_addr = reinterpret_cast<T1 *>(values_data->GetData());
+  auto values_data_addr = static_cast<T1 *>(values_data->GetData());
   auto values_data_shape = values_data->GetTensorShape();
   int64_t values_data_num = values_data_shape->NumElements();
   std::vector<int64_t> values_data_shape_dims = values_data_shape->GetDimSizes();
   Tensor *output_data = ctx.Output(0);
-  auto output_data_addr = reinterpret_cast<T2 *>(output_data->GetData());
+  auto output_data_addr = static_cast<T2 *>(output_data->GetData());
   if (sorted_x_data_shape_dims[0] != values_data_shape_dims[0]) {
     CUST_KERNEL_LOG_ERROR(ctx,
                           "The number of rows of Input[0]:([%d]) should be consistent with that of Input[1]:([%d]).",

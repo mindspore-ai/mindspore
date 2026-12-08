@@ -235,7 +235,7 @@ ConvertResult AddReduceLayer(AnfNodePtr node, std::shared_ptr<TrtConverterContex
   // Tensor-RT do not support reduce all dimensions with keep_dims == false.
   // Reduce with keep_dims = true, add apply reshape latter.
   bool post_reshape = false;
-  if (keep_dims == false && (reduce_axes == (1UL << input_shape.size()) - 1)) {
+  if (!keep_dims && (reduce_axes == (1UL << input_shape.size()) - 1)) {
     keep_dims = true;
     post_reshape = true;
   }

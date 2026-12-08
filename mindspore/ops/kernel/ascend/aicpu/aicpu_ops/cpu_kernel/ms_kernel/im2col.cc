@@ -46,8 +46,7 @@ constexpr uint32_t kIndex3 = 3;
 namespace aicpu {
 // shape <= 2 and all values greater than 0
 bool VectorShapeAndValueCheck(const std::vector<int64_t> &values) {
-  auto iter =
-    std::find_if(values.begin(), values.end(), [&](const int64_t &item) -> bool { return (item <= kValue0); });
+  auto iter = std::find_if(values.begin(), values.end(), [](const int64_t &item) -> bool { return (item <= kValue0); });
   return values.size() <= kValue2 && iter == values.end();
 }
 

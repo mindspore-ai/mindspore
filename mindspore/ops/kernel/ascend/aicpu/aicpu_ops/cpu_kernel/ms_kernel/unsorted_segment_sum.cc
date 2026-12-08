@@ -52,7 +52,7 @@ uint32_t UnsortedSegmentSumCpuKernel::UnsortedSegmentSumComputeTemplate(CpuKerne
   int64_t data_size = ctx.Input(0)->NumElements();
   int64_t id_size = ctx.Input(1)->NumElements();
 
-  auto input_x = reinterpret_cast<input_t *>(ctx.Input(0)->GetData());
+  auto input_x = static_cast<input_t *>(ctx.Input(0)->GetData());
   CUST_KERNEL_CHECK_NULLPTR(ctx, input_x, KERNEL_STATUS_PARAM_INVALID, "Get input data failed")
   auto output_y = reinterpret_cast<input_t *>(ctx.Output(0)->GetData());
   CUST_KERNEL_CHECK_NULLPTR(ctx, output_y, KERNEL_STATUS_PARAM_INVALID, "Get output data failed")

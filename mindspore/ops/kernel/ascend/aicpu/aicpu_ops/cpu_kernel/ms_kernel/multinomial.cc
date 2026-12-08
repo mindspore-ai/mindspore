@@ -63,17 +63,17 @@ uint32_t Generate(Tensor *input_0, Tensor *input_1, Tensor *output, CpuKernelCon
   DataType input1_datatype = input_1->GetDataType();
   int64_t num_samples;
   if (input1_datatype == DT_INT32) {
-    num_samples = static_cast<int64_t>(*(reinterpret_cast<int32_t *>(input_1->GetData())));
+    num_samples = static_cast<int64_t>(*(static_cast<int32_t *>(input_1->GetData())));
   } else {
-    num_samples = *(reinterpret_cast<int64_t *>(input_1->GetData()));
+    num_samples = *(static_cast<int64_t *>(input_1->GetData()));
   }
   // get random seed and setup generator
   RNG_Engine rng;
   uint64_t rng_seed = std::random_device()();
   rng.seed(rng_seed);
 
-  auto input_0_data = reinterpret_cast<T_in *>(input_0->GetData());
-  auto output_data = reinterpret_cast<T_out *>(output->GetData());
+  auto input_0_data = static_cast<T_in *>(input_0->GetData());
+  auto output_data = static_cast<T_out *>(output->GetData());
   auto total_num = output->NumElements();
   if (total_num < kParallelDataNums) {
     auto cur_out = output_data;
@@ -203,7 +203,7 @@ uint32_t MultinomialCpuKernel::Compute(CpuKernelContext &ctx) {
                           "num_classes should be positive, but got [%d].", num_classes);
 
   // check num_samples nonnegative
-  auto *num_samples_ptr = reinterpret_cast<int32_t *>(input_1->GetData());  // int32_t
+  auto *num_samples_ptr = static_cast<int32_t *>(input_1->GetData());  // int32_t
   CUST_KERNEL_CHECK_FALSE(ctx, (*num_samples_ptr >= 0), KERNEL_STATUS_PARAM_INVALID,
                           "num_samples should be nonnegative, but got [%d].", *num_samples_ptr);
 

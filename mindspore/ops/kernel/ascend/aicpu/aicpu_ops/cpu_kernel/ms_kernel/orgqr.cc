@@ -105,9 +105,9 @@ uint32_t OrgqrCpuKernel::OrgqrCheck(CpuKernelContext &ctx) {
 
 template <typename T>
 uint32_t OrgqrCpuKernel::OrgqrCompute(CpuKernelContext &ctx) {
-  auto *x = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto *tau = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto *y = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto *x = static_cast<T *>(ctx.Input(0)->GetData());
+  auto *tau = static_cast<T *>(ctx.Input(1)->GetData());
+  auto *y = static_cast<T *>(ctx.Output(0)->GetData());
   std::vector<int64_t> shape_x = ctx.Input(0)->GetTensorShape()->GetDimSizes();
   size_t shape_size = shape_x.size();
   size_t m = shape_x[shape_size - kTWO];
@@ -168,9 +168,9 @@ uint32_t OrgqrCpuKernel::OrgqrCompute(CpuKernelContext &ctx) {
 
 template <typename T>
 uint32_t OrgqrCpuKernel::OrgqrComputeComplex(CpuKernelContext &ctx) {
-  auto *x = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto *tau = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto *y = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto *x = static_cast<T *>(ctx.Input(0)->GetData());
+  auto *tau = static_cast<T *>(ctx.Input(1)->GetData());
+  auto *y = static_cast<T *>(ctx.Output(0)->GetData());
   std::vector<int64_t> shape_x = ctx.Input(0)->GetTensorShape()->GetDimSizes();
   size_t shape_size = shape_x.size();
   size_t m = shape_x[shape_size - kTWO];

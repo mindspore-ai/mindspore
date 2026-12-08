@@ -78,21 +78,21 @@ uint32_t FusedSparseAdamKernel::Compute(CpuKernelContext &ctx) {
   RETURN_IF_FAILURE(ParseKernelParam(ctx));
   // start
   // input  0~10
-  auto var = reinterpret_cast<float *>(ctx.Input(0)->GetData());
-  auto m = reinterpret_cast<float *>(ctx.Input(1)->GetData());
-  auto v = reinterpret_cast<float *>(ctx.Input(2)->GetData());
-  auto beta1_power = reinterpret_cast<float *>(ctx.Input(3)->GetData())[0];
+  auto var = static_cast<float *>(ctx.Input(0)->GetData());
+  auto m = static_cast<float *>(ctx.Input(1)->GetData());
+  auto v = static_cast<float *>(ctx.Input(2)->GetData());
+  auto beta1_power = static_cast<float *>(ctx.Input(3)->GetData())[0];
   if (beta1_power == 1) {
     CUST_AICPU_LOGE(ctx, "The beta1_power should not be 1");
     return KERNEL_STATUS_INNER_ERROR;
   }
-  auto beta2_power = reinterpret_cast<float *>(ctx.Input(4)->GetData())[0];
-  auto lr = reinterpret_cast<float *>(ctx.Input(5)->GetData())[0];
-  auto beta1 = reinterpret_cast<float *>(ctx.Input(6)->GetData())[0];
-  auto beta2 = reinterpret_cast<float *>(ctx.Input(7)->GetData())[0];
-  auto epsilon = reinterpret_cast<float *>(ctx.Input(8)->GetData())[0];
-  auto grad = reinterpret_cast<float *>(ctx.Input(9)->GetData());
-  auto indices = reinterpret_cast<int *>(ctx.Input(10)->GetData());
+  auto beta2_power = static_cast<float *>(ctx.Input(4)->GetData())[0];
+  auto lr = static_cast<float *>(ctx.Input(5)->GetData())[0];
+  auto beta1 = static_cast<float *>(ctx.Input(6)->GetData())[0];
+  auto beta2 = static_cast<float *>(ctx.Input(7)->GetData())[0];
+  auto epsilon = static_cast<float *>(ctx.Input(8)->GetData())[0];
+  auto grad = static_cast<float *>(ctx.Input(9)->GetData());
+  auto indices = static_cast<int *>(ctx.Input(10)->GetData());
   // output 11~13
 
   float *new_grad;

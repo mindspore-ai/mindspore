@@ -352,7 +352,7 @@ bool InferShapeAndTypeTwoInOneOutBroadcast(Operator &op, const string &input_nam
   if (dimsX.size() != dimsY.size()) {
     int dec = static_cast<int>(dimsX.size() - dimsY.size());
     for (int i = 0; i < dec; i++) {
-      dimsY.insert(dimsY.begin(), (int64_t)1);
+      dimsY.insert(dimsY.begin(), static_cast<int64_t>(1));
     }
   }
 
