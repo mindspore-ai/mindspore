@@ -1,23 +1,43 @@
+"""Adapter process groups and native collective work tracking."""
+
 import logging
+from enum import Enum
+from numbers import Integral
+from typing import List, Optional, Any
+
 import msadapter
 from msadapter import Tensor
-from typing import List, Optional, Dict, Any
-from enum import Enum
-import time
 from msadapter.autograd.grad_mode import no_grad
-from mindspore.communication.comm_func import (barrier, broadcast, reduce, gather_into_tensor, scatter_tensor,
-                                               _is_split_sizes_empty)
+from mindspore.communication.comm_func import reduce, _is_split_sizes_empty
 from mindspore.mint.distributed.distributed import _get_all_to_all_single_numel_list
 from mindspore.communication import get_group_size
+from .types import ReduceOp
 try:
     from mindspore.ops.auto_generate.gen_ops_prim import (dist_comm_all_reduce_op, dist_comm_all_gather_op,
-                                                        dist_comm_all_gather_into_tensor_op, dist_comm_reduce_scatter_op,
+                                                        dist_comm_all_gather_into_tensor_op,
+                                                        dist_comm_reduce_scatter_op,
                                                         dist_comm_reduce_scatter_tensor_op, dist_comm_barrier_op,
                                                         dist_comm_scatter_op, dist_comm_gather_op,
                                                         dist_comm_irecv_op, dist_comm_broadcast_op,
                                                         dist_comm_isend_op, dist_comm_all_to_all_v_single_op)
 except ImportError as err:
-    logging.warning(f"{err}, some modules may be unavailable")
+    logging.warning("%s, some modules may be unavailable", err)
+
+
+def _reduce_op_to_native(op):
+    """Normalize Adapter reduction values without changing their public representation."""
+    if isinstance(op, ReduceOp):
+        op = op.op
+    if isinstance(op, Integral) and not isinstance(op, bool):
+        if op == ReduceOp.AVG:
+            return 'avg'
+        raise ValueError(f"Unsupported reduction operation: {op}")
+    if not isinstance(op, str):
+        raise TypeError("Reduction operation must be a ReduceOp or a supported reduction value")
+    if op not in ('sum', 'avg', 'prod', 'min', 'max'):
+        raise ValueError(f"Unsupported reduction operation: {op}")
+    return op
+
 
 class BackendType(Enum):
     UNDEFINED = 0
@@ -29,38 +49,40 @@ class BackendType(Enum):
 
 
 def backend_type_to_string(backend_type: BackendType) -> str:
+    """Return the public name of a process-group backend."""
     if backend_type == BackendType.GLOO:
         return "gloo"
-    elif backend_type == BackendType.NCCL:
+    if backend_type == BackendType.NCCL:
         return "nccl"
-    elif backend_type == BackendType.UCC:
+    if backend_type == BackendType.UCC:
         return "ucc"
-    elif backend_type == BackendType.MPI:
+    if backend_type == BackendType.MPI:
         return "mpi"
-    elif backend_type == BackendType.UNDEFINED:
+    if backend_type == BackendType.UNDEFINED:
         return "undefined"
-    elif backend_type == BackendType.CUSTOM:
+    if backend_type == BackendType.CUSTOM:
         return "custom"
-    else:
-        raise ValueError("Unknown backend type!")
+    raise ValueError("Unknown backend type!")
 
 
 def str_to_backend_type(backend: str) -> BackendType:
+    """Resolve a backend name, preserving custom backend support."""
     if backend == "undefined":
         return BackendType.UNDEFINED
-    elif backend == "gloo":
+    if backend == "gloo":
         return BackendType.GLOO
-    elif backend == "nccl":
+    if backend == "nccl":
         return BackendType.NCCL
-    elif backend == "ucc":
+    if backend == "ucc":
         return BackendType.UCC
-    elif backend == "mpi":
+    if backend == "mpi":
         return BackendType.MPI
-    else:
-        return BackendType.CUSTOM
+    return BackendType.CUSTOM
 
 
 class ProcessGroup:
+    """Adapt collective calls and backend metadata to MindSpore."""
+
     class Options:
         def __init__(self, backend: str, timeout = None):
             pass
@@ -104,6 +126,7 @@ class ProcessGroup:
         return backend_type_to_string(self.backend_type)
 
     def set_backend(self, device_type, backend_type: BackendType, backend: Optional[Any] = None):
+        """Associate a device type with its backend instance."""
         self.device_type_to_backend[device_type] = backend_type
         self.device_types.add(device_type)
 
@@ -118,8 +141,7 @@ class ProcessGroup:
     def get_backend(self, device_type) -> Any:
         if device_type in self.device_type_to_backend:
             return self.device_type_to_backend[device_type]
-        else:
-            raise ValueError(f"No backend found for device type {device_type}")
+        raise ValueError(f"No backend found for device type {device_type}")
 
     def _get_backend(self, device_type) -> Any:
         return self.get_backend(device_type)
@@ -147,7 +169,7 @@ class ProcessGroup:
     def allreduce(self, tensors: List[Tensor], opts: Any) -> Any:
         tensor = tensors[0]
         with no_grad():
-            _, handle = dist_comm_all_reduce_op(tensor, opts.reduceOp, self._name)
+            _, handle = dist_comm_all_reduce_op(tensor, _reduce_op_to_native(opts.reduceOp), self._name)
         return handle
 
     def _allgather_base(self, output_tensor: Tensor, input_tensor: Tensor, opts: Any=None):
@@ -155,7 +177,8 @@ class ProcessGroup:
         output_rank = output_tensor.ndim - 1
         if output_rank > 0:
             input_size = input_size + input_tensor.shape[input_tensor.ndim - output_rank:]
-        _, handle = dist_comm_all_gather_into_tensor_op(output_tensor, input_tensor.view(input_size), self._size, self._name)
+        _, handle = dist_comm_all_gather_into_tensor_op(
+            output_tensor, input_tensor.view(input_size), self._size, self._name)
         return handle
 
     def allgather(self, output_tensors: List[List[Tensor]], input_tensors: List[Tensor], opts: Any=None) -> Any:
@@ -165,7 +188,7 @@ class ProcessGroup:
         return handle
 
     def reduce(self, tensors: List[Tensor], opts: Any) -> Any:
-        out = reduce(tensors[0], opts.rootRank, opts.reduceOp, self._name)
+        out = reduce(tensors[0], opts.rootRank, _reduce_op_to_native(opts.reduceOp), self._name)
         return out
 
     def gather(self, output_tensors, input_tensors, opts):
@@ -185,14 +208,16 @@ class ProcessGroup:
     def reduce_scatter(self, output_tensors: List[Tensor], input_tensors: List[List[Tensor]], opts: Any) -> Any:
         output = output_tensors[0]
         input_list = input_tensors[0]
-        _, work = dist_comm_reduce_scatter_op(output, input_list, self._size, opts.reduceOp, self._name)
+        _, work = dist_comm_reduce_scatter_op(output, input_list, self._size,
+                                            _reduce_op_to_native(opts.reduceOp), self._name)
         if allow_inflight_collective_as_graph_input():
             for tensor in output_tensors:
                 register_work(tensor, work)
         return work
 
     def _reduce_scatter_base(self, output_tensor, input_tensor, opts: Any):
-        _, work = dist_comm_reduce_scatter_tensor_op(output_tensor, input_tensor, self._size, opts.reduceOp, self._name)
+        _, work = dist_comm_reduce_scatter_tensor_op(output_tensor, input_tensor, self._size,
+                                                   _reduce_op_to_native(opts.reduceOp), self._name)
         return work
 
     def barrier(self, opts: Any) -> Any:
@@ -255,9 +280,11 @@ class ProcessGroup:
         self.set_backend(device, backend_type, backend)
 
 class WorkRegistry:
+    """Track outstanding work by tensor storage and graph-input policy."""
+
     def __init__(self):
         self.registry = {}
-        self.allow_inflight_collective_as_graph_input = False
+        self._allow_inflight_collective_as_graph_input = False
 
     def register_work(self, tensor: Tensor, work: Any):
         if not tensor.has_storage():
@@ -287,10 +314,10 @@ class WorkRegistry:
         return sum(len(works) for works in self.registry.values())
 
     def set_allow_inflight_collective_as_graph_input(self, value: bool):
-        self.allow_inflight_collective_as_graph_input = value
+        self._allow_inflight_collective_as_graph_input = value
 
     def allow_inflight_collective_as_graph_input(self) -> bool:
-        return self.allow_inflight_collective_as_graph_input
+        return self._allow_inflight_collective_as_graph_input
 
     def __del__(self):
         if self.get_work_registry_size() > 0:
@@ -325,7 +352,7 @@ def set_allow_inflight_collective_as_graph_input(value: bool):
 
 
 def allow_inflight_collective_as_graph_input() -> bool:
-    return process_registry.allow_inflight_collective_as_graph_input
+    return process_registry.allow_inflight_collective_as_graph_input()
 
 
 def create_tensor(device: Optional[Any] = None) -> Tensor:
