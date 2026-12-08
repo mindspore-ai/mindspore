@@ -10,7 +10,7 @@ import msadapter
 import mindspore
 from mindspore import Tensor
 from mindspore.common.initializer import Initializer, _INITIALIZER_ALIAS, _init_random_uniform, _assignment, \
-    Normal, Constant, TruncatedNormal, Dirac, Orthogonal, Sparse
+    Normal, Constant, Dirac, Orthogonal, Sparse
 
 
 def initializer(init, shape=None, dtype=mindspore.float32):
@@ -85,7 +85,8 @@ def initializer(init, shape=None, dtype=mindspore.float32):
     elif isinstance(init, numbers.Number):
         init = Constant(init)
     shape = shape if shape is not None else init.shape
-    data = np.ndarray(shape, dtype=msadapter._utils.dtype_to_nptype(dtype))
+    # Reuse Adapter dtype conversion to match its tensor factory.
+    data = np.ndarray(shape, dtype=msadapter._utils.dtype_to_nptype(dtype))  # pylint: disable=protected-access
     init(data)
     tensor = Tensor(data)
     return tensor
@@ -109,7 +110,7 @@ class Uniform(Initializer):
     """
 
     def __init__(self, a=0.0, b=1.0):
-        super(Uniform, self).__init__()
+        super().__init__()
         self.a = a
         self.b = b
 
@@ -164,11 +165,11 @@ def calculate_gain(nonlinearity, param=None):
     ]
     if nonlinearity in linear_fns or nonlinearity == "sigmoid":
         return 1
-    elif nonlinearity == "tanh":
+    if nonlinearity == "tanh":
         return 5.0 / 3
-    elif nonlinearity == "relu":
+    if nonlinearity == "relu":
         return math.sqrt(2.0)
-    elif nonlinearity == "leaky_relu":
+    if nonlinearity == "leaky_relu":
         if param is None:
             negative_slope = 0.01
         elif (
@@ -181,12 +182,11 @@ def calculate_gain(nonlinearity, param=None):
         else:
             raise ValueError(f"negative_slope {param} not a valid number")
         return math.sqrt(2.0 / (1 + negative_slope**2))
-    elif nonlinearity == "selu":
+    if nonlinearity == "selu":
         return (
             3.0 / 4
         )  # Value found empirically (https://github.com/pytorch/pytorch/pull/50664)
-    else:
-        raise ValueError(f"Unsupported nonlinearity {nonlinearity}")
+    raise ValueError(f"Unsupported nonlinearity {nonlinearity}")
 
 
 def uniform_(
@@ -209,6 +209,21 @@ def uniform_(
         >>> nn.init.uniform_(w)
     """
     with msadapter.no_grad():
+        for name, value in (("a", a), ("b", b)):
+            if not isinstance(value, numbers.Real):
+                raise TypeError(
+                    f"For 'uniform_', the type of '{name}' should be a real number, but got {type(value)}."
+                )
+        if generator is not None and not isinstance(generator, mindspore.Generator):
+            raise TypeError(
+                "For 'uniform_', the type of 'generator' should be Generator or None, "
+                f"but got {type(generator)}."
+            )
+        if tensor.device.type == 'meta':
+            from mindspore._c_expression import _unsafe_set_version_counter  # pylint: disable=import-outside-toplevel
+            # Meta initialization has no storage or RNG work, but remains an inplace operation.
+            _unsafe_set_version_counter([tensor], [tensor._version + 1])  # pylint: disable=protected-access
+            return tensor
         tensor.copy_(initializer(Uniform(a, b), tensor.shape, tensor.dtype))
     return tensor
 
@@ -257,6 +272,7 @@ def normal_(
 
 
 def _no_grad_trunc_normal_(tensor, mean, std, a, b, generator=None):
+    """Fill a tensor with truncated normal samples without tracking gradients."""
     # Method based on <https://people.sc.fsu.edu/~jburkardt/presentations/truncated_normal.pdf>
     def norm_cdf(x):
         # Computes standard normal cumulative distribution function
@@ -389,6 +405,7 @@ def dirac_(tensor, groups=1):
 
 
 def _calculate_fan_in_and_fan_out(tensor):
+    """Compute input and output fan sizes from the tensor shape."""
     dimensions = tensor.ndim
     if dimensions < 2:
         raise ValueError(
@@ -659,6 +676,7 @@ def sparse_(
 
 
 def _make_deprecate(meth):
+    """Wrap an initializer with a warning for its deprecated alias."""
     new_name = meth.__name__
     old_name = new_name[:-1]
 
