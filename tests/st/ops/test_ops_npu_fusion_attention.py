@@ -279,3 +279,26 @@ def test_npu_fusion_attention_invalid_args(kwargs):
     arguments.update(kwargs)
     with pytest.raises(ValueError):
         mint.npu.npu_fusion_attention(query, query, query, 2, **arguments)
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=1024)
+def test_npu_fusion_attention_rank_layout_mismatch():
+    """
+    Feature: mint.npu.npu_fusion_attention.
+    Description: Reject a 3-D input for the 4-D-only BNSD/BSND layouts before the shape inference reads index 3.
+    Expectation: Raise ValueError that names the layout instead of reading the value head dim out of bounds.
+    """
+    shape = (2, 8, 16)
+    rank3 = Tensor(np.ones(shape, dtype=np.float32), ms.float16)
+    rank4 = Tensor(np.ones((2, 2, 8, 16), dtype=np.float32), ms.float16)
+    for layout in ("BNSD", "BSND"):
+        with pytest.raises(ValueError, match="must be 4 when 'input_layout' is 'BNSD' or 'BSND'"):
+            mint.npu.npu_fusion_attention(rank3, rank3, rank3, 2, layout)
+            # The pyboost pipeline reports infer failures at the next join; force it inside this block.
+            _pynative_executor.sync()
+
+    # The guard covers key and value as well; name the offending tensor in the message.
+    for args, name in (((rank4, rank3, rank4), "key"), ((rank4, rank4, rank3), "value")):
+        with pytest.raises(ValueError, match="the rank of '" + name + "' must be 4"):
+            mint.npu.npu_fusion_attention(*args, 2, "BNSD")
+            _pynative_executor.sync()

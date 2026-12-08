@@ -63,8 +63,28 @@ void NpuFusionAttentionCheckRank(const std::string &op_name, const std::string &
     return;
   }
   const auto rank = input->GetShape().size();
-  MS_CHECK_VALUE(rank == kNpuFusionAttentionRank3 || rank == kNpuFusionAttentionRank4, "For " + op_name + ", the rank of '" + arg_name +
-                                                     "' must be 3 or 4, but got " + std::to_string(rank) + ".");
+  MS_CHECK_VALUE(
+    rank == kNpuFusionAttentionRank3 || rank == kNpuFusionAttentionRank4,
+    "For " + op_name + ", the rank of '" + arg_name + "' must be 3 or 4, but got " + std::to_string(rank) + ".");
+}
+
+// The `BNSD` and `BSND` layouts are defined on 4-D tensors only, and `InferShape` reads the value head dim at
+// `kIndex3`, so a mismatched rank would read out of bounds.
+void NpuFusionAttentionCheckLayoutRank(const std::string &op_name, const std::string &arg_name,
+                                       const InferInfoPtr &input, bool rank4_required) {
+  if (!rank4_required || input->IsDynamicRank()) {
+    return;
+  }
+  const auto rank = input->GetShape().size();
+  MS_CHECK_VALUE(rank == kNpuFusionAttentionRank4, "For " + op_name + ", the rank of '" + arg_name +
+                                                     "' must be 4 when 'input_layout' is 'BNSD' or 'BSND', but got " +
+                                                     std::to_string(rank) + ".");
+}
+
+// `BNSD` and `BSND` take the value head dim from `kIndex3`. `CheckValidation` rejects a lower rank, and the bound
+// keeps a direct `InferShape` call from reading past the end of the shape vector.
+int64_t NpuFusionAttentionValueHeadDimAt3(const ShapeVector &value_shape) {
+  return value_shape.size() > kIndex3 ? value_shape[kIndex3] : abstract::TensorShape::kShapeDimAny;
 }
 
 // Computes the value head dim `D2` the same way the torch_npu implementation does.
@@ -130,6 +150,11 @@ int32_t NpuFusionAttentionFuncImpl::CheckValidation(const PrimitivePtr &primitiv
     MS_CHECK_VALUE(layout.has_value(), "For " + op_name +
                                          ", the value of 'input_layout' must be BSH/SBH/BNSD/BSND/TND, but got '" +
                                          input_layout_opt.value() + "'.");
+    const bool rank4_required =
+      layout.value() == FASInputLayoutMode::BNSD || layout.value() == FASInputLayoutMode::BSND;
+    NpuFusionAttentionCheckLayoutRank(op_name, "query", query, rank4_required);
+    NpuFusionAttentionCheckLayoutRank(op_name, "key", key, rank4_required);
+    NpuFusionAttentionCheckLayoutRank(op_name, "value", value, rank4_required);
   } else {
     need_retry = true;
   }
@@ -204,7 +229,7 @@ ShapeArray NpuFusionAttentionFuncImpl::InferShape(const PrimitivePtr &primitive,
   if (input_layout_opt.has_value()) {
     layout = NpuFusionAttentionParseLayout(input_layout_opt.value());
   }
-  if (query->IsDynamicRank() || !layout.has_value()) {
+  if (query->IsDynamicRank() || key->IsDynamicRank() || value->IsDynamicRank() || !layout.has_value()) {
     const ShapeVector any_rank = {any};
     return {any_rank,
             any_rank,
@@ -250,7 +275,7 @@ ShapeArray NpuFusionAttentionFuncImpl::InferShape(const PrimitivePtr &primitive,
       n = query_shape[kIndex1];
       s0 = query_shape[kIndex2];
       s1 = key_shape[kIndex2];
-      d2 = value_shape[kIndex3];
+      d2 = NpuFusionAttentionValueHeadDimAt3(value_shape);
       attention_out_shape = {b, n, s0, d2};
       break;
     }
@@ -259,7 +284,7 @@ ShapeArray NpuFusionAttentionFuncImpl::InferShape(const PrimitivePtr &primitive,
       s0 = query_shape[kIndex1];
       n = query_shape[kIndex2];
       s1 = key_shape[kIndex1];
-      d2 = value_shape[kIndex3];
+      d2 = NpuFusionAttentionValueHeadDimAt3(value_shape);
       attention_out_shape = {b, s0, n, d2};
       break;
     }
