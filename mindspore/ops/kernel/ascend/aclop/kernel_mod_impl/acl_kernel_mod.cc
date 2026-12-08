@@ -27,6 +27,8 @@
 #include "pybind_api/gil_scoped_long_running.h"
 #include "mindspore/ops/ops_utils/op_utils.h"
 #include "include/backend/common/ms_device_shape_transfer.h"
+#include "primitive/framework_op_name.h"
+#include "utils/convert_utils_base.h"
 
 namespace mindspore {
 namespace kernel {
@@ -40,6 +42,24 @@ std::string MsTensorDescString(const TensorParams &param) {
   ss << ", Device Format = " << param.dev_format;
   ss << ", Device Shape = " << VectorToString(param.dev_shape);
   return ss.str();
+}
+
+TensorParams Complex128TensorMoveParams(const TensorParams &param) {
+  // TensorMove copies storage without interpreting its values. Each complex128
+  // element occupies two int64 words, including both its real and imaginary parts.
+  // Flatten the physical shape so scalar and padded tensors use the same ND path.
+  auto converted = param;
+  int64_t word_count = 2;
+  for (auto dim : param.dev_shape) {
+    word_count = LongMulWithOverflowCheck(word_count, dim);
+  }
+  converted.data_type = kNumberTypeInt64;
+  converted.type_size = GetTypeByte(TypeIdToType(kNumberTypeInt64));
+  converted.ori_shape = {word_count};
+  converted.dev_shape = {word_count};
+  converted.ori_format = kOpFormat_ND;
+  converted.dev_format = kOpFormat_ND;
+  return converted;
 }
 }  // namespace
 
@@ -245,8 +265,16 @@ bool AclKernelMod::Launch(const std::vector<KernelTensor *> &inputs, const std::
   }
   SetParamsDataTypeIfComplexInput(primitive_, &input_params_, &output_params_);
   converter_->ConvertValueDependToHostInput(kernel_name_, inputs, input_params_, value_depend_args_);
-  converter_->ConvertToAclInput(primitive_, inputs, input_params_);
-  converter_->ConvertToAclOutput(primitive_, outputs, output_params_);
+  if (kernel_name_ == kTensorMoveOpName && input_params_.size() == 1 && output_params_.size() == 1 &&
+      input_params_[0].data_type == kNumberTypeComplex128 && output_params_[0].data_type == kNumberTypeComplex128) {
+    // Keep the original parameters and allocation sizes intact across launches
+    // and dynamic-shape Resize calls. Only the ACL descriptors reinterpret storage.
+    converter_->ConvertToAclInput(primitive_, inputs, {Complex128TensorMoveParams(input_params_[0])});
+    converter_->ConvertToAclOutput(primitive_, outputs, {Complex128TensorMoveParams(output_params_[0])});
+  } else {
+    converter_->ConvertToAclInput(primitive_, inputs, input_params_);
+    converter_->ConvertToAclOutput(primitive_, outputs, output_params_);
+  }
   converter_->SetRunnerSpecialInfo();
   // cppcheck-suppress unreadVariable
   auto lock = device::ascend::AclUtil::LockRuntime(stream_ptr);
