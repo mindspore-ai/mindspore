@@ -1,4 +1,7 @@
 # mypy: allow-untyped-defs
+"""Internal state and materialization helpers for Adapter FSDP."""
+# These helpers implement FSDP internals and intentionally access its private state.
+# pylint: disable=protected-access
 import collections
 import itertools
 import os
@@ -108,6 +111,7 @@ def _init_process_group_state(
     policy: Optional[_Policy],
     device_mesh: Optional[DeviceMesh] = None,
 ) -> _FSDPState:
+    """Initialize process groups and gradient scaling for the sharding strategy."""
     if process_group is not None and device_mesh is not None:
         raise ValueError(
             "Cannot pass both process_group and device_mesh at the "
@@ -123,10 +127,9 @@ def _init_process_group_state(
                 f"Manual wrapping with {sharding_strategy} "
                 "requires explicit specification of process group or device_mesh."
             )
-        else:
-            state = _init_process_group_state_for_hybrid_shard(
-                state, process_group, device_mesh
-            )
+        state = _init_process_group_state_for_hybrid_shard(
+            state, process_group, device_mesh
+        )
     else:
         if device_mesh:
             state._device_mesh = device_mesh
@@ -158,6 +161,7 @@ def _init_process_group_state_for_hybrid_shard(
     process_group: ProcessGroupType,
     device_mesh: DeviceMesh,
 ) -> _FSDPState:
+    """Configure intra-node and inter-node process groups for hybrid sharding."""
     if device_mesh:
         if _is_valid_hybrid_shard_device_mesh(device_mesh):
             state._device_mesh = device_mesh
@@ -291,6 +295,7 @@ def _init_ignored_module_states(
         Optional[Iterable[msadapter.nn.Parameter]], Optional[Iterable[msadapter.nn.Module]]
     ] = None,
 ) -> _FSDPState:
+    """Collect modules, parameters and buffers excluded from FSDP management."""
     if ignored_modules is not None and ignored_states is not None:
         raise ValueError(
             "Cannot pass both ignored_modules and ignored_states at the "
@@ -412,6 +417,7 @@ def _init_buffer_state(
     state: _FSDPState,
     module: nn.Module,
 ) -> _FSDPState:
+    """Record buffer names and original dtypes."""
     state._buffer_names = _get_buffer_names(module)
     # Save a mapping from clean fully-qualified buffer name (starting from
     # `module`) to its original dtype for restoring that dtype during model
@@ -439,6 +445,7 @@ def _init_core_state(
     # We clamp the strategy to `NO_SHARD` for world size of 1 since they are
     # currently functionally equivalent. This may change if/when we integrate
     # FSDP with MoE.
+    """Initialize sharding, precision and parameter-management settings."""
     if state.world_size == 1:
         if sharding_strategy != ShardingStrategy.NO_SHARD:
             warnings.warn(
@@ -495,6 +502,7 @@ def _init_core_state(
 def _init_runtime_state(
     state: _FSDPState,
 ) -> _FSDPState:
+    """Initialize runtime handles and execution tracking."""
     _root_pre_forward_handles: List[RemovableHandle] = []
     state._root_pre_forward_handles = _root_pre_forward_handles
     _pre_forward_handles: List[RemovableHandle] = []
@@ -514,6 +522,7 @@ def _init_prefetching_state(
     backward_prefetch: BackwardPrefetch,
     forward_prefetch: bool,
 ) -> _FSDPState:
+    """Configure forward and backward prefetch settings."""
     state.backward_prefetch = backward_prefetch
     state.forward_prefetch = forward_prefetch
     # The data structures use tuples of handles to generalize over the case
@@ -525,6 +534,7 @@ def _init_prefetching_state(
 def _init_extension(state: _FSDPState, device_mesh: DeviceMesh = None) -> _FSDPState:
     # TODO: we need to add additional check once we support FSDP + PiPPy.
     # This check is currently sufficient, since we only support FSDP + TP.
+    """Initialize device-mesh extensions for tensor parallelism."""
     root_mesh = _mesh_resources.get_root_mesh(device_mesh)
     # if a root mesh is not the same as device_mesh,
     # meaning the device_mesh is sliced out from the root mesh.
@@ -643,6 +653,7 @@ def _init_param_handle_from_params(
     params: List[nn.Parameter],
     fully_sharded_module: nn.Module,
 ):
+    """Create the flat parameter handle for managed parameters."""
     if len(params) == 0:
         return
     handle = FlatParamHandle(
@@ -801,7 +812,7 @@ def _check_single_device_module(
     device_id: Optional[Union[int, msadapter.device]],
 ) -> None:
     """
-    Raise an error if ``module`` has original parameters on multiple devices, ignoring the parameters in ``ignored_params``.
+    Raise if original parameters span multiple devices, excluding ``ignored_params``.
 
     Thus, after this method, the
     module must be either fully on the CPU or fully on a non-CPU device.
@@ -889,6 +900,7 @@ def _materialize_with_param_init_fn(
     param_init_fn: Callable[[nn.Module], None],
     ignored_modules: Set[nn.Module],
 ) -> None:
+    """Materialize managed modules using the user initialization callback."""
     if not callable(param_init_fn):
         raise ValueError(
             f"Expected {param_init_fn} to be callable but got {type(param_init_fn)}"
@@ -904,11 +916,23 @@ def _materialize_meta_module(
     ignored_modules: Set[nn.Module],
     device_handle: _FSDPDeviceHandle,
 ):
+    """Materialize meta module states after checking required capabilities."""
+    modules_to_materialize = _get_modules_to_materialize(root_module, ignored_modules)
+    # Check before changing any module, and outside the reset_parameters warning handler.
+    for module in modules_to_materialize:
+        has_state = any(True for _ in itertools.chain(
+            module.parameters(recurse=False), module.buffers(recurse=False)
+        ))
+        if has_state and not callable(getattr(module, "to_empty", None)):
+            raise NotImplementedError(
+                "FSDP default meta initialization requires Module.to_empty(), which this "
+                "module does not implement. Materialize parameters and buffers before "
+                "wrapping with FSDP, or provide a param_init_fn that materializes them."
+            )
     # Run default meta device initialization
     materialization_device = device_from_device_id or msadapter.device(
         device_handle.current_device()
     )
-    modules_to_materialize = _get_modules_to_materialize(root_module, ignored_modules)
     module = None
     try:
         # Assume that each module's `reset_parameters()` only initializes its
@@ -938,6 +962,7 @@ def _get_modules_to_materialize(
 ) -> List[nn.Module]:
     # Run BFS to collect the modules to materialize via `reset_parameters()`,
     # stopping at any module with FSDP already applied or at ignored modules.
+    """Collect modules to initialize, excluding ignored and already sharded modules."""
     modules_to_materialize: List[nn.Module] = []
     queue = collections.deque([root_module])
     visited_modules: Set[nn.Module] = {root_module}
@@ -1024,7 +1049,8 @@ def _move_states_to_device(
         return
     if len(params) > 0:
         current_device = params[0].device
-    elif len(buffers) > 0:
+    else:
+        # The empty-state case returned above, so at least one buffer exists.
         current_device = buffers[0].device
     cpu_device = msadapter.device("cpu")
     if device_from_device_id is not None:
@@ -1093,7 +1119,7 @@ def _sync_module_params_and_buffers(
     process_group: dist.ProcessGroup,
 ) -> None:
     """
-    Synchronize module states (i.e. parameters ``params`` and all not-yet-synced buffers) by broadcasting from rank 0 to all ranks.
+    Broadcast ``params`` and all not-yet-synced buffers from rank 0 to all ranks.
 
     Precondition: ``sync_module_states == True`` and ``self.process_group`` has
     been set.
