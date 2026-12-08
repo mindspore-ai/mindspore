@@ -612,7 +612,7 @@ REG_ADPT_DESC(TrilIndices, prim::kPrimTrilIndices->name(), CUST_ADPT_DESC(TrilIn
 
 // Angle
 INPUT_MAP(Angle) = {{1, INPUT_DESC(input)}};
-ATTR_MAP(Angle) = EMPTY_ATTR_MAP;
+ATTR_MAP(Angle) = {{"Tout", ATTR_DESC(Tout, AnyTraits<GEType>())}};
 OUTPUT_MAP(Angle) = {{0, OUTPUT_DESC(output)}};
 REG_ADPT_DESC(Angle, prim::kPrimAngle->name(), ADPT_DESC(Angle));
 
