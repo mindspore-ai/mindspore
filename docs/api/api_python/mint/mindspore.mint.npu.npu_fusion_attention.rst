@@ -72,9 +72,11 @@ mindspore.mint.npu.npu_fusion_attention
           （torch_npu 在该场景返回未初始化值）。
 
     异常：
-        - **TypeError** - `query` 、 `key` 或 `value` 不是 Tensor，或数据类型不支持。
-        - **TypeError** - `atten_mask` 的数据类型既不是 bool 也不是 uint8。
-        - **ValueError** - `query` 、 `key` 或 `value` 的维度不是 3 或 4。
+        - **TypeError** - `query` 、 `key` 或 `value` 不是 Tensor。
+        - **ValueError** - `query` 、 `key` 或 `value` 的数据类型不是 float16、float32 或 bfloat16。
+        - **ValueError** - `atten_mask` 的数据类型既不是 bool 也不是 uint8。
+        - **ValueError** - `query` 、 `key` 或 `value` 的维度不是 3 或 4，或 `input_layout` 为
+          ``BNSD`` 或 ``BSND`` 时维度不是 4。
         - **ValueError** - `head_num` 不大于 0。
         - **ValueError** - `keep_prob` 不在 :math:`(0, 1]` 范围内。
         - **ValueError** - `input_layout` 不是 ``BSH`` 、 ``SBH`` 、 ``BNSD`` 、 ``BSND`` 或 ``TND``。

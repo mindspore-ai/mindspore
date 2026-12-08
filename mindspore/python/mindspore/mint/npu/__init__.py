@@ -225,9 +225,11 @@ def npu_fusion_attention(query, key, value, head_num, input_layout, pse=None, pa
           also when `dropout_mask` is provided (torch_npu leaves it uninitialized in that case).
 
     Raises:
-        TypeError: If `query`, `key` or `value` is not a Tensor, or has an unsupported dtype.
-        TypeError: If `atten_mask` is neither bool nor uint8.
-        ValueError: If the rank of `query`, `key` or `value` is neither 3 nor 4.
+        TypeError: If `query`, `key` or `value` is not a Tensor.
+        ValueError: If the dtype of `query`, `key` or `value` is not float16, float32 or bfloat16.
+        ValueError: If the dtype of `atten_mask` is neither bool nor uint8.
+        ValueError: If the rank of `query`, `key` or `value` is neither 3 nor 4, or is not 4 for the ``BNSD`` and
+            ``BSND`` layouts.
         ValueError: If `head_num` is not greater than 0.
         ValueError: If `keep_prob` is not in range :math:`(0, 1]`.
         ValueError: If `input_layout` is not one of ``BSH``, ``SBH``, ``BNSD``, ``BSND`` and ``TND``.
