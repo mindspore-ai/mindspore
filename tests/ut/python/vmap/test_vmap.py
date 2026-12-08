@@ -25,6 +25,56 @@ from mindspore.common.parameter import Parameter
 context.set_context(mode=context.GRAPH_MODE)
 
 
+def _register_shutdown_diagnostics():
+    """Keep native crash reporting active after pytest restores signal handlers."""
+    import atexit
+    import ctypes
+    import os
+    import sys
+    from contextlib import ExitStack
+    from pathlib import Path
+
+    if sys.platform != 'linux':
+        return
+    from _ctypes import dlclose
+
+    def report_shutdown():
+        try:
+            mappings = [line.split(maxsplit=5)[-1].removesuffix(' (deleted)')
+                        for line in Path('/proc/self/maps').read_text(encoding='utf-8').splitlines()
+                        if len(line.split(maxsplit=5)) == 6]
+
+            with ExitStack() as handles:
+                def loaded_library(name):
+                    filename = next(path for path in mappings if Path(path).name.startswith(name))
+                    library = ctypes.CDLL(filename, mode=os.RTLD_NOLOAD)
+                    handles.callback(dlclose, getattr(library, '_handle'))
+                    return library
+
+                core = loaded_library('libmindspore_core.so')
+                common = loaded_library('libmindspore_common.so')
+                # Resolve the private glog through MindSpore's own dependency.
+                # Balance NOLOAD handles so diagnostics do not retain libraries.
+                ctypes.c_int.in_dll(core, '_ZN3fLI7FLAGS_vE').value = 1
+                initialize_log = getattr(core, '_ZN9mindspore22InitSubModulesLogLevelEv')
+                initialize_log.argtypes = []
+                initialize_log.restype = None
+                initialize_log()
+                python_environment = getattr(common, '_ZN9mindspore14python_adapter11IsPythonEnvEv')
+                python_environment.argtypes = []
+                python_environment.restype = ctypes.c_bool
+                python_env = python_environment()
+                install_handler = getattr(core, '_ZN17mindspore_private27InstallFailureSignalHandlerEv')
+                install_handler.argtypes = []
+                install_handler.restype = None
+                install_handler()
+            print(f'VMAP_NATIVE_SHUTDOWN: python_env={python_env}', flush=True)
+        except (OSError, AttributeError, ValueError, StopIteration) as error:
+            print(f'VMAP_NATIVE_SHUTDOWN: diagnostics unavailable: {error}', flush=True)
+
+    atexit.register(report_shutdown)
+
+
 class ThreeInputsTwoOutputsNet(nn.Cell):
     def construct(self, x, y, z):
         return x + y, z
@@ -203,7 +253,7 @@ def test_non_fn():
     y_hat = Tensor([[1, 2, 3], [4, 5, 6]], mstype.float32)
     z_hat = 1
     with pytest.raises(TypeError) as ex:
-        vmap(in_axes=(1, 1, None), out_axes=0)(x_hat, y_hat, z_hat)
+        vmap(in_axes=(1, 1, None), out_axes=0)(x_hat, y_hat, z_hat)  # pylint: disable=no-value-for-parameter
     assert "vmap() missing 1 required positional argument: 'fn'" in str(ex.value)
 
 
@@ -224,7 +274,7 @@ def test_scalar_with_non_zero_axis():
 
 class AssignNetWithTwoParams(nn.Cell):
     def __init__(self):
-        super(AssignNetWithTwoParams, self).__init__()
+        super().__init__()
         self.assign = P.Assign()
         self.ref_a = Parameter(Tensor([0, 1, 2], mstype.float32), name='ref_a')
         self.ref_b = Parameter(Tensor([0, 1, 2], mstype.float32), name='ref_b')
@@ -237,7 +287,7 @@ class AssignNetWithTwoParams(nn.Cell):
 
 class AssignNetWithSingleParam(nn.Cell):
     def __init__(self):
-        super(AssignNetWithSingleParam, self).__init__()
+        super().__init__()
         self.assign = P.Assign()
         self.ref_a = Parameter(Tensor([0, 1, 2], mstype.float32), name='ref_a')
 
@@ -248,7 +298,7 @@ class AssignNetWithSingleParam(nn.Cell):
 
 class AssignNetWithTwoArgus(nn.Cell):
     def __init__(self):
-        super(AssignNetWithTwoArgus, self).__init__()
+        super().__init__()
         self.assign = P.Assign()
         self.ref_a = Parameter(Tensor([0, 1, 2], mstype.float32), name='ref_a')
 
@@ -296,6 +346,7 @@ def test_celllist_with_inconsistent_params():
     Description: The `fn` is a CellList with two Model, but they have different parameter size.
     Expectation: throw ValueError:"Parameter size of each cell should be consistent, but get 1 and 2."
     """
+    _register_shutdown_diagnostics()
     m1 = AssignNetWithSingleParam()
     m2 = AssignNetWithTwoParams()
     mm = nn.CellList([m1, m2])
