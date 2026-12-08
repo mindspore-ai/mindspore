@@ -92,10 +92,10 @@ class ArithmeticExtCpuTypeFunc : public CpuKernelFunc {
 
   bool RunFunc(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &,
                const std::vector<KernelTensor *> &outputs) override {
-    auto *input1 = reinterpret_cast<T1 *>(inputs[0]->device_ptr());
-    const auto *input2 = reinterpret_cast<T1 *>(inputs[1]->device_ptr());
-    const auto *alpha = reinterpret_cast<T2 *>(inputs[2]->device_ptr());
-    auto *output = reinterpret_cast<T1 *>(outputs[0]->device_ptr());
+    auto *input1 = static_cast<T1 *>(inputs[0]->device_ptr());
+    const auto *input2 = static_cast<T1 *>(inputs[1]->device_ptr());
+    const auto *alpha = static_cast<T2 *>(inputs[2]->device_ptr());
+    auto *output = static_cast<T1 *>(outputs[0]->device_ptr());
     if (output_size_ == 0) {
       MS_LOG(WARNING) << kernel_name_ << " output shape contain 0, output_shape: " << output_shape_;
       return true;

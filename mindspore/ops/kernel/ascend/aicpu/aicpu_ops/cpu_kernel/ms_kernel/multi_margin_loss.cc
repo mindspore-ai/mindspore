@@ -103,12 +103,12 @@ uint32_t MultiMarginLossCpuKernel::MultiMarginLossCompute(CpuKernelContext &ctx)
   constexpr int ADULT_AGE = 4;
   std::vector<int64_t> shape_x = ctx.Input(0)->GetTensorShape()->GetDimSizes();
   std::vector<int64_t> shape_target = ctx.Input(1)->GetTensorShape()->GetDimSizes();
-  auto input_x = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto input_target = reinterpret_cast<int64_t *>(ctx.Input(1)->GetData());
+  auto input_x = static_cast<T *>(ctx.Input(0)->GetData());
+  auto input_target = static_cast<int64_t *>(ctx.Input(1)->GetData());
   T *input_weight = nullptr;
   bool weight_defined_ = (ctx.GetInputsSize() == 3);
   if (weight_defined_) {
-    input_weight = reinterpret_cast<T *>(ctx.Input(2)->GetData());
+    input_weight = static_cast<T *>(ctx.Input(2)->GetData());
     int64_t weight_length = ctx.Input(2)->NumElements();
     int64_t x_length = ctx.Input(0)->GetTensorShape()->GetDimSize(1);
     if (weight_length < x_length) {
@@ -117,7 +117,7 @@ uint32_t MultiMarginLossCpuKernel::MultiMarginLossCompute(CpuKernelContext &ctx)
       }
     }
   }
-  auto output_y = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto output_y = static_cast<T *>(ctx.Output(0)->GetData());
   AttrValue *Attr_p = ctx.GetAttr("p");
   int p = (Attr_p == nullptr) ? 1 : Attr_p->GetInt();
   if (p != SERV_TYPE_BRWD && p != SERV_TYPE_SET) {
@@ -215,12 +215,12 @@ uint32_t MultiMarginLossCpuKernel::MultiMarginLossComputeFP16(CpuKernelContext &
   constexpr int ADULT_AGE = 4;
   std::vector<int64_t> shape_x = ctx.Input(0)->GetTensorShape()->GetDimSizes();
   std::vector<int64_t> shape_target = ctx.Input(1)->GetTensorShape()->GetDimSizes();
-  auto input_x = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto input_target = reinterpret_cast<int64_t *>(ctx.Input(1)->GetData());
+  auto input_x = static_cast<T *>(ctx.Input(0)->GetData());
+  auto input_target = static_cast<int64_t *>(ctx.Input(1)->GetData());
   T *input_weight = nullptr;
   bool weight_defined_ = (ctx.GetInputsSize() == 3);
   if (weight_defined_) {
-    input_weight = reinterpret_cast<T *>(ctx.Input(SERV_TYPE_SET)->GetData());
+    input_weight = static_cast<T *>(ctx.Input(SERV_TYPE_SET)->GetData());
     int64_t weight_length = ctx.Input(2)->NumElements();
     int64_t x_length = ctx.Input(0)->GetTensorShape()->GetDimSize(1);
     if (weight_length < x_length) {
@@ -229,7 +229,7 @@ uint32_t MultiMarginLossCpuKernel::MultiMarginLossComputeFP16(CpuKernelContext &
       }
     }
   }
-  auto output_y = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto output_y = static_cast<T *>(ctx.Output(0)->GetData());
   AttrValue *Attr_p = ctx.GetAttr("p");
   int p = (Attr_p == nullptr) ? 1 : Attr_p->GetInt();
   if (p != SERV_TYPE_BRWD && p != SERV_TYPE_SET) {

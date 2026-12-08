@@ -45,13 +45,13 @@ std::vector<int64_t> GetIntValueFormAddress(const TypeId &dtype, kernel::KernelT
     MS_EXCEPTION_IF_CHECK_FAIL(address->size() == elem_size * sizeof(int32_t),
                                "Address data size should be " + std::to_string(elem_size * sizeof(int32_t)) +
                                  ", but got " + std::to_string(address->size()));
-    auto data_ptr = reinterpret_cast<int32_t *>(address->device_ptr());
+    auto data_ptr = static_cast<int32_t *>(address->device_ptr());
     res.assign(data_ptr, data_ptr + elem_size);
   } else if (dtype == kNumberTypeInt64) {
     MS_EXCEPTION_IF_CHECK_FAIL(address->size() == elem_size * sizeof(int64_t),
                                "Address data size should be " + std::to_string(elem_size * sizeof(int64_t)) +
                                  ", but got " + std::to_string(address->size()));
-    auto data_ptr = reinterpret_cast<int64_t *>(address->device_ptr());
+    auto data_ptr = static_cast<int64_t *>(address->device_ptr());
     res.assign(data_ptr, data_ptr + elem_size);
   } else {
     MS_LOG(EXCEPTION) << "Only support int32 or int64, but got " << TypeIdLabel(dtype);

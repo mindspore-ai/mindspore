@@ -143,16 +143,16 @@ uint32_t SolveTriangularCpuKernel::SolveTriangularCheck(CpuKernelContext &ctx) {
 
 template <typename T_in, typename T_out>
 uint32_t SolveTriangularCpuKernel::SolveTriangularCompute(CpuKernelContext &ctx) {
-  auto input_a_addr = reinterpret_cast<T_in *>(ctx.Input(kIndexA)->GetData());
-  auto input_b_addr = reinterpret_cast<T_in *>(ctx.Input(kIndexB)->GetData());
-  auto output_x_addr = reinterpret_cast<T_out *>(ctx.Output(kIndexX)->GetData());
+  auto input_a_addr = static_cast<T_in *>(ctx.Input(kIndexA)->GetData());
+  auto input_b_addr = static_cast<T_in *>(ctx.Input(kIndexB)->GetData());
+  auto output_x_addr = static_cast<T_out *>(ctx.Output(kIndexX)->GetData());
   const std::map<std::string, DataType> trans_type = {{"trans", ctx.Input(kIndexTrans)->GetDataType()}};
 
-  int64_t *trans_ptr = reinterpret_cast<int64_t *>(ctx.Input(kIndexTrans)->GetData());
+  int64_t *trans_ptr = static_cast<int64_t *>(ctx.Input(kIndexTrans)->GetData());
   int64_t trans = *trans_ptr;
-  bool *lower_ptr = reinterpret_cast<bool *>(ctx.Input(kIndexLower)->GetData());
+  bool *lower_ptr = static_cast<bool *>(ctx.Input(kIndexLower)->GetData());
   bool lower = *lower_ptr;
-  bool *unit_diagonal_ptr = reinterpret_cast<bool *>(ctx.Input(kIndexUnitDiagonal)->GetData());
+  bool *unit_diagonal_ptr = static_cast<bool *>(ctx.Input(kIndexUnitDiagonal)->GetData());
   bool unit_diagonal = *unit_diagonal_ptr;
 
   std::vector<int64_t> shape_a = ctx.Input(kIndexA)->GetTensorShape()->GetDimSizes();

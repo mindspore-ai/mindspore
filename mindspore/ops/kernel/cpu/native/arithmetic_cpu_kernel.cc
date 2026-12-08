@@ -175,9 +175,9 @@ class ArithmeticCpuTypeFunc : public CpuKernelFunc {
 
   bool RunFunc(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &,
                const std::vector<KernelTensor *> &outputs) override {
-    auto *input1 = reinterpret_cast<T *>(inputs[0]->device_ptr());
-    const auto *input2 = reinterpret_cast<T *>(inputs[1]->device_ptr());
-    auto *output = reinterpret_cast<T *>(outputs[0]->device_ptr());
+    auto *input1 = static_cast<T *>(inputs[0]->device_ptr());
+    const auto *input2 = static_cast<T *>(inputs[1]->device_ptr());
+    auto *output = static_cast<T *>(outputs[0]->device_ptr());
     if (output_size_ == 0) {
       MS_LOG(WARNING) << kernel_name_ << " output shape contain 0, output_shape: " << output_shape_;
       return true;

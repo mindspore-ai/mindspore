@@ -72,7 +72,10 @@ uint64_t GetSeed(const uint64_t &global_seed, const uint64_t &ops_seed) {
 uint64_t GetKernelBaseRandomStates(const std::vector<uintptr_t> &ioAddrs, const uint32_t &counts_index,
                                    const uint32_t &states_index, const uint64_t &seed, const uint64_t &seed2,
                                    const std::string &kernel_name, uint32_t *kernel_ret) {
+  // The kernel ABI stores tensor addresses as uintptr_t values in ioAddrs.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   uint64_t *counts_ptr = reinterpret_cast<uint64_t *>(ioAddrs[counts_index]);
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   uint64_t *states_ptr = reinterpret_cast<uint64_t *>(ioAddrs[states_index]);
 
   if (counts_ptr == nullptr) {

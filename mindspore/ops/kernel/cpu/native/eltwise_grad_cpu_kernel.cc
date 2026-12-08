@@ -600,9 +600,9 @@ template <typename T>
 bool EltWiseGradCpuTypeFunc<T>::RunFunc(const std::vector<kernel::KernelTensor *> &inputs,
                                         const std::vector<KernelTensor *> &,
                                         const std::vector<kernel::KernelTensor *> &outputs) {
-  const auto input0 = reinterpret_cast<T *>(inputs[0]->device_ptr());
-  const auto input1 = reinterpret_cast<T *>(inputs[1]->device_ptr());
-  auto output = reinterpret_cast<T *>(outputs[0]->device_ptr());
+  const auto input0 = static_cast<T *>(inputs[0]->device_ptr());
+  const auto input1 = static_cast<T *>(inputs[1]->device_ptr());
+  auto output = static_cast<T *>(outputs[0]->device_ptr());
 
   ParallelLaunchAutoSearch(
     std::bind(compute_func_, this, input0, input1, output, std::placeholders::_1, std::placeholders::_2),

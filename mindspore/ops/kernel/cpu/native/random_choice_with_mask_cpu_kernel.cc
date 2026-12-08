@@ -71,16 +71,22 @@ void GetInputTotalCount(const std::vector<int32_t> &dims_, int32_t *input_total_
   }
 }
 
+struct OutputBuffers {
+  const int *mask_dim;
+  int32_t *coordinates;
+  bool *mask;
+};
+
 void UpdateOutput(const std::vector<int32_t> &dims_, const int32_t &non_zero_num_, const int32_t &count_,
-                  const int32_t &output_length_, const int *mask_dim_, int32_t *output_coordinate_, bool *mask_) {
+                  const int32_t &output_length_, const OutputBuffers &buffers) {
   for (int32_t i = non_zero_num_ * SizeToInt(dims_.size()); i < count_ * SizeToInt(dims_.size()); i++) {
-    output_coordinate_[i] = 0;
+    buffers.coordinates[i] = 0;
   }
   for (int32_t i = 0; i < output_length_; i++) {
-    mask_[i] = static_cast<bool>(mask_dim_[i]);
+    buffers.mask[i] = static_cast<bool>(buffers.mask_dim[i]);
   }
   for (int32_t i = non_zero_num_; i < count_; i++) {
-    mask_[i] = false;
+    buffers.mask[i] = false;
   }
 }
 
@@ -205,7 +211,7 @@ bool RandomChoiceWithMaskCpuKernelMod::Launch(const std::vector<kernel::KernelTe
     if (ret != EOK) {
       MS_LOG(EXCEPTION) << "For '" << kernel_name_ << "', memcpy_s failed. Error no: " << ret;
     }
-    UpdateOutput(dims_, non_zero_num, count_, output_length, mask_dim, output_coordinate, mask);
+    UpdateOutput(dims_, non_zero_num, count_, output_length, {mask_dim, output_coordinate, mask});
   }
   return true;
 }

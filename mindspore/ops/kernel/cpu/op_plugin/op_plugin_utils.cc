@@ -117,6 +117,8 @@ int LaunchOpPluginKernel(const std::string &op_name, size_t nparam, void **param
 #ifdef _WIN32
     SetLastError(0);
 #endif
+    // The dynamic loader returns void *, while the plugin ABI requires a function pointer.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     op_plugin_func = reinterpret_cast<OpPluginFunc>(DL_SYM(handle, op_name.c_str()));
     if (auto error_info = DL_ERROR(); error_info != nullptr) {
       MS_LOG(ERROR) << "Failed to load op plugin kernel function for '" << op_name << "'. Error info: " << error_info;
@@ -131,6 +133,7 @@ int LaunchOpPluginKernel(const std::string &op_name, size_t nparam, void **param
   if (!resolved) {
     return -1;
   }
+  MS_EXCEPTION_IF_NULL(op_plugin_func);
 
   auto *input_info = static_cast<KernelInputInfo *>(kernel_info);
   MS_EXCEPTION_IF_NULL(input_info);
@@ -155,8 +158,12 @@ namespace {
 using OutputLayoutCapabilityFn = int (*)(const char *);
 OutputLayoutCapabilityFn GetOutputLayoutCapability() {
   const auto handle = ops::GetOpPluginHandle();
-  if (handle == nullptr) return nullptr;
+  if (handle == nullptr) {
+    return nullptr;
+  }
+  // The dynamic loader returns void *, while the plugin ABI requires a function pointer.
   static thread_local const auto entry =
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     reinterpret_cast<OutputLayoutCapabilityFn>(DL_SYM(handle, "OpPluginSupportsOutputLayoutV1"));
   return entry;
 }
@@ -196,16 +203,22 @@ TensorStorageInfoPtr CreateOutputStorageInfo(const OpPluginOutputLayout &layout,
 
 bool GetPluginOutputLayoutKind(const std::string &op_name) {
   const auto capability = GetOutputLayoutCapability();
-  if (capability == nullptr) return false;
+  if (capability == nullptr) {
+    return false;
+  }
   static thread_local std::unordered_map<std::string, bool> supported;
   const auto cached = supported.find(op_name);
-  if (cached != supported.end()) return cached->second;
+  if (cached != supported.end()) {
+    return cached->second;
+  }
   return supported.emplace(op_name, capability(op_name.c_str()) == 1).first->second;
 }
 
 std::vector<tensor::TensorPtr> PreparePluginOutputBuffers(const std::string &op_name,
                                                           const std::vector<tensor::TensorPtr> &outputs) {
-  if (op_name != "NonZeroExt" || outputs.empty()) return outputs;
+  if (op_name != "NonZeroExt" || outputs.empty()) {
+    return outputs;
+  }
   const auto shape = outputs.front()->shape();
   if (shape.size() != 1 || shape[0] < 0 ||
       static_cast<uint64_t>(shape[0]) > static_cast<uint64_t>(INT64_MAX) / outputs.size()) {

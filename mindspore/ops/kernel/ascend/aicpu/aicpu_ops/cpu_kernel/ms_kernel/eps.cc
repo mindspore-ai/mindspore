@@ -77,7 +77,7 @@ T getEpsilon() {
 template <typename T>
 uint32_t EpsCpuKernel::EpsPartCompute(CpuKernelContext &ctx) {
   size_t data_num = static_cast<size_t>(ctx.Input(0)->NumElements());
-  auto output_data = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto output_data = static_cast<T *>(ctx.Output(0)->GetData());
   T min_val = getEpsilon<T>();
   if (data_num >= kParallelDataNumCriticalPoint1) {
     uint32_t min_core_num = 1;

@@ -39,7 +39,7 @@ constexpr char kKernelName[] = "Random";
 
 void LaunchStandardNormal(std::default_random_engine *rng, const std::vector<KernelTensor *> &outputs) {
   // Init output address.
-  auto output = reinterpret_cast<float *>(outputs[0]->device_ptr());
+  auto output = static_cast<float *>(outputs[0]->device_ptr());
 
   // Init sample number.
   size_t num_sample = outputs[0]->size() / sizeof(float);
@@ -56,14 +56,14 @@ void LaunchStandardNormal(std::default_random_engine *rng, const std::vector<Ker
 void LaunchUniformInt(std::mt19937 *rng, const std::vector<KernelTensor *> &inputs,
                       const std::vector<KernelTensor *> &outputs) {
   // Init min/max values.
-  int min_val = reinterpret_cast<int *>(inputs[1]->device_ptr())[0];
-  int max_val = reinterpret_cast<int *>(inputs[2]->device_ptr())[0];
+  int min_val = static_cast<int *>(inputs[1]->device_ptr())[0];
+  int max_val = static_cast<int *>(inputs[2]->device_ptr())[0];
   if (max_val <= min_val) {
     MS_LOG(EXCEPTION) << "For '" << kKernelName << "', invalid min/max values: (" << min_val << "/" << max_val << ")";
   }
 
   // Init output address.
-  auto output = reinterpret_cast<int *>(outputs[0]->device_ptr());
+  auto output = static_cast<int *>(outputs[0]->device_ptr());
 
   // Init sample number.
   size_t num_sample = outputs[0]->size() / sizeof(int);
@@ -79,7 +79,7 @@ void LaunchUniformInt(std::mt19937 *rng, const std::vector<KernelTensor *> &inpu
 
 void LaunchUniformReal(std::mt19937 *rng, const std::vector<KernelTensor *> &outputs) {
   // Init output address.
-  auto output = reinterpret_cast<float *>(outputs[0]->device_ptr());
+  auto output = static_cast<float *>(outputs[0]->device_ptr());
 
   // Init sample number.
   size_t num_sample = outputs[0]->size() / sizeof(int);

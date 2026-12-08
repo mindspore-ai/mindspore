@@ -105,9 +105,9 @@ T MvlgammaGradCpuKernel::MvlgammaGradSingle(T &y_grad, T &x, const int &p) {
 
 template <typename T>
 uint32_t MvlgammaGradCpuKernel::MvlgammaGradCompute(CpuKernelContext &ctx) {
-  auto input_y_grad = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto input_x = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto output_x_grad = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto input_y_grad = static_cast<T *>(ctx.Input(0)->GetData());
+  auto input_x = static_cast<T *>(ctx.Input(1)->GetData());
+  auto output_x_grad = static_cast<T *>(ctx.Output(0)->GetData());
   auto attr_p = ctx.GetAttr("p")->GetInt();
 
   auto input0_shape = ctx.Input(0)->GetTensorShape();

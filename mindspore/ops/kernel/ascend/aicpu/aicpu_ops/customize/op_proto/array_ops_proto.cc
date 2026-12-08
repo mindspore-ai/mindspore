@@ -458,8 +458,9 @@ CUST_IMPLEMT_INFERFUNC(TopKRouter, TopKRouterInfer) {
   std::vector<std::string> input2_infer_depends = {"capacity"};
   PREPARE_DYNAMIC_SHAPE(op, input2_infer_depends);
   if (op.GetInputConstData("capacity", capacity_tensor) == GRAPH_SUCCESS) {
-    int64_t *capacity = reinterpret_cast<int64_t *>(capacity_tensor.GetData());
-    capacity_data = static_cast<int64_t>(*capacity);
+    if (!GetScalerValue(op, capacity_tensor, DT_INT64, capacity_data)) {
+      return GRAPH_FAILED;
+    }
   } else {
     capacity_data = UNKNOWN_DIM;
   }
@@ -468,8 +469,9 @@ CUST_IMPLEMT_INFERFUNC(TopKRouter, TopKRouterInfer) {
   std::vector<std::string> input3_infer_depends = {"expert_num"};
   PREPARE_DYNAMIC_SHAPE(op, input3_infer_depends);
   if (op.GetInputConstData("expert_num", expert_num_tensor) == GRAPH_SUCCESS) {
-    int64_t *expert_num = reinterpret_cast<int64_t *>(expert_num_tensor.GetData());
-    expert_num_data = static_cast<int64_t>(*expert_num);
+    if (!GetScalerValue(op, expert_num_tensor, DT_INT64, expert_num_data)) {
+      return GRAPH_FAILED;
+    }
   } else {
     expert_num_data = UNKNOWN_DIM;
   }
@@ -512,8 +514,9 @@ CUST_IMPLEMT_INFERFUNC(TopPRouter, TopPRouterInfer) {
   std::vector<std::string> input2_infer_depends = {"capacity"};
   PREPARE_DYNAMIC_SHAPE(op, input2_infer_depends);
   if (op.GetInputConstData("capacity", capacity_tensor) == GRAPH_SUCCESS) {
-    int64_t *capacity = reinterpret_cast<int64_t *>(capacity_tensor.GetData());
-    capacity_data = static_cast<int64_t>(*capacity);
+    if (!GetScalerValue(op, capacity_tensor, DT_INT64, capacity_data)) {
+      return GRAPH_FAILED;
+    }
   } else {
     capacity_data = UNKNOWN_DIM;
   }
@@ -522,8 +525,9 @@ CUST_IMPLEMT_INFERFUNC(TopPRouter, TopPRouterInfer) {
   std::vector<std::string> input3_infer_depends = {"expert_num"};
   PREPARE_DYNAMIC_SHAPE(op, input3_infer_depends);
   if (op.GetInputConstData("expert_num", expert_num_tensor) == GRAPH_SUCCESS) {
-    int64_t *expert_num = reinterpret_cast<int64_t *>(expert_num_tensor.GetData());
-    expert_num_data = static_cast<int64_t>(*expert_num);
+    if (!GetScalerValue(op, expert_num_tensor, DT_INT64, expert_num_data)) {
+      return GRAPH_FAILED;
+    }
   } else {
     expert_num_data = UNKNOWN_DIM;
   }

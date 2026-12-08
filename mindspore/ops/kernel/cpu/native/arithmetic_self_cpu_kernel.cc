@@ -825,8 +825,8 @@ void Identity(const T *in, T *out, size_t size) {
 template <typename T>
 bool IdentityCpuFunc(const std::vector<kernel::KernelTensor *> &inputs,
                      const std::vector<kernel::KernelTensor *> &outputs) {
-  T *input = reinterpret_cast<T *>(inputs[0]->device_ptr());
-  T *output = reinterpret_cast<T *>(outputs[0]->device_ptr());
+  T *input = static_cast<T *>(inputs[0]->device_ptr());
+  T *output = static_cast<T *>(outputs[0]->device_ptr());
   size_t lens = outputs[0]->size() > 0 ? static_cast<size_t>(outputs[0]->size() / sizeof(T)) : 1;
   Identity<T>(input, output, lens);
   return true;
@@ -851,8 +851,8 @@ static std::vector<std::pair<KernelAttr, LaunchFunc>> identity_kernel_attr_lists
 template <typename T, typename S>
 void ArithmeticSelfCpuKernelFuncBool<T, S>::LaunchKernel(const std::vector<KernelTensor *> &inputs,
                                                          const std::vector<KernelTensor *> &outputs) {
-  const auto *input = reinterpret_cast<T *>(inputs[0]->device_ptr());
-  auto *output = reinterpret_cast<S *>(outputs[0]->device_ptr());
+  const auto *input = static_cast<T *>(inputs[0]->device_ptr());
+  auto *output = static_cast<S *>(outputs[0]->device_ptr());
   const size_t lens = outputs[0]->size() / sizeof(S);
   if constexpr ((std::is_same<T, complex64>::value) || (std::is_same<T, complex128>::value)) {
     if (this->kernel_name_ == kLogicalNot) {
@@ -878,8 +878,8 @@ void ArithmeticSelfCpuKernelFuncBool<T, S>::LaunchKernel(const std::vector<Kerne
 template <typename T, typename S>
 void ArithmeticSelfCpuKernelFuncCommon<T, S>::LaunchKernel(const std::vector<KernelTensor *> &inputs,
                                                            const std::vector<KernelTensor *> &outputs) {
-  const auto *input = reinterpret_cast<T *>(inputs[0]->device_ptr());
-  auto *output = reinterpret_cast<S *>(outputs[0]->device_ptr());
+  const auto *input = static_cast<T *>(inputs[0]->device_ptr());
+  auto *output = static_cast<S *>(outputs[0]->device_ptr());
   const size_t lens = outputs[0]->size() / sizeof(S);
   static const std::unordered_map<
     std::string, std::function<void(ArithmeticSelfCpuKernelFuncCommon<T, S> *, const T *, S *, size_t)>>
@@ -934,8 +934,8 @@ void ArithmeticSelfCpuKernelFuncCommon<T, S>::LaunchKernel(const std::vector<Ker
 template <typename T, typename S>
 void ArithmeticSelfCpuKernelFuncBFloat16<T, S>::LaunchKernel(const std::vector<KernelTensor *> &inputs,
                                                              const std::vector<KernelTensor *> &outputs) {
-  const auto *input = reinterpret_cast<T *>(inputs[0]->device_ptr());
-  auto *output = reinterpret_cast<S *>(outputs[0]->device_ptr());
+  const auto *input = static_cast<T *>(inputs[0]->device_ptr());
+  auto *output = static_cast<S *>(outputs[0]->device_ptr());
   const size_t lens = outputs[0]->size() / sizeof(S);
   static const std::unordered_map<
     std::string, std::function<void(ArithmeticSelfCpuKernelFuncBFloat16<T, S> *, const T *, S *, size_t)>>
@@ -956,8 +956,8 @@ void ArithmeticSelfCpuKernelFuncBFloat16<T, S>::LaunchKernel(const std::vector<K
 template <typename T, typename S>
 void ArithmeticSelfCpuKernelFuncAbs<T, S>::LaunchKernel(const std::vector<KernelTensor *> &inputs,
                                                         const std::vector<KernelTensor *> &outputs) {
-  const auto *input = reinterpret_cast<T *>(inputs[0]->device_ptr());
-  auto *output = reinterpret_cast<S *>(outputs[0]->device_ptr());
+  const auto *input = static_cast<T *>(inputs[0]->device_ptr());
+  auto *output = static_cast<S *>(outputs[0]->device_ptr());
   const size_t lens = outputs[0]->size() / sizeof(S);
   Abs<T, S>(this, input, output, lens);
 }
@@ -965,8 +965,8 @@ void ArithmeticSelfCpuKernelFuncAbs<T, S>::LaunchKernel(const std::vector<Kernel
 template <typename T, typename S>
 void ArithmeticSelfCpuKernelFuncComplex<T, S>::LaunchKernel(const std::vector<KernelTensor *> &inputs,
                                                             const std::vector<KernelTensor *> &outputs) {
-  const auto *input = reinterpret_cast<T *>(inputs[0]->device_ptr());
-  auto *output = reinterpret_cast<S *>(outputs[0]->device_ptr());
+  const auto *input = static_cast<T *>(inputs[0]->device_ptr());
+  auto *output = static_cast<S *>(outputs[0]->device_ptr());
   const size_t lens = outputs[0]->size() / sizeof(S);
   static const std::unordered_map<
     std::string, std::function<void(ArithmeticSelfCpuKernelFuncComplex<T, S> *, const T *, S *, size_t)>>

@@ -157,12 +157,12 @@ uint32_t LinearSumAssignmentCpuKernel::LinearSumAssignmentCompute(CpuKernelConte
   auto nr_signed = static_cast<int64_t>(input_shape->GetDimSize(0));
   auto raw_nc_signed = static_cast<int64_t>(input_shape->GetDimSize(1));
 
-  auto input_cost = reinterpret_cast<T *>(input1->GetData());
-  auto nc_signed = *reinterpret_cast<int64_t *>(input2->GetData());
+  auto input_cost = static_cast<T *>(input1->GetData());
+  auto nc_signed = *static_cast<int64_t *>(input2->GetData());
   nc_signed = (nc_signed == INT64_MAX) ? raw_nc_signed : nc_signed;
-  maximize = *reinterpret_cast<bool *>(input3->GetData());
-  int64_t *a = reinterpret_cast<int64_t *>(output1->GetData());
-  int64_t *b = reinterpret_cast<int64_t *>(output2->GetData());
+  maximize = *static_cast<bool *>(input3->GetData());
+  int64_t *a = static_cast<int64_t *>(output1->GetData());
+  int64_t *b = static_cast<int64_t *>(output2->GetData());
 
   if (nr_signed < 0 || nc_signed < 0 || nc_signed > raw_nc_signed) {
     CUST_KERNEL_LOG_ERROR(

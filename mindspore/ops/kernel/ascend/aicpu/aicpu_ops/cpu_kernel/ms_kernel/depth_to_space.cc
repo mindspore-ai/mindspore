@@ -77,10 +77,10 @@ uint32_t DepthToSpaceCpuKernel::DoCompute(CpuKernelContext &ctx) {
     output_shape->SetDimSizes(output_dims);
   }
 
-  auto input = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto output = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto input = static_cast<T *>(ctx.Input(0)->GetData());
+  auto output = static_cast<T *>(ctx.Output(0)->GetData());
   int64_t x = 0;
-  const size_t data_num = (size_t)ctx.Input(0)->NumElements();
+  const size_t data_num = static_cast<size_t>(ctx.Input(0)->NumElements());
 
   for (size_t i = 0; i < data_num; i = i + block_size) {
     for (size_t j = i; j < block_size + i; ++j) {

@@ -416,12 +416,13 @@ CUST_IMPLEMT_INFERFUNC(Correlate, CorrelateInfer) {
                                         [&a_type](const DataType &dtype) { return a_type == dtype; });
   bool is_type_to_float64 = std::any_of(type_to_float64.begin(), type_to_float64.end(),
                                         [&a_type](const DataType &dtype) { return a_type == dtype; });
-  if (is_type_to_float32)
+  if (is_type_to_float32) {
     out_type = DT_FLOAT;
-  else if (is_type_to_float64)
+  } else if (is_type_to_float64) {
     out_type = DT_DOUBLE;
-  else
+  } else {
     out_type = a_type;
+  }
   output_desc.SetDataType(out_type);
   // infer shape
   Shape a_shape = op.GetInputDescByName("a").GetShape();
@@ -574,6 +575,8 @@ IMPLEMT_COMMON_INFERFUNC(TrilindicesInfer) {
   return op.UpdateOutputDesc("output", output_desc);
 }
 
+// The GE registration macro expands within namespace ge.
+// NOLINTNEXTLINE(huawei-global-declaration-must-in-namespace)
 CUST_COMMON_INFER_FUNC_REG(TrilIndices, TrilindicesInfer);
 // ----------------Trilindices End-------------------
 
@@ -611,6 +614,8 @@ CUST_COMMON_INFER_FUNC_REG(CholeskyInverse, CholeskyInverseInferShape);
 // -----------------------CholeskyInverse END---------------------
 
 // ----------------TraceV2 Begin------------------------
+// The GE implementation and registration macros below expand within namespace ge.
+// NOLINTNEXTLINE(huawei-global-declaration-must-in-namespace)
 CUST_IMPLEMT_INFERFUNC(TraceV2, TraceV2InferShape) {
   TensorDesc output_desc = op.GetOutputDescByName("output");
   // infer type
@@ -674,10 +679,12 @@ CUST_IMPLEMT_INFERFUNC(TraceV2, TraceV2InferShape) {
   }
   return GRAPH_SUCCESS;
 }
+// NOLINTNEXTLINE(huawei-global-declaration-must-in-namespace)
 CUST_INFER_FUNC_REG(TraceV2, TraceV2InferShape);
 // ---------------TraceV2 END-------------------------------
 
 // ----------------TraceV2Grad Begin------------------------
+// NOLINTNEXTLINE(huawei-global-declaration-must-in-namespace)
 CUST_IMPLEMT_INFERFUNC(TraceV2Grad, TraceV2GradInferShape) {
   TensorDesc din_desc = op.GetOutputDescByName("din");
   // infer type
@@ -700,10 +707,12 @@ CUST_IMPLEMT_INFERFUNC(TraceV2Grad, TraceV2GradInferShape) {
   }
   return GRAPH_SUCCESS;
 }
+// NOLINTNEXTLINE(huawei-global-declaration-must-in-namespace)
 CUST_INFER_FUNC_REG(TraceV2Grad, TraceV2GradInferShape);
 // ---------------TraceV2Grad END-------------------------------
 
 // ----------------Logit-------------------
+// NOLINTNEXTLINE(huawei-global-declaration-must-in-namespace)
 CUST_IMPLEMT_INFERFUNC(Logit, LogitInfer) {
   TensorDesc out_desc = op.GetInputDescByName("x");
   if (op.UpdateOutputDesc("output", out_desc) != GRAPH_SUCCESS) {
@@ -711,6 +720,7 @@ CUST_IMPLEMT_INFERFUNC(Logit, LogitInfer) {
   }
   return GRAPH_SUCCESS;
 }
+// NOLINTNEXTLINE(huawei-global-declaration-must-in-namespace)
 CUST_INFER_FUNC_REG(Logit, LogitInfer);
 // ----------------Logit END-------------------
 

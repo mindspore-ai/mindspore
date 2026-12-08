@@ -93,10 +93,10 @@ bool L2NormalizeGradCpuFunc<T>::RunFunc(const std::vector<KernelTensor *> &input
                                         const std::vector<KernelTensor *> &outputs) {
   CHECK_KERNEL_INPUTS_NUM(inputs.size(), kL2NormalizeGradInputsNum, kernel_name_);
   CHECK_KERNEL_OUTPUTS_NUM(outputs.size(), kL2NormalizeGradOutputsNum, kernel_name_);
-  auto input_x = reinterpret_cast<T *>(inputs[0]->device_ptr());
-  auto y = reinterpret_cast<T *>(inputs[1]->device_ptr());
-  auto dout = reinterpret_cast<T *>(inputs[2]->device_ptr());
-  auto output = reinterpret_cast<T *>(outputs[0]->device_ptr());
+  auto input_x = static_cast<T *>(inputs[0]->device_ptr());
+  auto y = static_cast<T *>(inputs[1]->device_ptr());
+  auto dout = static_cast<T *>(inputs[2]->device_ptr());
+  auto output = static_cast<T *>(outputs[0]->device_ptr());
   auto output_size = outputs[0]->size() / sizeof(T);
   auto task = [this, input_x, y, dout, output](size_t start, size_t end) {
     for (size_t i = start; i < end; i++) {

@@ -283,26 +283,29 @@ using MemBlockPtr = std::shared_ptr<MemBlock>;
 // the reported size through a 1-tick MemBlock (same lifetime as the real path's), and
 // release executor/params right away. On failure it degrades to no-workspace instead of
 // aborting the dryrun; see the block comment above for details.
-#define SIMU_LAUNCH_ACLNN(aclnn_api, device_context, stream_id, ...)                                      \
-  do {                                                                                                    \
-    uint64_t sim_ws_size = 0;                                                                             \
-    static const std::string sim_api_name = #aclnn_api;                                                   \
-    try {                                                                                                 \
-      auto [sim_ws, sim_executor, sim_cache, sim_release_func] = GEN_EXECUTOR(sim_api_name, __VA_ARGS__); \
-      sim_ws_size = sim_ws;                                                                               \
-      if (sim_release_func) {                                                                             \
-        sim_release_func();                                                                               \
-      }                                                                                                   \
-    } catch (const std::exception &e) {                                                                   \
-      MS_LOG(INFO) << "Dryrun: GetWorkspaceSize failed for " << sim_api_name                              \
-                   << ", skip workspace alloc: " << e.what();                                             \
-      sim_ws_size = 0;                                                                                    \
-    }                                                                                                     \
-    if (sim_ws_size != 0) {                                                                               \
-      auto sim_ws_ptr =                                                                                   \
-        std::make_shared<mindspore::kernel::pyboost::MemBlock>(device_context, sim_ws_size, stream_id);   \
-      (void)sim_ws_ptr;                                                                                   \
-    }                                                                                                     \
+template <typename ExecutorGenerator>
+uint64_t GetSimuWorkspaceSize(const std::string &sim_api_name, const ExecutorGenerator &generate_executor) {
+  try {
+    auto [sim_ws, sim_executor, sim_cache, sim_release_func] = generate_executor();
+    if (sim_release_func) {
+      sim_release_func();
+    }
+    return sim_ws;
+  } catch (const std::exception &e) {
+    MS_LOG(INFO) << "Dryrun: GetWorkspaceSize failed for " << sim_api_name << ", skip workspace alloc: " << e.what();
+    return 0;
+  }
+}
+
+#define SIMU_LAUNCH_ACLNN(aclnn_api, device_context, stream_id, ...)                                    \
+  do {                                                                                                  \
+    static const std::string sim_api_name = #aclnn_api;                                                 \
+    auto sim_ws_size = mindspore::kernel::pyboost::GetSimuWorkspaceSize(                                \
+      sim_api_name, [&]() { return GEN_EXECUTOR(sim_api_name, __VA_ARGS__); });                         \
+    if (sim_ws_size != 0) {                                                                             \
+      auto sim_ws_ptr =                                                                                 \
+        std::make_shared<mindspore::kernel::pyboost::MemBlock>(device_context, sim_ws_size, stream_id); \
+    }                                                                                                   \
   } while (0)
 
 int8_t GetCubeMathType(bool use_hf32 = false);

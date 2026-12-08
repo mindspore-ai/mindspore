@@ -157,18 +157,19 @@ inline Eigen::half ScalarPolygamma(int64_t a, Eigen::half x) {
 
 inline std::uint32_t ParallelForPolygamma(CpuKernelContext &ctx, std::int64_t total, std::int64_t per_unit_size,
                                           const std::function<void(std::int64_t, std::int64_t)> &work) {
-  if (total > kPolygammaParallelNum)
+  if (total > kPolygammaParallelNum) {
     return aicpu::CpuKernelUtils::ParallelFor(ctx, total, per_unit_size, work);
-  else
+  } else {
     work(0, total);
+  }
   return KERNEL_STATUS_OK;
 }
 
 template <typename T1, typename T2>
 inline std::uint32_t ComputePolygammaKernel(CpuKernelContext &ctx) {
-  auto input0 = reinterpret_cast<T1 *>(ctx.Input(0)->GetData());
-  auto input1 = reinterpret_cast<T2 *>(ctx.Input(1)->GetData());
-  auto output = reinterpret_cast<T2 *>(ctx.Output(0)->GetData());
+  auto input0 = static_cast<T1 *>(ctx.Input(0)->GetData());
+  auto input1 = static_cast<T2 *>(ctx.Input(1)->GetData());
+  auto output = static_cast<T2 *>(ctx.Output(0)->GetData());
   std::int64_t total{ctx.Output(0)->NumElements()};
   std::uint32_t cores{aicpu::CpuKernelUtils::GetCPUNum(ctx)};
   std::int64_t per_unit_size{total / std::min(std::max(1L, cores - 2L), total)};

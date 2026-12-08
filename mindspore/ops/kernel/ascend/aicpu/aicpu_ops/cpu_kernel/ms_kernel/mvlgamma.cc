@@ -102,8 +102,8 @@ T MvlgammaCpuKernel::MvlgammaSingle(CpuKernelContext &ctx, T &x, const int &p, b
 
 template <typename T>
 uint32_t MvlgammaCpuKernel::MvlgammaCompute(CpuKernelContext &ctx) {
-  auto input_x = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto output_y = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto input_x = static_cast<T *>(ctx.Input(0)->GetData());
+  auto output_y = static_cast<T *>(ctx.Output(0)->GetData());
   auto attr_p = ctx.GetAttr("p")->GetInt();
 
   auto input0_shape = ctx.Input(0)->GetTensorShape();

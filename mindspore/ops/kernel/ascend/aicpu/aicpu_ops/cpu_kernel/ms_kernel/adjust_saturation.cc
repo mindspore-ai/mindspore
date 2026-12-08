@@ -149,7 +149,9 @@ inline Rgb<Eigen::half> ScalarAdjustSaturation(Rgb<Eigen::half> image, std::floa
   auto Hsv{RgbToHsv(Rgb<std::float_t>{static_cast<std::float_t>(image.r), static_cast<std::float_t>(image.g),
                                       static_cast<std::float_t>(image.b)})};
   Hsv.s *= static_cast<std::float_t>(saturation_factor);
-  if (Hsv.s > static_cast<std::float_t>(1.0)) Hsv.s = static_cast<std::float_t>(1.0);
+  if (Hsv.s > static_cast<std::float_t>(1.0)) {
+    Hsv.s = static_cast<std::float_t>(1.0);
+  }
   auto out{Hsv2Rgb(Hsv)};
   return Rgb<Eigen::half>{static_cast<Eigen::half>(out.r), static_cast<Eigen::half>(out.g),
                           static_cast<Eigen::half>(out.b)};
@@ -157,10 +159,11 @@ inline Rgb<Eigen::half> ScalarAdjustSaturation(Rgb<Eigen::half> image, std::floa
 
 inline std::uint32_t ParallelForAdjustSaturation(CpuKernelContext &ctx, std::int64_t total, std::int64_t per_unit_size,
                                                  const std::function<void(std::int64_t, std::int64_t)> &work) {
-  if (total > kAdjustSaturationParallelNum)
+  if (total > kAdjustSaturationParallelNum) {
     return aicpu::CpuKernelUtils::ParallelFor(ctx, total, per_unit_size, work);
-  else
+  } else {
     work(0, total);
+  }
   return KERNEL_STATUS_OK;
 }
 

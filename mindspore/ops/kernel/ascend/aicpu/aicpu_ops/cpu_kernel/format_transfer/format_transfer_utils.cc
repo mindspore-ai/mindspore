@@ -141,8 +141,8 @@ int64_t Lcm(int64_t a, int64_t b) {
 
 void copy_data(const uint8_t *input_data, std::shared_ptr<uint8_t> dst, int64_t src_index, int64_t dst_index,
                int64_t data_size) {
-  char *dst_data = reinterpret_cast<char *>(dst.get() + dst_index * data_size);
-  const char *src_data = reinterpret_cast<const char *>(input_data + src_index * data_size);
+  uint8_t *dst_data = dst.get() + dst_index * data_size;
+  const uint8_t *src_data = input_data + src_index * data_size;
   for (int64_t index = 0; index < data_size; index++) {
     *dst_data++ = *src_data++;
   }

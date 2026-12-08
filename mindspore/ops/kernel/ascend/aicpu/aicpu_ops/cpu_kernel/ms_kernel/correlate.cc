@@ -91,9 +91,9 @@ uint32_t CorrelateCpuKernel::Compute(CpuKernelContext &ctx) {
 
 template <typename T_in, typename T_out>
 uint32_t CorrelateCpuKernel::CorrelateCompute(CpuKernelContext &ctx) {
-  T_in *a_array = reinterpret_cast<T_in *>(ctx.Input(0)->GetData());
-  T_in *v_array = reinterpret_cast<T_in *>(ctx.Input(1)->GetData());
-  T_out *out_array = reinterpret_cast<T_out *>(ctx.Output(0)->GetData());
+  T_in *a_array = static_cast<T_in *>(ctx.Input(0)->GetData());
+  T_in *v_array = static_cast<T_in *>(ctx.Input(1)->GetData());
+  T_out *out_array = static_cast<T_out *>(ctx.Output(0)->GetData());
   CUST_KERNEL_CHECK_NULLPTR(ctx, a_array, KERNEL_STATUS_PARAM_INVALID, "[Correlate] Get input a failed.");
   CUST_KERNEL_CHECK_NULLPTR(ctx, v_array, KERNEL_STATUS_PARAM_INVALID, "[Correlate] Get input v failed.");
   CUST_KERNEL_CHECK_NULLPTR(ctx, out_array, KERNEL_STATUS_PARAM_INVALID, "[Correlate] Get output failed.");
@@ -202,9 +202,9 @@ uint32_t CorrelateCpuKernel::CorrelateCompute(CpuKernelContext &ctx) {
 
 template <typename T>
 uint32_t CorrelateCpuKernel::CorrelateComputeComplex(CpuKernelContext &ctx) {
-  T *a_array = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  T *v_array = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  T *out_array = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  T *a_array = static_cast<T *>(ctx.Input(0)->GetData());
+  T *v_array = static_cast<T *>(ctx.Input(1)->GetData());
+  T *out_array = static_cast<T *>(ctx.Output(0)->GetData());
   CUST_KERNEL_CHECK_NULLPTR(ctx, a_array, KERNEL_STATUS_PARAM_INVALID, "[Correlate] Get input a failed.");
   CUST_KERNEL_CHECK_NULLPTR(ctx, v_array, KERNEL_STATUS_PARAM_INVALID, "[Correlate] Get input v failed.");
   CUST_KERNEL_CHECK_NULLPTR(ctx, out_array, KERNEL_STATUS_PARAM_INVALID, "[Correlate] Get output failed.");

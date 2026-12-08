@@ -55,12 +55,12 @@ int64_t get_tensor_length(aicpu::Tensor *t) {
 namespace aicpu {
 template <typename T_in, typename T_out>
 void BincountTask(Tensor *input_arr, int32_t num_bins, Tensor *input_weights, Tensor *output, CpuKernelContext &ctx) {
-  auto bin_array = reinterpret_cast<T_in *>(input_arr->GetData());
+  auto bin_array = static_cast<T_in *>(input_arr->GetData());
   T_out *bin_weights = nullptr;
   if (input_weights != nullptr) {
-    bin_weights = reinterpret_cast<T_out *>(input_weights->GetData());
+    bin_weights = static_cast<T_out *>(input_weights->GetData());
   }
-  auto output_data = reinterpret_cast<T_out *>(output->GetData());
+  auto output_data = static_cast<T_out *>(output->GetData());
 
   const int64_t data_num = get_tensor_length(input_arr);
   for (int64_t i = 0; i < num_bins; i++) {

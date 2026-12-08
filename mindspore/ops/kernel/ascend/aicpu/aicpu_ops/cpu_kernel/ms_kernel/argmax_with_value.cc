@@ -40,9 +40,9 @@ uint32_t ExecArgMaxWithValue(CpuKernelContext &ctx) {
   Tensor *indice_tensor = ctx.Output(kFirstOutputIndex);
   Tensor *values_tensor = ctx.Output(kSecondOutputIndex);
   // Get raw ptrs
-  const T *input = reinterpret_cast<T *>(input_tensor->GetData());
-  int32_t *indice = reinterpret_cast<int32_t *>(indice_tensor->GetData());
-  T *values = reinterpret_cast<T *>(values_tensor->GetData());
+  const T *input = static_cast<T *>(input_tensor->GetData());
+  int32_t *indice = static_cast<int32_t *>(indice_tensor->GetData());
+  T *values = static_cast<T *>(values_tensor->GetData());
   // Process attrs
   auto input_shape = input_tensor->GetTensorShape()->GetDimSizes();
   int64_t input_shape_size = static_cast<int64_t>(input_shape.size());

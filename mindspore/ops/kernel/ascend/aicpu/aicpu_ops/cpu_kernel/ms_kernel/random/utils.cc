@@ -120,8 +120,8 @@ uint64_t GetSeed(const uint64_t &global_seed, const uint64_t &ops_seed) {
 uint64_t GetCpuKernelRandomStates(CpuKernelContext &ctx, const uint32_t &counts_index, const uint32_t &states_index,
                                   const uint64_t &seed, const uint64_t &seed2, const std::string &kernel_name,
                                   uint32_t *kernel_ret) {
-  uint64_t *counts_ptr = reinterpret_cast<uint64_t *>(ctx.Input(counts_index)->GetData());
-  uint64_t *states_ptr = reinterpret_cast<uint64_t *>(ctx.Input(states_index)->GetData());
+  uint64_t *counts_ptr = static_cast<uint64_t *>(ctx.Input(counts_index)->GetData());
+  uint64_t *states_ptr = static_cast<uint64_t *>(ctx.Input(states_index)->GetData());
 
   if (counts_ptr == nullptr) {
     CUST_AICPU_LOGE(ctx, "For AICPU ops ", kernel_name, ", the points of counts is a nullptr, which is invalid!");
