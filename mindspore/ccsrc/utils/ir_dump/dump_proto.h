@@ -99,7 +99,9 @@ static mindspore::HashMap<int, mind_ir::TensorProto_DataType> g_data_bits_comple
   {128, mind_ir::TensorProto_DataType_COMPLEX128},
 };
 
-static std::set<std::string> g_export_attr_blacklist = {kAttrDump};
+// Keep "_pyfunc_handle" and "_pyfunc_infer_handle" in sync with PYFUNC_HANDLE_ATTR / PYFUNC_INFER_HANDLE_ATTR
+// in mindspore/python/mindspore/ops/operations/_pyfunc_registry.py.
+static std::set<std::string> g_export_attr_blacklist = {kAttrDump, "_pyfunc_handle", "_pyfunc_infer_handle"};
 
 // Can build different builder according to format
 class IrExportBuilder;

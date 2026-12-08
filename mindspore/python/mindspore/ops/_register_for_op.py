@@ -53,8 +53,13 @@ class Registry(UserDict):
 
 
 class PyFuncRegistry(UserDict):
+    """Registry class for storing Python callback functions by key."""
+
     def register(self, key, value):
         self[key] = value
+
+    def unregister(self, key):
+        return self.pop(key, None)
 
     def get(self, key):
         if key not in self:

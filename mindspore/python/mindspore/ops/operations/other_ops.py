@@ -23,7 +23,7 @@ from mindspore.common import dtype as mstype
 from mindspore.common._decorator import deprecated
 from mindspore.ops.primitive import Primitive, PrimitiveWithCheck, PrimitiveWithInfer
 from mindspore.ops.primitive import prim_attr_register, prim_arg_register
-from mindspore.ops.operations._pyfunc_registry import add_pyfunc
+from mindspore.ops.operations._pyfunc_registry import PYFUNC_HANDLE_ATTR, register_pyfunc
 from mindspore._c_expression import typing
 from mindspore.ops._primitive_cache import _get_cache_prim
 from mindspore.ops.auto_generate import Assign, Identity
@@ -853,7 +853,6 @@ class PyFunc(PrimitiveWithInfer):
 
     def __init__(self, fn, in_types, in_shapes, out_types, out_shapes, stateful=True):
         super().__init__(self.__class__.__name__)
-        self.add_prim_attr('fn_id', id(fn))
         self.add_prim_attr('in_types', in_types)
         self.add_prim_attr('in_shapes', in_shapes)
         self.add_prim_attr('out_types', out_types)
@@ -875,7 +874,9 @@ class PyFunc(PrimitiveWithInfer):
             single_scalar_output = True
         self.add_prim_attr("fake_output", fake_output)
         self.add_prim_attr("single_scalar_output", single_scalar_output)
-        add_pyfunc(id(fn), fn)
+        fn_id, fn_handle = register_pyfunc(fn)
+        self.add_prim_attr('fn_id', fn_id)
+        self.add_attr(PYFUNC_HANDLE_ATTR, fn_handle)
 
     def infer_shape(self, *args):
         if self.out_shapes:

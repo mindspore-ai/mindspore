@@ -12,9 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""System tests for Custom operator with func_type='pyfunc'."""
 
+import gc
 import platform
+import weakref
 import numpy as np
+import pytest
 from tests.mark_utils import arg_mark
 
 import mindspore as ms
@@ -22,6 +26,7 @@ import mindspore.nn as nn
 import mindspore.context as context
 from mindspore import Tensor
 import mindspore.ops as ops
+from mindspore.ops.operations._pyfunc_registry import get_pyfunc
 
 
 def func_single_output(x1, x2):
@@ -126,7 +131,6 @@ def test_pyfunc_no_output():
     x1 = np.random.randint(-5, 5, size=shape).astype(np.float32)
     x2 = np.random.randint(-5, 5, size=shape).astype(np.float32)
     func_no_output(x1, x2)
-    global output
     expect = output
 
     net = PyFuncGraph(func_no_output, (), ())
@@ -181,3 +185,42 @@ def test_pyfunc_pynative():
         res = add(out[0], out[1])
 
         assert np.allclose(res.asnumpy(), n1 + n2)
+
+
+@arg_mark(plat_marks=['cpu_linux'], level_mark='level0', card_mark='onecard')
+def test_pyfunc_graph_closure_reclaim():
+    """
+    Feature: Custom op with func_type="pyfunc" callback registry reclamation.
+    Description: Run distinct pyfunc closures in GRAPH_MODE on CPU and destroy the networks.
+    Expectation: Outputs match numpy results and destroyed closures are evicted from the registry.
+    """
+    class _Payload:
+        def __init__(self, bias):
+            self.bias = bias
+
+    def _make_fn(payload):
+        def _fn(a, b):
+            return a + b + payload.bias
+        return _fn
+
+    context.set_context(mode=context.GRAPH_MODE)
+    x1 = np.array([1.0, 2.0, 3.0], dtype=np.float32)
+    x2 = np.array([4.0, 5.0, 6.0], dtype=np.float32)
+
+    payload_refs = []
+    fn_ids = []
+    for i in range(4):
+        payload = _Payload(float(i + 1))
+        payload_refs.append(weakref.ref(payload))
+        fn = _make_fn(payload)
+        net = PyFuncGraph(fn, x1.shape, ms.float32)
+        fn_ids.append(net.func.fn_id)
+        out = net(Tensor(x1), Tensor(x2))
+        assert np.allclose(out.asnumpy(), x1 + x2 + float(i + 1))
+        del out, net, fn, payload
+        gc.collect()
+
+    assert all(ref() is None for ref in payload_refs)
+    for fn_id in fn_ids:
+        with pytest.raises(ValueError):
+            get_pyfunc(fn_id)
