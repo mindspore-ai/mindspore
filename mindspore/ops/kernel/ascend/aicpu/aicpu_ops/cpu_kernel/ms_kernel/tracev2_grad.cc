@@ -15,6 +15,7 @@
  */
 
 #include "cpu_kernel/ms_kernel/tracev2_grad.h"
+#include <algorithm>
 #include "Eigen/Core"
 #include "include/securec.h"
 #if __has_include("context/common/cpu_kernel_utils.h")
@@ -114,7 +115,7 @@ uint32_t TraceV2GradCpuKernel::Compute(CpuKernelContext &ctx) {
 }
 
 template <typename T>
-void transpose_step(T *in_addr, T *out_addr, int64_t *shape_out, int64_t in_rank, int64_t axis1, int64_t axis2) {
+void transpose_step(T *in_addr, T *out_addr, const int64_t *shape_out, int64_t in_rank, int64_t axis1, int64_t axis2) {
   size_t trans_offset = kMaxDim - in_rank;
   std::vector<int64_t> shape_in;
   std::vector<int64_t> perm_vec;
@@ -158,42 +159,79 @@ void transpose_step(T *in_addr, T *out_addr, int64_t *shape_out, int64_t in_rank
   trans_output = trans_input.shuffle(perm_compute);
 }
 
-template <typename T>
-uint32_t TraceV2GradCpuKernel::TraceV2GradCompute(CpuKernelContext &ctx) {
-  T *dout_addr = reinterpret_cast<T *>(ctx.Input(kIndexDOut)->GetData());
-  int64_t *input_shape = reinterpret_cast<int64_t *>(ctx.Input(kIndexInShape)->GetData());
-  int64_t *offset_ptr = reinterpret_cast<int64_t *>(ctx.Input(kIndexOffset)->GetData());
-  int64_t offset = *offset_ptr;
-  int64_t *axis1_ptr = reinterpret_cast<int64_t *>(ctx.Input(kIndexAxis1)->GetData());
-  int64_t axis1 = *axis1_ptr;
-  int64_t *axis2_ptr = reinterpret_cast<int64_t *>(ctx.Input(kIndexAxis2)->GetData());
-  int64_t axis2 = *axis2_ptr;
-  T *din_addr = reinterpret_cast<T *>(ctx.Output(kIndexDin)->GetData());
+namespace {
+struct TraceV2GradParams {
+  const int64_t *shape;
+  int64_t rank;
+  int64_t offset;
+  int64_t axis1;
+  int64_t axis2;
+  int64_t batch_size;
+  int64_t matrix_size;
+  int64_t output_size;
+};
 
-  std::vector<int64_t> dout_shape = ctx.Input(kIndexDOut)->GetTensorShape()->GetDimSizes();
-  int64_t dout_rank = static_cast<int64_t>(dout_shape.size());
-  int64_t din_rank = dout_rank + kIndex2;
-  axis1 = axis1 < 0 ? axis1 + din_rank : axis1;
-  axis2 = axis2 < 0 ? axis2 + din_rank : axis2;
-  if (dout_rank == kIndex1 && dout_shape[0] < kIndex2) din_rank = kIndex2;
-  int64_t mat_size = input_shape[axis1] * input_shape[axis2];
-  int64_t mat_row_size = input_shape[axis2];
-  int64_t mat_col_size = input_shape[axis1];
-  int64_t batch_size = 1;
-  for (int64_t i = 0; i < din_rank; i++) {
-    if (i != axis1 && i != axis2) {
-      batch_size *= input_shape[i];
+uint32_t GetTraceV2GradParams(CpuKernelContext &ctx, size_t item_size, TraceV2GradParams *params) {
+  CUST_KERNEL_CHECK_FALSE(ctx,
+                          GetInt64TensorData(ctx.Input(kIndexInShape), &params->shape, &params->rank) &&
+                            GetInt64Scalar(ctx.Input(kIndexOffset), &params->offset) &&
+                            GetInt64Scalar(ctx.Input(kIndexAxis1), &params->axis1) &&
+                            GetInt64Scalar(ctx.Input(kIndexAxis2), &params->axis2),
+                          KERNEL_STATUS_PARAM_INVALID, "TraceV2Grad shape, axes and offset must be int64.");
+
+  const auto *din = ctx.Output(kIndexDin);
+  const auto output_shape = din->GetTensorShape()->GetDimSizes();
+  CUST_KERNEL_CHECK_FALSE(ctx,
+                          params->rank >= kIndex2 && params->rank <= static_cast<int64_t>(kMaxDim) &&
+                            static_cast<size_t>(params->rank) == output_shape.size() &&
+                            std::equal(output_shape.begin(), output_shape.end(), params->shape),
+                          KERNEL_STATUS_PARAM_INVALID, "TraceV2Grad shape or rank is invalid.");
+  CUST_KERNEL_CHECK_FALSE(ctx,
+                          NormalizeKernelAxis(params->rank, &params->axis1) &&
+                            NormalizeKernelAxis(params->rank, &params->axis2) && params->axis1 != params->axis2,
+                          KERNEL_STATUS_PARAM_INVALID, "TraceV2Grad axes must be distinct and within the input rank.");
+
+  params->batch_size = 1;
+  for (int64_t i = 0; i < params->rank; ++i) {
+    if (i != params->axis1 && i != params->axis2) {
+      CUST_KERNEL_CHECK_FALSE(ctx, MulWithoutOverflow(ctx, params->batch_size, params->shape[i], params->batch_size),
+                              KERNEL_STATUS_PARAM_INVALID, "TraceV2Grad batch dimensions are invalid.");
     }
   }
-  int64_t din_size = batch_size * mat_size;
+  const auto *dout = ctx.Input(kIndexDOut);
+  CUST_KERNEL_CHECK_FALSE(
+    ctx,
+    MulWithoutOverflow(ctx, params->shape[params->axis1], params->shape[params->axis2], params->matrix_size) &&
+      MulWithoutOverflow(ctx, params->batch_size, params->matrix_size, params->output_size) &&
+      dout->NumElements() == params->batch_size && dout->GetDataType() == din->GetDataType() &&
+      static_cast<uint64_t>(params->batch_size) <= dout->GetDataSize() / item_size &&
+      static_cast<uint64_t>(params->output_size) <= din->GetDataSize() / item_size,
+    KERNEL_STATUS_PARAM_INVALID, "TraceV2Grad gradient buffers do not match the shape.");
+  return KERNEL_STATUS_OK;
+}
+}  // namespace
 
+template <typename T>
+uint32_t TraceV2GradCpuKernel::TraceV2GradCompute(CpuKernelContext &ctx) {
+  TraceV2GradParams params;
+  CUST_KERNEL_HANDLE_ERROR(ctx, GetTraceV2GradParams(ctx, sizeof(T), &params), "TraceV2Grad parameter check failed.");
+  if (params.output_size == 0) {
+    return KERNEL_STATUS_OK;
+  }
+  const auto *dout_addr = static_cast<const T *>(ctx.Input(kIndexDOut)->GetData());
+  auto *din_addr = static_cast<T *>(ctx.Output(kIndexDin)->GetData());
+  const auto mat_row_size = params.shape[params.axis2];
+  const auto mat_col_size = params.shape[params.axis1];
+  const auto din_size = params.output_size;
+  const auto offset = params.offset;
   T *trans_din_addr = static_cast<T *>(malloc(sizeof(T) * din_size));
   CUST_KERNEL_CHECK_NULLPTR(ctx, trans_din_addr, KERNEL_STATUS_PARAM_INVALID,
                             "[Tracev2Grad] Malloc memory [trans_din_addr] failed!")
   auto ret = memset_s(trans_din_addr, din_size * sizeof(T), 0x00, din_size * sizeof(T));
   CUST_KERNEL_CHECK_FALSE(ctx, (ret == EOK), KERNEL_STATUS_PARAM_INVALID, "TraceV2 memset_s failed.");
 
-  for (int64_t i = 0; i < batch_size; i++) {
+  const bool has_diagonal = offset > -mat_col_size && offset < mat_row_size;
+  for (int64_t i = 0; has_diagonal && i < params.batch_size; i++) {
     int64_t row_idx;
     int64_t col_idx;
     if (offset > 0) {
@@ -204,13 +242,13 @@ uint32_t TraceV2GradCpuKernel::TraceV2GradCompute(CpuKernelContext &ctx) {
       row_idx = -offset;
     }
     while (row_idx < mat_col_size && col_idx < mat_row_size) {
-      int64_t idx = row_idx * mat_row_size + col_idx + i * mat_size;
+      int64_t idx = row_idx * mat_row_size + col_idx + i * params.matrix_size;
       trans_din_addr[idx] = dout_addr[i];
       row_idx++;
       col_idx++;
     }
   }
-  transpose_step(trans_din_addr, din_addr, input_shape, din_rank, axis1, axis2);
+  transpose_step(trans_din_addr, din_addr, params.shape, params.rank, params.axis1, params.axis2);
   free(trans_din_addr);
   return KERNEL_STATUS_OK;
 }

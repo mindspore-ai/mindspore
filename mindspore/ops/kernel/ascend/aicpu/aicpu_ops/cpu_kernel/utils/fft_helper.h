@@ -25,9 +25,16 @@
 #include "pocketfft_hdronly.h"
 
 namespace aicpu {
+class CpuKernelContext;
+class Tensor;
 enum NormMode : int64_t { BACKWARD = 0, FORWARD = 1, ORTHO = 2 };
 
-int64_t GetCalculateElementNum(std::vector<int64_t>, std::vector<int64_t>, std::vector<int64_t>, int64_t);
+bool GetFftElementCount(CpuKernelContext &ctx, const std::vector<int64_t> &shape, int64_t *count);
+
+bool GetFftAxesAndLengths(const std::vector<int64_t> &shape, const Tensor *axis_tensor, const Tensor *length_tensor,
+                          std::vector<int64_t> *axes, std::vector<int64_t> *lengths);
+
+bool CheckFftTensorSize(const Tensor *tensor);
 
 double GetNormalized(int64_t, NormMode, bool);
 

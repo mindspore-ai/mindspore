@@ -40,23 +40,16 @@ class DCTNCpuKernel : public CpuKernel {
   DataType input_type_;
   DataType output_type_;
   std::string op_name_;
-  std::size_t dim_index_ = kDCTDimIndex;
-  std::size_t norm_index_ = kDCTNormIndex;
 
  protected:
   uint32_t Compute(CpuKernelContext &ctx) override;
 
  private:
   uint32_t ParseKernelParam(CpuKernelContext &ctx);
-  void DCTNGetInputs(CpuKernelContext &ctx);
-  void DCTNGetAttr();
+  uint32_t DCTNGetInputs(CpuKernelContext &ctx);
 
-  bool s_is_none_;
-  bool dim_is_none_;
   bool forward_;
   bool is_ortho_;
-  int64_t x_rank_;
-  int64_t input_element_nums_;
   int64_t calculate_element_nums_;
   int64_t fft_nums_;
   double norm_weight_;

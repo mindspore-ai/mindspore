@@ -154,6 +154,36 @@ inline int32_t GetSubFormat(int32_t format) {
 
 inline bool HasSubFormat(int32_t format) { return GetSubFormat(format) > 0; }
 
+inline bool GetInt64TensorData(const Tensor *tensor, const int64_t **data, int64_t *count) {
+  if (tensor == nullptr || tensor->GetDataType() != DT_INT64 || tensor->GetTensorShape() == nullptr) {
+    return false;
+  }
+  *count = tensor->NumElements();
+  *data = static_cast<const int64_t *>(tensor->GetData());
+  return *count == 0 ||
+         (*count > 0 && *data != nullptr && static_cast<uint64_t>(*count) <= tensor->GetDataSize() / sizeof(int64_t));
+}
+
+inline bool GetInt64Scalar(const Tensor *tensor, int64_t *value) {
+  const int64_t *data;
+  int64_t count;
+  if (!GetInt64TensorData(tensor, &data, &count) || count != 1) {
+    return false;
+  }
+  *value = data[0];
+  return true;
+}
+
+inline bool NormalizeKernelAxis(int64_t rank, int64_t *axis) {
+  if (*axis < -rank || *axis >= rank) {
+    return false;
+  }
+  if (*axis < 0) {
+    *axis += rank;
+  }
+  return true;
+}
+
 /**
  * @brief Judge whether tensor is empty
  * @param tensor need judged tensor

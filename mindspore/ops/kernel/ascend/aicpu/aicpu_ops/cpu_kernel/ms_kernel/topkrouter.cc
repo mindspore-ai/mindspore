@@ -14,25 +14,38 @@
  * limitations under the License.
  */
 
+#include "cpu_kernel/ms_kernel/topkrouter.h"
+#include <algorithm>
+#include <vector>
 #include "inc/cpu_kernel.h"
 #include "utils/eigen_tensor.h"
 #include "utils/kernel_util.h"
-#include "topkrouter.h"
-#include <vector>
 
 namespace {
 const uint32_t kOutputNum = 2;
 const uint32_t kInputNum = 4;
 const char *const kTopKRouter = "TopKRouter";
-#define TOPKROUTER_COMPUTE_CASE(DTYPE, TYPE, CTX)                      \
-  case (DTYPE): {                                                      \
-    uint32_t result = TopKRouterCompute<TYPE>(CTX);                    \
-    if (result != KERNEL_STATUS_OK) {                                  \
-      CUST_KERNEL_LOG_ERROR(ctx, "TopKRouter kernel compute failed."); \
-      return result;                                                   \
-    }                                                                  \
-    break;                                                             \
+#define TOPKROUTER_COMPUTE_CASE(DTYPE, TYPE, CTX)                                                             \
+  case (DTYPE): {                                                                                             \
+    CUST_KERNEL_CHECK_FALSE(CTX, CheckExpertIds<TYPE>(CTX.Input(0), expert_num), KERNEL_STATUS_PARAM_INVALID, \
+                            "TopKRouter expert IDs must be in [0, expert_num).");                             \
+    uint32_t result = TopKRouterCompute<TYPE>(CTX);                                                           \
+    if (result != KERNEL_STATUS_OK) {                                                                         \
+      CUST_KERNEL_LOG_ERROR(ctx, "TopKRouter kernel compute failed.");                                        \
+      return result;                                                                                          \
+    }                                                                                                         \
+    break;                                                                                                    \
   }
+
+template <typename T>
+bool CheckExpertIds(const aicpu::Tensor *input, int64_t expert_num) {
+  const int64_t count = input->NumElements();
+  if (count < 0 || static_cast<uint64_t>(count) > input->GetDataSize() / sizeof(T) || expert_num < 0) {
+    return false;
+  }
+  const auto *ids = static_cast<const T *>(input->GetData());
+  return count == 0 || std::all_of(ids, ids + count, [expert_num](T id) { return id >= 0 && id < expert_num; });
+}
 
 }  // namespace
 
@@ -42,6 +55,9 @@ uint32_t TopKRouterCpuKernel::Compute(CpuKernelContext &ctx) {
   CUST_KERNEL_HANDLE_ERROR(ctx, NormalCheck(ctx, kInputNum, kOutputNum),
                            "TopKRouter check input and output number failed.");
   auto output_type = ctx.Output(0)->GetDataType();
+  int64_t expert_num;
+  CUST_KERNEL_CHECK_FALSE(ctx, ctx.Input(0)->GetDataType() == output_type && GetInt64Scalar(ctx.Input(2), &expert_num),
+                          KERNEL_STATUS_PARAM_INVALID, "TopKRouter expert ID tensor or expert count is invalid.");
   switch (output_type) {
     TOPKROUTER_COMPUTE_CASE(DT_INT32, int32_t, ctx)
     TOPKROUTER_COMPUTE_CASE(DT_INT64, int64_t, ctx)

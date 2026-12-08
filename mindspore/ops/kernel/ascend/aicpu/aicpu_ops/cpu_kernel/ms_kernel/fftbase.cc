@@ -73,8 +73,10 @@ uint32_t FFTBaseCpuKernel::FFTBaseComputeR2C(CpuKernelContext &ctx) {
     n = reinterpret_cast<int64_t *>(ctx.Input(kFftNIndex)->GetData())[0];
   }
 
-  int64_t dim = reinterpret_cast<int64_t *>(ctx.Input(dim_index)->GetData())[0];
-  dim = dim < 0 ? x_rank + dim : dim;
+  int64_t dim;
+  CUST_KERNEL_CHECK_FALSE(
+    ctx, GetInt64Scalar(ctx.Input(dim_index), &dim) && NormalizeKernelAxis(x_rank, &dim) && tensor_shape[dim] > 0,
+    KERNEL_STATUS_PARAM_INVALID, "FFT dim or the selected input dimension is invalid.");
   if (n_is_none) {
     n = tensor_shape[dim];
   }
@@ -143,8 +145,10 @@ uint32_t FFTBaseCpuKernel::FFTBaseComputeC2R(CpuKernelContext &ctx) {
     n = reinterpret_cast<int64_t *>(ctx.Input(kFftNIndex)->GetData())[0];
   }
 
-  int64_t dim = reinterpret_cast<int64_t *>(ctx.Input(dim_index)->GetData())[0];
-  dim = dim < 0 ? x_rank + dim : dim;
+  int64_t dim;
+  CUST_KERNEL_CHECK_FALSE(
+    ctx, GetInt64Scalar(ctx.Input(dim_index), &dim) && NormalizeKernelAxis(x_rank, &dim) && tensor_shape[dim] > 0,
+    KERNEL_STATUS_PARAM_INVALID, "FFT dim or the selected input dimension is invalid.");
   if (n_is_none) {
     if (op_name == kHFFT || op_name == kIRFFT) {
       n = (tensor_shape[dim] - 1) * kOnesideDivisor;
@@ -218,8 +222,10 @@ uint32_t FFTBaseCpuKernel::FFTBaseComputeC2C(CpuKernelContext &ctx) {
     n = reinterpret_cast<int64_t *>(ctx.Input(kFftNIndex)->GetData())[0];
   }
 
-  int64_t dim = reinterpret_cast<int64_t *>(ctx.Input(dim_index)->GetData())[0];
-  dim = dim < 0 ? x_rank + dim : dim;
+  int64_t dim;
+  CUST_KERNEL_CHECK_FALSE(
+    ctx, GetInt64Scalar(ctx.Input(dim_index), &dim) && NormalizeKernelAxis(x_rank, &dim) && tensor_shape[dim] > 0,
+    KERNEL_STATUS_PARAM_INVALID, "FFT dim or the selected input dimension is invalid.");
   if (n_is_none) {
     n = op_name == kHFFT ? (tensor_shape[dim] - 1) * kOnesideDivisor : tensor_shape[dim];
   }
@@ -267,13 +273,13 @@ template <typename T_in, typename T_out>
 uint32_t FFTBaseCpuKernel::FFTBaseCompute(CpuKernelContext &ctx) {
   auto op_name = GetOpName(ctx);
   if (op_name == kRFFT || op_name == kIHFFT) {
-    FFTBaseCpuKernel::FFTBaseComputeR2C<T_in, T_out>(ctx);
+    return FFTBaseCpuKernel::FFTBaseComputeR2C<T_in, T_out>(ctx);
   }
   if (op_name == kIRFFT || op_name == kHFFT) {
-    FFTBaseCpuKernel::FFTBaseComputeC2R<T_in, T_out>(ctx);
+    return FFTBaseCpuKernel::FFTBaseComputeC2R<T_in, T_out>(ctx);
   }
   if (op_name == kFFT || op_name == kIFFT) {
-    FFTBaseCpuKernel::FFTBaseComputeC2C<T_in, T_out>(ctx);
+    return FFTBaseCpuKernel::FFTBaseComputeC2C<T_in, T_out>(ctx);
   }
   return KERNEL_STATUS_OK;
 };

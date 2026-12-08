@@ -54,81 +54,52 @@ uint32_t DCTNCpuKernel::ParseKernelParam(CpuKernelContext &ctx) {
   return kAicpuKernelStateSucess;
 }
 
-void DCTNCpuKernel::DCTNGetAttr() {
-  if (s_is_none_ && !dim_is_none_) {
-    for (size_t i = 0; i < dim_.size(); i++) {
-      (void)s_.emplace_back(tensor_shape_[dim_[i]]);
-    }
-  }
-  if (dim_is_none_ && !s_is_none_) {
-    for (size_t i = 0; i < s_.size(); i++) {
-      (void)dim_.emplace_back(x_rank_ - s_.size() + i);
-    }
-  }
-  if (dim_is_none_ && s_is_none_) {
-    for (int64_t i = 0; i < x_rank_; i++) {
-      (void)dim_.emplace_back(i);
-      (void)s_.emplace_back(tensor_shape_[i]);
-    }
-  }
-}
-
-void DCTNCpuKernel::DCTNGetInputs(CpuKernelContext &ctx) {
+uint32_t DCTNCpuKernel::DCTNGetInputs(CpuKernelContext &ctx) {
   op_name_ = GetOpName(ctx);
   tensor_shape_ = ctx.Input(kIndex0)->GetTensorShape()->GetDimSizes();
-  x_rank_ = ctx.Input(kIndex0)->GetTensorShape()->GetDims();
-
   dct_type_ = (op_name_ == kDCTN) ? kDCTType : kIDCTType;
 
-  if ((ctx.Input(kDCTSIndex) == nullptr) || (CpuKernelUtils::GetTensorName(ctx.Input(kDCTSIndex)) != kInputSName)) {
-    s_is_none_ = true;
-    dim_index_--;
-    norm_index_--;
-  } else {
-    auto s_tensor = reinterpret_cast<int64_t *>(ctx.Input(kDCTSIndex)->GetData());
-    auto s_tensor_size = ctx.Input(kDCTSIndex)->NumElements();
-    for (int64_t i = 0; i < s_tensor_size; i++) {
-      (void)s_.emplace_back(s_tensor[i]);
-    }
+  const auto *s_tensor = ctx.Input(kDCTSIndex);
+  if (s_tensor != nullptr && CpuKernelUtils::GetTensorName(s_tensor) != kInputSName) {
+    s_tensor = nullptr;
   }
-  if ((ctx.Input(dim_index_) == nullptr) || (CpuKernelUtils::GetTensorName(ctx.Input(dim_index_)) != kInputDimName)) {
-    dim_is_none_ = true;
-    dim_index_--;
-  } else {
-    auto dim_tensor = reinterpret_cast<int64_t *>(ctx.Input(dim_index_)->GetData());
-    auto dim_tensor_size = ctx.Input(dim_index_)->NumElements();
-    for (int64_t i = 0; i < dim_tensor_size; i++) {
-      int64_t tmp_pos = dim_tensor[i] < 0 ? x_rank_ + dim_tensor[i] : dim_tensor[i];
-      (void)dim_.emplace_back(tmp_pos);
-    }
+  const auto *axis_tensor = ctx.Input(kDCTDimIndex - (s_tensor == nullptr));
+  if (axis_tensor != nullptr && CpuKernelUtils::GetTensorName(axis_tensor) != kInputDimName) {
+    axis_tensor = nullptr;
   }
-
-  bool norm_is_none =
-    (ctx.Input(norm_index_) == nullptr) || (CpuKernelUtils::GetTensorName(ctx.Input(norm_index_)) != kInputNormName);
-  if (norm_is_none) {
-    norm_ = NormMode::ORTHO;
-  } else {
-    norm_ = static_cast<NormMode>(reinterpret_cast<int64_t *>(ctx.Input(norm_index_)->GetData())[0]);
+  const auto *norm_tensor = ctx.Input(kDCTNormIndex - (s_tensor == nullptr));
+  norm_ = NormMode::ORTHO;
+  if (norm_tensor != nullptr && CpuKernelUtils::GetTensorName(norm_tensor) == kInputNormName) {
+    norm_ = static_cast<NormMode>(static_cast<const int64_t *>(norm_tensor->GetData())[0]);
   }
   is_ortho_ = (norm_ == NormMode::ORTHO);
 
-  DCTNGetAttr();
+  s_.clear();
+  dim_.clear();
+  CUST_KERNEL_CHECK_FALSE(ctx, GetFftAxesAndLengths(tensor_shape_, axis_tensor, s_tensor, &dim_, &s_),
+                          KERNEL_STATUS_PARAM_INVALID, "DCTN axes or transform lengths are invalid.");
 
-  forward_ = IsForwardOp(op_name_);
-  input_element_nums_ = ctx.Input(kIndex0)->NumElements();
-
-  calculate_shape_.clear();
-  calculate_element_nums_ = GetCalculateElementNum(tensor_shape_, dim_, s_, input_element_nums_);
-  for (size_t i = 0; i < tensor_shape_.size(); i++) {
-    (void)calculate_shape_.emplace_back(tensor_shape_[i]);
-  }
-  for (size_t i = 0; i < dim_.size(); i++) {
+  calculate_shape_ = tensor_shape_;
+  for (size_t i = 0; i < dim_.size(); ++i) {
     calculate_shape_[dim_[i]] = s_[i];
   }
-
-  fft_nums_ = std::accumulate(s_.begin(), s_.end(), static_cast<int64_t>(1), std::multiplies<int64_t>());
-  auto cmpt_nums = fft_nums_ * pow(kNormFactor, static_cast<int64_t>(s_.size()));
-  norm_weight_ = GetNormalized(cmpt_nums, norm_, forward_);
+  CUST_KERNEL_CHECK_FALSE(
+    ctx,
+    std::all_of(tensor_shape_.begin(), tensor_shape_.end(), [](int64_t dim) { return dim > 0; }) &&
+      GetFftElementCount(ctx, calculate_shape_, &calculate_element_nums_) && GetFftElementCount(ctx, s_, &fft_nums_),
+    KERNEL_STATUS_PARAM_INVALID, "DCTN transform dimensions are invalid or too large.");
+  const auto &output_shape = calculate_shape_;
+  CUST_KERNEL_CHECK_FALSE(ctx,
+                          ctx.Output(kIndex0)->GetTensorShape()->GetDimSizes() == output_shape &&
+                            CheckFftTensorSize(ctx.Input(kIndex0)) && CheckFftTensorSize(ctx.Output(kIndex0)),
+                          KERNEL_STATUS_PARAM_INVALID, "DCTN tensor sizes do not match the transform shape.");
+  forward_ = IsForwardOp(op_name_);
+  for (size_t i = 0; i < s_.size(); ++i) {
+    CUST_KERNEL_CHECK_FALSE(ctx, MulWithoutOverflow(ctx, fft_nums_, kNormFactor, fft_nums_),
+                            KERNEL_STATUS_PARAM_INVALID, "DCTN normalization size is too large.");
+  }
+  norm_weight_ = GetNormalized(fft_nums_, norm_, forward_);
+  return KERNEL_STATUS_OK;
 }
 
 template <typename T_in, typename T_out>
@@ -201,8 +172,9 @@ uint32_t DCTNComputeComplex(CpuKernelContext &ctx, int64_t dct_type, double norm
 };
 
 uint32_t DCTNCpuKernel::Compute(CpuKernelContext &ctx) {
+  CUST_KERNEL_HANDLE_ERROR(ctx, NormalCheck(ctx, kDCTSIndex, 1), "DCTN input or output check failed.");
   ParseKernelParam(ctx);
-  DCTNGetInputs(ctx);
+  CUST_KERNEL_HANDLE_ERROR(ctx, DCTNGetInputs(ctx), "DCTN parameter check failed.");
   std::map<int, std::map<int, std::function<uint32_t(CpuKernelContext &, int64_t, double, int64_t, std::vector<int64_t>,
                                                      std::vector<int64_t>, std::vector<int64_t>, bool)>>>
     calls;

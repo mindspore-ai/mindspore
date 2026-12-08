@@ -16,9 +16,28 @@
 
 #include "cpu_kernel/utils/fft_helper.h"
 #include <algorithm>
+#include <iterator>
 #include <numeric>
+#include "utils/kernel_util.h"
 
 namespace aicpu {
+namespace {
+bool ReadFftVector(const Tensor *tensor, int64_t rank, std::vector<int64_t> *values) {
+  if (tensor == nullptr) {
+    return true;
+  }
+  const int64_t *data;
+  int64_t count;
+  if (!GetInt64TensorData(tensor, &data, &count) || count > rank) {
+    return false;
+  }
+  if (count != 0) {
+    values->assign(data, data + count);
+  }
+  return true;
+}
+}  // namespace
+
 bool IsForwardOp(const std::string &op_name) {
   static const std::vector<std::string> forward_op_name = {"FFT",  "FFT2",  "FFTN",  "RFFT", "RFFT2", "RFFTN",
                                                            "HFFT", "HFFT2", "HFFTN", "DCT",  "DCTN"};
@@ -27,13 +46,44 @@ bool IsForwardOp(const std::string &op_name) {
   return is_forward_op;
 }
 
-int64_t GetCalculateElementNum(std::vector<int64_t> tensor_shape, std::vector<int64_t> dim, std::vector<int64_t> s,
-                               int64_t input_element_nums) {
-  int64_t result = input_element_nums;
-  for (size_t i = 0; i < dim.size(); i++) {
-    result = result / tensor_shape[dim[i]] * s[i];
+bool GetFftElementCount(CpuKernelContext &ctx, const std::vector<int64_t> &shape, int64_t *count) {
+  *count = 1;
+  for (const auto extent : shape) {
+    if (extent <= 0 || !MulWithoutOverflow(ctx, *count, extent, *count)) {
+      return false;
+    }
   }
-  return result;
+  return true;
+}
+
+bool GetFftAxesAndLengths(const std::vector<int64_t> &shape, const Tensor *axis_tensor, const Tensor *length_tensor,
+                          std::vector<int64_t> *axes, std::vector<int64_t> *lengths) {
+  const auto rank = static_cast<int64_t>(shape.size());
+  if (rank == 0 || !ReadFftVector(axis_tensor, rank, axes) || !ReadFftVector(length_tensor, rank, lengths)) {
+    return false;
+  }
+  if (axes->empty()) {
+    axes->resize(lengths->empty() ? shape.size() : lengths->size());
+    std::iota(axes->begin(), axes->end(), rank - static_cast<int64_t>(axes->size()));
+  }
+  std::vector<bool> seen(shape.size(), false);
+  for (auto &axis : *axes) {
+    if (!NormalizeKernelAxis(rank, &axis) || seen[axis]) {
+      return false;
+    }
+    seen[axis] = true;
+  }
+  if (lengths->empty()) {
+    std::transform(axes->begin(), axes->end(), std::back_inserter(*lengths),
+                   [&shape](int64_t axis) { return shape[axis]; });
+  }
+  return axes->size() == lengths->size() &&
+         std::all_of(lengths->begin(), lengths->end(), [](int64_t length) { return length > 0; });
+}
+
+bool CheckFftTensorSize(const Tensor *tensor) {
+  const int64_t size = tensor->CalcDataSizeByShape();
+  return size >= 0 && static_cast<uint64_t>(size) <= tensor->GetDataSize();
 }
 
 double GetNormalized(int64_t element_nums, NormMode norm_type, bool forward) {

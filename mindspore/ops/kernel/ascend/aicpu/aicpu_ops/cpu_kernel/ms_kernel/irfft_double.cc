@@ -26,7 +26,7 @@
 
 namespace {
 const uint32_t kOutputNum = 1;
-const uint32_t kInputNum = 1;
+const uint32_t kInputNum = 3;
 const uint32_t kIndex0 = 0;
 const uint32_t kNIndex = 1;
 const uint32_t kDimIndex = 2;
@@ -104,8 +104,9 @@ uint32_t IRFFTDoubleCpuKernel::IRFFTDoubleCompute(CpuKernelContext &ctx) {
   int64_t x_rank = ctx.Input(kIndex0)->GetTensorShape()->GetDims();
 
   // step1：Get or set attribute.
-  int64_t dim = reinterpret_cast<int64_t *>(ctx.Input(kDimIndex)->GetData())[0];
-  dim = dim < 0 ? x_rank + dim : dim;
+  int64_t dim;
+  CUST_KERNEL_CHECK_FALSE(ctx, GetInt64Scalar(ctx.Input(kDimIndex), &dim) && NormalizeKernelAxis(x_rank, &dim),
+                          KERNEL_STATUS_PARAM_INVALID, "IRFFTDouble dim must be in [-rank, rank).");
 
   int64_t n = reinterpret_cast<int64_t *>(ctx.Input(kNIndex)->GetData())[0];
 

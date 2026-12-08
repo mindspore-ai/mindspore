@@ -93,14 +93,15 @@ uint32_t FFTShiftCpuKernel::FFTShiftCompute(CpuKernelContext &ctx) {
       (void)dim.emplace_back(i);
     }
   } else {
-    const std::map<std::string, DataType> types = {{"dim", ctx.Input(kDimIndex)->GetDataType()}};
-    CUST_KERNEL_HANDLE_ERROR(ctx, CheckTensorTypeSame(ctx, types, DT_INT64, op_name),
-                             "[%s] check dim data type failed.", op_name.c_str());
-    int64_t *dim_ptr = reinterpret_cast<int64_t *>(ctx.Input(kDimIndex)->GetData());
-    int64_t dim_size = ctx.Input(kDimIndex)->NumElements();
+    const int64_t *dim_ptr;
+    int64_t dim_size;
+    CUST_KERNEL_CHECK_FALSE(ctx, GetInt64TensorData(ctx.Input(kDimIndex), &dim_ptr, &dim_size),
+                            KERNEL_STATUS_PARAM_INVALID, "[%s] dim must be an int64 tensor.", op_name.c_str());
     for (int64_t i = 0; i < dim_size; ++i) {
-      int64_t tmp_pos = dim_ptr[i] < 0 ? x_rank + dim_ptr[i] : dim_ptr[i];
-      (void)dim.emplace_back(tmp_pos);
+      int64_t axis = dim_ptr[i];
+      CUST_KERNEL_CHECK_FALSE(ctx, NormalizeKernelAxis(x_rank, &axis), KERNEL_STATUS_PARAM_INVALID,
+                              "[%s] dim must be in [-rank, rank).", op_name.c_str());
+      dim.push_back(axis);
     }
   }
   bool forward = (op_name == kFFTShift);
