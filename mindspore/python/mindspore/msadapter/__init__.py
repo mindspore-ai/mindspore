@@ -17,6 +17,7 @@ __version__ = "0.8.0"
 
 import os
 import sys
+import builtins as _builtins
 import importlib.abc
 import importlib.machinery
 import importlib.metadata
@@ -320,6 +321,14 @@ def is_anomaly_check_nan_enabled():
 def set_anomaly_enabled(*args, **kwargs):
     pass
 
+
+def _get_adamw_op():
+    """Lazily create and cache the MindSpore AdamW primitive."""
+    if not hasattr(_get_adamw_op, "op"):
+        _get_adamw_op.op = gen.AdamW()
+    return _get_adamw_op.op
+
+
 def npu_apply_fused_adamw_v2(param: Tensor,
                              grad: Tensor,
                              exp_avg: Tensor,
@@ -337,13 +346,10 @@ def npu_apply_fused_adamw_v2(param: Tensor,
     """Apply the MindSpore AdamW operator to the supplied state tensors."""
     success = True
     state_step = state_step - 1
-    adamw_opt = gen.AdamW()
     if max_exp_avg_sq is None:
-        adamw_opt(param, exp_avg, exp_avg_sq, exp_avg_sq, grad, state_step,
-                  lr, beta1, beta2, weight_decay, eps, amsgrad, maximize)
-    else:
-        adamw_opt(param, exp_avg, exp_avg_sq, max_exp_avg_sq, grad, state_step,
-                  lr, beta1, beta2, weight_decay, eps, amsgrad, maximize)
+        max_exp_avg_sq = exp_avg_sq
+    _get_adamw_op()(param, exp_avg, exp_avg_sq, max_exp_avg_sq, grad, state_step,
+                    lr, beta1, beta2, weight_decay, eps, amsgrad, maximize)
     return success
 
 def _softmax_backward_data(grad_output, output, dim, input_dtype):
@@ -367,22 +373,28 @@ def _fused_adamw_(
     grad_scale=None,
     found_inf=None
 ):
-    """Apply fused AdamW to the first entries in the supplied state lists."""
-    npu_apply_fused_adamw_v2(
-        params[0],
-        grads[0],
-        exp_avgs[0],
-        exp_avg_sqs[0],
-        max_exp_avg_sqs[0] if amsgrad else None,
-        state_steps[0],
-        lr,
-        beta1,
-        beta2,
-        weight_decay,
-        eps,
-        amsgrad,
-        maximize,
-    )
+    """Apply fused AdamW to each parameter and its corresponding states."""
+    if _builtins.any(items is None for items in (params, grads, exp_avgs, exp_avg_sqs, state_steps)):
+        raise ValueError(
+            "_fused_adamw_ expects non-None sequences for params, grads, exp_avgs, exp_avg_sqs, and state_steps"
+        )
+    num_params = len(params)
+    if _builtins.any(len(items) != num_params for items in (grads, exp_avgs, exp_avg_sqs, state_steps)):
+        raise ValueError("the size of tensor list should be same.")
+    if amsgrad and (max_exp_avg_sqs is None or len(max_exp_avg_sqs) != num_params):
+        raise ValueError("amsgrad=True requires max_exp_avg_sqs to have the same length as params")
+    if num_params == 0:
+        return
+    max_exp_avg_sq_iter = max_exp_avg_sqs if amsgrad else (None,) * num_params
+    for param, grad, exp_avg, exp_avg_sq, max_exp_avg_sq, state_step in zip(
+        params, grads, exp_avgs, exp_avg_sqs, max_exp_avg_sq_iter, state_steps
+    ):
+        if grad is None:
+            continue
+        npu_apply_fused_adamw_v2(
+            param, grad, exp_avg, exp_avg_sq, max_exp_avg_sq, state_step,
+            lr, beta1, beta2, weight_decay, eps, amsgrad, maximize,
+        )
 
 
 if not hasattr(cuda, 'CUDAGraph'):
