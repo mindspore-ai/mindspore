@@ -163,6 +163,7 @@ from msadapter.random import get_rng_state, initial_seed, manual_seed, seed, set
 from msadapter import optim, ops, nn, distributions, cuda, distributed, multiprocessing
 from msadapter.autograd import no_grad, enable_grad, inference_mode, set_grad_enabled
 from msadapter._bind import get_default_dtype, set_default_dtype, iinfo, finfo
+from msadapter._checks import _check, _check_is_size
 from msadapter import backends, _dynamo, _inductor, _jit_internal, profiler, version, fx
 from msadapter import _ops
 from msadapter.nn.functional import log_softmax, layer_norm
