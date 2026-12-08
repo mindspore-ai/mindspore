@@ -30,6 +30,11 @@ def eq(input, other, *, out=None):
 # equal
 has_equal = hasattr(mindspore.mint, 'equal')
 def equal(input, other):
+    # Use elementwise comparison for dtypes unsupported by the CPU Equal kernel.
+    unsupported = (mindspore.bool_, mindspore.bfloat16)
+    if (input.device.type == other.device.type == 'cpu'
+            and (input.dtype in unsupported or other.dtype in unsupported)):
+        return input.shape == other.shape and bool(eq(input, other).all().item())
     if use_pyboost() and has_equal:
         return mindspore.mint.equal(input, other)
     if input.shape != other.shape:

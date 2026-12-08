@@ -55,7 +55,7 @@ class TestOuter(TestCase):
         expected_result = torch.tensor([[1., 2., 3.],
                                         [2., 4., 6.],
                                         [3., 6., 9.],
-                                        [4., 8., 12.]])
+                                        [4., 8., 12.]], device=y.device)
 
         assert torch.equal(expected_result, y)
 

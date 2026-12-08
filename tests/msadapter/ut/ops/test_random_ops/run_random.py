@@ -28,18 +28,18 @@ class TestMultinomial(TestCase):
         Description: Exercise the configured operator shapes, dtypes and arguments.
         Expectation: Calls complete and the output shapes and values satisfy the assertions.
         """
-        x = torch.tensor([[0, 10, 3, 0], [0, 10, 3, 0]], dtype=torch.float32)
+        x = torch.tensor([[0, 10, 3, 0], [0, 10, 3, 0]], dtype=torch.float32, device="npu")
         num_samples = 2
         y = torch.multinomial(x, num_samples)
 
-        x = torch.tensor([[0, 10, 3, 0], [0, 10, 3, 0]], dtype=torch.bfloat16)
+        x = torch.tensor([[0, 10, 3, 0], [0, 10, 3, 0]], dtype=torch.bfloat16, device="npu")
         num_samples = 3
         g = torch.Generator(device='cuda')
         y = torch.multinomial(x, num_samples, replacement=True, generator=g)
 
         print("multinomial: ", y)
 
-        benchmark = torch.tensor([[1, 2, 1], [1, 2, 1]])
+        benchmark = torch.tensor([[1, 2, 1], [1, 2, 1]], device="npu")
         assert torch.equal(y, benchmark)
 
 
@@ -51,7 +51,7 @@ class TestNormal(TestCase):
         Description: Exercise the configured operator shapes, dtypes and arguments.
         Expectation: Calls complete and the output shapes and values satisfy the assertions.
         """
-        mean = torch.tensor([1.0, 2.0, 3.0], dtype=torch.float32)
+        mean = torch.tensor([1.0, 2.0, 3.0], dtype=torch.float32, device="npu")
         std = 1.0
         y = torch.normal(mean, std)
 
@@ -62,7 +62,7 @@ class TestNormal(TestCase):
         print("normal: ", y)
 
         benchmark = torch.tensor([[3.4507775, -3.8067923, -0.3221755, 0.21491957],
-                                  [-1.6801004, 0.40053993, 0.63404095, -0.05613673]])
+                                  [-1.6801004, 0.40053993, 0.63404095, -0.05613673]], device="npu")
 
         assert torch.allclose(y, benchmark, rtol=1e-3, atol=1e-5)
 
@@ -75,10 +75,10 @@ class TestRandlike(TestCase):
         Description: Exercise the configured operator shapes, dtypes and arguments.
         Expectation: Calls complete and the output shapes and values satisfy the assertions.
         """
-        x = torch.tensor([[2, 3, 4], [1, 2, 3]], dtype=torch.bfloat16)
+        x = torch.tensor([[2, 3, 4], [1, 2, 3]], dtype=torch.bfloat16, device="npu")
         y = torch.rand_like(x)
 
-        x = torch.tensor([[2, 3, 4], [1, 2, 3]], dtype=torch.bfloat16)
+        x = torch.tensor([[2, 3, 4], [1, 2, 3]], dtype=torch.bfloat16, device="npu")
         dtype = torch.float32
         y = torch.rand_like(x, dtype=dtype)
 

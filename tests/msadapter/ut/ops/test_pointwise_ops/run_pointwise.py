@@ -83,12 +83,12 @@ class TestClamp(TestCase):
         Description: Exercise the configured operator shapes, dtypes and arguments.
         Expectation: Calls complete and the output shapes and values satisfy the assertions.
         """
-        input_ = torch.tensor([2.3016286, 1.2361908, -0.1439718, 0.0350262])
+        input_ = torch.tensor([2.3016286, 1.2361908, -0.1439718, 0.0350262]).npu()
         min_ = torch.linspace(-1, 1, steps=4)
         output_ = torch.clamp(input_, min=min_)
         print(output_)
 
-        input_ = torch.tensor([-1.2858136, 0.4902603, 0.2593709, 0.7027668])
+        input_ = torch.tensor([-1.2858136, 0.4902603, 0.2593709, 0.7027668]).npu()
         max_ = torch.linspace(-1, 1, steps=4)
         output_ = torch.clamp(input_, max=max_)
         print(output_)

@@ -282,7 +282,7 @@ class TestDiag(TestCase):
         assert torch.equal(y, torch.tensor([[0, 0, 0, 0],
                                             [0, 0, 1, 0],
                                             [0, 0, 0, 2],
-                                            [0, 0, 0, 0]]))
+                                            [0, 0, 0, 0]], device=y.device))
         y = x.diag(diagonal=-1)
         print(y)
 
@@ -292,7 +292,7 @@ class TestDiag(TestCase):
         y = x.diag(diagonal=1)
         print(y)
         y = x.diag(-1)
-        assert torch.equal(y, torch.tensor([3, 7]))
+        assert torch.equal(y, torch.tensor([3, 7], device=y.device))
 
     def test_api_outlier(self, backend):
 
@@ -765,7 +765,7 @@ class TestFill(TestCase):
         y = x.fill_(True)
         print(y)
 
-        y = x.fill_(torch.tensor(2.7))
+        y = x.fill_(torch.tensor(2.7, device=x.device))
         print(y)
 
     def test_api_outlier(self, backend):
@@ -893,7 +893,7 @@ class TestFill(TestCase):
 
     def test_precision_ms(self, dtype=torch.bfloat16):
         x = torch.empty(3 * 4 * 5, dtype=dtype).reshape(3, 4, 5)
-        y = x.fill_(torch.tensor(2.7))
+        y = x.fill_(torch.tensor(2.7, device=x.device))
         print(y)
 
         benchmark = torch.ones_like(x, dtype=dtype) * 2.7
@@ -1476,15 +1476,15 @@ class TestRepeatInterleave(TestCase):
         y = x.repeat_interleave(3, dim=1)
         print(y)
 
-        y = x.repeat_interleave(torch.tensor([1, 2]), dim=0)
+        y = x.repeat_interleave(torch.tensor([1, 2], device=x.device), dim=0)
         print(y)
 
-        y = x.repeat_interleave(torch.tensor([1, 2]), dim=0, output_size=3)
+        y = x.repeat_interleave(torch.tensor([1, 2], device=x.device), dim=0, output_size=3)
         print(y)
 
         assert torch.equal(y, torch.tensor([[0, 1],
                                             [2, 3],
-                                            [2, 3]]))
+                                            [2, 3]], device=y.device))
 
     def test_api_outlier(self, backend):
 

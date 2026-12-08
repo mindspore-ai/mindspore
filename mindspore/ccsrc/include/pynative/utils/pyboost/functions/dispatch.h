@@ -189,7 +189,7 @@ inline int GetHighPriorityDevice(uint32_t device_mask) {
   return highest_idx;
 }
 
-template <typename... Args>
+template <bool check_devices = true, typename... Args>
 device::DeviceType get_device(const Args &...args) {
   uint32_t device_mask = 0;
 
@@ -209,7 +209,9 @@ device::DeviceType get_device(const Args &...args) {
     return result;
   }
 
-  CheckDeviceCount(device_mask);
+  if constexpr (check_devices) {
+    CheckDeviceCount(device_mask);
+  }
 
   int highest_idx = GetHighPriorityDevice(device_mask);
   if (highest_idx < 0) {

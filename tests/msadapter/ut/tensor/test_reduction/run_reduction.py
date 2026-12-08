@@ -439,7 +439,7 @@ class TestArgmax(TestCase):
         x = torch.zeros(3, 3)
         x[0][1], x[1][2], x[2][0] = 1, 1, 1
         y = x.argmax(dim=dim)
-        assert torch.equal(y, torch.tensor([1, 2, 0]))
+        assert torch.equal(y, torch.tensor([1, 2, 0], device=y.device))
 
     def test_api_outlier(self, backend):
         # no torch.empty test because torch.empty generate a random tensor,

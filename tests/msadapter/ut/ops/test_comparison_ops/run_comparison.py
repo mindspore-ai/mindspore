@@ -28,11 +28,11 @@ class TestGt(TestCase):
         assert torch.equal(y, benchmark)
 
     def test_gt_when_given_valid_input_then_return_out_param_value(self):
-        x1 = torch.tensor([[1, 2], [3, 4]], dtype=torch.bfloat16)
-        x2 = torch.tensor([[1, 1], [4, 4]], dtype=torch.float32)
+        x1 = torch.tensor([[1, 2], [3, 4]], dtype=torch.bfloat16, device="npu")
+        x2 = torch.tensor([[1, 1], [4, 4]], dtype=torch.float32, device="npu")
         out = torch.empty((2, 2), dtype=torch.bool)
         torch.gt(x1, x2, out=out)
-        benchmark = torch.tensor([[False, True], [False, False]])
+        benchmark = torch.tensor([[False, True], [False, False]], device="npu")
         assert torch.equal(out, benchmark)
 
 
@@ -54,7 +54,7 @@ class TestIsclose(TestCase):
         x2 = torch.randn((2, 3), dtype=torch.float16)
         y = torch.isclose(x1, x2)
 
-        benchmark = torch.tensor([[False, False, False], [False, False, False]])
+        benchmark = torch.tensor([[False, False, False], [False, False, False]], device=y.device)
         print("isclose: ", y)
         assert torch.equal(y, benchmark)
 
@@ -101,7 +101,7 @@ class TestTopk(TestCase):
         y = torch.topk(x, k, dim=dim, largest=largest, sorted=False)
         print("topk: ", y)
 
-        benchmark = torch.tensor([[1., 2., 3.], [4., 5., 6., ]], dtype=torch.bfloat16)
+        benchmark = torch.tensor([[1., 2., 3.], [4., 5., 6., ]], dtype=torch.bfloat16, device=y[0].device)
         assert torch.equal(y[0], benchmark)
 
 

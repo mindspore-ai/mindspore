@@ -45,7 +45,7 @@ class TestUniform_(unittest.TestCase):
 
         x.uniform_(2, to=3)
         self.assertTrue(x.min() >= 2 and x.max() < 3)
-        self.assertTrue(torch.allclose(x.mean(), torch.tensor(2.5), 0.1, 0.1))
+        self.assertTrue(torch.allclose(x.mean(), torch.tensor(2.5, device=x.device), 0.1, 0.1))
 
 
     def test_api_outlier(self, backend):

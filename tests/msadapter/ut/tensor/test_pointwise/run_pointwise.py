@@ -951,18 +951,18 @@ class TestClamp(TestCase):
         expected = torch.tensor([-0.5000000000, 0.1581391394, 0.5000000000, 0.3553900421])
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for TestClamp, expected: {expected}, but got {y}"
 
-        x = torch.tensor([2.3016286, 1.2361908, -0.1439718, 0.0350262])
+        x = torch.tensor([2.3016286, 1.2361908, -0.1439718, 0.0350262]).npu()
         min_ = torch.linspace(-1, 1, steps=4)
         y = x.clamp(min=min_)
         print(y)
-        expected = torch.tensor([2.3016286, 1.2361908, 0.3333333, 1.0000000])
+        expected = torch.tensor([2.3016286, 1.2361908, 0.3333333, 1.0000000]).npu()
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for TestClamp, expected: {expected}, but got {y}"
 
-        x = torch.tensor([-1.2858136, 0.4902603, 0.2593709, 0.7027668])
+        x = torch.tensor([-1.2858136, 0.4902603, 0.2593709, 0.7027668]).npu()
         max_ = torch.linspace(-1, 1, steps=4)
         y = x.clamp(max=max_)
         print(y)
-        expected = torch.tensor([-1.2858136, -0.3333333, 0.2593709, 0.7027668])
+        expected = torch.tensor([-1.2858136, -0.3333333, 0.2593709, 0.7027668]).npu()
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for TestClamp, expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
@@ -1189,18 +1189,18 @@ class TestClip(TestCase):
         expected = torch.tensor([-0.5000000000, 0.1581391394, 0.5000000000, 0.3553900421])
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for TestClip, expected: {expected}, but got {y}"
 
-        x = torch.tensor([2.3016286, 1.2361908, -0.1439718, 0.0350262])
+        x = torch.tensor([2.3016286, 1.2361908, -0.1439718, 0.0350262]).npu()
         min_ = torch.linspace(-1, 1, steps=4)
         y = x.clip(min=min_)
         print(y)
-        expected = torch.tensor([2.3016286, 1.2361908, 0.3333333, 1.0000000])
+        expected = torch.tensor([2.3016286, 1.2361908, 0.3333333, 1.0000000]).npu()
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for TestClip, expected: {expected}, but got {y}"
 
-        x = torch.tensor([-1.2858136, 0.4902603, 0.2593709, 0.7027668])
+        x = torch.tensor([-1.2858136, 0.4902603, 0.2593709, 0.7027668]).npu()
         max_ = torch.linspace(-1, 1, steps=4)
         y = x.clip(max=max_)
         print(y)
-        expected = torch.tensor([-1.2858136, -0.3333333, 0.2593709, 0.7027668])
+        expected = torch.tensor([-1.2858136, -0.3333333, 0.2593709, 0.7027668]).npu()
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for TestClip, expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
@@ -5186,7 +5186,7 @@ class TestMatmul(TestCase):
                                   [310., 348., 386., 424., 462.]],
                                  [[430., 484., 538., 592., 646.],
                                   [550., 620., 690., 760., 830.],
-                                  [670., 756., 842., 928., 1014.]]], dtype=torch.float16)
+                                  [670., 756., 842., 928., 1014.]]], dtype=torch.float16).npu()
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):

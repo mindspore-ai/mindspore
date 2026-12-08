@@ -474,7 +474,7 @@ class TestTopk(unittest.TestCase):
         y = x.topk(k, dim=dim, largest=largest, sorted=False)
         print("topk: ", y)
 
-        benchmark = torch.tensor([[1., 2., 3.], [4., 5., 6., ]], dtype=torch.bfloat16)
+        benchmark = torch.tensor([[1., 2., 3.], [4., 5., 6., ]], dtype=torch.bfloat16, device=y[0].device)
         assert torch.equal(y[0], benchmark)
 
     def test_api_outlier(self, backend):

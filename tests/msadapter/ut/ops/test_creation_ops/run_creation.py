@@ -53,7 +53,7 @@ class TestArange(TestCase):
         y = torch.arange(start=start, end=end, step=step, dtype=dtype)
 
         print("arange: ", y)
-        benchmark = torch.tensor([1., 1.5, 2.], dtype=torch.float32)
+        benchmark = torch.tensor([1., 1.5, 2.], dtype=torch.float32, device=y.device)
         assert torch.equal(y, benchmark)
 
     def test_performance(self, backend):
@@ -160,7 +160,7 @@ class TestLinspace(TestCase):
         y = torch.linspace(start=start, end=end, steps=steps, dtype=dtype)
 
         print("linspace: ", y)
-        benchmark = torch.tensor([-10.], dtype=torch.float32)
+        benchmark = torch.tensor([-10.], dtype=torch.float32, device=y.device)
         assert torch.equal(y, benchmark)
 
     def test_performance(self, backend):
@@ -260,7 +260,7 @@ class TestOnes(TestCase):
         y = torch.ones(size, dtype=dtype)
 
         print("ones: ", y)
-        benchmark = torch.tensor([1., 1., 1., 1., 1.], dtype=torch.bfloat16)
+        benchmark = torch.tensor([1., 1., 1., 1., 1.], dtype=torch.bfloat16, device=y.device)
         assert torch.equal(y, benchmark)
 
     def test_performance(self, backend):
@@ -355,7 +355,7 @@ class TestOneslike(TestCase):
         y = torch.ones_like(x, dtype=dtype)
 
         print("oneslike: ", y)
-        benchmark = torch.tensor([[1., 1., 1.], [1., 1., 1.]], dtype=torch.bfloat16)
+        benchmark = torch.tensor([[1., 1., 1.], [1., 1., 1.]], dtype=torch.bfloat16, device=y.device)
         assert torch.equal(y, benchmark)
 
     def test_performance(self, backend):
@@ -453,7 +453,7 @@ class TestZeros(TestCase):
         y = torch.zeros(size, dtype=dtype, requires_grad=requires_grad)
 
         print("zeros: ", y)
-        benchmark = torch.tensor([0., 0., 0., 0., 0.], dtype=torch.bfloat16)
+        benchmark = torch.tensor([0., 0., 0., 0., 0.], dtype=torch.bfloat16, device=y.device)
         assert torch.equal(y, benchmark)
 
     def test_performance(self, backend):
@@ -550,7 +550,7 @@ class TestZeroslike(TestCase):
         y = torch.zeros_like(x, dtype=dtype)
 
         print("zeroslike: ", y)
-        benchmark = torch.tensor([[0., 0., 0.], [0., 0., 0.]], dtype=torch.bfloat16)
+        benchmark = torch.tensor([[0., 0., 0.], [0., 0., 0.]], dtype=torch.bfloat16, device=y.device)
         assert torch.equal(y, benchmark)
 
     def test_performance(self, backend):

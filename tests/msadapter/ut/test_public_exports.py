@@ -328,7 +328,7 @@ try:
     with patch.object(ms.mint.linalg, "norm", side_effect=AssertionError("mint norm selected")), \
          patch.object(ms.mint.linalg, "vector_norm", side_effect=AssertionError("mint vector_norm selected")):
         check_infinity_norm()
-        x = torch.tensor(values, dtype=torch.float32, requires_grad=True)
+        x = torch.tensor(values, device="npu", dtype=torch.float32, requires_grad=True)
         y = torch.linalg.norm(x)
         expected = np.sqrt(np.sum(values ** 2))
         np.testing.assert_allclose(y.numpy(), expected, rtol=1e-6)
@@ -341,13 +341,13 @@ try:
         # A matrix 1-norm differs from a flattened vector 1-norm.
         np.testing.assert_allclose(torch.linalg.norm(plain, ord=1, dim=(0, 1)).numpy(), 16., rtol=1e-6)
         np.testing.assert_allclose(torch.linalg.vector_norm(plain, ord=1, dim=(0, 1)).numpy(), 24., rtol=1e-6)
-        v = torch.tensor(values, dtype=torch.float32, requires_grad=True)
+        v = torch.tensor(values, device="npu", dtype=torch.float32, requires_grad=True)
         result = torch.linalg.vector_norm(v, dim=1, keepdim=True)
         result.sum().backward()
         np.testing.assert_allclose(result.numpy(), [[5.], [13.]], rtol=1e-6)
         np.testing.assert_allclose(v.grad.numpy(), values / [[5.], [13.]], rtol=1e-6)
         for function in (torch.linalg.norm, torch.linalg.vector_norm):
-            out = torch.empty(2, dtype=torch.float32)
+            out = torch.empty(2, dtype=torch.float32, device=plain.device)
             assert function(plain, dim=1, out=out) is out
             np.testing.assert_allclose(out.numpy(), [5., 13.], rtol=1e-6)
         converted = torch.linalg.vector_norm(plain.to(torch.float16), dim=1, dtype=torch.float32)

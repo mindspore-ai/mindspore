@@ -22,6 +22,8 @@
 #include "ir/anf.h"
 
 namespace mindspore {
+// 0: disabled; 1: device checks; 2: diagnostic stacks; 3: no device checks.
+RUNTIME_UTILS_EXPORT void SetDispatchMode(int mode);
 RUNTIME_UTILS_EXPORT bool EnableDispatch();
 RUNTIME_UTILS_EXPORT bool EnableDispatchWithCheck();
 RUNTIME_UTILS_EXPORT bool EnableDispatchWithStack();

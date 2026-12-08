@@ -4982,8 +4982,9 @@ def _get_loss(x, reduction, cls_name, weights=1.0):
                          f"but got {reduction}.")
     input_dtype = x.dtype
     x = cast_(x, mstype.float32)
-    weights = cast_(weights, mstype.float32)
-    x = mul_(weights, x)
+    if not isinstance(weights, float) or weights != 1.0:
+        weights = cast_(weights, mstype.float32)
+        x = mul_(weights, x)
     if reduction == 'mean':
         x = reduce_mean_(x, _get_axis(x))
     if reduction == 'sum':
@@ -5138,9 +5139,9 @@ def cosine_embedding_loss(input1, input2, target, margin=0.0, reduction="mean"):
     denom = ops.sqrt(square1) * ops.sqrt(square2)
     cosine = prod_sum / denom
 
-    pos_value = 1.0 - cosine
-    neg_value = maximum_(cosine - margin_f, 0.0)
     zeros = ops.zeros_like(cosine)
+    pos_value = ops.ones_like(cosine) - cosine
+    neg_value = maximum_(cosine - margin_f, zeros)
     pos_part = ops.select(target == 1, pos_value, zeros)
     neg_part = ops.select(target == -1, neg_value, zeros)
     output_unreduced = pos_part + neg_part

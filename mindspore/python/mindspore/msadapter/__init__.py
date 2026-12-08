@@ -95,6 +95,13 @@ def _setup_package_imports():
 _setup_package_imports()
 _op_plugin.initialize()
 
+# MindSpore's runtime is already loaded when this namespace is imported.
+# Enable native device dispatch before initializing any Adapter operators.
+if os.environ.get('MS_DEV_DISABLE_AUTO_H2D') not in ('1', '2', '3'):
+    os.environ['MS_DEV_DISABLE_AUTO_H2D'] = '1'
+from mindspore._c_expression import _set_dispatch_mode  # pylint: disable=wrong-import-position
+_set_dispatch_mode(int(os.environ['MS_DEV_DISABLE_AUTO_H2D']))
+
 os.environ['RANK'] = os.getenv('RANK_ID', '0')
 os.environ['WORLD_SIZE'] = os.getenv('MS_WORKER_NUM', '1')
 

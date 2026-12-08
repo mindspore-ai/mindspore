@@ -59,13 +59,13 @@ class TestGather(TestCase):
         """
         x = torch.randn(3, 4)
         dim = 0
-        index = torch.tensor([[0, 0], [1, 1]])
+        index = torch.tensor([[0, 0], [1, 1]], device="npu")
         y = torch.gather(x, dim, index)
         print(y)
 
         x = torch.randn(3, 4)
         dim = 1
-        index = torch.tensor([[0, 0], [1, 1]])
+        index = torch.tensor([[0, 0], [1, 1]], device="npu")
         y = torch.gather(x, dim, index)
         print(y)
 
@@ -113,15 +113,15 @@ class TestScatter(TestCase):
         Expectation: Calls complete and the output shapes and values satisfy the assertions.
         """
         dim = 0
-        index = torch.tensor([[0, 1, 2, 0]])
+        index = torch.tensor([[0, 1, 2, 0]], device="npu")
         src = torch.arange(1, 11).reshape((2, 5))
         x = torch.zeros(3, 5, dtype=src.dtype)
         y = torch.scatter(x, dim, index, src)
         print(y)
 
         dim = 1
-        index = torch.tensor([[0, 2, 4], [0, 2, 4], [0, 2, 4]])
-        src = torch.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]], dtype=torch.bfloat16)
+        index = torch.tensor([[0, 2, 4], [0, 2, 4], [0, 2, 4]], device="npu")
+        src = torch.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]], dtype=torch.bfloat16, device="npu")
         x = torch.zeros(5, 5, dtype=src.dtype)
         y = torch.scatter(x, dim, index, src)
         print(y)
@@ -130,7 +130,7 @@ class TestScatter(TestCase):
                                         [4., 0., 5., 0., 6.],
                                         [7., 0., 8., 0., 9.],
                                         [0., 0., 0., 0., 0.],
-                                        [0., 0., 0., 0., 0.]], dtype=torch.bfloat16)
+                                        [0., 0., 0., 0., 0.]], dtype=torch.bfloat16, device="npu")
         assert torch.equal(y, expected_result)
 
 
@@ -191,7 +191,7 @@ class TestWhere(TestCase):
         y = torch.where(x > 4, x, 0)
         expected_result = torch.tensor([[0, 0, 0],
                                         [0, 0, 5],
-                                        [6, 7, 8]])
+                                        [6, 7, 8]], device="npu")
         assert torch.equal(y, expected_result)
 
 

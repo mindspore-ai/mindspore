@@ -266,13 +266,13 @@ class TestGather(unittest.TestCase):
         """
         x = torch.randn(3, 4)
         dim = 0
-        index = torch.tensor([[0, 0], [1, 1]])
+        index = torch.tensor([[0, 0], [1, 1]], device="npu")
         y = x.gather(dim, index)
         print(y)
 
         x = torch.randn(3, 4)
         dim = 1
-        index = torch.tensor([[0, 0], [1, 1]])
+        index = torch.tensor([[0, 0], [1, 1]], device="npu")
         y = x.gather(dim, index)
         print(y)
 
@@ -504,13 +504,13 @@ class TestIndexSelect(unittest.TestCase):
         """
         x = torch.randn(3, 4)
         dim = 0
-        index = torch.tensor([0, 2])
+        index = torch.tensor([0, 2], device="npu")
         y = x.index_select(dim, index)
         assert y.shape == (2, 4)
 
         x = torch.randn(3, 4)
         dim = 1
-        index = torch.tensor([2, 3, 0, 0])
+        index = torch.tensor([2, 3, 0, 0], device="npu")
         y = x.index_select(dim, index)
 
         assert y.shape == (3, 4)
@@ -1364,15 +1364,15 @@ class TestScatter(unittest.TestCase):
         Expectation: Calls complete and the output shapes and values satisfy the assertions.
         """
         dim = 0
-        index = torch.tensor([[0, 1, 2, 0]])
+        index = torch.tensor([[0, 1, 2, 0]], device="npu")
         src = torch.arange(1, 11).reshape((2, 5))
         x = torch.zeros(3, 5, dtype=src.dtype)
         y = x.scatter(dim, index, src)
         print(y)
 
         dim = 1
-        index = torch.tensor([[0, 2, 4], [0, 2, 4], [0, 2, 4]])
-        src = torch.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]], dtype=torch.bfloat16)
+        index = torch.tensor([[0, 2, 4], [0, 2, 4], [0, 2, 4]], device="npu")
+        src = torch.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]], dtype=torch.bfloat16, device="npu")
         x = torch.zeros(5, 5, dtype=src.dtype)
         y = x.scatter(dim, index, src)
         print(y)
@@ -1381,7 +1381,7 @@ class TestScatter(unittest.TestCase):
                                         [4., 0., 5., 0., 6.],
                                         [7., 0., 8., 0., 9.],
                                         [0., 0., 0., 0., 0.],
-                                        [0., 0., 0., 0., 0.]], dtype=torch.bfloat16)
+                                        [0., 0., 0., 0., 0.]], dtype=torch.bfloat16, device="npu")
         assert torch.equal(y, expected_result)
 
     def test_api_outlier(self, backend):
@@ -1627,15 +1627,15 @@ class TestScatterAdd(unittest.TestCase):
         Expectation: Calls complete and the output shapes and values satisfy the assertions.
         """
         dim = 0
-        index = torch.tensor([[0, 1, 2, 0]])
+        index = torch.tensor([[0, 1, 2, 0]], device="npu")
         src = torch.arange(1, 11).reshape((2, 5))
         x = torch.ones(3, 5, dtype=src.dtype)
         y = x.scatter_add(dim, index, src)
         print(y)
 
         dim = 1
-        index = torch.tensor([[0, 2, 4], [0, 2, 4], [0, 2, 4]])
-        src = torch.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]], dtype=torch.bfloat16)
+        index = torch.tensor([[0, 2, 4], [0, 2, 4], [0, 2, 4]], device="npu")
+        src = torch.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]], dtype=torch.bfloat16, device="npu")
         x = torch.ones(5, 5, dtype=src.dtype)
         y = x.scatter_add(dim, index, src)
         print(y)
@@ -1644,7 +1644,7 @@ class TestScatterAdd(unittest.TestCase):
                                         [ 5,  1,  6,  1,  7],
                                         [ 8,  1,  9,  1, 10],
                                         [ 1,  1,  1,  1,  1],
-                                        [ 1,  1,  1,  1,  1]], dtype=torch.bfloat16)
+                                        [ 1,  1,  1,  1,  1]], dtype=torch.bfloat16, device="npu")
         assert torch.equal(y, expected_result)
 
     def test_api_outlier(self, backend):
@@ -1893,7 +1893,7 @@ class TestSelect(unittest.TestCase):
         y = x.select(dim, index)
         print(y)
 
-        expected_result = torch.tensor([4, 9], dtype=x.dtype)
+        expected_result = torch.tensor([4, 9], dtype=x.dtype, device="npu")
         assert torch.equal(y, expected_result)
 
     def test_api_outlier(self, backend):
