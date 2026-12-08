@@ -503,6 +503,9 @@ Status CacheServer::BatchFetchRows(CacheRequest *rq, CacheReply *reply) {
   } else {
     CHECK_FAIL_RETURN_UNEXPECTED(!rq->buf_data().empty(), "Missing row id");
     auto &row_id_buf = rq->buf_data(0);
+    CHECK_FAIL_RETURN_UNEXPECTED(row_id_buf.size() < FLATBUFFERS_MAX_BUFFER_SIZE, "Invalid row id buffer size");
+    flatbuffers::Verifier verifier(reinterpret_cast<const uint8_t *>(row_id_buf.data()), row_id_buf.size());
+    CHECK_FAIL_RETURN_UNEXPECTED(verifier.VerifyBuffer<TensorRowIds>(nullptr), "Invalid row id FlatBuffer");
     auto p = flatbuffers::GetRoot<TensorRowIds>(row_id_buf.data());
     RETURN_UNEXPECTED_IF_NULL(p);
     std::vector<row_id_type> row_id;
@@ -794,23 +797,44 @@ Status CacheServer::BatchCacheRows(CacheRequest *rq) {
     // A non-positive element count would push nothing and make batch_wait->Wait() block forever,
     // so reject it up front before creating the waiter.
     CHECK_FAIL_RETURN_UNEXPECTED(num_elem > 0, "Invalid batch element count: " + std::to_string(num_elem));
-    auto batch_wait = std::make_shared<BatchWait>(num_elem);
-    // The shared memory offset is supplied by the client, so validate that the resulting
-    // address stays within the shared memory before dereferencing it.
+    // Validate the offset before computing a pointer into shared memory.
     const int64_t shm_size = static_cast<int64_t>(shared_memory_sz_in_gb_) << 30;
-    const int64_t base_addr = reinterpret_cast<int64_t>(base);
-    const int64_t p_addr = base_addr + offset_addr;
-    CHECK_FAIL_RETURN_UNEXPECTED(offset_addr >= 0 && p_addr < base_addr + shm_size,
+    CHECK_FAIL_RETURN_UNEXPECTED(offset_addr >= 0 && offset_addr < shm_size,
                                  "Invalid shared memory offset: " + std::to_string(offset_addr));
-    auto p = reinterpret_cast<char *>(p_addr);
+    auto p = static_cast<const char *>(base) + offset_addr;
+    auto row = p;
+    size_t remaining = static_cast<size_t>(shm_size - offset_addr);
+    std::vector<size_t> row_sizes;
+    // Check every row before dispatch so a malformed later row cannot destroy a
+    // BatchWait that is still referenced by an earlier worker request.
+    for (int32_t i = 0; i < num_elem; ++i) {
+      const size_t verify_size = std::min(remaining, static_cast<size_t>(FLATBUFFERS_MAX_BUFFER_SIZE) - 1);
+      flatbuffers::Verifier verifier(reinterpret_cast<const uint8_t *>(row), verify_size);
+      CHECK_FAIL_RETURN_UNEXPECTED(verifier.VerifyBuffer<TensorRowHeaderMsg>(nullptr), "Invalid batch row FlatBuffer");
+      const auto msg = GetTensorRowHeaderMsg(row);
+      const auto header_size = msg->size_of_this();
+      CHECK_FAIL_RETURN_UNEXPECTED(header_size > 0 && static_cast<uint64_t>(header_size) <= verify_size,
+                                   "Invalid batch row header size");
+      flatbuffers::Verifier header_verifier(reinterpret_cast<const uint8_t *>(row), static_cast<size_t>(header_size));
+      CHECK_FAIL_RETURN_UNEXPECTED(header_verifier.VerifyBuffer<TensorRowHeaderMsg>(nullptr),
+                                   "Batch row metadata exceeds its header");
+      CHECK_FAIL_RETURN_UNEXPECTED(msg->column()->size() == msg->data_sz()->size(),
+                                   "Batch row column and data size counts differ");
+      size_t row_size = static_cast<size_t>(header_size);
+      for (const auto data_size : *msg->data_sz()) {
+        CHECK_FAIL_RETURN_UNEXPECTED(data_size >= 0 && static_cast<uint64_t>(data_size) <= remaining - row_size,
+                                     "Invalid batch row data size");
+        row_size += static_cast<size_t>(data_size);
+      }
+      row_sizes.push_back(row_size);
+      row += row_size;
+      remaining -= row_size;
+    }
+    auto batch_wait = std::make_shared<BatchWait>(num_elem);
     // Get a set of free request and push into the queues.
     for (auto i = 0; i < num_elem; ++i) {
       auto start = reinterpret_cast<int64_t>(p);
-      auto msg = GetTensorRowHeaderMsg(p);
-      p += msg->size_of_this();
-      for (auto k = 0; k < msg->column()->size(); ++k) {
-        p += msg->data_sz()->Get(k);
-      }
+      p += row_sizes[i];
       CacheServerRequest *cache_rq;
       RETURN_IF_NOT_OK(GetFreeRequestTag(&cache_rq));
       // Fill in detail.
@@ -822,7 +846,7 @@ Status CacheServer::BatchCacheRows(CacheRequest *rq) {
       cache_rq->rq_.set_flag(kDataIsInSharedMemory);
       cache_rq->rq_.add_buf_data(cookie);
       cache_rq->rq_.add_buf_data(std::to_string(start - reinterpret_cast<int64_t>(base)));
-      cache_rq->rq_.add_buf_data(std::to_string(reinterpret_cast<int64_t>(p - start)));
+      cache_rq->rq_.add_buf_data(std::to_string(row_sizes[i]));
       cache_rq->rq_.add_buf_data(std::to_string(reinterpret_cast<int64_t>(batch_wait.get())));
       RETURN_IF_NOT_OK(PushRequest(GetRandomWorker(), cache_rq));
     }

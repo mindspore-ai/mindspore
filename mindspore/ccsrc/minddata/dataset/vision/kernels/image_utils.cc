@@ -2798,14 +2798,16 @@ Status DumpImageAndAppendStatus(const std::shared_ptr<Tensor> &image, const Stat
     return local_status;
   }
 
-  if (memcmp(image_ptr, kJpegMagic, kJpegMagicLen) == 0) {  // support
+  // Only read a magic number if the image payload is long enough to hold it,
+  // otherwise the memcmp below reads beyond the buffer for truncated images.
+  if (image_length >= kJpegMagicLen && memcmp(image_ptr, kJpegMagic, kJpegMagicLen) == 0) {  // support
     file_suffix = "jpg";
-  } else if (memcmp(image_ptr, kPngMagic, kPngMagicLen) == 0) {  // support
+  } else if (image_length >= kPngMagicLen && memcmp(image_ptr, kPngMagic, kPngMagicLen) == 0) {  // support
     file_suffix = "png";
-  } else if (memcmp(image_ptr, kBmpMagic, kBmpMagicLen) == 0) {  // support
+  } else if (image_length >= kBmpMagicLen && memcmp(image_ptr, kBmpMagic, kBmpMagicLen) == 0) {  // support
     file_suffix = "bmp";
-  } else if (memcmp(image_ptr, kTiffMagic1, kTiffMagicLen) == 0 ||  // support
-             memcmp(image_ptr, kTiffMagic2, kTiffMagicLen) == 0) {
+  } else if (image_length >= kTiffMagicLen && (memcmp(image_ptr, kTiffMagic1, kTiffMagicLen) == 0 ||  // support
+                                               memcmp(image_ptr, kTiffMagic2, kTiffMagicLen) == 0)) {
     file_suffix = "tif";
   } else {
     file_suffix = "exception";
@@ -2833,21 +2835,30 @@ Status CheckUnsupportedImage(const std::shared_ptr<Tensor> &image) {
 
   std::string file_name = "./unsupported_image.";
   std::string file_suffix;
-  if (image->SizeInBytes() == 0) {
+
+  // The length check must be aligned with the buffer image_ptr points to. For DE_BYTES,
+  // image_ptr skips the offset table (GetStringsBuffer), so only the string payload length
+  // is readable from there, not the total tensor storage SizeInBytes() reports.
+  uchar *image_ptr = nullptr;
+  dsize_t image_length = 0;
+  if (image->type() == DataType::DE_BYTES) {
+    uint32_t str_len = 0;
+    RETURN_IF_NOT_OK(image->GetStringLength(&str_len));
+    image_ptr = image->GetStringsBuffer();
+    image_length = str_len;
+  } else {
+    image_ptr = image->GetMutableBuffer();
+    image_length = image->SizeInBytes();
+  }
+
+  if (image_length == 0) {
     RETURN_STATUS_UNEXPECTED("Image file size is 0.");
   }
 
-  uchar *image_ptr = nullptr;
-  if (image->type() == DataType::DE_BYTES) {
-    image_ptr = image->GetStringsBuffer();
-  } else {
-    image_ptr = image->GetMutableBuffer();
-  }
-
-  if (image->SizeInBytes() >= kGifMagicLen && memcmp(image_ptr, kGifMagic, kGifMagicLen) == 0) {  // unsupported
+  if (image_length >= kGifMagicLen && memcmp(image_ptr, kGifMagic, kGifMagicLen) == 0) {  // unsupported
     file_suffix = "gif";
     unsupport_flag = true;
-  } else if (image->SizeInBytes() >= 7 + kWebpMagicLen &&
+  } else if (image_length >= 7 + kWebpMagicLen &&
              memcmp(image_ptr + 7, kWebpMagic, kWebpMagicLen) == 0) {  // unsupported: skip the 7 bytes
     file_suffix = "webp";
     unsupport_flag = true;

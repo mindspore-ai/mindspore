@@ -632,11 +632,11 @@ void ShardReader::GetClassesInShard(sqlite3 *db, int shard_id, const std::string
   char *errmsg = nullptr;
   int ret = sqlite3_exec(db, common::SafeCStr(sql), SelectCallback, &columns, &errmsg);
   if (ret != SQLITE_OK) {
+    MS_LOG(ERROR) << "[Internal ERROR] Failed to execute the sql [ " << common::SafeCStr(sql)
+                  << " ] while reading meta file, " << errmsg;
     sqlite3_free(errmsg);
     sqlite3_close(db);
     db = nullptr;
-    MS_LOG(ERROR) << "[Internal ERROR] Failed to execute the sql [ " << common::SafeCStr(sql)
-                  << " ] while reading meta file, " << errmsg;
     return;
   }
   MS_LOG(INFO) << "Succeed to get " << columns.size() << " records from shard " << std::to_string(shard_id)
