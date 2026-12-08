@@ -165,6 +165,8 @@ from msadapter import optim, ops, nn, distributions, cuda, distributed, multipro
 from msadapter.autograd import no_grad, enable_grad, inference_mode, set_grad_enabled
 from msadapter._bind import get_default_dtype, set_default_dtype, iinfo, finfo
 from msadapter import backends, _dynamo, _inductor, _jit_internal, profiler, version, fx
+# torch imports torch.__future__ eagerly so "torch.__future__" always resolves; do the same.
+from msadapter import __future__  # pylint: disable=unused-import
 from msadapter import _ops
 from msadapter.nn.functional import log_softmax, layer_norm
 from msadapter import compiler
