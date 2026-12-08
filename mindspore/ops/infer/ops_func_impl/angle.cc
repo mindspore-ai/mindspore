@@ -32,8 +32,10 @@ TypePtr AngleFuncImpl::InferType(const PrimitivePtr &primitive, const std::vecto
   auto input_tensor = input_type->cast<TensorTypePtr>();
   auto input_tensor_id = input_tensor->element()->type_id();
   // valid_types: kComplex64 and kComplex128
-  return input_tensor_id == kNumberTypeComplex64 ? std::make_shared<TensorType>(kFloat32)
-                                                 : std::make_shared<TensorType>(kFloat64);
+  auto out_type = input_tensor_id == kNumberTypeComplex64 ? std::make_shared<TensorType>(kFloat32)
+                                                          : std::make_shared<TensorType>(kFloat64);
+  primitive->AddAttr("Tout", out_type);
+  return out_type;
 }
 }  // namespace ops
 }  // namespace mindspore
