@@ -13,6 +13,7 @@ import mindspore as ms
 from mindspore import ops
 from mindspore.ops import auto_generate as gen
 from mindspore import default_generator
+from mindspore import mint
 
 unsupported_dtype = []
 
@@ -83,20 +84,15 @@ def npu_rotary_position_embedding(x, cos, sin, mode=0):
     return rotary_position_embedding(x, cos, sin, mode)
 
 
-def npu_fusion_attention(query, key, value, head_num, input_layout, *, pse=None, padding_mask=None, atten_mask=None,
-                         scale=1., keep_prob=1., pre_tockens=2147483647, next_tockens=2147483647, inner_precise=0,
-                         drop_mask=None, prefix=None, actual_seq_qlen=None, actual_seq_kvlen=None, sparse_mode=0,
-                         gen_mask_parallel=True, sync=False, pse_type=1, q_start_idx=None, kv_start_idx=None):
-    output = gen.flash_attention_score_impl(
-        query, key, value, real_shift=pse, padding_mask=padding_mask, drop_mask=drop_mask,
-        attn_mask=atten_mask, prefix=prefix, actual_seq_qlen=actual_seq_qlen,
-        actual_seq_kvlen=actual_seq_kvlen, head_num=head_num, keep_prob=float(keep_prob),
-        scale_value=scale, pre_tokens=pre_tockens, next_tokens=next_tockens,
-        inner_precise=inner_precise, input_layout=input_layout, sparse_mode=sparse_mode
-    )
-    sfm_max, sfm_sum, sfm_out, atten_out = output
-
-    return atten_out, sfm_max, sfm_sum
+def npu_fusion_attention(query, key, value, head_num, input_layout, pse=None, padding_mask=None, atten_mask=None,
+                         scale=1.0, keep_prob=1.0, pre_tockens=2147483647, next_tockens=2147483647,
+                         inner_precise=0, prefix=None, actual_seq_qlen=None, actual_seq_kvlen=None,
+                         sparse_mode=0, gen_mask_parallel=True, sync=False, softmax_layout="", sink=None,
+                         dropout_mask=None, seed=0, offset=0):
+    return mint.npu.npu_fusion_attention(query, key, value, head_num, input_layout, pse, padding_mask, atten_mask,
+                                         scale, keep_prob, pre_tockens, next_tockens, inner_precise, prefix,
+                                         actual_seq_qlen, actual_seq_kvlen, sparse_mode, gen_mask_parallel, sync,
+                                         softmax_layout, sink, dropout_mask, seed, offset)
 
 
 def npu_fusion_attention_grad(query, key, value, dy, head_num, input_layout, *, pse=None, padding_mask=None, atten_mask=None,
