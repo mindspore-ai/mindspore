@@ -23,6 +23,7 @@ import numpy as np
 import pytest
 
 from mindspore import msadapter as msa
+from mindspore._c_expression import _DisableMsDispatchMode
 from mindspore.graph._parse.parser import convert_to_ms_tensor
 
 
@@ -59,8 +60,6 @@ def test_subclass_explicit_leaf_flags(source_requires_grad, requested_requires_g
     assert source.requires_grad == source_requires_grad
     result.requires_grad_(not requested_requires_grad)
     assert source.requires_grad == source_requires_grad
-    with pytest.raises(AttributeError):
-        result._subclass_constructed = False
 
 
 def test_subclass_nonleaf_storage_and_gradient():
@@ -107,7 +106,7 @@ def test_inherited_initializer_retains_native_state():
     result = InheritedInit(source)
     assert source.requires_grad and result.requires_grad
     ordinary = msa.Tensor(source.detach())
-    assert not ordinary._subclass_constructed and not ordinary.requires_grad
+    assert not ordinary.requires_grad
 
 
 def test_explicit_subclass_does_not_inherit_parameter_info():
@@ -254,12 +253,12 @@ def test_subclass_wrapper_is_released():
 def test_inherited_initializer_honors_explicit_gradient(requires_grad, source_kind):
     """
     Feature: Explicit gradient flags on inherited Tensor initialization.
-    Description: Override the source flag through a subclass using two-argument construction.
+    Description: Forward requires_grad from the subclass's __new__ to _make_subclass.
     Expectation: The new leaf honors the flag without changing source metadata or history.
     """
     class InheritedInit(msa.Tensor):
-        def __new__(cls, data, **_kwargs):
-            return msa.Tensor._make_subclass(cls, data)
+        def __new__(cls, data, *, requires_grad):
+            return msa.Tensor._make_subclass(cls, data, requires_grad)
 
     base = msa.tensor([2.0], requires_grad=True)
     if source_kind == "nonleaf":
@@ -307,8 +306,8 @@ def test_explicit_dispatch_subclass_lifetime(requires_grad):
     Expectation: Source state is unchanged and dispatch metadata does not retain the wrapper.
     """
     class DispatchTensor(msa.Tensor):
-        def __new__(cls, data, **_kwargs):
-            return msa.Tensor._make_subclass(cls, data)
+        def __new__(cls, data, *, requires_grad):
+            return msa.Tensor._make_subclass(cls, data, requires_grad)
 
         @classmethod
         def __ms_dispatch__(cls, func, args=(), kwargs=None):
@@ -383,10 +382,11 @@ def test_explicit_dispatch_leaf_backward_and_release():
 
         @classmethod
         def __ms_dispatch__(cls, func, args=(), kwargs=None):
-            # OpFunc calls the original native callback directly and accepts positional arguments.
             assert not kwargs
             dispatched_ops.append(func.name)
-            return func(*args)
+            # Passing the same subclass arguments back to the operator would re-enter this callback.
+            with _DisableMsDispatchMode():
+                return func(*args)
 
     source = msa.tensor([2.0, 3.0], requires_grad=True)
     nonleaf = source * 3
