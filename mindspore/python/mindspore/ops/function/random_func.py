@@ -1,4 +1,4 @@
-# Copyright 2023 Huawei Technologies Co., Ltd
+# Copyright 2023-2026 Huawei Technologies Co., Ltd
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -28,7 +28,7 @@ from mindspore.common.seed import _get_graph_seed
 from mindspore.common.tensor import Tensor
 from mindspore.graph.api import _function_forbid_reuse
 from mindspore.ops.auto_generate import randperm
-from mindspore.common.generator import default_generator
+from mindspore.common.generator import Generator, default_generator
 from mindspore.ops.auto_generate import UniformExt, NormalTensorTensor, \
     NormalTensorFloat, NormalFloatTensor, NormalFloatFloat, RandExt, RandLikeExt, MultinomialExt, \
     Randn, RandnLike, RandInt, RandIntLike, RandpermExt, InplaceRandom, InplaceNormal
@@ -240,6 +240,13 @@ def uniform_(input, from_=0, to=1, *, generator=None):
     """
     if generator is None:
         generator = default_generator
+    if isinstance(input, Tensor) and input.is_meta:
+        if not isinstance(generator, Generator):
+            raise TypeError("For 'uniform_', generator must be a Generator or None.")
+        # Meta kernels only infer metadata; these independent placeholders are not RNG state.
+        seed = Tensor(0, mstype.int64)
+        offset = Tensor(0, mstype.int64)
+        return inplace_uniform_op(input, from_, to, seed, offset)
     seed, offset = generator._step(generator_step_)  # pylint: disable=protected-access
     return inplace_uniform_op(input, from_, to, seed, offset)
 

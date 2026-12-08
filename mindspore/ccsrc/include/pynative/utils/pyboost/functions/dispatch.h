@@ -1,5 +1,5 @@
 /**
- * Copyright 2025 Huawei Technologies Co., Ltd
+ * Copyright 2025-2026 Huawei Technologies Co., Ltd
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -102,6 +102,37 @@ device::DeviceType get_device_single(const T &input) {
 
   MS_LOG(DEBUG) << "[Dispatch]Unknown input type.";
   return device::DeviceType::kUnknown;
+}
+
+template <typename T>
+bool IsMetaInput(const T &input) {
+  if constexpr (is_tensor_ptr<T>::value) {
+    return input != nullptr && input->device_type() == device::DeviceType::kMeta;
+  } else if constexpr (is_value_ptr<T>::value) {
+    if (input == nullptr) {
+      return false;
+    }
+    if (input->template isa<tensor::Tensor>()) {
+      return IsMetaInput(input->template cast<tensor::TensorPtr>());
+    }
+    if (input->template isa<ValueTuple>()) {
+      return IsMetaInput(input->template cast<ValueTuplePtr>());
+    }
+  } else if constexpr (is_value_tuple<T>::value) {
+    return input != nullptr && IsMetaInput(input->value());
+  } else if constexpr (is_vector_value<T>::value) {
+    for (const auto &value : input) {
+      if (IsMetaInput(value)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+template <typename... Args>
+bool HasMetaInput(const Args &...args) {
+  return (IsMetaInput(args) || ...);
 }
 
 inline void CheckDeviceCount(uint32_t device_mask) {
