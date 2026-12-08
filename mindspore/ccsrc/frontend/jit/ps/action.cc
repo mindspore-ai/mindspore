@@ -66,7 +66,6 @@
 #include "frontend/jit/ps/resource.h"
 #include "frontend/jit/ps/remove_value_node_dup.h"
 #include "frontend/jit/ps/event_message_print.h"
-#include "include/frontend/jit/ps/static_analysis/custom_infer_registry.h"
 #include "include/frontend/optimizer/optimizer.h"
 #include "frontend/optimizer/ad/grad.h"
 #include "frontend/optimizer/custom_pass/full_graph_custom_pass_executor.h"
@@ -1364,7 +1363,6 @@ bool TypeInferenceAction(const ResourcePtr &resource) {
   if (resource->func_graph() == nullptr) {
     MS_LOG(INTERNAL_EXCEPTION) << "AbstractSpecialize error";
   }
-  OpWrapperRegistry::GetInstance()->set_type_inference_flag(true);
   SetMindIRLoadFlag(resource);
   // Abstract analyze
   auto engine = resource->engine();
@@ -1411,7 +1409,6 @@ bool TypeInferenceAction(const ResourcePtr &resource) {
   SetMindIRLoadFlag(resource);
   SetViewInplaceGradFlag(resource);
   abstract::ReOrderParameterForwardHookNodes(new_fg, resource);
-  OpWrapperRegistry::GetInstance()->set_type_inference_flag(false);
 
   MS_LOG(DEBUG) << "End graph: " << new_fg->ToString() << ", return: " << new_fg->get_return()->DebugString(true);
   return true;
