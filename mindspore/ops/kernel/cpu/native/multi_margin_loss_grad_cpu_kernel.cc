@@ -17,6 +17,7 @@
 #include "kernel/cpu/native/multi_margin_loss_grad_cpu_kernel.h"
 
 #include "mindspore/ops/infer/grad/multi_margin_loss_grad.h"
+#include "include/backend/common/kernel_graph/anf_runtime_algorithm.h"
 #include "include/utils/anfalgo.h"
 
 namespace mindspore {

@@ -92,9 +92,15 @@ uint32_t MaskedSelectGradCpuKernel::MaskedSelectGradCompute(CpuKernelContext &ct
   bool *mask = reinterpret_cast<bool *>(ctx.Input(1)->GetData());
   CUST_KERNEL_CHECK_NULLPTR(ctx, mask, static_cast<uint32_t>(KERNEL_STATUS_PARAM_INVALID),
                             "[%s] get input_data[1] failed.", kMaskedSelectGrad);
-  T *grad = reinterpret_cast<T *>(ctx.Input(2)->GetData());
-  CUST_KERNEL_CHECK_NULLPTR(ctx, grad, static_cast<uint32_t>(KERNEL_STATUS_PARAM_INVALID),
-                            "[%s] get input_data[2] failed.", kMaskedSelectGrad);
+  const auto *grad_tensor = ctx.Input(kThirdInputIndex);
+  const auto grad_elements = grad_tensor->NumElements();
+  CUST_KERNEL_CHECK_FALSE(
+    ctx, grad_elements >= 0 && static_cast<uint64_t>(grad_elements) <= grad_tensor->GetDataSize() / sizeof(T),
+    KERNEL_STATUS_PARAM_INVALID, "[%s] Invalid grad buffer size.", kMaskedSelectGrad);
+  const auto grad_size = static_cast<uint64_t>(grad_elements);
+  const auto *grad = static_cast<const T *>(grad_tensor->GetData());
+  CUST_KERNEL_CHECK_FALSE(ctx, grad_size == 0 || grad != nullptr, KERNEL_STATUS_PARAM_INVALID,
+                          "[%s] get input_data[2] failed.", kMaskedSelectGrad);
   T *dx = reinterpret_cast<T *>(ctx.Output(0)->GetData());
   CUST_KERNEL_CHECK_NULLPTR(ctx, dx, static_cast<uint32_t>(KERNEL_STATUS_PARAM_INVALID),
                             "[%s] get output_data[0] failed.", kMaskedSelectGrad);
@@ -118,6 +124,8 @@ uint32_t MaskedSelectGradCpuKernel::MaskedSelectGradCompute(CpuKernelContext &ct
   if (input_shape_a == input_shape_b) {
     for (uint64_t l = 0; l < tensor_size; ++l) {
       if (mask[l]) {
+        CUST_KERNEL_CHECK_FALSE(ctx, j < grad_size, KERNEL_STATUS_PARAM_INVALID,
+                                "[%s] Grad has fewer elements than selected mask elements.", kMaskedSelectGrad);
         dx[l] += grad[j++];
       }
     }
@@ -126,12 +134,16 @@ uint32_t MaskedSelectGradCpuKernel::MaskedSelectGradCompute(CpuKernelContext &ct
     iter.SetPos(0);
     for (uint64_t i = 0; i < tensor_size; ++i) {
       if (mask[iter.GetInputPosB()]) {
+        CUST_KERNEL_CHECK_FALSE(ctx, j < grad_size, KERNEL_STATUS_PARAM_INVALID,
+                                "[%s] Grad has fewer elements than selected mask elements.", kMaskedSelectGrad);
         dx[iter.GetInputPosA()] += grad[j++];
       }
       iter.GenNextPos();
     }
   }
 
+  CUST_KERNEL_CHECK_FALSE(ctx, j == grad_size, KERNEL_STATUS_PARAM_INVALID,
+                          "[%s] Grad has more elements than selected mask elements.", kMaskedSelectGrad);
   return static_cast<uint32_t>(KERNEL_STATUS_OK);
 }
 REGISTER_MS_CPU_KERNEL(kMaskedSelectGrad, MaskedSelectGradCpuKernel);
