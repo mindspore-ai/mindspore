@@ -1,6 +1,11 @@
 """Torch-compatible ``_C`` namespace backed by MindSpore."""
 
 import msadapter
+from msadapter.overrides import (  # pylint: disable=unused-import
+    DisableTorchDispatch as _DisableTorchDispatch,
+    DisableTorchFunction,
+    DisableTorchFunctionSubclass,
+)
 import mindspore
 from mindspore.common.api import _pynative_executor
 
@@ -74,7 +79,6 @@ class device(metaclass=_DeviceMeta):
 
 
 has_lapack = True
-DisableTorchFunctionSubclass = None
 
 
 def _jit_set_profiling_executor(mode):

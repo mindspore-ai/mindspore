@@ -1,14 +1,22 @@
 """array op"""
+
+# View-like operators intentionally propagate the Torch-style ``_base`` attribute.
+# pylint: disable=protected-access
 import numbers
+from collections.abc import Iterable
 import numpy as np
+from msadapter.configs import MS27
 import mindspore
 from mindspore import ops
 from mindspore.ops._primitive_cache import _get_cache_prim
 from mindspore.ops.operations._grad_ops import StridedSliceGrad
-from msadapter.configs import MS27
-from collections.abc import Iterable
 
 from ..configs import use_pyboost, on_orange_pi, HAS_OP_PLUGIN, use_native_view, use_mint_pynative
+from ..overrides import (
+    get_dispatch_flags,
+    handle_torch_dispatch,
+    handle_torch_function,
+)
 from .other import broadcast_tensors
 from ._inner import get_item
 from ._inner import call_ms_func, _copy_out
@@ -99,8 +107,7 @@ def index_add(input, dim, index, source, *, alpha=1):
     if use_pyboost():
         if MS27:
             return mindspore.mint.index_add(input, dim, index, source, alpha=alpha)
-        else:
-            return mindspore.ops.auto_generate.gen_ops_prim.index_add_ext_op(input, index, source, dim, alpha)
+        return mindspore.ops.auto_generate.gen_ops_prim.index_add_ext_op(input, index, source, dim, alpha)
     return ops.index_add(input, index, source, dim)
 
 def inplace_index_add(input, dim, index, source):
@@ -148,6 +155,7 @@ def narrow(input, dim, start, length):
 # nonzero
 has_nonzero = hasattr(mindspore.mint, 'nonzero')
 def nonzero(input, *, as_tuple=False):
+    """Return the indices of non-zero elements."""
     if use_mint_pynative() and has_nonzero:
         if as_tuple and input.ndim == 0:
             input = input.reshape((1,))
@@ -250,6 +258,13 @@ def scatter_update(input, indices, updates):
 # split
 has_split = hasattr(mindspore.mint, 'split')
 def split(tensor, split_size_or_sections, dim=0):
+    """Split a tensor into multiple chunks along a dimension."""
+    args = (tensor, split_size_or_sections, dim)
+    has_function, has_dispatch = get_dispatch_flags(args)
+    if has_function:
+        return handle_torch_function(split, args, *args)
+    if has_dispatch:
+        return handle_torch_dispatch(split, args, *args)
     # FIXME: mint.split accuracy issue
     if use_pyboost() and has_split:
         return mindspore.mint.split(tensor, split_size_or_sections, dim)
@@ -298,7 +313,7 @@ def tensor_split(input, indices_or_sections, dim=0):
     if isinstance(indices_or_sections, mindspore.Tensor):
         indices_or_sections = indices_or_sections.tolist()
     elif isinstance(indices_or_sections, Iterable):
-        indices_or_sections = tuple([get_item(t) for t in indices_or_sections])
+        indices_or_sections = tuple(get_item(t) for t in indices_or_sections)
     return ops.tensor_split(input, indices_or_sections, dim)
 
 # tile
@@ -311,6 +326,7 @@ def tile(input, dims):
 # transpose
 has_transpose = hasattr(mindspore.mint, 'transpose')
 def transpose(input, dim0, dim1):
+    """Swap two dimensions of a tensor."""
     if use_native_view() and has_transpose:
         tensor = mindspore.mint.transpose(input, dim0, dim1)
         tensor._base = input
@@ -369,6 +385,7 @@ _SLICE_ERROR = (
 
 # where
 def where(condition, *args, out=None):
+    """Select elements from two tensors according to a condition."""
     if len(args) == 0:
         return nonzero(condition, as_tuple=True)
     assert len(args) == 2
@@ -396,6 +413,7 @@ def _as_index(idx, need_scalar=True):
 
 
 def cumprod(x, axis=0, exclusive=False, reverse=False):
+    """Return the cumulative product along an axis."""
     x = np.array(x)
     if reverse:
         x = np.flip(x, axis=axis)
@@ -539,20 +557,18 @@ def _slice_helper(tensor, slice_spec, do_update=False, updates=None):
             new_axis_mask=new_axis_mask,
             ellipsis_mask=ellipsis_mask,
         )
-    else:
-        if updates is not None:
-            original_tensor = tensor
-        tensor = ops.strided_slice(
-            tensor,
-            begin,
-            end,
-            strides,
-            begin_mask=begin_mask,
-            end_mask=end_mask,
-            shrink_axis_mask=shrink_axis_mask,
-            new_axis_mask=new_axis_mask,
-            ellipsis_mask=ellipsis_mask,
-        )
+    original_tensor = tensor
+    tensor = ops.strided_slice(
+        tensor,
+        begin,
+        end,
+        strides,
+        begin_mask=begin_mask,
+        end_mask=end_mask,
+        shrink_axis_mask=shrink_axis_mask,
+        new_axis_mask=new_axis_mask,
+        ellipsis_mask=ellipsis_mask,
+    )
 
     if not advanced_indices:
         return tensor
@@ -569,7 +585,7 @@ def _slice_helper(tensor, slice_spec, do_update=False, updates=None):
     dims = sorted(advanced_indices_map.keys())
     dims_contiguous = True
     if len(dims) > 1:
-        if dims[0] < 0 and dims[-1] >= 0:  # not all same sign
+        if dims[0] < 0 <= dims[-1]:  # not all same sign
             dims_contiguous = False
         else:
             for i in range(len(dims) - 1):
@@ -592,38 +608,37 @@ def _slice_helper(tensor, slice_spec, do_update=False, updates=None):
         )
         if updates is None:
             return ops.gather_nd(tensor, stacked_indices)
-        else:
-            # We only need to move-axis `updates` in the contiguous case becausce
-            # only in this case the result dimensions of advanced indexing are in
-            # the middle of `updates`. In the non-contiguous case, those dimensions
-            # are always at the front.
-            if dims_contiguous:
-                batch_size = stacked_indices.ndim - 1
-                batch_start = dims[0]
-                if batch_start < 0:
-                    batch_start += len(dims) - batch_size
+        # We only need to move-axis `updates` in the contiguous case becausce
+        # only in this case the result dimensions of advanced indexing are in
+        # the middle of `updates`. In the non-contiguous case, those dimensions
+        # are always at the front.
+        if dims_contiguous:
+            batch_size = stacked_indices.ndim - 1
+            batch_start = dims[0]
+            if batch_start < 0:
+                batch_start += len(dims) - batch_size
 
-                def range_(start, length):
-                    return range(start, start + length)
+            def range_(start, length):
+                return range(start, start + length)
 
-                updates = moveaxis(
-                    updates, range_(batch_start, batch_size), range(batch_size)
-                )
-            tensor = ops.tensor_scatter_update(tensor, stacked_indices, updates)
-            if range(len(dims)) != dims:
-                tensor = moveaxis(tensor, range(len(dims)), dims)
-            return strided_slice_update(
-                original_tensor,
-                begin,
-                end,
-                strides,
-                tensor,
-                begin_mask=begin_mask,
-                end_mask=end_mask,
-                shrink_axis_mask=shrink_axis_mask,
-                new_axis_mask=new_axis_mask,
-                ellipsis_mask=ellipsis_mask,
+            updates = moveaxis(
+                updates, range_(batch_start, batch_size), range(batch_size)
             )
+        tensor = ops.tensor_scatter_update(tensor, stacked_indices, updates)
+        if range(len(dims)) != dims:
+            tensor = moveaxis(tensor, range(len(dims)), dims)
+        return strided_slice_update(
+            original_tensor,
+            begin,
+            end,
+            strides,
+            tensor,
+            begin_mask=begin_mask,
+            end_mask=end_mask,
+            shrink_axis_mask=shrink_axis_mask,
+            new_axis_mask=new_axis_mask,
+            ellipsis_mask=ellipsis_mask,
+        )
 
     # Note that gather_nd does not support gathering from inside the array.
     # To avoid shuffling data back and forth, we transform the indices and
@@ -667,6 +682,7 @@ def _as_spec_tuple(slice_spec):
     return (slice_spec,)
 
 def getitem(self, slice_spec):
+    """Apply Torch-style indexing to a tensor."""
     if (
         isinstance(slice_spec, bool)
         or (
@@ -709,8 +725,10 @@ def tensor_scatter_max(input, indeices, updates):
 def tensor_scatter_min(input, indeices, updates):
     return ops.tensor_scatter_min(input, indeices, updates)
 
-def strided_slice_update(input, begin, end, strides, update, begin_mask=0, end_mask=0, ellipsis_mask=0, new_axis_mask=0, shrink_axis_mask=0):
-    strided_slice_grad = _get_cache_prim(StridedSliceGrad)(begin_mask, end_mask, ellipsis_mask, new_axis_mask, shrink_axis_mask)
+def strided_slice_update(input, begin, end, strides, update, begin_mask=0, end_mask=0,
+                         ellipsis_mask=0, new_axis_mask=0, shrink_axis_mask=0):
+    strided_slice_grad = _get_cache_prim(StridedSliceGrad)(
+        begin_mask, end_mask, ellipsis_mask, new_axis_mask, shrink_axis_mask)
     updated_tensor = strided_slice_grad(update, input.shape, begin, end, strides)
     return ops.assign(input, where(updated_tensor != 0, updated_tensor, input))
 
