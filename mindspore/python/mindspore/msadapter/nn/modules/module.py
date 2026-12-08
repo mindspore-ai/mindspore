@@ -1389,6 +1389,30 @@ class Module:
         return param
 
 
+    def get_buffer(self, target: str) -> Optional[Tensor]:
+        """Return the registered buffer referenced by a dotted module path.
+
+        Args:
+            target (str): Fully-qualified buffer name, such as ``child.running_mean``.
+
+        Returns:
+            Tensor or None: The original registered buffer, including non-persistent
+            buffers and buffers registered as ``None``. No copy or device conversion is performed.
+
+        Raises:
+            AttributeError: If the path does not exist, an intermediate attribute is
+                not a Module, or the final attribute is not a registered buffer.
+        """
+        module_path, _, buffer_name = target.rpartition(".")
+        mod = self.get_submodule(module_path)
+        if not hasattr(mod, buffer_name):
+            raise AttributeError(
+                mod._get_name() + " has no attribute `" + buffer_name + "`"  # pylint: disable=protected-access
+            )
+        if buffer_name not in mod._buffers:  # pylint: disable=protected-access
+            raise AttributeError("`" + buffer_name + "` is not a buffer")
+        return getattr(mod, buffer_name)
+
     def _get_tensor(self, target: str) -> "Tensor":
         """Return the tensor referenced by a dotted ``module_path.param_name`` string."""
         module_path, _, param_name = target.rpartition(".")
