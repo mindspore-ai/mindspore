@@ -233,10 +233,10 @@ uint32_t BatchGenerate(CpuKernelContext &ctx) {
     sample_size *= output_shape[i];
   }
 
-  auto means = reinterpret_cast<T_val *>(input_1->GetData());
-  auto stdevs = reinterpret_cast<T_val *>(input_2->GetData());
-  auto minvals = reinterpret_cast<T_val *>(input_3->GetData());
-  auto maxvals = reinterpret_cast<T_val *>(input_4->GetData());
+  auto means = static_cast<T_val *>(input_1->GetData());
+  auto stdevs = static_cast<T_val *>(input_2->GetData());
+  auto minvals = static_cast<T_val *>(input_3->GetData());
+  auto maxvals = static_cast<T_val *>(input_4->GetData());
   auto output_data = static_cast<T_val *>(output->GetData());
 
   // get random seed and setup generator
