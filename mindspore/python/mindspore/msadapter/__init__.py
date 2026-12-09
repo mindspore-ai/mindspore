@@ -161,7 +161,7 @@ from msadapter.serialization import load, save
 from msadapter.amp import autocast, GradScaler
 from msadapter import amp, random, serialization,  utils, jit
 from msadapter.random import get_rng_state, initial_seed, manual_seed, seed, set_rng_state
-from msadapter import optim, ops, nn, distributions, cuda, distributed, multiprocessing
+from msadapter import optim, ops, nn, distributions, cuda, distributed, multiprocessing, accelerator
 from msadapter.autograd import no_grad, enable_grad, inference_mode, set_grad_enabled
 from msadapter._bind import get_default_dtype, set_default_dtype, iinfo, finfo
 from msadapter._checks import _check, _check_is_size
