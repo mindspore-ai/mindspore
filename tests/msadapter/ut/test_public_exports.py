@@ -39,6 +39,33 @@ def _run_python(tmp_path, code):
 
 
 @arg_mark(plat_marks=["cpu_linux", "platform_ascend"], level_mark="level0", card_mark="onecard")
+def test_mps_capability_exports(tmp_path):
+    """
+    Feature: MPS backend capability queries.
+    Description: Query both MPS capabilities independently through each frontend namespace.
+    Expectation: Both return False, share canonical functions and preserve the CUDA export.
+    """
+    _run_python(tmp_path, """
+# Check attribute exports before explicitly importing any MPS submodule.
+for frontend in (msa, importlib.import_module("msadapter"), torch):
+    assert hasattr(frontend.backends, "mps")
+    assert frontend.backends.mps.is_built() is False
+    assert frontend.backends.mps.is_available() is False
+
+canonical = msa.backends.mps
+cuda = msa.backends.cuda
+for namespace in ("mindspore.msadapter", "msadapter", "torch"):
+    backends = importlib.import_module(namespace + ".backends")
+    mps = importlib.import_module(namespace + ".backends.mps")
+    assert backends.mps.is_built is canonical.is_built
+    assert backends.mps.is_available is canonical.is_available
+    assert mps.is_built is canonical.is_built
+    assert mps.is_available is canonical.is_available
+    assert backends.cuda.matmul is cuda.matmul
+""")
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend"], level_mark="level0", card_mark="onecard")
 def test_datapipe_public_exports(tmp_path):
     """
     Feature: Public DataPipe exports.
