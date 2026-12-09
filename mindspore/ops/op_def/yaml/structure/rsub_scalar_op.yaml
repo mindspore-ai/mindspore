@@ -14,11 +14,4 @@ rsub_scalar:
       dtype: tensor
   dispatch:
     enable: True
-  gen_opapi:
-    output:
-      size: input
-      dtype: 'op_infer::ResultType(input, other)'
-    new_params:
-      other_real: 'ops::FetchRealScalar(other)'
-      alpha_real: 'ops::FetchRealScalar(alpha)'
-    exec: aclnnRsubs, input, other_real, alpha_real, output
+    Ascend: RsubScalarAscend
