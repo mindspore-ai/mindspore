@@ -1,21 +1,57 @@
+"""CUDA-compatible device and stream entry points backed by MindSpore."""
 from typing import Any, Tuple, Union
 import os
-import mindspore
-from mindspore import Tensor
-from mindspore import default_generator, get_rng_state, set_rng_state, manual_seed
-from mindspore.runtime import *
-from mindspore.runtime import StreamCtx as stream
-
 import msadapter
 from msadapter.types import Device
 from msadapter._device import _device_target_and_index
 
+import mindspore
+from mindspore import Tensor, _c_expression
+from mindspore import default_generator, get_rng_state, set_rng_state, manual_seed
+from mindspore.runtime import (
+    launch_blocking, dispatch_threads_num, set_cpu_affinity, set_kernel_launch_group,
+    set_kernel_launch_capture, Stream, communication_stream, set_cur_stream, current_stream,
+    default_stream, set_memory, empty_cache,
+    memory_replay, reset_max_memory_reserved,
+    Event, PluggableAllocator, MemPool, use_mem_pool,
+    get_device_limit, set_device_limit, get_stream_limit, set_stream_limit, reset_stream_limit,
+    StreamLimitCtx,
+)
+from mindspore.runtime import StreamCtx as stream
+
 from . import memory, config, tunable, random
-from .memory import *
+from .memory import (
+    ctypes, CUDAPluggableAllocator, max_memory_reserved, memory_allocated,
+    memory_reserved, memory_summary, reset_max_memory_allocated,
+)
 from .amp import *
-from .config import *
+from .config import set_option
 from ..configs import support_bf16 as is_bf16_supported
 from .typed_tensor import *
+
+StreamCtx = stream
+
+
+class StreamContext(stream):
+    """Select a native stream and restore it on exit; ``None`` is a no-op.
+
+    This uses the same current-device stream semantics as ``cuda.stream``.
+    """
+
+    def __init__(self, stream):  # pylint: disable=redefined-outer-name
+        self._is_noop = stream is None
+        if not self._is_noop:
+            super().__init__(stream)
+
+    def __enter__(self):
+        if self._is_noop:
+            return None
+        return super().__enter__()
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        if self._is_noop:
+            return False
+        return super().__exit__(exc_type, exc_value, traceback)
 
 
 class DefaultGenerators:
@@ -49,7 +85,9 @@ device_map = {
     'cpu': 'CPU'
 }
 
-def set_device(device):
+# Keep keyword names compatible with callers despite the same-named exports.
+def set_device(device):  # pylint: disable=redefined-outer-name
+    """Select the native device corresponding to an Adapter device descriptor."""
     if os.getenv("USE_RAY", 'False').strip().lower() == 'true':
         if hasattr(device, "index"):
             mindspore.set_device("Ascend", device_id = device.index)
@@ -74,7 +112,7 @@ def set_device(device):
         ms_device_type = get_ms_device_type(device_type)
         mindspore.set_device(device_target=ms_device_type, device_id=device.index)
 
-def _get_device_target_and_id(device: Any, allow_cpu: bool = False) -> Tuple[str, int]:
+def _get_device_target_and_id(device: Any, allow_cpu: bool = False) -> Tuple[str, int]:  # pylint: disable=redefined-outer-name
     r"""Get the device target and id from :attr:`device`, which can be a msadapter.device object, a Python integer,
     or ``None``.
     """
@@ -108,10 +146,10 @@ def _get_device_target_and_id(device: Any, allow_cpu: bool = False) -> Tuple[str
 
     return ms_device_type, device.index
 
-if hasattr(mindspore._c_expression, 'AscendDeviceProperties'):
-    mindspore._c_expression.AscendDeviceProperties.multi_processor_count = 1
+if hasattr(_c_expression, 'AscendDeviceProperties'):
+    _c_expression.AscendDeviceProperties.multi_processor_count = 1
 
-def get_device_properties(device: Union[Device, str, int] = None) -> Any:
+def get_device_properties(device: Union[Device, str, int] = None) -> Any:  # pylint: disable=redefined-outer-name
     device_target, device_id = _get_device_target_and_id(device)
     return mindspore.hal.get_device_properties(device_id, device_target)
 
@@ -138,7 +176,7 @@ class device:
         ...     value = torch.empty(2)
     """
 
-    def __init__(self, device: Any):
+    def __init__(self, device: Any):  # pylint: disable=redefined-outer-name
         if device is None:
             self.idx = -1
         elif isinstance(device, int):
@@ -157,6 +195,7 @@ class device:
             raise RuntimeError(f"Invalid NPU device index {self.idx}, available device count is {count}")
         self._context = mindspore.DeviceCtx("Ascend", self.idx)
         self._context.__enter__()
+        return None
 
     def __exit__(self, type: Any, value: Any, traceback: Any):
         if self.idx >= 0:
@@ -172,6 +211,7 @@ def _try_initial_ascend():
 
 
 def memory_stats(device_target=None):
+    """Return Adapter allocation statistics for the selected native backend."""
     res = mindspore.hal.memory_stats(device_target)
     if not res:
         _try_initial_ascend()
@@ -194,7 +234,7 @@ def max_memory_allocated(device_target=None):
     return res.get("max_allocated_memory", 0)
 
 
-def mem_get_info(device: Union[Device, int] = None) -> Tuple[int, int]:
+def mem_get_info(device: Union[Device, int] = None) -> Tuple[int, int]:  # pylint: disable=redefined-outer-name
     if not isinstance(device, int):
         device = mindspore.context.get_context("device_id")
 
@@ -212,13 +252,13 @@ def reset_peak_memory_stats(device_target=None):
 def is_initialized():
     return True
 
-def set_stream(stream):
-     mindspore.runtime.set_cur_stream(stream)
+def set_stream(stream):  # pylint: disable=redefined-outer-name
+    mindspore.runtime.set_cur_stream(stream)
 
 def _is_compiled():
     return False
 
-def get_device_name(device=None):
+def get_device_name(device=None):  # pylint: disable=redefined-outer-name
     return "Ascend"
 
 def set_compile_mode(jit_compile: bool):

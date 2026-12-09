@@ -28,6 +28,107 @@ import torch
 """
 
 
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend"], level_mark="level0", card_mark="onecard")
+def test_warning_once_contract(tmp_path):
+    """
+    Feature: Distributed logging helper.
+    Description: Repeat warnings with distinct loggers, arguments and stack levels.
+    Expectation: Identical calls emit once and all arguments reach the logger unchanged.
+    """
+    _run_python(tmp_path, """
+from unittest.mock import Mock, call
+from msadapter._logging import warning_once
+assert importlib.import_module('torch._logging').warning_once is warning_once
+logger = Mock()
+other = Mock()
+for _ in range(2):
+    warning_once(logger, 'value %s', 3, stacklevel=2)
+warning_once(logger, 'value %s', 4, stacklevel=2)
+warning_once(logger, 'value %s', 3, stacklevel=3)
+warning_once(other, 'value %s', 3, stacklevel=2)
+assert logger.warning.call_args_list == [
+    call('value %s', 3, stacklevel=2), call('value %s', 4, stacklevel=2),
+    call('value %s', 3, stacklevel=3)]
+other.warning.assert_called_once_with('value %s', 3, stacklevel=2)
+""")
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend"], level_mark="level0", card_mark="onecard")
+def test_stream_context_contract(tmp_path):
+    """
+    Feature: StreamContext compatibility entry.
+    Description: Use None and nested mock streams, including an exceptional exit.
+    Expectation: Exports agree, None avoids device access, and the prior stream is restored.
+    """
+    _run_python(tmp_path, """
+from unittest.mock import patch
+import pytest
+cuda = importlib.import_module('msadapter.cuda')
+native = importlib.import_module('mindspore.runtime.stream')
+assert torch.cuda.StreamContext is cuda.StreamContext
+assert cuda.stream is native.StreamCtx
+with patch.object(native, 'current_stream', side_effect=AssertionError('device query')), \
+     patch.object(native, '_is_supported', side_effect=AssertionError('device query')), \
+     patch.object(native.StreamCtx, '__init__', side_effect=AssertionError('native init')), \
+     patch.object(native.StreamCtx, '__enter__', side_effect=AssertionError('native enter')), \
+     patch.object(native.StreamCtx, '__exit__', side_effect=AssertionError('native exit')):
+    with cuda.StreamContext(stream=None) as entered:
+        assert entered is None
+    with pytest.raises(RuntimeError, match='^sentinel$'):
+        with cuda.StreamContext(None):
+            raise RuntimeError('sentinel')
+
+class FakeStream:
+    pass
+
+original, first, second = FakeStream(), FakeStream(), FakeStream()
+state = [original]
+def select(value):
+    state[0] = value
+with patch.object(native, 'Stream', FakeStream), \
+     patch.object(native, '_is_supported', return_value=True), \
+     patch.object(native, 'current_stream', side_effect=lambda: state[0]), \
+     patch.object(native, 'set_cur_stream', side_effect=select):
+    with cuda.StreamContext(stream=first):
+        assert state[0] is first
+        with pytest.raises(RuntimeError, match='^sentinel$'):
+            with cuda.StreamContext(second):
+                assert state[0] is second
+                raise RuntimeError('sentinel')
+        assert state[0] is first
+    assert state[0] is original
+    with pytest.raises(TypeError, match="argument 'ctx_stream' should be Stream"):
+        cuda.StreamContext(object())
+""")
+
+
+@arg_mark(plat_marks=["platform_ascend"], level_mark="level0", card_mark="onecard")
+def test_stream_context_ascend(tmp_path):
+    """
+    Feature: Native stream context on Ascend.
+    Description: Switch real streams with nesting and an exception on the selected device.
+    Expectation: Every exit restores the previous stream without suppressing exceptions.
+    """
+    _run_python(tmp_path, """
+import os
+import pytest
+ms.set_device('Ascend', int(os.environ.get('DEVICE_ID', '0')))
+cuda = importlib.import_module('msadapter.cuda')
+original = ms.runtime.current_stream()
+first, second = ms.runtime.Stream(), ms.runtime.Stream()
+with cuda.StreamContext(stream=first):
+    assert ms.runtime.current_stream() == first
+    with cuda.StreamContext(None):
+        assert ms.runtime.current_stream() == first
+    with pytest.raises(RuntimeError, match='^sentinel$'):
+        with cuda.StreamContext(second):
+            assert ms.runtime.current_stream() == second
+            raise RuntimeError('sentinel')
+    assert ms.runtime.current_stream() == first
+assert ms.runtime.current_stream() == original
+""")
+
+
 def _run_python(tmp_path, code):
     env = os.environ.copy()
     env["PYTHONDONTWRITEBYTECODE"] = "1"
