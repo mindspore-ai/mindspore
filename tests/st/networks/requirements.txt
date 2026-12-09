@@ -21,7 +21,7 @@ pyarrow==19.0.0
 tokenizers==0.21.0
 astunparse>=1.6.3
 numpy>=1.20.0
-datasets==2.18.0
+datasets==5.0.1
 tiktoken            # for st test from mindformers
 jinja2
 setproctitle
