@@ -84,7 +84,7 @@ template <typename T>
 uint32_t CandidateSamplerKernel::DoCompute(CpuKernelContext &ctx) {
   const int64_t batch_size = x_shape_[0];
   // input
-  T *true_classes = reinterpret_cast<T *>(ctx.Input(0)->GetData());
+  const T *true_classes = static_cast<const T *>(ctx.Input(0)->GetData());
   std::vector<T> true_candidate_raw(true_classes, true_classes + batch_size * num_true_);
   std::vector<int64_t> true_candidate(true_candidate_raw.size());
   std::transform(true_candidate_raw.begin(), true_candidate_raw.end(), true_candidate.begin(),
@@ -119,15 +119,14 @@ uint32_t CandidateSamplerKernel::DoCompute(CpuKernelContext &ctx) {
 
   std::transform(sampled_candidate.begin(), sampled_candidate.end(), sampled_candidate_raw.begin(),
                  [&](int64_t x) { return static_cast<T>(x); });
-  int true_count_size = batch_size * num_true_ * sizeof(float);
-  int ret1 =
-    memcpy_s(reinterpret_cast<void *>(ctx.Output(0)->GetData()), num_sampled_ * sizeof(T),
-             reinterpret_cast<void *>(&sampled_candidate_raw.front()), sampled_candidate_raw.size() * sizeof(T));
-  int ret2 = memcpy_s(reinterpret_cast<void *>(ctx.Output(1)->GetData()), true_count_size,
-                      reinterpret_cast<void *>(&true_expected_count.front()), true_count_size);
-  int ret3 =
-    memcpy_s(ctx.Output(kIndex2)->GetData(), num_sampled_ * sizeof(float),
-             reinterpret_cast<void *>(&sampled_expected_count.front()), sampled_expected_count.size() * sizeof(float));
+  const size_t true_count_size = true_expected_count.size() * sizeof(float);
+  int ret1 = memcpy_s(ctx.Output(0)->GetData(), num_sampled_ * sizeof(T), sampled_candidate_raw.data(),
+                      sampled_candidate_raw.size() * sizeof(T));
+  int ret2 = true_expected_count.empty()
+               ? EOK
+               : memcpy_s(ctx.Output(1)->GetData(), true_count_size, true_expected_count.data(), true_count_size);
+  int ret3 = memcpy_s(ctx.Output(kIndex2)->GetData(), num_sampled_ * sizeof(float), sampled_expected_count.data(),
+                      sampled_expected_count.size() * sizeof(float));
   if (ret1 != EOK || ret2 != EOK || ret3 != EOK) {
     CUST_KERNEL_LOG_ERROR(ctx, "For 'CandidateSampler', memcpy_s failed.");
     return KERNEL_STATUS_INNER_ERROR;

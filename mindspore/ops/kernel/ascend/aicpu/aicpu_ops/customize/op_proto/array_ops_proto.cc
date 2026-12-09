@@ -105,7 +105,7 @@ IMPLEMT_INFERFUNC(Expand, ExpandInferShape) {
   const char *op_name = "Expand";
   OP_LOGD(op_name, "ExpandInferShape start.");
   const vector<string> const_names = {"shape"};
-  PREPARE_DYNAMIC_SHAPE(op, const_names);
+  PrepareDynamicShape(op, const_names);
   TensorDesc tensordesc_input = op.GetInputDescByName("x");
   Shape x_shape = tensordesc_input.GetShape();
   std::vector<int64_t> x_dims = x_shape.GetDims();
@@ -456,7 +456,7 @@ CUST_IMPLEMT_INFERFUNC(TopKRouter, TopKRouterInfer) {
   int64_t capacity_data;
   int64_t expert_num_data;
   std::vector<std::string> input2_infer_depends = {"capacity"};
-  PREPARE_DYNAMIC_SHAPE(op, input2_infer_depends);
+  PrepareDynamicShape(op, input2_infer_depends);
   if (op.GetInputConstData("capacity", capacity_tensor) == GRAPH_SUCCESS) {
     if (!GetScalerValue(op, capacity_tensor, DT_INT64, capacity_data)) {
       return GRAPH_FAILED;
@@ -467,7 +467,7 @@ CUST_IMPLEMT_INFERFUNC(TopKRouter, TopKRouterInfer) {
 
   Tensor expert_num_tensor;
   std::vector<std::string> input3_infer_depends = {"expert_num"};
-  PREPARE_DYNAMIC_SHAPE(op, input3_infer_depends);
+  PrepareDynamicShape(op, input3_infer_depends);
   if (op.GetInputConstData("expert_num", expert_num_tensor) == GRAPH_SUCCESS) {
     if (!GetScalerValue(op, expert_num_tensor, DT_INT64, expert_num_data)) {
       return GRAPH_FAILED;
@@ -512,7 +512,7 @@ CUST_IMPLEMT_INFERFUNC(TopPRouter, TopPRouterInfer) {
   int64_t capacity_data;
   int64_t expert_num_data;
   std::vector<std::string> input2_infer_depends = {"capacity"};
-  PREPARE_DYNAMIC_SHAPE(op, input2_infer_depends);
+  PrepareDynamicShape(op, input2_infer_depends);
   if (op.GetInputConstData("capacity", capacity_tensor) == GRAPH_SUCCESS) {
     if (!GetScalerValue(op, capacity_tensor, DT_INT64, capacity_data)) {
       return GRAPH_FAILED;
@@ -523,7 +523,7 @@ CUST_IMPLEMT_INFERFUNC(TopPRouter, TopPRouterInfer) {
 
   Tensor expert_num_tensor;
   std::vector<std::string> input3_infer_depends = {"expert_num"};
-  PREPARE_DYNAMIC_SHAPE(op, input3_infer_depends);
+  PrepareDynamicShape(op, input3_infer_depends);
   if (op.GetInputConstData("expert_num", expert_num_tensor) == GRAPH_SUCCESS) {
     if (!GetScalerValue(op, expert_num_tensor, DT_INT64, expert_num_data)) {
       return GRAPH_FAILED;

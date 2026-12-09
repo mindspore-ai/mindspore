@@ -122,7 +122,7 @@ IMPLEMT_COMMON_INFERFUNC(TraceGradInferShape) {
   Shape shape = op.GetInputDescByName("y_grad").GetShape();
   DataType input_dtype = op.GetInputDescByName("y_grad").GetDataType();
   std::vector<std::string> input_infer_depends = {"x_shape"};
-  PREPARE_DYNAMIC_SHAPE(op, input_infer_depends);
+  PrepareDynamicShape(op, input_infer_depends);
   Tensor tensor_input;
   Shape output_shape;
   if (op.GetInputConstData("x_shape", tensor_input) == GRAPH_SUCCESS) {

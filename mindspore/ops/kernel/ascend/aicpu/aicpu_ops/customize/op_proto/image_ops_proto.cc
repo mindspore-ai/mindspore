@@ -15,6 +15,10 @@
  */
 
 #include "op_proto/inc/image_ops.h"
+
+#include <algorithm>
+#include <array>
+
 #include "custom_op_proto/cust_image_ops.h"
 #include "register/op_impl_registry.h"
 #include "utils/image_ops_shape_fns.h"
@@ -345,7 +349,7 @@ graphStatus CropAndResizeInputRankCheck(const ge::Operator &op, const TensorDesc
 CUST_IMPLEMT_INFERFUNC(CropAndResize, CropAndResizeInfer) {
   // unknown shape support
   std::vector<std::string> depend_names{"crop_size"};
-  PREPARE_DYNAMIC_SHAPE(op, depend_names);
+  PrepareDynamicShape(op, depend_names);
   auto x_desc = op.GetInputDesc(0);
   Shape x_shape;
   auto boxes_desc = op.GetInputDesc(1);
@@ -413,7 +417,7 @@ CUST_INFER_FUNC_REG(CropAndResize, CropAndResizeInfer);
 // ----------------CropAndResizeGradImage-------------------
 CUST_IMPLEMT_INFERFUNC(CropAndResizeGradImage, CropAndResizeGradImageInfer) {
   std::vector<std::string> input_infer_depends = {"image_size"};
-  PREPARE_DYNAMIC_SHAPE(op, input_infer_depends);
+  PrepareDynamicShape(op, input_infer_depends);
 
   auto grads_desc = op.GetInputDesc(0);
   Shape grads_shape;
@@ -471,7 +475,8 @@ CUST_IMPLEMT_INFERFUNC(CropAndResizeGradImage, CropAndResizeGradImageInfer) {
   CHECK(image_size_dims.empty(),
         AICPU_INFER_SHAPE_INNER_ERR_REPORT(TbeGetName(op), string("the 3rd input[image_size] dims must not be empty.")),
         return GRAPH_FAILED);
-  if (image_size_dims[0] != 4 && image_size_dims[0] != UNKNOWN_DIM) {
+  constexpr int64_t kImageSizeElements = 4;
+  if (image_size_dims[0] != kImageSizeElements && image_size_dims[0] != UNKNOWN_DIM) {
     std::string err_msg =
       ConcatString("the 3rd input[image_size] must be a 1-D tensor with 4 elements, current image_size is ",
                    DebugString(image_size_dims));
@@ -490,11 +495,18 @@ CUST_IMPLEMT_INFERFUNC(CropAndResizeGradImage, CropAndResizeGradImageInfer) {
   int64_t depth = UNKNOWN_DIM;
   Tensor image_size_tensor;
   if (op.GetInputConstData("image_size", image_size_tensor) == GRAPH_SUCCESS) {
-    const int32_t *size_data = reinterpret_cast<const int32_t *>(image_size_tensor.GetData());
-    CHECK(image_size_tensor.GetSize() / sizeof(int32_t) < 4,
+    std::array<int32_t, kImageSizeElements> size_data{};
+    CHECK(image_size_tensor.GetSize() / sizeof(int32_t) < size_data.size(),
           OP_LOGE(TbeGetName(op), string("the 3rd input[image_size]'s data nums less then 4, current data num is ",
                                          image_size_tensor.GetSize() / sizeof(int32_t))),
           return GRAPH_FAILED);
+    const auto *image_size_data = image_size_tensor.GetData();
+    if (image_size_data == nullptr) {
+      OP_LOGE(TbeGetName(op), string("the 3rd input[image_size]'s data is null."));
+      return GRAPH_FAILED;
+    }
+    auto *size_bytes = static_cast<unsigned char *>(static_cast<void *>(size_data.data()));
+    std::copy_n(image_size_data, size_data.size() * sizeof(int32_t), size_bytes);
     batch = static_cast<int64_t>(size_data[0]);
     image_height = static_cast<int64_t>(size_data[1]);
     image_width = static_cast<int64_t>(size_data[2]);

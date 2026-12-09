@@ -166,7 +166,8 @@ void TwoLevelReduceSparseGradient(CpuKernelContext &ctx, const SparseGradient &o
   size_t thread_indices_size = origin_sparse_grad.indices_size_ / thread_num;
   size_t left_indices_size = origin_sparse_grad.indices_size_ % thread_num;
   std::vector<std::shared_ptr<SparseGradient>> unique_slice_grads;
-  auto shardReduceSparseGradient = [&](size_t start, size_t end) {
+  auto shardReduceSparseGradient = [&ctx, &origin_sparse_grad, &unique_slice_grads, unique_grad, first_dim, outer_dim,
+                                    thread_num, thread_indices_size, left_indices_size](size_t start, size_t end) {
     for (size_t i = start; i < end; ++i) {  // 0~thread_num
       size_t indices_size = thread_indices_size;
       if (i == thread_num - 1) {

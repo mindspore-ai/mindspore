@@ -78,7 +78,7 @@ CUST_VERIFY_FUNC_REG(AdaptiveAvgPool2D, AdaptiveAvgPool2dVerify);
 // ---------------AdaptiveAvgPool2DGrad-------------------
 CUST_IMPLEMT_INFERFUNC(AdaptiveAvgPool2DGrad, AdaptiveAvgPool2dGradInferShape) {
   std::vector<std::string> input_infer_depends = {"orig_input_shape"};
-  PREPARE_DYNAMIC_SHAPE(op, input_infer_depends);
+  PrepareDynamicShape(op, input_infer_depends);
   DataType input_dtype = op.GetInputDescByName("input_grad").GetDataType();
   Shape output_shape;
   Tensor orig_input_shape_tensor;
@@ -574,7 +574,7 @@ CUST_VERIFY_FUNC_REG(MaxPool3DGradWithArgmax, MaxPool3DGradWithArgmaxVerify);
 // ------------------NthElement---------------------
 IMPLEMT_INFERFUNC(NthElement, NthElementInfer) {
   std::vector<std::string> input_infer_depends = {"n"};
-  PREPARE_DYNAMIC_SHAPE(op, input_infer_depends);
+  PrepareDynamicShape(op, input_infer_depends);
   Shape x_shape;
   auto x_tensor = op.get_input_desc_x();
   if (WithRankAtLeast(x_tensor, 1, x_shape, op) != GRAPH_SUCCESS) {

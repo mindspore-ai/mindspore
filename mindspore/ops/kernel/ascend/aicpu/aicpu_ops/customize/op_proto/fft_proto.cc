@@ -116,7 +116,7 @@ IMPLEMT_COMMON_INFERFUNC(FFTBaseInferShape) {
   auto input_shape = input_desc.GetShape().GetDims();
   vector<int64_t> output_shape(input_shape.begin(), input_shape.end());
   const vector<string> depend_names = {"n", "dim"};
-  PREPARE_DYNAMIC_SHAPE(op, depend_names);
+  PrepareDynamicShape(op, depend_names);
 
   // infer output shape based on 'n' and 'dim'
   Tensor dim_tensor;
@@ -180,7 +180,7 @@ IMPLEMT_COMMON_INFERFUNC(DCTInferShape) {
   auto input_shape = input_desc.GetShape().GetDims();
   vector<int64_t> output_shape(input_shape.begin(), input_shape.end());
   const vector<string> depend_names = {"n", "axis"};
-  PREPARE_DYNAMIC_SHAPE(op, depend_names);
+  PrepareDynamicShape(op, depend_names);
 
   // infer output shape based on 'n' and 'dim'
   Tensor dim_tensor;
@@ -229,7 +229,7 @@ IMPLEMT_COMMON_INFERFUNC(FFTNBaseInferShape) {
     return GRAPH_SUCCESS;
   }
   const vector<string> depend_names = {"s", "dim"};
-  PREPARE_DYNAMIC_SHAPE(op, depend_names);
+  PrepareDynamicShape(op, depend_names);
 
   std::vector<int64_t> s_vec;
   std::vector<int64_t> dim_vec;
@@ -298,7 +298,7 @@ IMPLEMT_COMMON_INFERFUNC(DCTNInferShape) {
     return GRAPH_SUCCESS;
   }
   const vector<string> depend_names = {"s", "axes"};
-  PREPARE_DYNAMIC_SHAPE(op, depend_names);
+  PrepareDynamicShape(op, depend_names);
 
   std::vector<int64_t> s_vec;
   std::vector<int64_t> dim_vec;
