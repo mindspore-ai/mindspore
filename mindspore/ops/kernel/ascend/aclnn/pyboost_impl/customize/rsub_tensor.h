@@ -16,10 +16,13 @@
 
 #ifndef MINDSPORE_OPS_KERNEL_ASCEND_ACLNN_PYBOOST_IMPL_CUSTOMIZE_RSUB_TENSOR_H_
 #define MINDSPORE_OPS_KERNEL_ASCEND_ACLNN_PYBOOST_IMPL_CUSTOMIZE_RSUB_TENSOR_H_
+#include "ir/scalar.h"
 #include "ir/tensor.h"
 
 namespace mindspore::kernel::pyboost {
 tensor::TensorPtr RsubTensorAscendCustomize(const tensor::TensorPtr &input, const tensor::TensorPtr &other,
+                                            const ScalarPtr &alpha);
+tensor::TensorPtr RsubScalarAscendCustomize(const tensor::TensorPtr &input, const ScalarPtr &other,
                                             const ScalarPtr &alpha);
 }  // namespace mindspore::kernel::pyboost
 #endif  // MINDSPORE_OPS_KERNEL_ASCEND_ACLNN_PYBOOST_IMPL_CUSTOMIZE_RSUB_TENSOR_H_

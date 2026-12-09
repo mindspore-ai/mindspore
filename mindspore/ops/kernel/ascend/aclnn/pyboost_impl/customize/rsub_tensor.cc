@@ -15,7 +15,9 @@
  */
 
 #include "kernel/ascend/aclnn/pyboost_impl/customize/rsub_tensor.h"
+#include "include/pynative/utils/pyboost/pyboost_utils.h"
 #include "include/pynative/utils/pyboost/tensor_memory.h"
+#include "ir/tensor_new.h"
 #include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
 #include "kernel/ascend/aclnn/pyboost_impl/struct_infer/structure_dtype.h"
 #include "kernel/ascend/aclnn/pyboost_impl/struct_infer/structure_size.h"
@@ -31,16 +33,55 @@ tensor::TensorPtr RsubTensorAscendCustomize(const tensor::TensorPtr &input, cons
   auto output_dtype = op_infer::ResultType(input, other);
   auto output = PyBoostUtils::CreateOutTensor(output_dtype, output_shape);
   auto alpha_real = ops::FetchRealScalar(alpha);
-  const bool other_cpu_scalar = other->DataDim() == 0 && other->device_type() == device::DeviceType::kCPU;
-  if (other_cpu_scalar) {
-    auto other_scalar = PyBoostUtils::CpuTensorToScalar(other);
+  // Always evaluate through the tensor overload (aclnnRsub), which promotes
+  // `input` and `other` to their common type before subtracting -- this is what
+  // torch_npu does for a (possibly zero-dimensional) tensor `other`. The
+  // host-scalar overload (aclnnRsubs) instead evaluates in the input element
+  // type, so it silently drops the imaginary part of a complex `other` and
+  // narrows a wider real `other` (e.g. bf16 input with fp16/fp32 other, or fp16
+  // input with fp32 other), producing results that diverge from the upstream
+  // device baseline.
+  TensorToDevice(input, other);
+  TensorMalloc(output);
+  DISPATCH_ACLNN(aclnnRsub, input, other, alpha_real, output);
+  return output;
+}
+
+tensor::TensorPtr RsubScalarAscendCustomize(const tensor::TensorPtr &input, const ScalarPtr &other,
+                                            const ScalarPtr &alpha) {
+  MS_EXCEPTION_IF_NULL(input);
+  MS_EXCEPTION_IF_NULL(other);
+  MS_EXCEPTION_IF_NULL(alpha);
+  auto output_shape = input->shape();
+  auto output_dtype = op_infer::ResultType(input, other);
+  auto output = PyBoostUtils::CreateOutTensor(output_dtype, output_shape);
+  auto alpha_real = ops::FetchRealScalar(alpha);
+  const bool other_is_complex = other->isa<Complex64Imm>() || other->isa<Complex128Imm>();
+  if (other_is_complex) {
+    // aclnnRsubs drops the imaginary part of a complex host scalar, so route a
+    // complex `other` through the tensor overload (aclnnRsub) instead.
+    // Build the zero-dimensional tensor with `from_buffer` rather than
+    // `PyBoostUtils::ScalarToTensor`: the TensorData scalar path keys on
+    // std::complex while the complex storage type is ComplexStorage<...>, so it
+    // silently keeps only the real part.
+    tensor::TensorPtr other_tensor;
+    if (other->isa<Complex64Imm>()) {
+      const auto value = GetValue<std::complex<float>>(other);
+      other_tensor =
+        tensor::from_buffer(kNumberTypeComplex64, {}, const_cast<std::complex<float> *>(&value), sizeof(value));
+    } else {
+      const auto value = GetValue<std::complex<double>>(other);
+      other_tensor =
+        tensor::from_buffer(kNumberTypeComplex128, {}, const_cast<std::complex<double> *>(&value), sizeof(value));
+    }
+    MS_EXCEPTION_IF_NULL(other_tensor);
+    TensorToDevice(input, other_tensor);
+    TensorMalloc(output);
+    DISPATCH_ACLNN(aclnnRsub, input, other_tensor, alpha_real, output);
+  } else {
     TensorToDevice(input);
     TensorMalloc(output);
-    DISPATCH_ACLNN(aclnnRsubs, input, other_scalar, alpha_real, output);
-  } else {
-    TensorToDevice(input, other);
-    TensorMalloc(output);
-    DISPATCH_ACLNN(aclnnRsub, input, other, alpha_real, output);
+    DISPATCH_ACLNN(aclnnRsubs, input, other, alpha_real, output);
   }
   return output;
 }
