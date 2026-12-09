@@ -1,5 +1,5 @@
 /**
- * Copyright 2025 Huawei Technologies Co., Ltd
+ * Copyright 2025-2026 Huawei Technologies Co., Ltd
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -728,11 +728,17 @@ extern PyObject *TensorPython_is_meta(PyObject *self, void *) {
   HANDLE_MS_EXCEPTION_END
 }
 
+static PyObject *TensorPython_get_SubclassConstructed(PyObject *self, void *) {
+  return PyBool_FromLong(reinterpret_cast<PyType<TensorPy> *>(self)->value.IsSubclassConstructed());
+}
+
 static PyGetSetDef PyTensorPython_getseters[] = {
   {"param_info", (getter)TensorPython_get_paramInfo, (setter)TensorPython_set_paramInfo, "paramInfo of the tensor",
    nullptr},
   {"init_finished", (getter)TensorPython_get_InitFinish, nullptr,
    "Indicates whether the Tensor initialization is finished.", NULL},
+  {"_subclass_constructed", (getter)TensorPython_get_SubclassConstructed, nullptr,
+   "Whether this wrapper was initialized by _make_subclass.", nullptr},
   {"const_arg", (getter)TensorPython_get_ConstArg, (setter)TensorPython_set_ConstArg,
    "Whether the tensor is a constant when it is used for the argument of a network.", NULL},
   {"init", (getter)TensorPython_get_init, (setter)TensorPython_set_init, "The information of init data.", NULL},
@@ -911,44 +917,66 @@ extern int TensorPy_pyinit(PyObject *obj, PyObject *args, PyObject *kwargs) {
   HANDLE_MS_EXCEPTION_RET_FAIL_END
 }
 
+PyObject *TensorPy_init_subclass_grad(PyObject *self, PyObject *require_grad) {
+  HANDLE_MS_EXCEPTION
+  if (!PyBool_Check(require_grad)) {
+    PyErr_SetString(PyExc_TypeError, "requires_grad must be a bool");
+    return nullptr;
+  }
+  auto obj = reinterpret_cast<PyType<TensorPy> *>(self);
+  if (!obj->value.IsSubclassConstructed()) {
+    PyErr_SetString(PyExc_RuntimeError, "Only native-created subclasses support this initializer");
+    return nullptr;
+  }
+  if (obj->value.has_side_effect()) {
+    runtime::Pipeline::Get().WaitFrontend();
+  }
+  // Explicit initialization creates a leaf without changing the shared source metadata.
+  auto tensor = std::make_shared<Tensor>(*obj->value.GetTensor());
+  tensor->set_auto_grad_meta_data(nullptr);
+  tensor->clear_param_info();
+  tensor->set_requires_grad(require_grad == Py_True);
+  obj->value.SetTensor(tensor);
+  Py_RETURN_NONE;
+  HANDLE_MS_EXCEPTION_END
+}
+
 PyObject *TensorPy_make_subclass(PyTypeObject *, PyObject *args, PyObject *kwargs) {
+  HANDLE_MS_EXCEPTION
   PyObject *cls_obj = nullptr;
   PyObject *local_tensor_obj = nullptr;
-
-  // Expected: args = (cls, tensor)
-  if (!PyArg_ParseTuple(args, "OO", &cls_obj, &local_tensor_obj)) {
-    PyErr_SetString(PyExc_TypeError, "Expected (cls, local_tensor)");
+  PyObject *require_grad = nullptr;
+  static const char *kws[] = {"cls", "data", "require_grad", nullptr};
+  if (!PyArg_ParseTupleAndKeywords(args, kwargs, "OO|O:_make_subclass", const_cast<char **>(kws), &cls_obj,
+                                   &local_tensor_obj, &require_grad)) {
     return nullptr;
   }
-
-  if (!PyType_Check(cls_obj)) {
-    PyErr_SetString(PyExc_TypeError, "cls must be a type");
+  if (!PyType_Check(cls_obj) || !PyType_IsSubtype(reinterpret_cast<PyTypeObject *>(cls_obj), TensorPyType)) {
+    PyErr_SetString(PyExc_TypeError, "cls must be a Tensor subclass");
     return nullptr;
   }
-
+  if (require_grad != nullptr && !PyBool_Check(require_grad)) {
+    PyErr_SetString(PyExc_TypeError, "require_grad must be a bool");
+    return nullptr;
+  }
   if (!tensor::IsPyObjectTensorPy(local_tensor_obj)) {
     PyErr_SetString(PyExc_TypeError, "local_tensor must be a Tensor");
     return nullptr;
   }
 
   auto local_tensor = ConvertPyObjectToTensor(local_tensor_obj);
-
-  PyTypeObject *type = reinterpret_cast<PyTypeObject *>(cls_obj);
-  // alloc memory
-  PyObject *obj = type->tp_alloc(type, 0);
-  MS_EXCEPTION_IF_NULL(obj);
-
-  auto v = reinterpret_cast<PyType<TensorPy> *>(obj);
-  MS_EXCEPTION_IF_NULL(v);
   MS_EXCEPTION_IF_NULL(local_tensor);
-
-  if (local_tensor->auto_grad_meta_data() == nullptr) {
+  // Preserve the historical two-argument dispatch wrapper contract.
+  if (require_grad == nullptr && local_tensor->auto_grad_meta_data() == nullptr) {
     local_tensor->set_auto_grad_meta_data(std::make_shared<pynative::autograd::AutoGradMetaData>());
   }
   auto new_tensor = std::make_shared<Tensor>(*local_tensor);
-  // share local_tensor with dtensor.
-  new (&v->value) TensorPy(new_tensor);
-  v->value.SetInitFinished(true);
+  if (require_grad != nullptr) {
+    // Share storage/version, but give the explicit leaf its own autograd and parameter metadata.
+    new_tensor->set_auto_grad_meta_data(nullptr);
+    new_tensor->clear_param_info();
+    new_tensor->set_requires_grad(require_grad == Py_True);
+  }
 
   auto ms_dispatch_attr = FastGetPyObjectAttr(cls_obj, pynative::GetMsDispatchStr().c_str());
   if (ms_dispatch_attr.ptr() != nullptr) {
@@ -962,7 +990,17 @@ PyObject *TensorPy_make_subclass(PyTypeObject *, PyObject *args, PyObject *kwarg
     // populated only on separate shadow tensors at Python/C++ return
     // boundaries where the lifetime is short and the cycle resolves naturally.
   }
+  auto type = reinterpret_cast<PyTypeObject *>(cls_obj);
+  PyObject *obj = type->tp_alloc(type, 0);
+  if (obj == nullptr) {
+    return nullptr;
+  }
+  auto v = reinterpret_cast<PyType<TensorPy> *>(obj);
+  new (&v->value) TensorPy(new_tensor);
+  v->value.SetInitFinished(true);
+  v->value.SetSubclassConstructed();
   return obj;
+  HANDLE_MS_EXCEPTION_END
 }
 
 extern PyObject *TensorPython_set_paramInfo_(PyObject *, PyObject *args) {
@@ -1731,6 +1769,8 @@ extern PyObject *TensorPython_Set(PyObject *self, PyObject *args, PyObject *kwar
 }
 
 static PyMethodDef Tensor_methods[] = {
+  {"_init_subclass_grad", (PyCFunction)TensorPy_init_subclass_grad, METH_O,
+   "Initialize independent subclass leaf gradient metadata"},
   {"_make_subclass", (PyCFunction)TensorPy_make_subclass, METH_STATIC | METH_VARARGS | METH_KEYWORDS,
    "Make subclass of Tensor"},
   {"_update_data", (PyCFunction)TensorPy_update_data, METH_VARARGS, "Update data of Tensor"},

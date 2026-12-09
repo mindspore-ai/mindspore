@@ -1,5 +1,5 @@
 /**
- * Copyright 2019-2022 Huawei Technologies Co., Ltd
+ * Copyright 2019-2026 Huawei Technologies Co., Ltd
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -174,6 +174,11 @@ class MS_CORE_API MetaTensor : public Value {
   void set_param_info(const ParamInfoPtr &param_info) {
     is_parameter_ = true;
     param_info_ = param_info;
+  }
+
+  void clear_param_info() {
+    is_parameter_ = false;
+    param_info_.reset();
   }
 
  protected:

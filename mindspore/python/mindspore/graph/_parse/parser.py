@@ -1,6 +1,6 @@
 # This is the Python adaptation and derivative work of Myia (https://github.com/mila-iqia/myia/).
 #
-# Copyright 2020-2025 Huawei Technologies Co., Ltd
+# Copyright 2020-2026 Huawei Technologies Co., Ltd
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -591,6 +591,8 @@ def get_ms_class_name(cls):
 
 def convert_to_ms_tensor(data):
     """Convert C++ tensor to mindspore tensor."""
+    if isinstance(data, Tensor):  # Preserve Python Tensor subclasses and their autograd history.
+        return data
     return Tensor(data)
 
 
