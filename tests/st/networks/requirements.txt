@@ -45,7 +45,7 @@ prometheus-fastapi-instrumentator>=7.0.0        # for st test vllm
 lm-format-enforcer>=0.10.9, < 0.11        # for st test vllm
 outlines==0.1.11        # for st test vllm
 lark==1.2.2        # for st test vllm
-xgrammar==0.1.11; platform_machine == "x86_64"        # for st test vllm
+xgrammar==0.1.32; platform_machine == "x86_64"        # for st test vllm
 partial-json-parser        # for st test vllm
 pyzmq        # for st test vllm
 msgspec        # for st test vllm
