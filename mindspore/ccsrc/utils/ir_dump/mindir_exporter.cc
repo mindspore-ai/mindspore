@@ -54,6 +54,17 @@ using mindspore::ValueNode;
 using mindspore::ValueNodePtr;
 using mindspore::ValuePtr;
 
+// cpu() does not preserve compression_type, so use the original tensor's type.
+size_t GetMindIRTensorDataSize(const mindspore::tensor::TensorPtr &data,
+                               mindspore::TensorCompressionType compression_type) {
+  if (compression_type == mindspore::kNoCompression) {
+    return data->DataNBytes();
+  }
+  const auto &address = data->device_address();
+  MS_EXCEPTION_IF_NULL(address);
+  return address->GetSize();
+}
+
 void GetAllFuncGraphs(const FuncGraphPtr &func_graph, std::set<FuncGraphPtr> *all_func_graphs) {
   MS_ASSERT(all_func_graphs != nullptr);
   MS_ASSERT(func_graph != nullptr);
@@ -719,8 +730,12 @@ bool IrExportBuilder::SetTensorToAttributeProto(const ValuePtr &value, mind_ir::
   tensor_proto->set_name("value0");
   auto data = value->cast<tensor::TensorPtr>();
   MS_EXCEPTION_IF_NULL(data);
+  const auto compression_type = data->compression_type();
   data = data->cpu();
-  tensor_proto->set_raw_data(data->data_c(), static_cast<size_t>(data->DataNBytes()));
+  tensor_proto->set_raw_data(data->data_c(), GetMindIRTensorDataSize(data, compression_type));
+  if (compression_type != kNoCompression) {
+    tensor_proto->set_compression_type(static_cast<mind_ir::TensorProto_CompressionType>(compression_type));
+  }
   auto dtype = data->data_type();
   auto shape = data->shape_c();
   auto data_type = GetMindirDataType(dtype);
@@ -1995,9 +2010,10 @@ bool MindIRExporter::SaveMindIRTogether() {
     }
     auto data = para->default_param()->cast<tensor::TensorPtr>();
     MS_EXCEPTION_IF_NULL(data);
+    const auto compression_type = data->compression_type();
     data = data->cpu();
     param_proto.clear_raw_data();
-    param_proto.set_raw_data(data->data_c(), static_cast<size_t>(data->DataNBytes()));
+    param_proto.set_raw_data(data->data_c(), GetMindIRTensorDataSize(data, compression_type));
   }
   return SaveProtoToFile(&model_proto_, save_model_path_);
 }
@@ -2083,7 +2099,10 @@ bool MindIRExporter::SplitSave() {
       continue;
     }
     auto data = para->default_param()->cast<tensor::TensorPtr>();
-    int64_t data_length = static_cast<int64_t>(data->DataNBytes());
+    MS_EXCEPTION_IF_NULL(data);
+    const auto compression_type = data->compression_type();
+    data = data->cpu();
+    int64_t data_length = static_cast<int64_t>(GetMindIRTensorDataSize(data, compression_type));
     int64_t append_size = 0;
     if (data_length % OFFSET != 0) {
       append_size = OFFSET - (data_length % OFFSET);
@@ -2107,9 +2126,8 @@ bool MindIRExporter::SplitSave() {
     param_proto.mutable_external_data()->set_length(data_length);
     param_proto.mutable_external_data()->set_offset(offset);
 
-    data = data->cpu();
     data_fs_->write(static_cast<const char *>(data->data_c()), data_length);
-    auto append_data = new char[append_size];
+    auto append_data = new char[append_size]{};
     if (append_data == nullptr) {
       return false;
     }

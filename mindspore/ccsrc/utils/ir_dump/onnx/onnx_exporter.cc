@@ -6548,7 +6548,11 @@ void OnnxExporter::SetTensorData(const ValuePtr &value, onnx::TensorProto *tenso
     tensor_proto->set_data_type(onnx::TensorProto_DataType_BOOL);
     tensor_proto->add_int32_data(attr_value);
   } else if (value->isa<tensor::Tensor>()) {
-    auto data = dyn_cast<tensor::Tensor>(value)->cpu();
+    auto data = dyn_cast<tensor::Tensor>(value);
+    if (data->compression_type() != kNoCompression) {
+      MS_LOG(EXCEPTION) << "ONNX export does not support compressed tensors. Decompress the tensor before exporting.";
+    }
+    data = data->cpu();
     if (extra_save_params) {
       auto tensor_name = CleanFileName(tensor_proto->name());
       auto data_ptr = data->cast<tensor::TensorPtr>();
