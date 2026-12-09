@@ -15,6 +15,7 @@
  */
 
 #include "cpu_kernel/ms_kernel/bartlett_window.h"
+#include <cinttypes>
 #include <vector>
 #if __has_include("context/common/cpu_kernel_utils.h")
 #include "context/common/cpu_kernel_utils.h"
@@ -75,9 +76,6 @@ uint32_t BartlettWindowCpuKernel::BartlettWindowCheck(CpuKernelContext &ctx) {
   CUST_KERNEL_CHECK_FALSE(ctx, (output_type == DT_FLOAT16) || (output_type == DT_FLOAT) || (output_type == DT_DOUBLE),
                           KERNEL_STATUS_PARAM_INVALID, "The data type of output:[%s] should be half, float or double ",
                           DTypeStr(output_type).c_str());
-  auto input_data = reinterpret_cast<int64_t *>(input_info->GetData());
-  CUST_KERNEL_CHECK_FALSE(ctx, (int)(*input_data) >= 0, KERNEL_STATUS_PARAM_INVALID,
-                          "The value of input:[%d] must be a non-negative integer", *input_data);
   std::vector<int64_t> dim_vec = input_info->GetTensorShape()->GetDimSizes();
   int64_t dimsize = dim_vec.size();
   CUST_KERNEL_CHECK_FALSE(ctx, dimsize <= 1, KERNEL_STATUS_PARAM_INVALID,
@@ -93,31 +91,35 @@ uint32_t BartlettWindowCpuKernel::BartlettWindowCheck(CpuKernelContext &ctx) {
 template <typename T, typename DT_VAL>
 uint32_t BartlettWindowCpuKernel::BartlettWindowCompute(CpuKernelContext &ctx) {
   auto input_info = ctx.Input(0);
-  auto output_info = ctx.Output(0);
-  auto input_x = reinterpret_cast<T *>(input_info->GetData());
-  auto output_y = reinterpret_cast<DT_VAL *>(output_info->GetData());
-  AttrValue *attr_per = ctx.GetAttr("periodic");
-  bool attr_per_value = (attr_per == nullptr) ? true : attr_per->GetBool();
+  const auto *input_x = reinterpret_cast<const T *>(input_info->GetData());
+  CUST_KERNEL_CHECK_NULLPTR(ctx, input_x, KERNEL_STATUS_PARAM_INVALID, "BartlettWindow input data is nullptr.");
+  CUST_KERNEL_CHECK_FALSE(ctx, input_info->GetDataSize() >= sizeof(T), KERNEL_STATUS_PARAM_INVALID,
+                          "BartlettWindow input buffer is too small for window_length.");
   const int64_t window_length = static_cast<int64_t>(*input_x);
+  CUST_KERNEL_CHECK_FALSE(ctx, window_length >= 0, KERNEL_STATUS_PARAM_INVALID,
+                          "BartlettWindow window_length must be non-negative, but got %" PRId64 ".", window_length);
 
-  if (*input_x == 1) {
-    *output_y = static_cast<DT_VAL>(1.);
+  if (window_length == 0) {
     return KERNEL_STATUS_OK;
   }
-  if (attr_per_value) {
-    *input_x += 1;
+  auto output_info = ctx.Output(0);
+  auto output_y = reinterpret_cast<DT_VAL *>(output_info->GetData());
+  CUST_KERNEL_CHECK_NULLPTR(ctx, output_y, KERNEL_STATUS_PARAM_INVALID, "BartlettWindow output data is nullptr.");
+  const auto output_capacity = output_info->GetDataSize() / sizeof(DT_VAL);
+  CUST_KERNEL_CHECK_FALSE(ctx, static_cast<uint64_t>(window_length) <= output_capacity, KERNEL_STATUS_PARAM_INVALID,
+                          "BartlettWindow output buffer is too small for window_length.");
+  if (window_length == 1) {
+    output_y[0] = static_cast<DT_VAL>(1.0);
+    return KERNEL_STATUS_OK;
   }
 
-  const int64_t first_half_size = static_cast<int64_t>((*input_x - 1) / 2);
-  const double x = static_cast<double>(*input_x);
-
-  for (int i = 0; i <= first_half_size; i++) {
-    auto value = static_cast<DT_VAL>((2. * i) / (x - 1.));
-    *(output_y + i) = value;
-  }
-  for (int i = first_half_size + 1; i < window_length; i++) {
-    auto value = static_cast<DT_VAL>(2. - (2. * i) / (x - 1.));
-    *(output_y + i) = value;
+  auto *periodic_attr = ctx.GetAttr("periodic");
+  const bool periodic = periodic_attr == nullptr || periodic_attr->GetBool();
+  const int64_t denominator = periodic ? window_length : window_length - 1;
+  const int64_t midpoint = denominator / 2;
+  for (int64_t i = 0; i < window_length; ++i) {
+    const double rising_value = (2.0 * i) / denominator;
+    output_y[i] = static_cast<DT_VAL>(i <= midpoint ? rising_value : 2.0 - rising_value);
   }
 
   return KERNEL_STATUS_OK;
