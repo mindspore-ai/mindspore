@@ -17,7 +17,7 @@ rouge_chinese>=1.0.3
 nltk>=2.0
 mindpet==1.0.4
 opencv-python-headless
-pyarrow==19.0.0
+pyarrow==23.0.1
 tokenizers==0.21.0
 astunparse>=1.6.3
 numpy>=1.20.0
