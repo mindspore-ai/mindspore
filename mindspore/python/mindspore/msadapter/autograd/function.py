@@ -2,21 +2,18 @@
 import warnings
 import functools
 from typing import Any, AnyStr, overload, Tuple, Union
-from collections.abc import Generator
 
-import mindspore
-from mindspore.ops.composite import GradOperation
-from mindspore.ops import stop_gradient
+import msadapter
+from msadapter import Tensor
+
 from mindspore.common.api import _pynative_executor
 from mindspore._c_expression import Cell_
 from .grad_mode import no_grad
 
-import msadapter
-from msadapter import Tensor
 try:
     from mindspore import _Function
-except:
-    Function = None
+except ImportError:
+    _Function = None
 
 
 class RecomputeFlag:
@@ -32,23 +29,34 @@ class RecomputeFlag:
 recompute_instance = RecomputeFlag()
 
 if _Function is not None:
+    # MindSpore merges the two PyTorch roles (_FunctionBase and FunctionCtx) into _Function: the
+    # ctx passed to a user-defined forward/backward is an instance of the user's Function subclass,
+    # so it is also an instance of _Function. Aliasing it to FunctionCtx restores the torch name,
+    # makes isinstance(ctx, FunctionCtx) True and keeps `ctx: torch.autograd.function.FunctionCtx`
+    # annotations resolvable. This is name parity only; it adds no ctx capability.
+    FunctionCtx = _Function
+
     class Function(_Function):
+        """Torch-compatible ``Function`` base backed by MindSpore's ``_Function``."""
+
         __INVALID_ATTRS__ = {"register_hook", "_register_hook_dict", "next_functions", "name"}
         def __getattr__(self, name: str) -> Any:
             if name == "saved_variables":
                 warnings.warn("'saved_variables' is deprecated; use 'saved_tensors'", DeprecationWarning)
                 return self.saved_tensors
-            elif name in self.__INVALID_ATTRS__:
+            if name in self.__INVALID_ATTRS__:
                 raise RuntimeError(f"Attribute '{name}' is invalid for this instance of FunctionBase_. "
                                    f"Accessing this attribute directly on an instance of autograd.Function is a "
-                                   f"legacy access pattern that is no longer supported. For examples on how to use "
-                                   f"new-style autograd functions, see https://pymsadapter.org/docs/stable/autograd.html#msadapter.autograd.Function")
-            elif name == "metadata":
-                raise RuntimeError("You attempted to access the anomaly metadata of a custom autograd function but the underlying PyNode "
-                                   "has already been deallocated.  The most likely reason this occurred is because you assigned x.grad_fn "
-                                   "to a local variable and then let the original variable get deallocated.  Don't do that!  If you really "
-                                   "have no way of restructuring your code so this is the case, please file an issue reporting that you are "
-                                   "affected by this.")
+                                   f"legacy access pattern that is no longer supported. For examples on how to "
+                                   f"use new-style autograd functions, see "
+                                   f"https://pymsadapter.org/docs/stable/autograd.html#msadapter.autograd.Function")
+            if name == "metadata":
+                raise RuntimeError("You attempted to access the anomaly metadata of a custom autograd function "
+                                   "but the underlying PyNode has already been deallocated.  The most likely reason "
+                                   "this occurred is because you assigned x.grad_fn to a local variable and then let "
+                                   "the original variable get deallocated.  Don't do that!  If you really have no way "
+                                   "of restructuring your code so this is the case, please file an issue reporting "
+                                   "that you are affected by this.")
             return getattr(self.real, name)
 
         def __call__(self, *args, **kwargs):
@@ -61,13 +69,14 @@ if _Function is not None:
 
         @staticmethod
         def vmap(info, in_dims, *args):
-            raise NotImplementedError("To use autograd.Function with vmap, you must either override the vmap staticmethod or set generate_vmap_rule=True.")
+            raise NotImplementedError("To use autograd.Function with vmap, you must either override the vmap "
+                                      "staticmethod or set generate_vmap_rule=True.")
 
         @staticmethod
         def forward(*args: Any, **kwargs: Any) -> Any:
             raise NotImplementedError("You must implement the forward function for custom autograd.Function.")
 
-        # MindSPore 2.10 adds setup_context to _Function and uses method
+        # MindSpore 2.10 adds setup_context to _Function and uses method
         # identity to distinguish the two supported autograd.Function styles:
         # forward(ctx, ...) and forward(...) + setup_context(ctx, ...).
         # Defining another placeholder here makes every legacy-stype subclass
@@ -80,17 +89,21 @@ if _Function is not None:
 
         @staticmethod
         def backward(ctx: Any, *grad_outputs: Any) -> Any:
-            raise NotImplementedError("You must implement either the backward or vjp method for your custom autograd.Function to use it with backward mode AD.")
+            raise NotImplementedError("You must implement either the backward or vjp method for your custom "
+                                      "autograd.Function to use it with backward mode AD.")
 
         vjp = backward
 
         @staticmethod
         def jvp(ctx: Any, *grad_inputs: Any) -> Any:
 
-            raise NotImplementedError("You must implement the jvp function for custom autograd.Function to use it with forward mode AD.")
+            raise NotImplementedError("You must implement the jvp function for custom autograd.Function to use "
+                                      "it with forward mode AD.")
 
 else:
     class Function(Cell_):
+        """``Function`` base used when MindSpore is too old to expose ``_Function``."""
+
         generate_vmap_rule = False
         def __init__(self):
             super().__init__(str(self.__class__)[8:-2])
@@ -112,7 +125,8 @@ else:
             raise NotImplementedError
 
         def construct(self, *args, **kwargs):
-            self.needs_input_grad = [input_.requires_grad if hasattr(input_, 'requires_grad') else False for input_ in args]
+            self.needs_input_grad = [input_.requires_grad if hasattr(input_, 'requires_grad')
+                                     else False for input_ in args]
             args = (self,) + args
             return self.forward(*args, **kwargs)
 
@@ -132,12 +146,16 @@ else:
         def apply(cls, *args, **kwargs):
             return cls()(*args, **kwargs)
 
-class InplaceFunction(Function):
+class InplaceFunction(Function):  # pylint: disable=abstract-method
+    """Legacy in-place variant kept for API compatibility."""
+
     def __init__(self, inplace=False):
         super().__init__()
         self.inplace = inplace
 
 class DelayedError:
+    """Error object returned by ``once_differentiable`` to defer the double-backward failure."""
+
     def __init__(self, msg: AnyStr, num_inputs: int) -> None:
         self.msg = msg
         self.num_inputs = num_inputs
@@ -152,6 +170,8 @@ class DelayedError:
         raise RuntimeError(f"DelayedError triggered: {self.msg}")
 
 def once_differentiable(fn):
+    """Wrap a custom ``Function.backward`` so that differentiating it twice raises at use time."""
+
     @functools.wraps(fn)
     def wrapper(ctx, *args):
         with msadapter.no_grad():
@@ -163,7 +183,8 @@ def once_differentiable(fn):
             return outputs
         if not isinstance(outputs, tuple): # TODO: for check
             outputs = (outputs,)
-        err_fn = DelayedError(b"trying to differentiate twice a function that was marked with @once_differentiable", len(outputs))
+        err_fn = DelayedError(
+            b"trying to differentiate twice a function that was marked with @once_differentiable", len(outputs))
         def fake_requires_grad(var):
             if var is not None:
                 var = var.detach()
