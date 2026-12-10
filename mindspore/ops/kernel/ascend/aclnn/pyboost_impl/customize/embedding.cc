@@ -25,6 +25,7 @@
 #include "include/pynative/utils/pyboost/tensor_memory.h"
 #include "include/pynative/utils/pyboost/infer_output.h"
 #include "primitive/auto_generate/gen_ops_primitive_e.h"
+#include "ops_utils/op_utils.h"
 
 namespace mindspore {
 namespace kernel {
@@ -44,8 +45,8 @@ void InplaceEmbeddingRenormCall(const TensorPtr &input, const TensorPtr &weight,
 
   TensorToDevice(copy_input, weight);
   MS_EXCEPTION_IF_NULL(max_norm.value());
-  auto max_norm_value = static_cast<double>(max_norm.value()->value());
-  auto norm_type_value = static_cast<double>(norm_type->value());
+  auto max_norm_value = ops::GetDoubleValueFromScalar(max_norm.value());
+  auto norm_type_value = ops::GetDoubleValueFromScalar(norm_type);
   DISPATCH_ACLNN(aclnnEmbeddingRenorm, weight, copy_input, max_norm_value, norm_type_value);
 }
 }  // namespace
@@ -53,9 +54,9 @@ void InplaceEmbeddingRenormCall(const TensorPtr &input, const TensorPtr &weight,
 tensor::TensorPtr EmbeddingAscendCustomize(const TensorPtr &input, const TensorPtr &weight,
                                            const std::optional<Int64ImmPtr> &padding_idx,
                                            const std::optional<FP32ImmPtr> &max_norm, const FP32ImmPtr &norm_type,
-                                           const BoolImmPtr &scale_grad_by_freq) {
+                                           const BoolImmPtr &scale_grad_by_freq, const BoolImmPtr &sparse) {
   auto output =
-    InferOutput<1>(prim::kPrimEmbedding, input, weight, padding_idx, max_norm, norm_type, scale_grad_by_freq);
+    InferOutput<1>(prim::kPrimEmbedding, input, weight, padding_idx, max_norm, norm_type, scale_grad_by_freq, sparse);
 
   InplaceEmbeddingRenormCall(input, weight, max_norm, norm_type);
 

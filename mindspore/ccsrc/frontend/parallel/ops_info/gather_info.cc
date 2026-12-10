@@ -43,6 +43,7 @@ constexpr int64_t kStrategySize = 2;
 constexpr int64_t kMaxNormIndex = 3;
 constexpr int64_t kNormTypeIndex = 4;
 constexpr int64_t kScaleGradByFreqIndex = 5;
+constexpr int64_t kEmbeddingSparseIndex = 6;
 constexpr int64_t kByteNum = 8;
 constexpr float kNormType = 2.0;
 
@@ -1217,7 +1218,8 @@ Status ShardAxisImpl::InferReplaceGraph(const CNodePtr &cnode) {
       {gen_g.NewOpInst(replace_op_name_), gen_g.virtual_input_node(), minimum, CreatInt64Imm(axis_), CreatInt64Imm(0)});
   } else if (replace_op_name == EMBEDDING && name_.find(EMBEDDING_LOOKUP) == std::string::npos) {
     gather_v2 = gen_g.PushBack({gen_g.NewOpInst(replace_op_name_), minimum, gen_g.virtual_input_node(),
-                                NewValueNode(kNone), NewValueNode(kNone), CreateFP32Imm(2.0), CreateBoolImm(false)});
+                                NewValueNode(kNone), NewValueNode(kNone), CreateFP32Imm(2.0), CreateBoolImm(false),
+                                cnode->input(kEmbeddingSparseIndex + 1)});
   } else {
     gather_v2 =
       gen_g.PushBack({gen_g.NewOpInst(replace_op_name_), gen_g.virtual_input_node(), minimum, CreatInt64Imm(axis_)});

@@ -25,7 +25,7 @@ namespace pyboost {
 tensor::TensorPtr EmbeddingAscendCustomize(const tensor::TensorPtr &input, const tensor::TensorPtr &weight,
                                            const std::optional<Int64ImmPtr> &padding_idx,
                                            const std::optional<FP32ImmPtr> &max_norm, const FP32ImmPtr &norm_type,
-                                           const BoolImmPtr &scale_grad_by_freq);
+                                           const BoolImmPtr &scale_grad_by_freq, const BoolImmPtr &sparse);
 }  // namespace pyboost
 }  // namespace kernel
 }  // namespace mindspore

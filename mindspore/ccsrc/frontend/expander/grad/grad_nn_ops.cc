@@ -870,15 +870,38 @@ REG_BPROP_BUILDER("Embedding").FreeUselessValues_IO({i1, i3, i4}, {}).SetBody(BO
   const auto &padding_idx = ib->GetInput(i2);
   const auto &norm_type = ib->GetInput(i4);
   const auto &scale_grad_by_freq = ib->GetInput(i5);
-
-  const auto &dout = ib->GetInput(i7);
-
+  const auto &sparse = ib->GetInput(i6);
+  const auto &dout = ib->GetInput(i8);
   auto weight_shape = ib->Shape(weight);
   auto num_weights = ib->TupleGetItem(weight_shape, 0);
   auto dx = ib->EmbeddingDenseBackward(dout, input, num_weights, padding_idx, scale_grad_by_freq);
   return {ib->OutZeros(input),       dx,
           ib->OutZeros(padding_idx), ib->OutZeros(norm_type),
-          ib->OutZeros(norm_type),   ib->OutZeros(scale_grad_by_freq)};
+          ib->OutZeros(norm_type),   ib->OutZeros(scale_grad_by_freq),
+          ib->OutZeros(sparse)};
+});
+
+REG_BPROP_BUILDER("EmbeddingDenseBackward").FreeUselessValues_IO({i0}, {}).SetBody(BODYFUNC(ib) {
+  if (ib->IsGraphMode()) {
+    MS_EXCEPTION(RuntimeError)
+      << "EmbeddingDenseBackward higher derivatives are currently supported only in PyNative mode";
+  }
+  const auto &indices = ib->GetInput(i1);
+  const auto &num_weights = ib->GetInput(i2);
+  const auto &padding_idx = ib->GetInput(i3);
+  const auto &scale_grad_by_freq = ib->GetInput(i4);
+  const auto &dout = ib->GetInput(i6);
+  auto dgrad = ib->Gather(dout, indices, 0);
+  auto padding = GetScalarValue<int64_t>(padding_idx->BuildValue());
+  if (padding.has_value()) {
+    auto rows = GetScalarValue<int64_t>(num_weights->BuildValue()).value();
+    auto normalized_padding = padding.value() < 0 ? padding.value() + rows : padding.value();
+    auto mask = ib->NotEqual(indices, ib->Tensor(normalized_padding, ib->GetDtype(indices)));
+    dgrad = ib->Select(ib->ExpandDims(mask, -1), dgrad, ib->ZerosLike(dgrad));
+  }
+  // ATen embedding_dense_double_backward has no scale_grad_by_freq argument.
+  return {dgrad, ib->OutZeros(indices), ib->OutZeros(num_weights), ib->OutZeros(padding_idx),
+          ib->OutZeros(scale_grad_by_freq)};
 });
 
 REG_BPROP_BUILDER("BiasAdd").SetUnusedInputs({i0, i1, i3}).SetBody(BODYFUNC(ib) {

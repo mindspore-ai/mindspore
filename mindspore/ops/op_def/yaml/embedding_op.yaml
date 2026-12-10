@@ -17,6 +17,9 @@ embedding:
         scale_grad_by_freq:
             dtype: bool
             default: False
+        sparse:
+            dtype: bool
+            default: False
     args_signature:
         rw_write: weight
     labels:
