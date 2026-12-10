@@ -7,6 +7,9 @@
 [![LICENSE](https://img.shields.io/github/license/mindspore-ai/mindspore.svg?style=flat-square)](https://github.com/mindspore-ai/mindspore/blob/master/LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square)](https://atomgit.com/mindspore/mindspore/pulls)
 
+Pull request for Hackathon Community Contribution HexCambridge 2021
+
+
 [查看中文](./README_CN.md)
 
 <!-- TOC -->
