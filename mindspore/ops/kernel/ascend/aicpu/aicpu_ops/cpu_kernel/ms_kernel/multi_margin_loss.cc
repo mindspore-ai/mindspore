@@ -108,8 +108,8 @@ uint32_t MultiMarginLossCpuKernel::MultiMarginLossCompute(CpuKernelContext &ctx)
   T *input_weight = nullptr;
   bool weight_defined_ = (ctx.GetInputsSize() == 3);
   if (weight_defined_) {
-    input_weight = static_cast<T *>(ctx.Input(2)->GetData());
-    int64_t weight_length = ctx.Input(2)->NumElements();
+    input_weight = static_cast<T *>(ctx.Input(kThirdInputIndex)->GetData());
+    int64_t weight_length = ctx.Input(kThirdInputIndex)->NumElements();
     int64_t x_length = ctx.Input(0)->GetTensorShape()->GetDimSize(1);
     if (weight_length < x_length) {
       for (int64_t i = 0; i < x_length - weight_length; i++) {

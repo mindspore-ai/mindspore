@@ -29,11 +29,7 @@ const char *const kTopKRouter = "TopKRouter";
   case (DTYPE): {                                                                                             \
     CUST_KERNEL_CHECK_FALSE(CTX, CheckExpertIds<TYPE>(CTX.Input(0), expert_num), KERNEL_STATUS_PARAM_INVALID, \
                             "TopKRouter expert IDs must be in [0, expert_num).");                             \
-    uint32_t result = TopKRouterCompute<TYPE>(CTX);                                                           \
-    if (result != KERNEL_STATUS_OK) {                                                                         \
-      CUST_KERNEL_LOG_ERROR(ctx, "TopKRouter kernel compute failed.");                                        \
-      return result;                                                                                          \
-    }                                                                                                         \
+    CUST_KERNEL_HANDLE_ERROR(CTX, TopKRouterCompute<TYPE>(CTX), "TopKRouter kernel compute failed.");         \
     break;                                                                                                    \
   }
 
@@ -56,8 +52,9 @@ uint32_t TopKRouterCpuKernel::Compute(CpuKernelContext &ctx) {
                            "TopKRouter check input and output number failed.");
   auto output_type = ctx.Output(0)->GetDataType();
   int64_t expert_num;
-  CUST_KERNEL_CHECK_FALSE(ctx, ctx.Input(0)->GetDataType() == output_type && GetInt64Scalar(ctx.Input(2), &expert_num),
-                          KERNEL_STATUS_PARAM_INVALID, "TopKRouter expert ID tensor or expert count is invalid.");
+  CUST_KERNEL_CHECK_FALSE(
+    ctx, ctx.Input(0)->GetDataType() == output_type && GetInt64Scalar(ctx.Input(kThirdInputIndex), &expert_num),
+    KERNEL_STATUS_PARAM_INVALID, "TopKRouter expert ID tensor or expert count is invalid.");
   switch (output_type) {
     TOPKROUTER_COMPUTE_CASE(DT_INT32, int32_t, ctx)
     TOPKROUTER_COMPUTE_CASE(DT_INT64, int64_t, ctx)

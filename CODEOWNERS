@@ -68,6 +68,7 @@
 /mindspore/ccsrc/utils/*tensor*.cc @chujinjin
 /mindspore/ccsrc/utils/*utils*.cc @ginfung
 /mindspore/ccsrc/utils/hyper_offload/ @zh_qh
+/mindspore/ccsrc/utils/np_dtypes.cc @hz893
 
 # The maintainers of mindspore/core.
 /mindspore/core/ @ginfung
