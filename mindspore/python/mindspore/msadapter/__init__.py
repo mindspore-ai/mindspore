@@ -170,6 +170,7 @@ from msadapter import _ops
 from msadapter.nn.functional import log_softmax, layer_norm
 from msadapter import compiler
 # pylint: enable=wrong-import-position,wrong-import-order
+_disable_dynamo = _dynamo.disable
 
 long = int64
 int = int32

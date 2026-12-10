@@ -1,3 +1,6 @@
+"""Dynamo compatibility namespace for the Torch frontend."""
+from ..compiler import disable
+
 from .decorators import (
     allow_in_graph,
     assume_constant_result,
@@ -25,5 +28,6 @@ from . import _trace_wrapped_higher_order_op
 __all__ = [
     "allow_in_graph",
     "assume_constant_result",
+    "disable",
     "mark_static_address",
 ]
