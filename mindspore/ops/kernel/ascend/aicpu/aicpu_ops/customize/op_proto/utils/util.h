@@ -382,13 +382,6 @@ std::string to_string(const std::vector<int64_t> &shape);
 std::string to_string(const ge::Shape &shape);
 std::string to_string(const std::vector<std::pair<int64_t, int64_t>> &ranges);
 
-#define PREPARE_DYNAMIC_SHAPE(op, depend_names)        \
-  do {                                                 \
-    if (!depend_names.empty()) {                       \
-      (op).SetAttr("_op_infer_depends", depend_names); \
-    }                                                  \
-  } while (0)
-
 bool IsEmptyTensor(const std::vector<int64_t> &dims);
 
 bool IsUnknownRank(const Operator &op, const std::string &tensor_name, const std::string &types = "input");
@@ -401,6 +394,12 @@ bool IsUnknownDimNum(const ge::Shape &shape);
 bool IsScalar(const ge::Shape &shape);
 
 void SetOpInferDepends(Operator &op, const std::vector<std::string> &depend_names);
+
+inline void PrepareDynamicShape(Operator &op, const std::vector<std::string> &depend_names) {
+  if (!depend_names.empty()) {
+    SetOpInferDepends(op, depend_names);
+  }
+}
 
 void SetIsUnknownDimNum(ge::Shape &shape);
 

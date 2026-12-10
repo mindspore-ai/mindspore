@@ -19,7 +19,7 @@
  * \brief
  */
 #include "common_shape_fns.h"
-#include <cstring>
+#include <algorithm>
 #include <limits>
 #include <vector>
 #include "op_log.h"
@@ -504,7 +504,7 @@ static graphStatus GetShapeDataFromShapeTensor(Operator &op, const string &dst_n
   auto shape_data_desc = op.GetInputDesc(dst_name);
 
   std::vector<std::string> input_infer_depends = {dst_name};
-  PREPARE_DYNAMIC_SHAPE(op, input_infer_depends);
+  PrepareDynamicShape(op, input_infer_depends);
 
   Shape shape_data_shape(shape_data_desc.GetShape());
   std::vector<int64_t> dims = shape_data_shape.GetDims();
@@ -545,11 +545,11 @@ static graphStatus GetShapeDataFromShapeTensor(Operator &op, const string &dst_n
     const auto *element = shape_data + i * element_size;
     if (data_type == DT_INT32) {
       int32_t dim;
-      std::memcpy(&dim, element, sizeof(dim));
+      std::copy_n(element, sizeof(dim), static_cast<unsigned char *>(static_cast<void *>(&dim)));
       data.push_back(dim);
     } else {
       int64_t dim;
-      std::memcpy(&dim, element, sizeof(dim));
+      std::copy_n(element, sizeof(dim), static_cast<unsigned char *>(static_cast<void *>(&dim)));
       data.push_back(dim);
     }
   }

@@ -100,7 +100,7 @@ IMPLEMT_COMMON_INFERFUNC(SegmentSumInferShape) {
     return GRAPH_FAILED;
   }
   const vector<string> depend_name = {"segment_ids"};
-  PREPARE_DYNAMIC_SHAPE(op, depend_name);
+  PrepareDynamicShape(op, depend_name);
   const std::string segment_ids_name = "segment_ids";
   Tensor segment_ids;
   int64_t first_axis_dims;
@@ -175,7 +175,7 @@ VERIFY_FUNC_REG(Select, SelectVerify);
 // ----------------ReverseV2 Op Begin-----------------
 IMPLEMT_COMMON_INFERFUNC(ReverseV2InferShape) {
   const vector<string> depend_names = {"axis"};
-  PREPARE_DYNAMIC_SHAPE(op, depend_names);
+  PrepareDynamicShape(op, depend_names);
   if (OneInOneOutDynamicInfer(op, "x", {"y"})) {
     return GRAPH_SUCCESS;
   }
@@ -187,7 +187,7 @@ COMMON_INFER_FUNC_REG(ReverseV2, ReverseV2InferShape);
 // ----------------ScatterNd-------------------
 IMPLEMT_COMMON_INFERFUNC(ScatterNdInferShape) {
   vector<string> input_infer_depends = {"shape"};
-  PREPARE_DYNAMIC_SHAPE(op, input_infer_depends);
+  PrepareDynamicShape(op, input_infer_depends);
 
   auto output_desc = op.GetOutputDesc("y");
   auto shape_desc = op.GetInputDesc("shape");
@@ -242,7 +242,7 @@ COMMON_INFER_FUNC_REG(ScatterNd, ScatterNdInferShape);
 // ----------------OneHot---------------------------
 IMPLEMT_COMMON_INFERFUNC(OneHotInferShape) {
   const vector<string> depend_names = {"depth"};
-  PREPARE_DYNAMIC_SHAPE(op, depend_names);
+  PrepareDynamicShape(op, depend_names);
   // get attr axis
   int32_t axis = -1;
   if (ge::GRAPH_SUCCESS != op.GetAttr("axis", axis)) {
@@ -364,7 +364,7 @@ static void GetRealRange(ge::Shape shape, std::vector<std::pair<int64_t, int64_t
 IMPLEMT_COMMON_INFERFUNC(UnsortedSegmentSumInferShape) {
   PROFILING_PROTO_INIT(TbeGetName(op).c_str());
   vector<string> input_infer_depends = {"num_segments"};
-  PREPARE_DYNAMIC_SHAPE(op, input_infer_depends);
+  PrepareDynamicShape(op, input_infer_depends);
 
   Tensor input_num_segments_tensor;
   int64_t input_num_segments;
@@ -466,7 +466,7 @@ static void GetSliceConstValue(const Tensor &const_tensor, const DataType &dtype
 
 IMPLEMT_COMMON_INFERFUNC(SliceInferShape) {
   const vector<string> depend_names = {"offsets", "size"};
-  PREPARE_DYNAMIC_SHAPE(op, depend_names);
+  PrepareDynamicShape(op, depend_names);
 
   Tensor input_begin_tensor;
   Tensor input_size_tensor;

@@ -36,7 +36,7 @@ IMPLEMT_COMMON_INFERFUNC(BartlettWindowInferShape) {
     return GRAPH_FAILED;
   }
   std::vector<std::string> input_infer_depends = {"window_length"};
-  PREPARE_DYNAMIC_SHAPE(op, input_infer_depends);
+  PrepareDynamicShape(op, input_infer_depends);
   Tensor tensor;
   Shape output_shape({UNKNOWN_DIM});
   if (op.GetInputConstData("window_length", tensor) == GRAPH_SUCCESS) {

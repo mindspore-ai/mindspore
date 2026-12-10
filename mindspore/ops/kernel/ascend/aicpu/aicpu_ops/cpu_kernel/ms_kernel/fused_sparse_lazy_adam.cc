@@ -66,7 +66,7 @@ uint32_t FusedSparseLazyAdamKernel::Compute(CpuKernelContext &ctx) {
     CUST_AICPU_LOGE(ctx, "The beta1_power should not be 1");
     return KERNEL_STATUS_INNER_ERROR;
   }
-  auto beta2_power = reinterpret_cast<float *>(ctx.Input(4)->GetData())[0];
+  auto beta2_power = static_cast<float *>(ctx.Input(4)->GetData())[0];
   auto lr = static_cast<float *>(ctx.Input(5)->GetData())[0];
   auto beta1 = static_cast<float *>(ctx.Input(6)->GetData())[0];
   auto beta2 = static_cast<float *>(ctx.Input(7)->GetData())[0];

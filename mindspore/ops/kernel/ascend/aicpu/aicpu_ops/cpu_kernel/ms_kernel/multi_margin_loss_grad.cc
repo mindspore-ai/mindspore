@@ -30,6 +30,7 @@
 
 namespace {
 const uint32_t kOutputNum = 1;
+constexpr uint32_t kWeightInputIndex = 3;
 const char *kMultiMarginLossGrad = "MultiMarginLossGrad";
 // when input data size is more than kParallelDataNum, use Parallel func
 const int64_t kParallelDataNum = 28 * 1024;
@@ -75,7 +76,7 @@ uint32_t MultiMarginLossGradCpuKernel::MultiMarginLossGradCheck(CpuKernelContext
   int64_t dims = ctx.Input(1)->GetTensorShape()->GetDimSize(1);
   int64_t batch_size = ctx.Input(1)->GetTensorShape()->GetDimSize(0);
   if (ctx.GetInputsSize() == ADULT_AGE) {
-    auto input_weight = ctx.Input(3);
+    auto input_weight = ctx.Input(kWeightInputIndex);
     DataType input_weight_type = input_weight->GetDataType();
     CUST_KERNEL_CHECK_FALSE(ctx, (input_weight_type == input_x_type), KERNEL_STATUS_PARAM_INVALID,
                             "weight should have the same dtype with x, but get [%s].",
@@ -124,8 +125,8 @@ uint32_t MultiMarginLossGradCpuKernel::MultiMarginLossGradCompute(CpuKernelConte
   T *input_weight = nullptr;
   bool weight_defined_ = (ctx.GetInputsSize() == 4);
   if (weight_defined_) {
-    input_weight = static_cast<T *>(ctx.Input(3)->GetData());
-    int64_t weight_length = ctx.Input(3)->NumElements();
+    input_weight = static_cast<T *>(ctx.Input(kWeightInputIndex)->GetData());
+    int64_t weight_length = ctx.Input(kWeightInputIndex)->NumElements();
     int64_t x_length = ctx.Input(1)->GetTensorShape()->GetDimSize(1);
     if (weight_length < x_length) {
       for (int64_t i = 0; i < x_length - weight_length; i++) {
@@ -240,7 +241,6 @@ template <typename T>
 uint32_t MultiMarginLossGradCpuKernel::MultiMarginLossGradComputeFP16(CpuKernelContext &ctx) {
   constexpr int SERV_TYPE_BRWD = 1;
   constexpr int SERV_TYPE_SET = 2;
-  constexpr int SERV_TYPE_QUERY = 3;
   constexpr int ADULT_AGE = 4;
   std::vector<int64_t> shape_x = ctx.Input(1)->GetTensorShape()->GetDimSizes();
   std::vector<int64_t> shape_target = ctx.Input(SERV_TYPE_SET)->GetTensorShape()->GetDimSizes();
@@ -249,8 +249,8 @@ uint32_t MultiMarginLossGradCpuKernel::MultiMarginLossGradComputeFP16(CpuKernelC
   T *input_weight = nullptr;
   bool weight_defined_ = (ctx.GetInputsSize() == 4);
   if (weight_defined_) {
-    input_weight = static_cast<T *>(ctx.Input(SERV_TYPE_QUERY)->GetData());
-    int64_t weight_length = ctx.Input(3)->NumElements();
+    input_weight = static_cast<T *>(ctx.Input(kWeightInputIndex)->GetData());
+    int64_t weight_length = ctx.Input(kWeightInputIndex)->NumElements();
     int64_t x_length = ctx.Input(1)->GetTensorShape()->GetDimSize(1);
     if (weight_length < x_length) {
       for (int64_t i = 0; i < x_length - weight_length; i++) {
