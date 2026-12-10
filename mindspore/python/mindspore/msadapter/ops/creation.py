@@ -1,12 +1,13 @@
 """creation ops"""
 import builtins
+from contextlib import nullcontext
 import msadapter
 import numpy as np
 from ml_dtypes import bfloat16 as np_bfloat16
 import mindspore
 try:
     from mindspore._c_expression import Tensor as CTensor # pylint: disable=no-name-in-module, import-error
-except:
+except ImportError:
     from mindspore._c_expression import TensorPy as CTensor # pylint: disable=no-name-in-module, import-error
 from mindspore import ops
 from mindspore.ops._primitive_cache import _get_cache_prim
@@ -38,6 +39,7 @@ py2dtype = {
 }
 
 def as_strided(self, size, stride, storage_offset=None):
+    """Gather elements at the requested size, stride and storage offset."""
     if len(size) != len(stride):
         raise RuntimeError("mismatch in length of strides and shape.")
     index = np.arange(0, size[0] * stride[0], stride[0])
@@ -78,7 +80,10 @@ def _use_mint_creation():
     if use_mint_pynative():
         return not _creation_target_is_cpu() or HAS_OP_PLUGIN
     return (HAS_OP_PLUGIN or use_pyboost()) and (HAS_OP_PLUGIN or not _creation_target_is_cpu())
+
+
 def zeros(*size, dtype=None, device=None, requires_grad=False, **kwargs):
+    """Return a tensor of the requested size filled with zeros."""
     if dtype is None:
         dtype = get_default_dtype()
     if isinstance(dtype, type):
@@ -119,7 +124,10 @@ def zeros_like(input, *, dtype=None, layout=None, device=None, requires_grad=Non
 # ones
 _ones = ops.Ones()
 has_ones = hasattr(mindspore.mint, 'ones')
+
+
 def ones(*size, dtype=None, device=None, requires_grad=False, **kwargs):
+    """Return a tensor of the requested size filled with ones."""
     keyword_size = kwargs.pop("size", None)
     if kwargs:
         unexpected = next(iter(kwargs))
@@ -159,21 +167,29 @@ def ones_like(input, *, dtype=None, layout=None, device=None, requires_grad=None
 
 # arange
 has_arange = hasattr(mindspore.mint, 'arange')
-def arange(start=0, end=None, step=1, *, out=None, dtype=None, layout=msadapter.strided, device=None, requires_grad=False):
+
+
+def arange(start=0, end=None, step=1, *, out=None, dtype=None, layout=msadapter.strided,
+           device=None, requires_grad=False):
+    """Return evenly spaced values up to, but not including, the end point."""
     if on_orange_pi() and dtype in (None, mindspore.int64):
         dtype = mindspore.int32
     start = get_item(start)
     end = get_item(end)
     step = get_item(step)
-    if _use_mint_creation() and has_arange:
-        tensor = mindspore.mint.arange(start, end, step, dtype=dtype)
-    else:
-        tensor = ops.arange(start, end, step, dtype=dtype)
+    # Select the device before dispatch so CPU fallback and indexed/meta
+    # allocations follow the requested device without a post-allocation copy.
+    with msadapter.device(device) if device is not None else nullcontext():
+        if _use_mint_creation() and has_arange:
+            tensor = mindspore.mint.arange(start, end, step, dtype=dtype)
+        else:
+            tensor = ops.arange(start, end, step, dtype=dtype)
     tensor.requires_grad = requires_grad
     return tensor
 
 # range
-def range(start=0, end=None, step=1, *, out=None, dtype=None, layout=msadapter.strided, device=None, requires_grad=False):
+def range(start=0, end=None, step=1, *, out=None, dtype=None, layout=msadapter.strided,
+          device=None, requires_grad=False):
     if end is None:
         start, end = 0, start
     out = ops.range(start, end + 1, step)
@@ -184,7 +200,10 @@ def range(start=0, end=None, step=1, *, out=None, dtype=None, layout=msadapter.s
 
 # linspace
 has_linspace = hasattr(mindspore.mint, 'linspace')
+
+
 def linspace(start, end, steps, *, out=None, dtype=None, layout=msadapter.strided, device=None, requires_grad=False):
+    """Return the requested number of evenly spaced values from start to end."""
     if dtype is None:
         dtype = mindspore.float32
     if use_pyboost() and has_linspace:
@@ -197,7 +216,8 @@ def linspace(start, end, steps, *, out=None, dtype=None, layout=msadapter.stride
     return tensor
 
 # logspace
-def logspace(start, end, steps, base=10.0, *, out=None, dtype=None, layout=msadapter.strided, device=None, requires_grad=False):
+def logspace(start, end, steps, base=10.0, *, out=None, dtype=None, layout=msadapter.strided,
+             device=None, requires_grad=False):
     tensor = ops.logspace(start, end, steps, base, dtype=dtype)
     tensor.requires_grad = requires_grad
     return tensor
@@ -214,7 +234,10 @@ def eye(n, m=None, *, out=None, dtype=None, layout=msadapter.strided, device=Non
 
 # empty
 has_empty = hasattr(mindspore.mint, 'empty') and MS26
+
+
 def empty(*size, dtype=None, device=None, requires_grad=False, pin_memory=False, **kwargs):
+    """Return an uninitialized tensor of the requested size."""
     size = kwargs.get('size', size)
     device = standardize_device(device)
     if isinstance(size[0], (tuple, list)):
@@ -245,7 +268,8 @@ def empty(*size, dtype=None, device=None, requires_grad=False, pin_memory=False,
 
 # empty_like
 has_empty_like = hasattr(mindspore.mint, 'empty_like')
-def empty_like(input, *, dtype=None, layout=None, device=None, requires_grad=None, memory_format=None, pin_memory=False):
+def empty_like(input, *, dtype=None, layout=None, device=None, requires_grad=None,
+               memory_format=None, pin_memory=False):
     if device is None:
         device = input.device
     device = standardize_device(device)
@@ -258,7 +282,10 @@ def empty_like(input, *, dtype=None, layout=None, device=None, requires_grad=Non
 
 # full
 has_full = hasattr(mindspore.mint, 'full')
+
+
 def full(size, fill_value, *, out=None, dtype=None, layout=msadapter.strided, device=None, requires_grad=False):
+    """Return a tensor of the requested size filled with fill_value."""
     fill_value = normalize_scalar(fill_value)
     if isinstance(size, (list, tuple)):
         size = tuple(int(item) if isinstance(item, np.integer) else item for item in size)
@@ -280,7 +307,11 @@ def full(size, fill_value, *, out=None, dtype=None, layout=msadapter.strided, de
 
 # full_like
 has_full_like = hasattr(mindspore.mint, 'full_like')
-def full_like(input, fill_value, *, dtype=None, layout=msadapter.strided, device=None, requires_grad=None, memory_format=msadapter.preserve_format):
+
+
+def full_like(input, fill_value, *, dtype=None, layout=msadapter.strided, device=None, requires_grad=None,
+              memory_format=msadapter.preserve_format):
+    """Return a tensor with the input shape filled with fill_value."""
     if _use_mint_creation() and has_full_like:
         tensor = mindspore.mint.full_like(input, fill_value, dtype=dtype)
     else:
