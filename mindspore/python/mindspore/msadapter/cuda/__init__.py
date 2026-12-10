@@ -54,6 +54,19 @@ class StreamContext(stream):
         return super().__exit__(exc_type, exc_value, traceback)
 
 
+class graph:
+    """Compatibility name for CUDA graph annotations, not a capture implementation.
+
+    Importing this type does not enable CUDA graph capture. Constructing it
+    fails explicitly rather than executing a capture region eagerly.
+    """
+
+    # Keep the public CUDA graph keyword compatible with callers.
+    # pylint: disable=redefined-outer-name
+    def __init__(self, cuda_graph, pool=None, stream=None, capture_error_mode="global"):
+        raise NotImplementedError("MSAdapter does not support CUDA graph capture.")
+
+
 class DefaultGenerators:
     def __getitem__(self, idx):
         return default_generator
