@@ -90,7 +90,7 @@ class FuncBuilder : public BpropBuilder {
                 const NodePtr &log_target) override;
   NodePtr OnesLikeExt(const NodePtr &input, const NodePtr &dtype) override;
   NodePtr Embedding(const NodePtr &input, const NodePtr &weight, const NodePtr &padding_idx, const NodePtr &max_norm,
-                    const NodePtr &norm_type, const NodePtr &scale_grad_by_freq) override;
+                    const NodePtr &norm_type, const NodePtr &scale_grad_by_freq, const NodePtr &sparse) override;
   NodePtr SoftplusExt(const NodePtr &input, const NodePtr &beta, const NodePtr &threshold) override;
   NodePtr ViewAs(const NodePtr &input, const NodePtr &other) override;
   NodePtr Cosh(const NodePtr &input) override;

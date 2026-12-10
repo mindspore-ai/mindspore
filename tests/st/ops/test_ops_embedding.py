@@ -16,9 +16,10 @@
 """test embedding"""
 
 import numpy as np
+import pytest
 
 import mindspore as ms
-from mindspore import ops, nn
+from mindspore import ops, nn, mint
 from tests.st.ops.test_tools.test_op import TEST_OP
 from tests.mark_utils import arg_mark
 from tests.st.utils import test_utils
@@ -27,6 +28,67 @@ from tests.st.utils import test_utils
 def embedding_func(input_x, weight, padding_idx=None, max_norm=None, norm_type=2.0):
     """embedding_func"""
     return ops.embedding(input_x, weight, padding_idx, max_norm=max_norm, norm_type=norm_type)
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=1024.0)
+@pytest.mark.parametrize('mode', ['PyNative', 'KBK'])
+def test_embedding_weight_rank_error(mode):
+    """
+    Feature: Embedding weight rank validation.
+    Description: Query with scalar, vector and three-dimensional weight tensors.
+    Expectation: The public API reports the target exception type before device execution.
+    """
+    previous_mode = ms.get_context('mode')
+    try:
+        ms.set_context(mode=ms.PYNATIVE_MODE)
+        embedding = mint.nn.functional.embedding
+        if mode == 'KBK':
+            embedding = ms.jit(embedding, backend='ms_backend', jit_level='O0')
+        indices = ms.Tensor([[0, 1], [1, 0]], ms.int64)
+        with pytest.raises(IndexError, match='Dimension specified as -1 but tensor has no dimensions'):
+            embedding(indices, ms.Tensor(np.ones((), dtype=np.float32)))
+            ms.runtime.synchronize()
+        for shape in ((2,), (1, 1, 1)):
+            with pytest.raises(RuntimeError, match="'weight' must be 2-D"):
+                embedding(indices, ms.Tensor(np.ones(shape, dtype=np.float32)))
+                ms.runtime.synchronize()
+    finally:
+        ms.set_context(mode=previous_mode)
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=1024.0)
+@pytest.mark.parametrize('mode', ['PyNative', 'KBK'])
+@pytest.mark.parametrize('padding_idx', [None, 0, -4, 3])
+@pytest.mark.parametrize('scale_grad_by_freq', [False, True])
+def test_embedding_mint_dense_api(mode, padding_idx, scale_grad_by_freq):
+    """
+    Feature: Dense embedding gradients.
+    Description: Query repeated indices with padding and frequency scaling in existing execution modes.
+    Expectation: Forward values and dense weight gradients match their analytical values.
+    """
+    previous_mode = ms.get_context('mode')
+    try:
+        ms.set_context(mode=ms.PYNATIVE_MODE)
+        indices = ms.Tensor([[0, 1, 1, 2]], ms.int64)
+        weight = ms.Tensor([[10., 11.], [20., 21.], [30., 31.], [40., 41.]], ms.float32)
+
+        def embedding(current_weight):
+            return mint.nn.functional.embedding(indices, current_weight, padding_idx=padding_idx,
+                                                scale_grad_by_freq=scale_grad_by_freq, sparse=False)
+
+        if mode == 'KBK':
+            embedding = ms.jit(embedding, backend='ms_backend', jit_level='O0')
+        output = embedding(weight)
+        expected = np.array([[[10., 11.], [20., 21.], [20., 21.], [30., 31.]]], dtype=np.float32)
+        assert np.array_equal(output.asnumpy(), expected)
+
+        grad = ms.grad(embedding)(weight)
+        row_one = 1. if scale_grad_by_freq else 2.
+        row_zero = 0. if padding_idx in (0, -4) else 1.
+        expected_grad = np.array([[row_zero, row_zero], [row_one, row_one], [1., 1.], [0., 0.]], dtype=np.float32)
+        assert np.array_equal(grad.asnumpy(), expected_grad)
+    finally:
+        ms.set_context(mode=previous_mode)
 
 
 @arg_mark(plat_marks=['platform_ascend'], level_mark='level1', card_mark='onecard', mem_peak=2048.0)
@@ -283,3 +345,62 @@ def test_embedding_nn_api():
                 [0.1723, 0.6084, 0.4130],
                 [0.2227, 0.2019, 0.2639]]
     assert np.allclose(embedding_layer.weight.value().asnumpy(), expect_w, rtol=1e-3)
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=1024.0)
+@pytest.mark.parametrize('mode', ['PyNative', 'KBK'])
+@pytest.mark.parametrize('entry', ['functional', 'primitive'])
+@pytest.mark.parametrize('scale_grad_by_freq', [False, True])
+def test_embedding_sparse_not_supported(mode, entry, scale_grad_by_freq):
+    """
+    Feature: Embedding sparse parameter boundary.
+    Description: Request sparse lookup through the functional API and generated primitive.
+    Expectation: Forward raises before renorm mutates weight, regardless of frequency scaling.
+    """
+    previous_mode = ms.get_context('mode')
+    try:
+        ms.set_context(mode=ms.PYNATIVE_MODE)
+        weight_array = np.arange(6, dtype=np.float32).reshape(3, 2)
+        weight = ms.Tensor(weight_array)
+        indices = ms.Tensor([0, 1, 1], ms.int64)
+        embedding = mint.nn.functional.embedding if entry == 'functional' else ops.auto_generate.Embedding()
+
+        def function(current):
+            return embedding(indices, current, max_norm=0.1,
+                             scale_grad_by_freq=scale_grad_by_freq, sparse=True)
+
+        if mode == 'KBK':
+            function = ms.jit(function, backend='ms_backend', jit_level='O0')
+        with pytest.raises(RuntimeError, match='sparse=True is not supported yet'):
+            function(weight)
+            ms.runtime.synchronize()
+        np.testing.assert_array_equal(weight.asnumpy(), weight_array)
+    finally:
+        ms.set_context(mode=previous_mode)
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=1024.0)
+@pytest.mark.parametrize('scale_grad_by_freq', [False, True])
+@pytest.mark.parametrize('padding_idx', [None, 0, -1])
+def test_embedding_dense_second_derivative(scale_grad_by_freq, padding_idx):
+    """
+    Feature: Dense embedding higher derivatives.
+    Description: Differentiate a squared lookup loss twice with repeated indices, padding and frequency scaling.
+    Expectation: The second weight derivative follows the fixed ATen double-backward contract.
+    """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    indices = ms.Tensor([0, 2, 2], ms.int64)
+    weight = ms.Tensor(np.arange(6, dtype=np.float32).reshape(3, 2))
+
+    def function(current):
+        value = mint.nn.functional.embedding(indices, current, padding_idx=padding_idx,
+                                             scale_grad_by_freq=scale_grad_by_freq)
+        return (value * value).sum()
+
+    gradient = ms.grad(lambda current: ms.grad(function)(current).sum())(weight)
+    expected = np.array([[2, 2], [0, 0], [2, 2] if scale_grad_by_freq else [4, 4]], np.float32)
+    if padding_idx == 0:
+        expected[0] = 0
+    if padding_idx == -1:
+        expected[2] = 0
+    np.testing.assert_array_equal(gradient.asnumpy(), expected)

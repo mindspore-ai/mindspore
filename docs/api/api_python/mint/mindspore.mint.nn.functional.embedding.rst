@@ -1,7 +1,7 @@
 mindspore.mint.nn.functional.embedding
 ======================================
 
-.. py:function:: mindspore.mint.nn.functional.embedding(input, weight, padding_idx=None, max_norm=None, norm_type=2.0, scale_grad_by_freq=False)
+.. py:function:: mindspore.mint.nn.functional.embedding(input, weight, padding_idx=None, max_norm=None, norm_type=2.0, scale_grad_by_freq=False, sparse=False)
 
     以 `input` 中的值作为索引，从 `weight` 中查询对应的embedding向量。
 
@@ -16,10 +16,13 @@ mindspore.mint.nn.functional.embedding
           更新公式：:math:`\frac{max\_norm}{result+1e^{-7}}` 。默认值： ``None`` 。
         - **norm_type** (float, 可选) - 指定p-范数计算中的p值。默认值： ``2.0`` 。
         - **scale_grad_by_freq** (bool, 可选) - 如果值为 ``True`` ，则反向梯度值会按照 `input` 中索引值重复的次数进行缩放。默认值： ``False`` 。
+        - **sparse** (bool, 可选) - 当前仅支持 ``False`` 。设置为 ``True`` 时，前向查询抛出 ``RuntimeError`` 。默认值： ``False`` 。
 
     返回：
         Tensor，数据类型与 `weight` 保持一致，shape为 :math:`(*input.shape, weight.shape[1])` 。
 
     异常：
         - **ValueError** - `padding_idx` 的取值不在有效范围。
-        - **ValueError** - `weight.shape` 非法。
+        - **IndexError** - `weight` 为零维张量。
+        - **RuntimeError** - `weight` 至少为一维，但不是二维张量。
+        - **RuntimeError** - `sparse` 为 ``True`` 。

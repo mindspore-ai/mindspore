@@ -386,8 +386,9 @@ class COMMON_EXPORT Emitter {
     return Emit("OnesLikeExt", {input, dtype});
   }
   virtual NodePtr Embedding(const NodePtr &input, const NodePtr &weight, const NodePtr &padding_idx,
-                            const NodePtr &max_norm, const NodePtr &norm_type, const NodePtr &scale_grad_by_freq) {
-    return Emit("Embedding", {input, weight, padding_idx, max_norm, norm_type, scale_grad_by_freq});
+                            const NodePtr &max_norm, const NodePtr &norm_type, const NodePtr &scale_grad_by_freq,
+                            const NodePtr &sparse) {
+    return Emit("Embedding", {input, weight, padding_idx, max_norm, norm_type, scale_grad_by_freq, sparse});
   }
   virtual NodePtr SoftplusExt(const NodePtr &input, const NodePtr &beta, const NodePtr &threshold) {
     return Emit("SoftplusExt", {input, beta, threshold});

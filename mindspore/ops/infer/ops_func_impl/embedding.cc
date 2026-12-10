@@ -28,15 +28,23 @@ namespace mindspore {
 namespace ops {
 BaseShapePtr EmbeddingFuncImpl::InferShape(const PrimitivePtr &primitive,
                                            const std::vector<AbstractBasePtr> &input_args) const {
+  auto sparse = GetScalarValue<bool>(input_args[kIndex6]->GetValue());
+  if (sparse.has_value() && sparse.value()) {
+    MS_EXCEPTION(RuntimeError) << "For 'Embedding', sparse=True is not supported yet.";
+  }
   auto input_shape = input_args[kIndex0]->GetShape()->GetShapeVector();
   auto &weight_shape = input_args[kIndex1]->GetShape()->GetShapeVector();
 
   int64_t embedding_dim = abstract::Shape::kShapeDimAny;
   if (MS_LIKELY(!IsDynamicRank(weight_shape))) {
     auto constexpr kWeightRank = 2;
-    MS_CHECK_VALUE(weight_shape.size() == kWeightRank,
-                   CheckAndConvertUtils::FormatCheckIntegerMsg("shape of weight", weight_shape.size(), kEqual,
-                                                               kWeightRank, primitive));
+    if (weight_shape.empty()) {
+      MS_EXCEPTION(IndexError) << "Dimension specified as -1 but tensor has no dimensions";
+    }
+    if (weight_shape.size() != kWeightRank) {
+      MS_EXCEPTION(RuntimeError) << "For '" << primitive->name() << "', 'weight' must be 2-D, but got rank "
+                                 << weight_shape.size() << ".";
+    }
     embedding_dim = weight_shape.back();
   }
 
@@ -71,11 +79,6 @@ int32_t EmbeddingFuncImpl::CheckValidation(const PrimitivePtr &primitive,
   }
 
   auto num_embedding = weight_shape[0];
-  if (num_embedding <= 0) {
-    MS_EXCEPTION(ValueError) << "For primitive[" << primitive->name()
-                             << "], the first dim of weight.shape must be greater than 0, but got shape: "
-                             << weight_shape << ".";
-  }
 
   auto padding_idx_type = input_args[kIndex2]->GetType();
   if (!padding_idx_type->isa<TypeNone>()) {
@@ -93,6 +96,10 @@ int32_t EmbeddingFuncImpl::CheckValidation(const PrimitivePtr &primitive,
 }
 
 ShapeArray EmbeddingFuncImpl::InferShape(const PrimitivePtr &primitive, const ValuePtrList &input_values) const {
+  auto sparse = GetScalarValue<bool>(input_values[kIndex6]);
+  if (sparse.has_value() && sparse.value()) {
+    MS_EXCEPTION(RuntimeError) << "For 'Embedding', sparse=True is not supported yet.";
+  }
   auto input_tensor = input_values[kIndex0]->cast<tensor::TensorPtr>();
   MS_EXCEPTION_IF_NULL(input_tensor);
   auto input_shape = input_tensor->shape();
@@ -102,9 +109,13 @@ ShapeArray EmbeddingFuncImpl::InferShape(const PrimitivePtr &primitive, const Va
   auto &weight_shape = weight_tensor->shape();
 
   auto constexpr kWeightRank = 2;
-  MS_CHECK_VALUE(weight_shape.size() == kWeightRank,
-                 CheckAndConvertUtils::FormatCheckIntegerMsg("shape of weight", weight_shape.size(), kEqual,
-                                                             kWeightRank, primitive));
+  if (weight_shape.empty()) {
+    MS_EXCEPTION(IndexError) << "Dimension specified as -1 but tensor has no dimensions";
+  }
+  if (weight_shape.size() != kWeightRank) {
+    MS_EXCEPTION(RuntimeError) << "For '" << primitive->name() << "', 'weight' must be 2-D, but got rank "
+                               << weight_shape.size() << ".";
+  }
 
   auto num_embedding = weight_shape[0];
   auto padding_idx_opt = GetScalarValue<int64_t>(input_values[kIndex2]);

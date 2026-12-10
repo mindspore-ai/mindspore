@@ -8882,7 +8882,7 @@ def incre_flash_attention(query, key, value, attn_mask=None, actual_seq_lengths=
                 kv_padding_size)
 
 
-def embedding(input, weight, padding_idx=None, max_norm=None, norm_type=2.0, scale_grad_by_freq=False):
+def embedding(input, weight, padding_idx=None, max_norm=None, norm_type=2.0, scale_grad_by_freq=False, sparse=False):
     r"""
     Retrieve the word embeddings in `weight` using indices specified in `input`.
 
@@ -8902,13 +8902,17 @@ def embedding(input, weight, padding_idx=None, max_norm=None, norm_type=2.0, sca
         norm_type (float, optional): Indicates the value of p in p-norm. Default ``2.0``.
         scale_grad_by_freq (bool, optional): If ``True``, the gradients will be scaled by the inverse of frequency of
             the index in `input`. Default ``False``.
+        sparse (bool, optional): Only ``False`` is supported. Setting this parameter to ``True`` raises
+            a ``RuntimeError`` during forward lookup. Default ``False``.
 
     Returns:
         Tensor, with the same data type as `weight`, and the shape is :math:`(*input.shape, weight.shape[1])`.
 
     Raises:
         ValueError: If `padding_idx` is out of valid range.
-        ValueError: If the shape of `weight` is invalid.
+        IndexError: If `weight` has no dimensions.
+        RuntimeError: If `weight` is not 2D and has at least one dimension.
+        RuntimeError: If `sparse` is ``True``.
 
     Supported Platforms:
         ``Ascend``
@@ -8916,21 +8920,15 @@ def embedding(input, weight, padding_idx=None, max_norm=None, norm_type=2.0, sca
     Examples:
         >>> import mindspore
         >>> import numpy as np
-        >>> from mindspore import Tensor, Parameter, ops
-        >>> input = Tensor([[1, 0, 1, 1], [0, 0, 1, 0]])
-        >>> weight = Parameter(np.random.randn(3, 3).astype(np.float32))
-        >>> output = ops.embedding(input, weight, max_norm=0.4)
+        >>> from mindspore import Tensor, mint
+        >>> input = Tensor([1, 0], mindspore.int64)
+        >>> weight = Tensor(np.array([[1., 2.], [3., 4.]], dtype=np.float32))
+        >>> output = mint.nn.functional.embedding(input, weight)
         >>> print(output)
-        [[[ 5.49015924  3.47811311 -1.89771220],
-          [ 2.09307984 -2.24846993  3.40124398],
-          [ 5.49015924  3.47811311 -1.89771220],
-          [ 5.49015924  3.47811311 -1.89771220]],
-         [[ 2.09307984 -2.24846993  3.40124398],
-          [ 2.09307984 -2.24846993  3.40124398],
-          [ 5.49015924  3.47811311 -1.89771220],
-          [ 2.09307984 -2.24846993  3.40124398]]]
+        [[3. 4.]
+         [1. 2.]]
     """
-    return embedding_op(input, weight, padding_idx, max_norm, norm_type, scale_grad_by_freq)
+    return embedding_op(input, weight, padding_idx, max_norm, norm_type, scale_grad_by_freq, sparse)
 
 
 def speed_fusion_attention(query, key, value, head_num, input_layout, *, pse=None, padding_mask=None, atten_mask=None,
