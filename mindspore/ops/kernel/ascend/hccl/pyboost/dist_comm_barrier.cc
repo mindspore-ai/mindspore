@@ -1,5 +1,5 @@
 /**
- * Copyright 2024 Huawei Technologies Co., Ltd
+ * Copyright 2024-2026 Huawei Technologies Co., Ltd
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,6 +23,8 @@
 #include "kernel/ascend/hccl/hcom_util.h"
 #include "plugin/ascend/res_manager/hccl_adapter/hccl_adapter.h"
 #include "kernel/ascend/hccl/pyboost/comm_common.h"
+#include "plugin/ascend/res_manager/symbol_interface/acl_rt_symbol.h"
+#include "plugin/ascend/res_manager/symbol_interface/symbol_utils.h"
 
 namespace mindspore {
 namespace kernel {
@@ -30,8 +32,9 @@ namespace pyboost {
 void DistCommBarrierAscendCustomize(const std::shared_ptr<OpRunner> &op, const StringImmPtr &group,
                                     const BoolImmPtr &async_op) {
   auto op_type_enum = HCCL_REDUCE_SUM;
-  TensorPtr input_tensor = tensor::from_scalar(0.0);
-  PyBoostUtils::PrepareOpInputs(op->device_context(), kDefaultStreamIndex, input_tensor);
+  // The barrier owns its scratch buffer; it must not enter input preparation with a CPU scalar address.
+  TensorPtr input_tensor = tensor::from_spec(kNumberTypeFloat32, {}, device::DeviceType::kNone);
+  PyBoostUtils::PrepareOpOutputs(op->device_context(), kDefaultStreamIndex, {input_tensor});
   op->set_outputs({input_tensor});
 
   const bool is_async_op = GetValue<bool>(async_op);
@@ -42,8 +45,15 @@ void DistCommBarrierAscendCustomize(const std::shared_ptr<OpRunner> &op, const S
 
     const auto &op_name = op->primitive()->name();
     auto input_data_ptr = GetDevicePtrFromTensor(op_name, input_tensor);
-    auto launch_func = [input_data_ptr, hccl_count, hccl_data_type, op_type_enum](const HcclComm &hccl_comm,
-                                                                                  void *comm_stream_ptr) {
+    const auto input_size = input_tensor->Size();
+    auto launch_func = [input_data_ptr, input_size, hccl_count, hccl_data_type, op_type_enum](const HcclComm &hccl_comm,
+                                                                                              void *comm_stream_ptr) {
+      // Initialize on the same stream as the collective so no host copy or extra synchronization is needed.
+      auto memset_result =
+        CALL_ASCEND_API(aclrtMemsetAsync, input_data_ptr, input_size, 0, input_size, comm_stream_ptr);
+      if (memset_result != ACL_SUCCESS) {
+        MS_LOG(EXCEPTION) << "aclrtMemsetAsync failed for barrier buffer, ret:" << memset_result;
+      }
       auto hccl_result = hccl::HcclAdapter::GetInstance().HcclAllReduce(
         input_data_ptr, input_data_ptr, hccl_count, hccl_data_type, op_type_enum, comm_stream_ptr, hccl_comm);
       if (hccl_result != HCCL_SUCCESS) {
