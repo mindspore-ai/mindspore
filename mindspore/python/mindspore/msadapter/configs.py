@@ -15,13 +15,15 @@ MS272 = _MS_VERSION >= version.parse('2.7.2')
 MS28 = _MS_VERSION >= version.parse('2.8')
 
 def _is_op_plugin_enabled():
-    """Import the plugin, which configures its library path when available."""
+    """Use the loaded built-in plugin, retaining the legacy standalone package."""
+    if mindspore._op_plugin.is_enabled():  # pylint: disable=protected-access
+        return True
     try:
         import ms_op_plugin  # pylint: disable=import-outside-toplevel,unused-import
     except ImportError as exc:
         logging.getLogger(__name__).warning("ms_op_plugin is unavailable: %s", exc)
         return False
-    return True
+    return mindspore._op_plugin.initialize()  # pylint: disable=protected-access
 
 
 HAS_OP_PLUGIN = _is_op_plugin_enabled()

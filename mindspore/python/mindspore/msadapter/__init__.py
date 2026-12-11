@@ -30,6 +30,7 @@ def _running_with_deploy():
 # Keep the legacy deployment hook available before importing Core.
 # pylint: disable=wrong-import-position
 import mindspore
+from mindspore import _op_plugin
 from mindspore import context
 from mindspore._c_expression import MSContext # pylint: disable=no-name-in-module, import-error
 # pylint: enable=wrong-import-position
@@ -92,6 +93,7 @@ def _setup_package_imports():
 
 
 _setup_package_imports()
+_op_plugin.initialize()
 
 os.environ['RANK'] = os.getenv('RANK_ID', '0')
 os.environ['WORLD_SIZE'] = os.getenv('MS_WORKER_NUM', '1')

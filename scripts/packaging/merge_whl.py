@@ -24,6 +24,7 @@ from packaging.markers import Marker
 BACKEND_LIBRARIES = ('libmpi_collective.so', 'libmpi_adapter.so',
                      'libmindspore.so', 'libmindspore_ge_backend.so')
 BUNDLE = Path('mindspore/_bundled/torch_npu')
+OP_PLUGIN_BUNDLE = Path('mindspore/_bundled/ms_op_plugin')
 # Embedded so this merger remains usable without a source checkout or companion files.
 TORCH_NPU_LOADER = '''"""Load torch_npu and report installed MindSpore component versions."""
 
@@ -82,6 +83,10 @@ def msinfo():
     for component in components:
         print(f"    {component['display_name']}:")
         print(f"      Version: {component['version']}")
+        if component.get('torch_version'):
+            print(f"      Torch build: {component['torch_version']}")
+        if component.get('source_commit'):
+            print(f"      Source commit: {component['source_commit']}")
     return 0
 '''
 
@@ -291,6 +296,58 @@ def merge_metadata(base, inputs, requirements):
             metadata[header] = value
 
 
+def prepare_op_plugin(base, provider, directory):
+    """Validate the staged plugin and attach it to the private wheel payload."""
+    directory = Path(directory).resolve()
+    manifest = json.loads((directory / 'component.json').read_text(encoding='utf-8'))
+    torch_version = Version(manifest['torch_version'])
+    architecture = manifest['architecture']
+    if architecture not in ('aarch64', 'x86_64') or not all(
+            tag.platform.endswith('_' + architecture) for tag in base['tags']):
+        raise ValueError(f"Plugin architecture {architecture} does not match MindSpore wheel tags")
+    requirements = [Requirement(value) for value in provider['metadata'].get_all('Requires-Dist', [])
+                    if canonicalize_name(Requirement(value).name) == 'torch']
+    if not requirements or not all(torch_version in requirement.specifier for requirement in requirements):
+        raise ValueError(f"torch_npu Torch requirements {requirements} do not match plugin Torch {torch_version}")
+    libraries = manifest['libraries']
+    if not {'libtorch_cpu.so', 'libc10.so'} <= libraries.keys():
+        raise ValueError('Plugin manifest does not include the Torch CPU runtime')
+    for name, expected in libraries.items():
+        if Path(name).name != name or digest(directory / name) != expected:
+            raise ValueError(f'Invalid staged plugin runtime library: {name}')
+    for name in ('libms_op_plugin.so', 'LICENSE', 'component.json'):
+        if not (directory / name).is_file():
+            raise ValueError(f'Missing staged plugin component: {name}')
+    if not (directory / 'torch_licenses' / 'LICENSE').is_file():
+        raise ValueError('Missing PyTorch license files')
+    destination = base['path'] / OP_PLUGIN_BUNDLE
+    if destination.exists():
+        raise ValueError('MindSpore wheel already contains an op plugin')
+    shutil.copytree(directory, destination)
+
+
+def preserve_plugin_licenses(package, info, metadata):
+    """Publish licenses for the plugin and every license shipped with Torch."""
+    source = package / OP_PLUGIN_BUNDLE
+    if not source.is_dir():
+        return
+    if Version(metadata['Metadata-Version']) < Version('2.4'):
+        for existing in metadata.get_all('License-File', []):
+            target = info / 'licenses' / existing
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(info / existing, target)
+        metadata.replace_header('Metadata-Version', '2.4')
+    files = [(source / 'LICENSE', Path('ms-op-plugin/LICENSE'))]
+    files.extend((file, Path('ms-op-plugin/torch') / file.relative_to(source / 'torch_licenses'))
+                 for file in (source / 'torch_licenses').rglob('*') if file.is_file())
+    for source_file, name in files:
+        destination = info / 'licenses' / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source_file, destination)
+        if name.as_posix() not in metadata.get_all('License-File', []):
+            metadata['License-File'] = name.as_posix()
+
+
 def write_component_info(package, info, metadata, entries, module_filename):
     """Generate the summary and msinfo data from the versions actually bundled."""
     components = {
@@ -315,6 +372,12 @@ def write_component_info(package, info, metadata, entries, module_filename):
         components['torch-npu'] = {
             'name': 'torch-npu', 'display_name': 'Torch Adapter Core (torch_npu)',
             'version': version}
+    manifest_path = package / OP_PLUGIN_BUNDLE / 'component.json'
+    if manifest_path.is_file():
+        manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+        components['ms-op-plugin'] = {'name': 'ms-op-plugin', 'display_name': 'CPU Operator Plugin',
+                                      'version': manifest['version'], 'torch_version': manifest['torch_version'],
+                                      'source_commit': manifest['source_commit']}
     ordered = [components.pop('mindspore'), components.pop('torch-npu')]
     ordered.extend(components[name] for name in sorted(components))
     (info / 'components.json').write_text(
@@ -351,6 +414,7 @@ def repack(base, inputs, output_dir, requirements, module_filename):
         info.rename(destination_info)
         info = destination_info
     metadata.replace_header('Name', 'mindspore')
+    preserve_plugin_licenses(package, info, metadata)
     write_component_info(package, info, metadata, entries, module_filename)
     # Summary is a single logical and physical line, including long local versions.
     (info / 'METADATA').write_bytes(metadata.as_bytes(policy=metadata.policy.clone(max_line_length=0)))
@@ -404,7 +468,7 @@ def module_tags_match(base_tags, module_tags):
                and re.fullmatch(platform_pattern, tag.platform) for tag in module_tags)
 
 
-def merge(wheels, output_dir, module_wheel=None, requirements=()):
+def merge(wheels, output_dir, module_wheel=None, requirements=(), op_plugin_dir=None):
     """Merge compatible MindSpore wheels with a mandatory torch_npu provider."""
     with tempfile.TemporaryDirectory(prefix='merge-wheel-') as temporary:
         work = Path(temporary)
@@ -426,6 +490,8 @@ def merge(wheels, output_dir, module_wheel=None, requirements=()):
                 raise ValueError('Incompatible module distribution or wheel tags: ' + str(candidates[0]))
             inputs.append(module)
         provider = prepare_module(inputs, base)
+        if op_plugin_dir:
+            prepare_op_plugin(base, provider, op_plugin_dir)
         if len(backends) > 1:
             merge_backends(backends, base['path'])
         return repack(base, inputs, Path(output_dir).resolve(), requirements, provider['filename'])
@@ -438,7 +504,8 @@ if __name__ == '__main__':
     parser.add_argument('--require', action='append', default=[],
                         help='Additional runtime requirement established by the build')
     parser.add_argument('--module-wheel', type=Path, help='Native torch_npu wheel or directory containing one wheel')
+    parser.add_argument('--op-plugin-dir', type=Path, help='Staged built-in CPU operator plugin')
     parser.add_argument('--output-dir', type=Path, default=Path('output'))
     parser.add_argument('wheels', nargs='+', type=Path)
     args = parser.parse_args()
-    merge(args.wheels, args.output_dir, args.module_wheel, args.require)
+    merge(args.wheels, args.output_dir, args.module_wheel, args.require, args.op_plugin_dir)

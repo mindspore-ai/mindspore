@@ -91,6 +91,11 @@ class KernelInputInfoImpl : public KernelInputInfo {
   }
 
   std::string GetStrInput(size_t idx) { return inputs_[idx]->GetValueWithCheck<std::string>(); }
+  const char *GetStrInputData(size_t idx, size_t *length) override {
+    string_input_ = GetStrInput(idx);
+    *length = string_input_.size();
+    return string_input_.data();
+  }
 
   std::vector<int64_t> GetIntVecInput(size_t idx) { return inputs_[idx]->GetValueWithCheck<std::vector<int64_t>>(); }
 
@@ -143,6 +148,7 @@ class KernelInputInfoImpl : public KernelInputInfo {
 
  private:
   std::vector<kernel::KernelTensor *> inputs_;
+  std::string string_input_;
   std::unique_ptr<OpPluginOutputShapeInfo> output_shape_info_;
 };
 }  // namespace op_plugin

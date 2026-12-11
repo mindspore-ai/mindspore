@@ -1,8 +1,5 @@
 """Focused regression tests for the API-gap LibTorch adapters."""
 
-import os
-import sys
-from types import ModuleType
 from unittest import mock
 
 import numpy as np
@@ -14,28 +11,22 @@ import msadapter._tensor as tensor_impl
 
 
 def test_plugin_is_disabled_when_import_fails(caplog):
-    """
-    Feature: api gap libtorch adapters.
-    Description: Simulate a missing op-plugin while detecting plugin availability.
-    Expectation: Plugin support is disabled and a diagnostic is logged.
-    """
-    with mock.patch.dict(os.environ, {}, clear=True), \
-            mock.patch("builtins.__import__", side_effect=ImportError("ms_op_plugin missing")) as import_module:
+    """A non-bundled build without the legacy package reports no plugin."""
+    from mindspore import _op_plugin
+    with mock.patch.object(_op_plugin, "is_enabled", return_value=False), \
+            mock.patch("builtins.__import__", side_effect=ImportError("ms_op_plugin missing")):
         assert configs._is_op_plugin_enabled() is False
-
-    assert import_module.call_count == 1
     assert "ms_op_plugin is unavailable" in caplog.text
 
 
-def test_plugin_is_enabled_when_importable():
+def test_plugin_is_enabled_when_builtin_is_loaded():
     """
-    Feature: api gap libtorch adapters.
-    Description: Provide an importable mock op-plugin module.
-    Expectation: Plugin support is enabled.
+    Feature: Built-in CPU operator plugin discovery.
+    Description: Query plugin availability when the built-in loader reports an enabled plugin.
+    Expectation: The adapter enables the plugin without requiring the standalone Python package.
     """
-    fake_plugin = ModuleType("ms_op_plugin")
-    with mock.patch.dict(os.environ, {}, clear=True), \
-            mock.patch.dict(sys.modules, {"ms_op_plugin": fake_plugin}):
+    from mindspore import _op_plugin
+    with mock.patch.object(_op_plugin, "is_enabled", return_value=True):
         assert configs._is_op_plugin_enabled() is True
 
 
