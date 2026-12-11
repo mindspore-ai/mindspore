@@ -64,6 +64,21 @@ inline void CreateTensor(const TypeId &type_id, const ShapeVector &shape_vector,
   (void)outputs->emplace_back(std::move(output_tensor));
 }
 
+void CheckKernelTensorDevicePtr(const std::string &op_name, const std::vector<kernel::KernelTensor *> &tensors,
+                                const char *io_type) {
+  for (size_t i = 0; i < tensors.size(); ++i) {
+    const auto *kt = tensors[i];
+    if (kt == nullptr || !kt->host_info_exist() || kt->type_id() != kObjectTypeTensorType) {
+      continue;
+    }
+    const auto &device_address = kt->device_address();
+    if (device_address != nullptr && device_address->GetSize() > 0 && device_address->GetPtr() == nullptr) {
+      MS_LOG(EXCEPTION) << "For '" << op_name << "', the " << io_type << "[" << i
+                        << "] device memory is nullptr, size: " << device_address->GetSize();
+    }
+  }
+}
+
 }  // namespace
 
 void PyBoostUtils::CreateMetaOutputTensor(const TypeId &type_id, const ShapeVector &shape_vector,
@@ -630,6 +645,10 @@ void PyBoostUtils::LaunchKernel(const PrimitivePtr &primitive, const DeviceConte
   // KernelMod resize
   if (kernel_mod->Resize(input_address_info.first, output_address_info.first) == kernel::KRET_RESIZE_FAILED) {
     MS_LOG(INTERNAL_EXCEPTION) << "#dmsg#Kernel build failed:#dmsg#CPU kernel op [" << real_name << "] resize failed.";
+  }
+  if (!common::IsCompileSimulation()) {
+    CheckKernelTensorDevicePtr(real_name, input_address_info.first, "input");
+    CheckKernelTensorDevicePtr(real_name, output_address_info.first, "output");
   }
   // Get workspace kernel tensors
   const auto &workspace_kernel_tensors =
