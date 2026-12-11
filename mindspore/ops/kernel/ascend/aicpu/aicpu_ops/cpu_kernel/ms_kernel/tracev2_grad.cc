@@ -16,6 +16,7 @@
 
 #include "cpu_kernel/ms_kernel/tracev2_grad.h"
 #include <algorithm>
+#include <utility>
 #include "Eigen/Core"
 #include "include/securec.h"
 #if __has_include("context/common/cpu_kernel_utils.h")
@@ -115,7 +116,9 @@ uint32_t TraceV2GradCpuKernel::Compute(CpuKernelContext &ctx) {
 }
 
 template <typename T>
-void transpose_step(T *in_addr, T *out_addr, const int64_t *shape_out, int64_t in_rank, int64_t axis1, int64_t axis2) {
+void transpose_step(T *in_addr, T *out_addr, const int64_t *shape_out, int64_t in_rank,
+                    std::pair<int64_t, int64_t> axes) {
+  const auto [axis1, axis2] = axes;
   size_t trans_offset = kMaxDim - in_rank;
   std::vector<int64_t> shape_in;
   std::vector<int64_t> perm_vec;
@@ -248,7 +251,7 @@ uint32_t TraceV2GradCpuKernel::TraceV2GradCompute(CpuKernelContext &ctx) {
       col_idx++;
     }
   }
-  transpose_step(trans_din_addr, din_addr, params.shape, params.rank, params.axis1, params.axis2);
+  transpose_step(trans_din_addr, din_addr, params.shape, params.rank, {params.axis1, params.axis2});
   free(trans_din_addr);
   return KERNEL_STATUS_OK;
 }

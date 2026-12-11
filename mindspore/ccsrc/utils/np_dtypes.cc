@@ -23,9 +23,11 @@ limitations under the License.
 #define NPY_NO_DEPRECATED_API NPY_1_7_API_VERSION
 #include "include/utils/np_dtypes.h"
 #include <algorithm>
+#include <cstring>
 #include <string>
 #include <memory>
 #include <limits>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include "numpy/arrayobject.h"
@@ -68,7 +70,28 @@ template <typename T>
 struct PyType {
   PyObject_HEAD;
   T value;
+
+  static PyType *FromObject(PyObject *object) {
+    // The PyObject header is the first member of this standard-layout type.
+    static_assert(std::is_standard_layout_v<PyType>);
+    return static_cast<PyType *>(static_cast<void *>(object));
+  }
 };
+
+// NumPy data buffers can have byte strides and unaligned elements.
+template <typename T>
+T ReadNumpyValue(const void *data) {
+  static_assert(std::is_trivially_copyable_v<T>);
+  T value;
+  std::memcpy(&value, data, sizeof(T));
+  return value;
+}
+
+template <typename T>
+void WriteNumpyValue(void *data, const T &value) {
+  static_assert(std::is_trivially_copyable_v<T>);
+  std::memcpy(data, &value, sizeof(T));
+}
 
 // Description of a numpy type.
 template <typename T>
@@ -153,7 +176,7 @@ bool PyType_CheckType(PyObject *object) {
 // Get value in the Python type object.
 template <typename T>
 T PyType_GetValue(PyObject *object) {
-  return reinterpret_cast<PyType<T> *>(object)->value;
+  return PyType<T>::FromObject(object)->value;
 }
 
 // Create PyTypeObject<T> data from T value.
@@ -161,9 +184,8 @@ template <typename T>
 PyObjectPtr PyTypeFromValue(T value) {
   PyTypeObject *np_type_p = NpTypeDescr<T>::TypePtr();
   PyObjectPtr npy_data_p = SafePtr(np_type_p->tp_alloc(np_type_p, 0));
-  PyType<T> *data_p = reinterpret_cast<PyType<T> *>(npy_data_p.get());
-  if (data_p) {
-    data_p->value = value;
+  if (npy_data_p) {
+    PyType<T>::FromObject(npy_data_p.get())->value = value;
   }
   return npy_data_p;
 }
@@ -262,8 +284,8 @@ struct UnaryUFunc {
     const char *arg_p = args[0];
     char *out_p = args[1];
     for (npy_intp d = 0; d < *dimensions; d++) {
-      auto arg = *reinterpret_cast<const TypeIn *>(arg_p);
-      *reinterpret_cast<TypeOut *>(out_p) = Func()(arg);
+      auto arg = ReadNumpyValue<TypeIn>(arg_p);
+      WriteNumpyValue<TypeOut>(out_p, Func()(arg));
       arg_p += steps[0];
       out_p += steps[1];
     }
@@ -280,8 +302,10 @@ struct UnaryUFunc2 {
     char *out0_p = args[1];
     char *out1_p = args[2];
     for (npy_intp d = 0; d < *dimensions; d++) {
-      auto arg = *reinterpret_cast<const TypeIn *>(arg_p);
-      std::tie(*reinterpret_cast<TypeOut *>(out0_p), *reinterpret_cast<TypeOut2 *>(out1_p)) = Func()(arg);
+      auto arg = ReadNumpyValue<TypeIn>(arg_p);
+      const auto [out0, out1] = Func()(arg);
+      WriteNumpyValue<TypeOut>(out0_p, out0);
+      WriteNumpyValue<TypeOut2>(out1_p, out1);
       arg_p += steps[0];
       out0_p += steps[1];
       out1_p += steps[2];
@@ -299,9 +323,9 @@ struct BinaryUFunc {
     const char *arg1_p = args[1];
     char *out_p = args[2];
     for (npy_intp d = 0; d < *dimensions; d++) {
-      auto arg0 = *reinterpret_cast<const TypeIn *>(arg0_p);
-      auto arg1 = *reinterpret_cast<const TypeIn *>(arg1_p);
-      *reinterpret_cast<TypeOut *>(out_p) = Func()(arg0, arg1);
+      auto arg0 = ReadNumpyValue<TypeIn>(arg0_p);
+      auto arg1 = ReadNumpyValue<TypeIn>(arg1_p);
+      WriteNumpyValue<TypeOut>(out_p, Func()(arg0, arg1));
       arg0_p += steps[0];
       arg1_p += steps[1];
       out_p += steps[2];
@@ -319,9 +343,9 @@ struct BinaryUFunc2 {
     const char *arg1_p = args[1];
     char *out_p = args[2];
     for (npy_intp d = 0; d < *dimensions; d++) {
-      auto arg0 = *reinterpret_cast<const TypeIn *>(arg0_p);
-      auto arg1 = *reinterpret_cast<const TypeIn2 *>(arg1_p);
-      *reinterpret_cast<TypeOut *>(out_p) = Func()(arg0, arg1);
+      auto arg0 = ReadNumpyValue<TypeIn>(arg0_p);
+      auto arg1 = ReadNumpyValue<TypeIn2>(arg1_p);
+      WriteNumpyValue<TypeOut>(out_p, Func()(arg0, arg1));
       arg0_p += steps[0];
       arg1_p += steps[1];
       out_p += steps[2];
@@ -381,12 +405,12 @@ struct DivmodUFunc {
     char *out0_p = args[2];
     char *out1_p = args[3];
     for (npy_intp d = 0; d < *dimensions; d++) {
-      T arg0 = *reinterpret_cast<const T *>(arg0_p);
-      T arg1 = *reinterpret_cast<const T *>(arg1_p);
+      T arg0 = ReadNumpyValue<T>(arg0_p);
+      T arg1 = ReadNumpyValue<T>(arg1_p);
       float floordiv, mod;
       std::tie(floordiv, mod) = divmod(static_cast<float>(arg0), static_cast<float>(arg1));
-      *reinterpret_cast<T *>(out0_p) = T(floordiv);
-      *reinterpret_cast<T *>(out1_p) = T(mod);
+      WriteNumpyValue(out0_p, T(floordiv));
+      WriteNumpyValue(out1_p, T(mod));
       arg0_p += steps[0];
       arg1_p += steps[1];
       out0_p += steps[2];
@@ -846,15 +870,16 @@ bool CastToPyType(PyObject *obj, T *output) {
   // object is an instance of 0-dim array
   if (PyArray_IsZeroDim(obj)) {
     PyArrayObject *arr = reinterpret_cast<PyArrayObject *>(obj);
+    PyObjectPtr new_arr;
     // cast value in array to type T
     if (PyArray_TYPE(arr) != NpTypeDescr<T>::Dtype()) {
-      PyObjectPtr new_arr = SafePtr(PyArray_Cast(arr, NpTypeDescr<T>::Dtype()));
+      new_arr = SafePtr(PyArray_Cast(arr, NpTypeDescr<T>::Dtype()));
       if (PyErr_Occurred()) {
         return false;
       }
       arr = reinterpret_cast<PyArrayObject *>(new_arr.get());
     }
-    *output = *reinterpret_cast<T *>(PyArray_DATA(arr));
+    *output = ReadNumpyValue<T>(PyArray_DATA(arr));
     return true;
   }
   return false;
@@ -911,7 +936,7 @@ PyObject *PyType_New(PyTypeObject *type, PyObject *args, PyObject *kwds) {
 // Implementation of repr() for PyType.
 template <typename T>
 PyObject *PyType_Repr(PyObject *self) {
-  T value = reinterpret_cast<PyType<T> *>(self)->value;
+  T value = PyType_GetValue<T>(self);
   std::string value_str = std::to_string(static_cast<float>(value));
   return PyUnicode_FromString(value_str.c_str());
 }
@@ -928,14 +953,14 @@ inline Py_hash_t HashDouble_(Py_hash_t (*hash_double)(double), PyObject *self, d
 // Implementation of hash() for PyType.
 template <typename T>
 Py_hash_t PyType_Hash(PyObject *self) {
-  T value = reinterpret_cast<PyType<T> *>(self)->value;
+  T value = PyType_GetValue<T>(self);
   return HashDouble_(&_Py_HashDouble, self, static_cast<double>(value));
 }
 
 // Implementation of str() for PyType.
 template <typename T>
 PyObject *PyType_Str(PyObject *self) {
-  T value = reinterpret_cast<PyType<T> *>(self)->value;
+  T value = PyType_GetValue<T>(self);
   std::string value_str = std::to_string(static_cast<float>(value));
   return PyUnicode_FromString(value_str.c_str());
 }
@@ -1007,8 +1032,8 @@ int NpType_SetItem(PyObject *item, void *data, void *arr) {
 
 template <typename T>
 int NpType_Compare(const void *d1, const void *d2, void *arr) {
-  T x = *reinterpret_cast<const T *>(d1);
-  T y = *reinterpret_cast<const T *>(d2);
+  T x = *static_cast<const T *>(d1);
+  T y = *static_cast<const T *>(d2);
   if (x < y) {
     return -1;
   }
@@ -1027,15 +1052,15 @@ int NpType_Compare(const void *d1, const void *d2, void *arr) {
 template <typename T>
 void NpType_CopySwapN(void *dest, npy_intp dstride, void *src, npy_intp sstride, npy_intp n, int swap, void *arr) {
   static_assert(sizeof(T) == sizeof(int16_t) || sizeof(T) == sizeof(int8_t), "Swap is not supported");
-  char *dst_p = reinterpret_cast<char *>(dest);
-  char *src_p = reinterpret_cast<char *>(src);
+  char *dst_p = static_cast<char *>(dest);
+  const char *src_p = static_cast<const char *>(src);
   if (!src_p) {
     return;
   }
   if (swap && sizeof(T) == sizeof(int16_t)) {
     for (npy_intp i = 0; i < n; i++) {
-      *reinterpret_cast<T *>(dst_p + dstride * i) = *reinterpret_cast<T *>(src_p + sstride * i);
       char *r = dst_p + dstride * i;
+      std::memmove(r, src_p + sstride * i, sizeof(T));
       std::swap(r[0], r[1]);
     }
   } else if (dstride == sizeof(T) && sstride == sizeof(T)) {
@@ -1046,14 +1071,14 @@ void NpType_CopySwapN(void *dest, npy_intp dstride, void *src, npy_intp sstride,
     }
   } else {
     if (sstride == 0) {
-      T value = *reinterpret_cast<T *>(src_p);
+      T value = ReadNumpyValue<T>(src_p);
 #pragma omp parallel for
       for (npy_intp i = 0; i < n; i++) {
-        *reinterpret_cast<T *>(dst_p + dstride * i) = value;
+        WriteNumpyValue(dst_p + dstride * i, value);
       }
     } else {
       for (npy_intp i = 0; i < n; i++) {
-        *reinterpret_cast<T *>(dst_p + dstride * i) = *reinterpret_cast<T *>(src_p + sstride * i);
+        std::memmove(dst_p + dstride * i, src_p + sstride * i, sizeof(T));
       }
     }
   }
@@ -1071,7 +1096,7 @@ void NpType_CopySwap(void *dest, void *src, int swap, void *arr) {
     return;
   }
   if (swap && (sizeof(T) == sizeof(int16_t))) {
-    char *p = reinterpret_cast<char *>(dest);
+    char *p = static_cast<char *>(dest);
     std::swap(p[0], p[1]);
   }
 }
@@ -1089,7 +1114,7 @@ npy_bool NpType_NonZero(void *data, void *arr) {
 
 template <typename T>
 int NpType_Fill(void *data, npy_intp length, void *arr) {
-  T *const buffer = reinterpret_cast<T *>(data);
+  T *const buffer = static_cast<T *>(data);
   const T start(buffer[0]);
   const T delta = static_cast<T>(buffer[1]) - start;
   for (npy_intp i = 2; i < length; i++) {
@@ -1100,23 +1125,21 @@ int NpType_Fill(void *data, npy_intp length, void *arr) {
 
 template <typename T>
 void NpType_Dot(void *ip1, npy_intp is1, void *ip2, npy_intp is2, void *op, npy_intp n, void *arr) {
-  char *p1 = reinterpret_cast<char *>(ip1);
-  char *p2 = reinterpret_cast<char *>(ip2);
+  const char *p1 = static_cast<const char *>(ip1);
+  const char *p2 = static_cast<const char *>(ip2);
   T acc = T(0);
   for (npy_intp i = 0; i < n; i++) {
-    T *const a = reinterpret_cast<T *>(p1);
-    T *const b = reinterpret_cast<T *>(p2);
-    acc += static_cast<T>(*a) * static_cast<T>(*b);
+    acc += ReadNumpyValue<T>(p1) * ReadNumpyValue<T>(p2);
     p1 += is1;
     p2 += is2;
   }
-  T *out = reinterpret_cast<T *>(op);
+  T *out = static_cast<T *>(op);
   *out = static_cast<T>(acc);
 }
 
 template <typename T>
 int NpType_ArgMax(void *data, npy_intp n, npy_intp *max_ind, void *arr) {
-  const T *data_p = reinterpret_cast<const T *>(data);
+  const T *data_p = static_cast<const T *>(data);
   T max_val = static_cast<T>(data_p[0]);
   *max_ind = 0;
   for (npy_intp i = 0; i < n; i++) {
@@ -1135,7 +1158,7 @@ int NpType_ArgMax(void *data, npy_intp n, npy_intp *max_ind, void *arr) {
 
 template <typename T>
 int NpType_ArgMin(void *data, npy_intp n, npy_intp *min_ind, void *arr) {
-  const T *data_p = reinterpret_cast<const T *>(data);
+  const T *data_p = static_cast<const T *>(data);
   T min_val = static_cast<T>(data_p[0]);
   *min_ind = 0;
   for (npy_intp i = 1; i < n; i++) {

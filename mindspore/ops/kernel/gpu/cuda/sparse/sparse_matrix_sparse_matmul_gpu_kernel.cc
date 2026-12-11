@@ -164,7 +164,9 @@ void SparseMatrixSparseMatMulGpuKernelMod::Compute(cusparseHandle_t handle, cusp
   allocator.FreeTensorMem(buffer);
 }
 
-bool CheckShape(bool trans_A, bool trans_B, int A_row, int A_col, int B_row, int B_col) {
+bool CheckShape(bool trans_A, bool trans_B, std::pair<int, int> a_shape, std::pair<int, int> b_shape) {
+  const auto [A_row, A_col] = a_shape;
+  const auto [B_row, B_col] = b_shape;
   if (trans_A & trans_B) {
     return (A_row == B_col);
   }
@@ -389,8 +391,8 @@ bool SparseMatrixSparseMatMulGpuKernelMod::LaunchKernel(const std::vector<Kernel
   x1_num_cols = h_x1_dense_shape[idx + 1];
   x2_num_rows = h_x2_dense_shape[idx];
   x2_num_cols = h_x2_dense_shape[idx + 1];
-  bool is_valid_shape =
-    CheckShape(transpose_a || adjoint_a, transpose_b || adjoint_b, x1_num_rows, x1_num_cols, x2_num_rows, x2_num_cols);
+  bool is_valid_shape = CheckShape(transpose_a || adjoint_a, transpose_b || adjoint_b, {x1_num_rows, x1_num_cols},
+                                   {x2_num_rows, x2_num_cols});
   if (!is_valid_shape) {
     MS_LOG(ERROR) << "SparseMatrixSparseMatMul :: Please check matrix shape and transpose or adjoint option";
     return false;
