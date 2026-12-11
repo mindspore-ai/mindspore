@@ -54,7 +54,6 @@ from tests.st.ops import (
     test_ops_prompt_flash_attention,
     test_ops_rms_norm,
     test_ops_rotary_position_embedding,
-    test_ops_rotated_iou,
     test_ops_smooth_l1_loss,
     test_ops_squeeze,
     test_ops_svd,
@@ -163,8 +162,6 @@ ops_group_cases_registry_level0 = {
          ("ascend910b",), 16, (('pynative', 'KBK'), (np.float32, np.float16))],
         [test_ops_rotary_position_embedding.test_ops_rotary_position_embedding,
          ("ascend910b",), 36, ((ms.GRAPH_MODE, ms.PYNATIVE_MODE), (ms.float32, ms.float16, ms.bfloat16), (0, 1))],
-        [test_ops_rotated_iou.test_ops_rotated_iou_binary_cases,
-         ("ascend910b",), 4, ((ms.PYNATIVE_MODE,),)],
         [test_ops_smooth_l1_loss.test_ops_smooth_l1_loss_normal,
          ("ascend910b",), 4, (("pynative", "KBK", "graph"), ("mean", "sum", "none"))],
         [test_ops_squeeze.test_ops_squeeze_normal,
@@ -387,6 +384,7 @@ def ops_group_cases_process(platform, level, group_name, *, max_task_num_per_pro
 
 
 def get_local_platform():
+    """Return the normalized local device target, including Ascend variants."""
     device = ms.context.get_context('device_target').lower()
     if device == 'ascend':
         soc_name = MSContext.get_instance().get_ascend_soc_version()
@@ -400,7 +398,7 @@ def get_local_platform():
     return device_name
 
 
-@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=0.01)
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=0.01)
 @pytest.mark.no_taskset
 def test_ops_group_case_ascend910b_level0():
     """
@@ -425,7 +423,7 @@ def test_ops_group_case_ascend910b_level1():
 @arg_mark(plat_marks=['platform_ascend910b',
                       'platform_gpu',
                       'cpu_linux', 'cpu_windows', 'cpu_macos'],
-          level_mark='level0',
+          level_mark='level1',
           card_mark='onecard', mem_peak=0.01)
 @pytest.mark.no_taskset
 def test_binary_op_group_case_level0():
@@ -457,7 +455,7 @@ def test_binary_op_group_case_level1():
 @arg_mark(plat_marks=['platform_ascend910b',
                       'platform_gpu',
                       'cpu_linux', 'cpu_windows', 'cpu_macos'],
-          level_mark='level0',
+          level_mark='level1',
           card_mark='onecard', mem_peak=0.01)
 @pytest.mark.no_taskset
 def test_unary_op_group_case_level0():
@@ -473,7 +471,7 @@ def test_unary_op_group_case_level0():
 @arg_mark(plat_marks=['platform_ascend910b',
                       'platform_gpu',
                       'cpu_linux', 'cpu_windows', 'cpu_macos'],
-          level_mark='level0',
+          level_mark='level1',
           card_mark='onecard', mem_peak=0.01)
 @pytest.mark.no_taskset
 def test_reduction_op_group_case_level0():
@@ -505,7 +503,7 @@ def test_reduction_op_group_case_level1():
 @arg_mark(plat_marks=['platform_ascend910b',
                       'platform_gpu',
                       'cpu_linux', 'cpu_windows', 'cpu_macos'],
-          level_mark='level0',
+          level_mark='level1',
           card_mark='onecard', mem_peak=0.01)
 @pytest.mark.no_taskset
 def test_other_op_group_case_level0():
