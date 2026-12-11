@@ -826,6 +826,17 @@ void AclConverter::ConvertToAclAttr(const mindspore::HashMap<std::string, ValueP
     AttrConverter attr_coverter;
     attr_coverter.ConvertValueToRealType(attr_value, ge_attr_name, this);
   }
+  // Preserve legacy OneHot semantics when the CANN default is unavailable.
+  constexpr auto index_mode = "index_mode";
+  if (info->op_type() == "OneHot" && ms_ge_attr_map.count(index_mode) == 0) {
+    auto iter = attrs.find(index_mode);
+    auto value = iter == attrs.end() ? MakeValue<int64_t>(0) : iter->second;
+    AttrConverter attr_converter;
+    attr_converter.ConvertValueToRealType(value, index_mode, this);
+    if (ms_attr_str != nullptr) {
+      ms_attr_str->emplace_back("attr name: index_mode, value: " + value->ToString());
+    }
+  }
   MS_LOG(DEBUG) << "convert mindspore attr to acl attr over";
 }
 
