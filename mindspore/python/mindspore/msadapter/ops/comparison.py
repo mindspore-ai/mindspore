@@ -71,6 +71,7 @@ def isfinite(input):
 # isin
 has_isin = hasattr(mindspore.mint, 'isin')
 def isin(elements, test_elements, *, assume_unique=False, invert=False):
+    """Return a boolean mask of membership in test_elements, optionally inverted."""
     if has_isin and HAS_OP_PLUGIN and mindspore.get_context('device_target') == 'CPU':
         return mindspore.mint.isin(elements, test_elements, assume_unique=assume_unique, invert=invert)
     input_shape = elements.shape
@@ -176,10 +177,30 @@ def sort(input, *, dim=-1, descending=False, stable=False):
 
 # topk
 has_topk = hasattr(mindspore.mint, 'topk')
+
+
+class _TopkResult(tuple):
+    """Expose named fields without copying the backend tensors."""
+
+    __slots__ = ()
+
+    @property
+    def values(self):
+        """The selected values, also available at index zero."""
+        return self[0]
+
+    @property
+    def indices(self):
+        """The selected indices, also available at index one."""
+        return self[1]
+
+
 def topk(input, k, dim=-1, largest=True, sorted=True):
     if use_pyboost() and has_topk:
-        return mindspore.mint.topk(input, k, dim, largest, sorted)
-    return ops.topk(input, k, dim, largest, sorted)
+        result = mindspore.mint.topk(input, k, dim, largest, sorted)
+    else:
+        result = ops.topk(input, k, dim, largest, sorted)
+    return _TopkResult(result)
 
 # msort
 def msort(input):
