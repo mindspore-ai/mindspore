@@ -1,4 +1,4 @@
-# Copyright 2024 Huawei Technologies Co., Ltd
+# Copyright 2024-2026 Huawei Technologies Co., Ltd
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -18,19 +18,10 @@ Refer to Deep Residual Learning for Image Recognition.
 """
 import os
 import sys
-
-mindcv_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../../../mindcv")
-sys.path.insert(5, mindcv_path)
-os.system(f"git submodule init {mindcv_path}")
-os.system(f"git submodule update {mindcv_path}")
-
 from typing import List, Optional, Type, Union
 
 import mindspore as ms
 from mindspore import Tensor, nn, ops
-from mindcv.models.layers.pooling import GlobalAvgPooling
-from mindcv.models.registry import register_model
-from mindcv.models.helpers import load_pretrained
 
 from ..utils import logger
 
@@ -46,6 +37,17 @@ __all__ = [
     "det_resnext101_64x4d",
     "det_resnext152_64x4d",
 ]
+
+
+def load_pretrained(model: nn.Cell, default_cfg: dict, num_classes: int, in_channels: int) -> None:
+    """Load optional MindCV weights only when explicitly requested."""
+    # The overfit test loads its own FasterRCNN checkpoint instead.
+    mindcv_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../../../mindcv")
+    if os.path.isdir(mindcv_path) and mindcv_path not in sys.path:
+        sys.path.insert(5, mindcv_path)
+    from mindcv.models.helpers import load_pretrained as load_mindcv_pretrained
+
+    load_mindcv_pretrained(model, default_cfg, num_classes=num_classes, in_channels=in_channels)
 
 
 def _cfg(url="", **kwargs):
@@ -101,6 +103,7 @@ class BasicBlock(nn.Cell):
         self.down_sample = down_sample
 
     def construct(self, x: Tensor) -> Tensor:
+        """Apply the basic residual block."""
         identity = x
 
         out = self.conv1(x)
@@ -152,6 +155,7 @@ class Bottleneck(nn.Cell):
         self.down_sample = down_sample
 
     def construct(self, x: Tensor) -> Tensor:
+        """Apply the bottleneck residual block."""
         identity = x
 
         out = self.conv1(x)
@@ -201,6 +205,7 @@ class ResNet(nn.Cell):
             norm = get_bn()
 
         self.norm: nn.Cell = norm  # add type hints to make pylint happy
+        self.num_classes = num_classes
         self.input_channels = 64
         self.groups = groups
         self.base_with = base_width
@@ -215,7 +220,6 @@ class ResNet(nn.Cell):
         self.layer3 = self._make_layer(block, 256, layers[2], stride=2)
         self.layer4 = self._make_layer(block, 512, layers[3], stride=2)
 
-        self.pool = GlobalAvgPooling()
         self.num_features = 512 * block.expansion
         self.frozen_2stage = ops.identity
         self.expansion = block.expansion
@@ -276,7 +280,6 @@ class ResNet(nn.Cell):
         return c2, c3, c4, c5
 
 
-@register_model
 def det_resnet18(pretrained: bool = True, in_channels=3, **kwargs):
     """Get 18 layers ResNet model.
     Refer to the base class `models.ResNet` for more details.
@@ -291,7 +294,6 @@ def det_resnet18(pretrained: bool = True, in_channels=3, **kwargs):
     return model
 
 
-@register_model
 def det_resnet34(pretrained: bool = True, in_channels=3, **kwargs):
     """Get 34 layers ResNet model.
     Refer to the base class `models.ResNet` for more details.
@@ -306,7 +308,6 @@ def det_resnet34(pretrained: bool = True, in_channels=3, **kwargs):
     return model
 
 
-@register_model
 def det_resnet50(pretrained: bool = True, in_channels=3, **kwargs):
     """Get 50 layers ResNet model.
     Refer to the base class `models.ResNet` for more details.
@@ -321,7 +322,6 @@ def det_resnet50(pretrained: bool = True, in_channels=3, **kwargs):
     return model
 
 
-@register_model
 def det_resnet101(pretrained: bool = True, in_channels=3, **kwargs):
     """Get 101 layers ResNet model.
     Refer to the base class `models.ResNet` for more details.
@@ -336,7 +336,6 @@ def det_resnet101(pretrained: bool = True, in_channels=3, **kwargs):
     return model
 
 
-@register_model
 def det_resnet152(pretrained: bool = True, in_channels=3, **kwargs):
     """Get 152 layers ResNet model.
     Refer to the base class `models.ResNet` for more details.
@@ -351,7 +350,6 @@ def det_resnet152(pretrained: bool = True, in_channels=3, **kwargs):
     return model
 
 
-@register_model
 def det_resnext50_32x4d(pretrained: bool = True, in_channels=3, **kwargs):
     """Get 50 layers ResNeXt model with 32 groups of GPConv.
     Refer to the base class `models.ResNet` for more details.
@@ -366,7 +364,6 @@ def det_resnext50_32x4d(pretrained: bool = True, in_channels=3, **kwargs):
     return model
 
 
-@register_model
 def det_resnext101_32x4d(pretrained: bool = True, in_channels=3, **kwargs):
     """Get 101 layers ResNeXt model with 32 groups of GPConv.
     Refer to the base class `models.ResNet` for more details.
@@ -381,7 +378,6 @@ def det_resnext101_32x4d(pretrained: bool = True, in_channels=3, **kwargs):
     return model
 
 
-@register_model
 def det_resnext101_64x4d(pretrained: bool = True, in_channels=3, **kwargs):
     """Get 101 layers ResNeXt model with 64 groups of GPConv.
     Refer to the base class `models.ResNet` for more details.
@@ -396,7 +392,6 @@ def det_resnext101_64x4d(pretrained: bool = True, in_channels=3, **kwargs):
     return model
 
 
-@register_model
 def det_resnext152_64x4d(pretrained: bool = True, in_channels=3, **kwargs):
     default_cfg = default_cfgs["det_resnext101_64x4d"]
     model = ResNet(Bottleneck, [3, 8, 36, 3], groups=64, base_width=4, in_channels=in_channels, **kwargs)

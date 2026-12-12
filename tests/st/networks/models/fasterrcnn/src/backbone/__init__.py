@@ -1,4 +1,4 @@
-# Copyright 2024 Huawei Technologies Co., Ltd
+# Copyright 2024-2026 Huawei Technologies Co., Ltd
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -12,26 +12,52 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""Build FasterRCNN detection backbones and optional MindCV models."""
 import os
 import sys
 
-mindcv_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../../../mindcv")
-sys.path.insert(5, mindcv_path)
-os.system(f"git submodule init {mindcv_path}")
-os.system(f"git submodule update {mindcv_path}")
-
-import ssl
 import mindspore as ms
 from mindspore import nn, ops
-from mindcv.models import create_model
 from .fpn import FPN
-from .det_resnet import *
-from ..utils import logger
+from . import det_resnet
+
+
+def _add_mindcv_to_path():
+    """Make the optional MindCV submodule importable when it is checked out."""
+    mindcv_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../../../mindcv")
+    if os.path.isdir(mindcv_path) and mindcv_path not in sys.path:
+        sys.path.insert(5, mindcv_path)
+
+
+def create_model(model_name: str, num_classes: int = 1000, in_channels: int = 3,
+                 pretrained: bool = False, checkpoint_path: str = "", **kwargs) -> nn.Cell:
+    """Build local detection backbones without importing MindCV training utilities."""
+    if model_name not in det_resnet.__all__:
+        # MindCV is optional for the local detection models used by this test.
+        _add_mindcv_to_path()
+        from mindcv.models import create_model as create_mindcv_model
+        return create_mindcv_model(
+            model_name,
+            num_classes=num_classes,
+            in_channels=in_channels,
+            pretrained=pretrained,
+            checkpoint_path=checkpoint_path,
+            **kwargs,
+        )
+    if model_name == "ResNet":
+        model = det_resnet.ResNet(num_classes=num_classes, in_channels=in_channels, **kwargs)
+    else:
+        model = getattr(det_resnet, model_name)(
+            num_classes=num_classes, in_channels=in_channels, pretrained=pretrained, **kwargs
+        )
+    if checkpoint_path:
+        ms.load_checkpoint(checkpoint_path, net=model)
+    return model
 
 
 def create_backbone(initializer, in_channels=3, pretrained=True, backbone_ckpt=""):
     """
-    Creates backbone by MindCV
+    Creates a local detection backbone or an optional MindCV model
     Args:
         initializer (str): backbone name.
         in_channels (int): The input channels. Default: 3.
@@ -69,6 +95,7 @@ def create_backbone(initializer, in_channels=3, pretrained=True, backbone_ckpt="
 
 
 def build_backbone(cfg):
+    """Build the configured backbone and optional feature pyramid."""
     model_name = cfg.name
     network = create_backbone(model_name, pretrained=cfg.pretrained)
     if cfg.frozen_bn or cfg.frozen:
@@ -101,13 +128,16 @@ def build_backbone(cfg):
 
 
 class SinOut(nn.Cell):
+    """Select one feature level and project it to the detector output channels."""
     def __init__(self, network, in_channels, out_channel):
-        super(SinOut, self).__init__()
+        """Initialize the feature selector and projection layer."""
+        super().__init__()
         self.network = network
         self.out_channel = out_channel
         self.idx = in_channels[-1]
         self.last_conv = nn.Conv2d(in_channels[self.idx], out_channel, kernel_size=1, has_bias=True)
 
     def construct(self, x):
+        """Return the selected feature map after channel projection."""
         x = self.network(x)[self.idx]
         return (self.last_conv(x),)
