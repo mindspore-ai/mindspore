@@ -14,5 +14,6 @@ pow:
             dtype: tensor
     dispatch:
         enable: True
+        cpu_scalar_args: [input, exponent]
 
 

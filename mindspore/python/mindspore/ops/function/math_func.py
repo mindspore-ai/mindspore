@@ -3091,6 +3091,8 @@ def ne(input, other):
         >>> print(output)
         [ False False  True]
     """
+    if isinstance(input, Tensor) and isinstance(other, (int, float)):
+        return input.not_equal(other)
     return not_equal(input, other)
 
 def isnan(input):

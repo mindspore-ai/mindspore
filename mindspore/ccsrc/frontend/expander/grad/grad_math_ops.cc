@@ -2734,14 +2734,9 @@ REG_BPROP_BUILDER("Pow").SetBody(BODYFUNC(ib) {
       dout);
   }
   if (exponent->need_compute_grad_out()) {
-    auto condition = ib->LogicalAnd(ib->Equal(input, ib->Tensor(0, ib->GetDtype(input))),
-                                    ib->GreaterEqual(exponent, ib->Tensor(0, ib->GetDtype(exponent))));
-    // We cannot use a scalar-shaped zero (shape = ()) here, and we must broadcast `condition` to `dout` first.
-    // This is because the geop of `Select` on A1 requires `condition`, `x1`, and `x2` to have the same shape.
-    // As a result, the extra broadcast may consume more device memory than the benchmark implementation.
-    grad_exponent =
-      ib->Select(condition, ib->Zeros(ib->Shape(dout), ib->Value(static_cast<int64_t>(dout->dtype()->type_id()))),
-                 ib->Mul(out, (ib->Log(input))));
+    auto condition = ib->LogicalAnd(ib->Equal(input, ib->ZerosLike(input)),
+                                    ib->GreaterEqualScalar(exponent, ib->ValueByType(0, ib->GetDtype(exponent))));
+    grad_exponent = ib->Select(condition, ib->ZerosLike(dout), ib->Mul(out, ib->Log(input)));
     grad_exponent = ib->Mul(dout, grad_exponent);
   }
   return {BinopGradCommon(ib, input, exponent, grad_input, grad_exponent)};
@@ -2771,7 +2766,7 @@ REG_BPROP_BUILDER("PowScalarTensor").SetBody(BODYFUNC(ib) {
   } else {
     double input_value = PowFetchScalarValue(input_ptr, "input", "PowScalarTensor");
     auto grad_lambda = ib->Muls(out, ib->Value<double>(std::log(input_value)));
-    if (fabs(input_value) < 1e-15) {
+    if (input_value == 0.0) {
       auto exp_positive = ib->GreaterEqualScalar(exponent, ib->ValueByType(0, ib->GetDtype(exponent)));
       auto exponent_dtype = ib->Value(static_cast<int64_t>(ib->GetDtypeId(exponent)));
       auto zero_tensor = ib->Zeros(ib->Shape(exponent), exponent_dtype);

@@ -16,3 +16,4 @@ select:
             dtype: tensor
     dispatch:
         enable: True
+        cpu_scalar_args: [condition, input, other]

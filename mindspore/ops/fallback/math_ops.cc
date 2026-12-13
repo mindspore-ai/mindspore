@@ -108,17 +108,13 @@ REG_FALLBACK_BUILDER("SubScalar").SetBody(BODYFUNC(ib) {
   return {ib->Sub(x_cast, ib->Mul(y_cast, alpha_cast))};
 });
 
-REG_FALLBACK_BUILDER("GreaterEqualScalar").SetBody(BODYFUNC(ib) {
+static NodePtrList CompareScalarFallback(FallbackIRBuilder *ib, bool greater_equal) {
   auto x = ib->GetInput(kIndex0);
   auto y = ib->GetInput(kIndex1);
 
   auto x_type = ib->GetDtype(x)->type_id();
   auto y_type = ib->GetDtype(y)->type_id();
-  if ((y_type == kNumberTypeFloat32 || y_type == kNumberTypeInt64) &&
-      (x_type == kNumberTypeUInt16 || x_type == kNumberTypeUInt32 || x_type == kNumberTypeUInt64)) {
-    MS_EXCEPTION(TypeError) << "Type implicit conversion between Tensor[" << TypeIdToString(x_type) << "] and "
-                            << TypeIdToString(y_type) << " is not supported.";
-  }
+  ops::CheckScalarCompareTypes(x_type, y_type);
 
   std::set<TypeId> kSet = {kNumberTypeUInt8, kNumberTypeInt8, kNumberTypeInt16, kNumberTypeInt32, kNumberTypeInt64};
   auto promote_type = TypeIdToType(kNumberTypeFloat32);
@@ -132,8 +128,11 @@ REG_FALLBACK_BUILDER("GreaterEqualScalar").SetBody(BODYFUNC(ib) {
   auto x_cast = ib->Cast(x, promote_type);
   auto y_cast = ib->ScalarToTensor(y, promote_type);
 
-  return {ib->GreaterEqual(x_cast, y_cast)};
-});
+  return {greater_equal ? ib->GreaterEqual(x_cast, y_cast) : ib->LessEqual(x_cast, y_cast)};
+}
+
+REG_FALLBACK_BUILDER("GreaterEqualScalar").SetBody(BODYFUNC(ib) { return CompareScalarFallback(ib, true); });
+REG_FALLBACK_BUILDER("LessEqualScalar").SetBody(BODYFUNC(ib) { return CompareScalarFallback(ib, false); });
 
 REG_FALLBACK_BUILDER("EqScalar").SetBody(BODYFUNC(ib) {
   auto x = ib->GetInput(kIndex0);

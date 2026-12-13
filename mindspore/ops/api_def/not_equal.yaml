@@ -1,7 +1,15 @@
 not_equal:
-  op_yaml: not_equal_op.yaml
-  py_method: tensor_not_equal
-  Ascend: pyboost
-  CPU: pyboost
-  GPU: pyboost
-  interface: tensor
+  - op_yaml: ne_scalar_op.yaml
+    py_method: tensor_not_equal
+    Ascend: pyboost
+    CPU: py_method
+    GPU: py_method
+    disable_scalar_tensor: other
+    interface: tensor
+
+  - op_yaml: not_equal_op.yaml
+    py_method: tensor_not_equal
+    Ascend: pyboost
+    CPU: pyboost
+    GPU: pyboost
+    interface: tensor

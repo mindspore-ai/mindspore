@@ -1427,7 +1427,7 @@ def tensor_isinf(input):
 
 # 148 not_equal
 def tensor_not_equal(input, other):
-    return F.ne(input, other)
+    return F.not_equal(input, other)
 
 
 # 149 triu
