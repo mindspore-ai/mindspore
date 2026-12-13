@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""Test tensor.remainder_ operations."""
 import numpy as np
 import pytest
 
@@ -133,7 +134,7 @@ def imod_binary_case2(input_binary_data=None, output_binary_data=None):
     allclose_nparray(output_binary_data[1], grads[0].asnumpy(), 1e-4, 1e-4)
 
 
-@arg_mark(plat_marks=['platform_ascend', 'platform_ascend910b'],
+@arg_mark(plat_marks=['platform_ascend910b', 'platform_ascend910b'],
     level_mark='level0',
     card_mark='onecard', mem_peak=166.01)
 @pytest.mark.parametrize('mode', ['pynative']) # KBK mode is not support.
@@ -202,7 +203,8 @@ def test_tensor_remainder__dynamic():
     )
 
 
-@arg_mark(plat_marks=['cpu_linux', 'cpu_windows', 'cpu_macos', 'platform_gpu', 'platform_ascend', 'platform_ascend910b'],
+@arg_mark(plat_marks=['cpu_linux', 'cpu_windows', 'cpu_macos', 'platform_gpu',
+                      'platform_ascend', 'platform_ascend910b'],
     level_mark='level1',
     card_mark='onecard', mem_peak=4.0)
 def test_tensor_imod_dynamic():

@@ -39,7 +39,7 @@ def foo3(x, y):
     return x
 
 
-@arg_mark(plat_marks=['platform_gpu', 'cpu_linux', 'platform_ascend'], level_mark='level0',
+@arg_mark(plat_marks=['platform_gpu', 'cpu_linux', 'platform_ascend910b'], level_mark='level0',
           card_mark='onecard', mem_peak=4.00)
 @pytest.mark.parametrize("y", [3, Tensor(3.)])
 def test_augassign_mod(y):

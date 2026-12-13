@@ -15,9 +15,6 @@
 """ test_ops_nsa_select_attention.py """
 # pylint: disable=unused-import
 # pylint: disable=E1121
-"""
-Tests for NsaSelectAttention operation.
-"""
 import pytest
 import torch
 import hashlib

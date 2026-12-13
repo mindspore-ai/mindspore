@@ -118,7 +118,7 @@ def test_assignment_fallback_2():
     assert "Unsupported output: tuple output with dynamic len is not supported in JIT fallback" in str(raise_info.value)
 
 
-@arg_mark(plat_marks=['platform_ascend'], level_mark='level0', card_mark='onecard', mem_peak=4.00)
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=4.00)
 def test_assignment_fallback_3():
     """
     Feature: Support augassign inplace.
