@@ -40,6 +40,8 @@ namespace mindspore {
 // A sub namespace in ME to support tensor related definition.
 namespace tensor {
 
+void RegisterTensorFromData(py::module *m);
+
 // Tensor python wrapper and adapter class.
 class PYBIND_EXPORT TensorPybind {
  public:

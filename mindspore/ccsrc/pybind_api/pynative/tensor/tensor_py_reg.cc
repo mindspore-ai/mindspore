@@ -346,7 +346,11 @@ extern int TensorPython_set_shape(PyObject *self, PyObject *list_obj, void *) {
     shape.push_back(value);
   }
 
-  obj->value.GetTensor()->set_shape(shape);
+  const auto &tensor = obj->value.GetTensor();
+  if (tensor->need_pipeline_sync()) {
+    runtime::Pipeline::Get().WaitForward();
+  }
+  tensor->set_shape(shape);
   return 0;
   HANDLE_MS_EXCEPTION_RET_FAIL_END
 }
@@ -2275,6 +2279,7 @@ void RegPyTensor(py::module *m) {
   SetTensorPyType(TensorPyType);
   TensorPyType = GetTensorPyType();
   m->add_object("TensorPy", reinterpret_cast<PyObject *>(TensorPyType));
+  RegisterTensorFromData(m);
 }
 
 void RegMetaTensor(const py::module *m) {
