@@ -183,3 +183,36 @@ def test_new_full_restores_grad_mode_on_error(device, enabled):
             x.new_full("bad", 1.)
         assert msa.is_grad_enabled() == enabled
         assert (x * 2).requires_grad == enabled
+
+
+@pytest.mark.env_onecard
+@arg_mark(plat_marks=["platform_ascend"], level_mark="level0", card_mark="onecard", mem_peak=0.1)
+@pytest.mark.parametrize("method", ["npu", "cuda"])
+def test_module_device_round_trip(device, method):
+    """
+    Feature: Module device conversion.
+    Description: Move a child parameter, its gradient and a transposed buffer to the NPU and back.
+    Expectation: The module and parameter keep their identities, values and buffer layout survive both moves.
+    """
+    module = msa.nn.Module()
+    module.child = msa.nn.Module()
+    weight = msa.nn.Parameter(msa.tensor([2., 3.], device="cpu"))
+    module.child.weight = weight
+    view = msa.tensor([[1., 2., 3.], [4., 5., 6.]], device="cpu").transpose(0, 1)
+    module.child.register_buffer("view", view)
+    (weight * 2.).sum().backward()
+
+    def check_state(target):
+        assert module.child.weight is weight
+        assert weight.device == weight.grad.device == module.child.view.device == target
+        assert weight.requires_grad and weight.is_leaf
+        assert module.child.view.stride() == view.stride()
+        np.testing.assert_array_equal(weight.asnumpy(), [2., 3.])
+        np.testing.assert_array_equal(weight.grad.asnumpy(), [2., 2.])
+        np.testing.assert_array_equal(module.child.view.asnumpy(), [[1., 4.], [2., 5.], [3., 6.]])
+
+    npu = msa.device(device)
+    assert getattr(module, method)(npu) is module
+    check_state(npu)
+    assert module.cpu() is module
+    check_state(msa.device("cpu"))
