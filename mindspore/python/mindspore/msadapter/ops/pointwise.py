@@ -1,6 +1,8 @@
 """pointwise op"""
+import msadapter
 import mindspore
 from mindspore import ops, mint
+from mindspore.common._grad_function import _Function
 from ..configs import use_pyboost, use_mint_pynative
 from ._inner import call_ms_func, _copy_out
 from ._promotion import normalize_scalar, promote_tensors
@@ -258,6 +260,7 @@ def erfinv(input, *, out=None):
 has_exp = hasattr(mindspore.mint, 'exp')
 has_inplace_exp = hasattr(mindspore.Tensor, 'exp_')
 def exp(input, out=None):
+    """Compute the elementwise exponential, optionally writing the result to out."""
     if has_inplace_exp:
         return inplace_exp(input, out)
 
@@ -270,6 +273,7 @@ def exp(input, out=None):
     return output
 
 def inplace_exp(input, out=None):
+    """Use the in-place exponential when out is the input tensor."""
     if out is None:
         if not isinstance(input, mindspore.Tensor):
             input = mindspore.tensor(input)
@@ -562,10 +566,42 @@ def round(input, *, decimals=0):
 
 # rsqrt
 has_rsqrt = hasattr(mindspore.mint, 'rsqrt')
-def rsqrt(input, *, out=None):
+
+
+def _rsqrt(tensor, *, out=None):
     if use_pyboost() and has_rsqrt:
-        return call_ms_func(mindspore.mint.rsqrt, input, out=out)
-    return call_ms_func(ops.rsqrt, input, out=out)
+        return call_ms_func(mindspore.mint.rsqrt, tensor, out=out)
+    return call_ms_func(ops.rsqrt, tensor, out=out)
+
+
+# Importing msadapter.autograd here would require msadapter.Size before it is initialized.
+# forward(ctx, tensor) saves the output directly; setup_context is for the separate forward(tensor) form.
+class _AscendRsqrt(_Function):  # pylint: disable=abstract-method
+    """Keep the PyTorch FP32 rounding order before a possible BF16 cast."""
+
+    @staticmethod
+    def forward(ctx, tensor):
+        result = _rsqrt(tensor)
+        ctx.save_for_backward(result)
+        return result
+
+    @staticmethod
+    def backward(ctx, grad_output):
+        (result,) = ctx.saved_tensors
+        # Scaling a small FP16 sensitivity before promotion can round it to zero.
+        if grad_output.dtype in (mindspore.float16, mindspore.bfloat16):
+            grad_output = grad_output.to(result.dtype)
+        # Form the cube first. Reassociating these products can change the rounded input gradient.
+        return (-0.5 * grad_output) * ((result * result) * result)
+
+
+def rsqrt(input, *, out=None):
+    if (out is None and input.dtype == mindspore.float32 and input.requires_grad
+            and mindspore.get_context('mode') == mindspore.PYNATIVE_MODE
+            and msadapter.is_grad_enabled() and input.device.type == 'npu'):
+        return _AscendRsqrt.apply(input)
+    return _rsqrt(input, out=out)
+
 
 # sigmoid
 has_sigmoid = hasattr(mindspore.mint, 'sigmoid')
