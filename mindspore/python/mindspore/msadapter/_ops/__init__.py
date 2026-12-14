@@ -1,11 +1,16 @@
 """Operator overload types exposed as ``torch._ops`` by the MSAdapter frontend."""
 
 class OpOverload:
-    """Operator overload bound to a qualified name and an optional Python callable."""
+    """Bind a direct Python call and, for registered native ops, a dispatch handler."""
 
-    def __init__(self, qualified_name=None, op=None):
+    def __init__(self, qualified_name=None, op=None, *, dispatch=None):
         self._qualified_name = qualified_name
         self._op = op
+        self.dispatch = dispatch
+
+    def name(self):
+        """Return the qualified operator name, including its namespace."""
+        return self._qualified_name
 
     def __call__(self, *args, **kwargs):
         if self._op is not None:
@@ -17,7 +22,18 @@ class OpOverload:
 
 
 class OpOverloadPacket:
-    """Base type for operator packets such as ``torch.ops.prim.device``."""
+    """Forward calls to the default overload bound by the instance or subclass."""
+
+    default = None
+
+    def __init__(self, default=None):
+        if default is not None:
+            self.default = default
+
+    def __call__(self, *args, **kwargs):
+        if self.default is None:
+            raise TypeError("OpOverloadPacket has no default overload")
+        return self.default(*args, **kwargs)
 
 
 __all__ = ['OpOverload', 'OpOverloadPacket']
