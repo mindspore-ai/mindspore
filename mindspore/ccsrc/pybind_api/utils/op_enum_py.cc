@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#include "include/op_enum.h"
+#include "include/pynative/forward/pyboost/arg_handler_py.h"
 #include "ops/op_def.h"
 #include "mindapi/base/format.h"
 #include "mindapi/base/types.h"
@@ -51,7 +51,7 @@ enum FormatEnum : int64_t {
 
 void RegOpEnum(py::module *m) {
   auto m_sub = m->def_submodule("op_enum", "submodule for op enum");
-  (void)m_sub.def("str_to_enum", &StringToEnumImpl, "string to enum value");
+  (void)m_sub.def("str_to_enum", &pynative::ConvertEnumArg, "string to enum value");
   (void)py::enum_<OP_DTYPE>(*m, "OpDtype", py::arithmetic())
     .value("DT_BEGIN", OP_DTYPE::DT_BEGIN)
     .value("DT_BOOL", OP_DTYPE::DT_BOOL)

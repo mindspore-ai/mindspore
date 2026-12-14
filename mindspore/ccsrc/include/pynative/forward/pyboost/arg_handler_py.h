@@ -30,6 +30,9 @@ namespace pynative {
 
 PYNATIVE_EXPORT PyObject *DtypeToTypeId(const std::string &op_name, const std::string &arg_name, PyObject *obj);
 
+PYNATIVE_EXPORT int64_t ConvertEnumArg(const std::string &op_name, const std::string &arg_name,
+                                       const std::string &value);
+
 PYNATIVE_EXPORT PyObject *StrToEnum(const std::string &op_name, const std::string &arg_name, PyObject *obj);
 
 PYNATIVE_EXPORT PyObject *ToPair(const std::string &op_name, const std::string &arg_name, PyObject *arg_val);

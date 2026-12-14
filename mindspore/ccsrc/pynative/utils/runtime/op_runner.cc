@@ -826,6 +826,18 @@ void OpRunner::LaunchKernelTask(const runtime::KernelTaskType &task_type, Device
   MS_LOG(DEBUG) << "End";
 }
 
+std::optional<uint32_t> OpRunner::GetCachedDeviceId(device::DeviceType device_type) {
+  std::unique_lock<std::mutex> lock(*kDeviceContextMutex, std::try_to_lock);
+  if (!lock.owns_lock()) {
+    return std::nullopt;
+  }
+  const auto *context = kDeviceContexts[static_cast<size_t>(device_type)];
+  if (context == nullptr) {
+    return std::nullopt;
+  }
+  return context->device_context_key().device_id_;
+}
+
 DeviceContext *OpRunner::GetDeviceContext(device::DeviceType device_type) {
   auto index = static_cast<size_t>(device_type);
   auto cached_device_context = kDeviceContexts[index];
