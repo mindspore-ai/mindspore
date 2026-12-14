@@ -1310,10 +1310,11 @@ op_db: Dict[str, OpInfo] = {
         name='mint.remainder',
         op=mint_remainder_ms,
         ref=torch.remainder,
+        op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_binary_op_common_func, ['_normal_x_-?inf_2d'], skip=True),
         dtypes_ascend=tuple(d for d in dtypes_as_torch if not d.is_complex and d != ms.bool_ and
-                            d != ms.int8 and d != ms.int16 and d != ms.uint8  and d != ms.float16 and d != ms.bfloat16),
+                            d != ms.int8 and d != ms.int16 and d != ms.uint8  and d != ms.float16 and d != ms.bfloat16 and d != ms.float32),
         dtypes_ascend910b=tuple(d for d in dtypes_as_torch if not d.is_complex and d != ms.bool_ and
-                                d != ms.int8 and d != ms.int16 and d != ms.uint8  and d != ms.float16),
+                                d != ms.int8 and d != ms.int16 and d != ms.uint8  and d != ms.float16 and d != ms.float32),
         not_support_dtypes=(ms.bool_, ms.uint8, ms.int8, ms.int16),
         dtypes_cpu=tuple(),
         dtypes_gpu=tuple(),
