@@ -53,6 +53,7 @@ void RegCSRTensor(const py::module *m);
 void RegCOOTensor(const py::module *m);
 void RegRowTensor(const py::module *m);
 void RegPyTensor(py::module *m);
+void RegTensorFactories(py::module *m);
 void RegTensorUtilsApi(py::module *m);
 }  // namespace tensor
 
