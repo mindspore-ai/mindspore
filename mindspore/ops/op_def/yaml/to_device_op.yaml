@@ -23,6 +23,7 @@ to_device:
   function:
     disable: True
   composite: True
+  need_contiguous: False
   bprop_expander: False
   dispatch:
     enable: True
