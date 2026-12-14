@@ -39,7 +39,7 @@ class TestModuleGetBuffer(unittest.TestCase):
         root.child = msa.nn.Module()
         root.alias_child = root.child
         root.layers = msa.nn.ModuleList([msa.nn.Module()])
-        value = msa.Tensor(np.array([1., 2.], dtype=np.float32), requires_grad=True)
+        value = msa.tensor(np.array([1., 2.], dtype=np.float32), requires_grad=True)
         root.register_buffer('running', value)
         root.child.register_buffer('running', value)
         root.layers[0].register_buffer('running', value)

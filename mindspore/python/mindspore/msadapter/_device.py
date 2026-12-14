@@ -53,9 +53,15 @@ def _device_target_and_index(value):
     return target, index
 
 
-def _device_to_native(value):
-    """Translate an explicit device while retaining any Ascend index."""
-    target, index = _parse_device(value)
+def _native_device_name(target, index):
+    """Preserve the requested Ascend index for native device diagnostics."""
     if target == "Ascend" and index is not None:
         return f"{target}:{index}"
     return target
+
+
+def _device_to_native(value):
+    """Translate an explicit device without applying factory defaults."""
+    if value is None:
+        return None
+    return _native_device_name(*_parse_device(value))

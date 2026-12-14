@@ -1,43 +1,14 @@
 """tensor op"""
+from contextlib import contextmanager
+
 import mindspore
+from mindspore._c_expression import _as_tensor
+from mindspore.common.device import _get_scoped_device
 from mindspore.mint import _foreach_copy_
 
-from .._device import _device_target_and_index
+from .._bind import get_default_dtype
+from .._device import _device_target_and_index, _native_device_name
 
-def _tensor_source_device(input):
-    """Return the canonical target name of the device a tensor currently lives on."""
-    if input.is_meta:
-        return "meta"
-    source = str(input.device).split(':', maxsplit=1)[0]
-    return {"npu": "Ascend", "Ascend": "Ascend", "cpu": "CPU", "CPU": "CPU"}.get(source, source)
-
-def create_tensor_on_device(data, dtype, device):
-    """Create or move `data` to the target device.
-
-    A Tensor input is not rebuilt blindly: its real device is checked first, so a meta tensor
-    is never silently kept meta (or silently copied) when a real device is requested.
-    """
-    target = _device_target_and_index(device)[0]
-    if isinstance(data, mindspore.Tensor):
-        source = _tensor_source_device(data)
-        if source == "meta" and target != "meta":
-            raise RuntimeError(
-                "Cannot copy tensor data from the meta device to a real device. Create an empty "
-                "tensor on the target device (e.g. empty_like) and fill it explicitly.")
-        if source == target:
-            if source == "meta":
-                # `to(dtype=...)` keeps the meta device; the copy constructor is not used for a
-                # dtype change on a meta tensor.
-                if dtype is None:
-                    return mindspore.Tensor(data)
-                return data.to(dtype=dtype)
-            return mindspore.Tensor(data, dtype=dtype)
-        return data.to(device=target, dtype=dtype)
-    if target == "meta":
-        return mindspore.Tensor(data, dtype=dtype, device="meta")
-    if target == "CPU":
-        return mindspore.Tensor(data, dtype=dtype, device="CPU")
-    return mindspore.Tensor(data, dtype=dtype, device="CPU").to(target)
 
 def is_tensor(input):
     return isinstance(input, mindspore.Tensor)
@@ -57,10 +28,30 @@ def is_complex(input):
 def numel(input):
     return input.numel()
 
-def as_tensor(data, dtype=None, device=None, **kwarg):
-    """Convert `data` to a tensor, optionally on the specified device."""
-    if device is None:
-        return mindspore.Tensor(data, dtype)
-    return create_tensor_on_device(data, dtype, device)
+
+@contextmanager
+def _factory_device(value, *, use_scope=True):
+    """Inherit the active scope for tensor and as_tensor. new_tensor defaults to its receiver."""
+    if value is None:
+        scope = _get_scoped_device() if use_scope else None
+        yield _native_device_name(*scope) if scope is not None else None
+        return
+
+    target, index = _device_target_and_index(value)
+    if target != "Ascend":
+        yield target
+        return
+
+    from ..cuda import device as cuda_device
+
+    # The first allocation uses the active context. The native argument keeps the requested index for diagnostics.
+    with cuda_device(index):
+        yield _native_device_name(target, index)
+
+
+def as_tensor(data, *, dtype=None, device=None):
+    """Reuse the input where possible and preserve the autograd graph on conversion."""
+    with _factory_device(device) as target:
+        return _as_tensor(data, dtype=dtype, device=target, default_dtype=get_default_dtype())
 
 __all__ = ['as_tensor', 'is_tensor', 'is_floating_point', 'is_complex', 'numel', '_foreach_copy_']
