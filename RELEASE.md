@@ -2,6 +2,35 @@
 
 [查看中文](./RELEASE_CN.md)
 
+## MindSpore 2.12.0 Release Notes
+
+### Major Features and Improvements
+
+#### HyperParallel
+
+- [STABLE] **Enhanced KV AllGather / Ulysses Context Parallelism**: Refines Ulysses, KV AllGather, and hybrid context parallelism for MLA and gated MLA, supporting regular sequences and packed/TND long-sequence training. Provides expanded-QKV and latent-KV execution paths, with compressed-representation communication, per-head expansion, and forward/backward communication–computation overlap to reduce communication overhead and improve training efficiency.
+- [STABLE] **Generalized High-Performance Modules**: Unifies construction and replacement interfaces for attention, MoE/MLP, normalization, and other high-performance modules. Supports direct construction from configuration or conversion of existing modules. Module families organize local and parallel implementations, separating algorithm computation from parallel scheduling. This design integrates with declarative Trainer configuration, simplifying cross-model reuse, feature extension, and high-performance training adoption.
+- [STABLE] **Trainer Monitoring & Diagnostics**: Adds a unified, opt-in monitoring framework for HyperParallel Trainer, covering per-stage timing of startup and checkpoint saving, token distribution and packing boundary checks, per-device local loss and parameter gradient norms, MoE expert load balance, Muon Newton-Schulz norms, and whole-model TFLOP/s. Supports console, TensorBoard, and W&B (online/offline) reporting, with accompanying usage and diagnostics guides to streamline distributed training troubleshooting and performance analysis.
+- [BETA] **Data Load Balancing**: Introduces decentralized, distributed datasets and load balancing. Calculates the computational cost of each batch based on a cost model and employs a greedy algorithm to balance data load at the sample granularity, effectively addressing imbalances in data distribution common in multimodal and long-sequence scenarios.
+- [BETA] **MXFP4 Quantization-Aware Training**: Introduces MXFP4 QAT with MXFP4 weight quantization and MXFP8 activation computation. Through training-aware quantization error, master weights are stored and updated at high precision, while forward and backward computation is performed using low-precision quantized computation, with per-module quantization policies to support low-bit model training and deployment.
+- [STABLE] **Fused Quantized SwiGLU Operator Acceleration**: Enhances MXFP8 computation with fused dual-axis quantization and SwiGLU forward/backward fusion with quantization. Generates quantized data and scaling factors for both computation orientations in a single pass, reducing kernel launches, intermediate memory traffic, and redundant quantization, and improving low-precision training efficiency.
+- [STABLE] **FSDP2 Low-Precision Training and FP8 Communication**: Integrates quantized parameters with FSDP2, supporting quantization-block-aligned sharding and AllGather of quantized data and scaling factors. Combines quantized weight retention and reuse, on-demand gathering of required quantization components, and recomputation-aware prefetching to reduce parameter communication volume and device memory usage, improving distributed low-precision training efficiency.
+- [STABLE] **Swap Muon Optimizer**: Offloads Muon optimizer states to pinned CPU memory when they are not used for computation. During optimizer updates, a per-shard pipeline of prefetch, update, and write-back on a dedicated copy stream hides D2H/H2D copy overhead, significantly reducing the device memory occupied by optimizer states while limiting performance degradation.
+- [STABLE] **MoonEP**: MoE large model training now supports the MoonEP communication and scheduling algorithm. It dynamically plans a small number of redundant expert replicas online based on real-time routing results, and collaboratively plan Token distribution and expert weight exchange/replica scheduling. Through collective communication, each card reliably processes an equal number of tokens under any routing skew, completely eliminating slowdowns caused by hotspot cards, inter-layer host synchronization, and dynamic memory fragmentation, thereby substantially improving MoE training throughput and stability.
+- [STABLE] **Codegen model code generation**: Based on the training YAML, writes module replacement and parallelism-strategy-related patches into the model source code, generating the model source code and diff for easy review and debugging. Supports offline generation and automatic generation at training startup.
+- [STABLE] **Process-level fast recovery**: Process-level fast recovery capability that supports localized restart of failed processes, coordinated communication re-establishment, and replica state recovery, enabling consistent recovery of training state and efficient training resumption with zero precision error, reducing the cost of failure interruptions and providing high-availability assurance for large-scale distributed training.
+- Starting from the next version, HyperParallel will no longer support Python 3.10 and PyTorch 2.9.
+
+#### HyperMulticore
+
+Ascend Megakernel Programming Framework Lets users reuse existing compute and communication tasks and combine multiple operations into a single kernel launch. Users can tune pipeline scheduling for supported tasks through execution configuration. Merging these operations into a single kernel reduces launch overhead and allows matrix, vector, and communication operations to overlap when dependencies permit.
+
+- [STABLE] **MegaMoE Expert-Parallel Training Acceleration**: Enables BF16 expert-parallel training through `MegaMoeExperts` while preserving the model's existing routing logic and expert parameter management. In both forward and backward passes, token dispatch, expert computation, and result combination overlap within a single megakernel to reduce time spent waiting for communication.
+
+### Contributors
+
+bellatan,BigSkySea,david-he91,fangwenyi1,gaoyong10,hbhu_bin,huangbingjian1,huan-xiaoling,hwcaifubi,hwjiaorui,hz893,jiangna1111,lichen666,lijiajie1234,lilinjie12,limingqi107,LiNuohang,looop5,m0_46749624,Margaret_wangrui,Meng107,nepdada,panzhihui1,shen_haochen,shenwei41,shuqian0,silkage_jiajia,skytier,the-truth,tiancixiao,wangyin888,WangZhenBang20000502,wang-ziqi-code,xiong-pan,xuxinglei,yanglingyue,yide12,zhangyifan999,zhangyinxia,zzhongmin
+
 ## MindSpore 2.11.0 Release Notes
 
 ### Major Features and Improvements

@@ -2,6 +2,35 @@
 
 [View English](./RELEASE.md)
 
+## MindSpore 2.12.0 Release Notes
+
+### 主要特性及增强
+
+#### HyperParallel
+
+- [STABLE] **KV AllGather / Ulysses 上下文并行增强**：完善 MLA 及门控 MLA 的 Ulysses、KV AllGather 和混合上下文并行，支持普通序列与 packed/TND 长序列训练。提供展开 QKV 与 latent KV 两种执行路径，通过压缩表示通信、按头展开计算及前反向通信-计算重叠，减少通信开销并提升训练效率。
+- [STABLE] **高性能模块泛化**：统一 Attention、MoE/MLP、归一化等高性能模块的构造与替换接口，支持从配置直接构建或转换已有模型模块。通过模块族组织本地与并行实现，将算法计算与并行调度解耦。该设计与 Trainer 声明式配置衔接，便于跨模型复用、功能扩展和高性能训练接入。
+- [STABLE] **Trainer 训练监控与诊断**：HyperParallel Trainer 的统一按需启用监控框架，支持按需采集启动与 Checkpoint 保存两个阶段的分段耗时，数据 Token 分布与 Packing 边界校验，逐卡 Local Loss 与参数级梯度范数，MoE 专家负载均衡，Muon Newton-Schulz（NS）范数及整模型 TFLOP/s。支持 Console、TensorBoard 与 W&B（在线/离线）多端上报，并配套使用与诊断指南，助力分布式训练异常定位与性能分析。
+- [BETA] **数据负载均衡**：新增去中心化分布式数据集及负载均衡，支持基于代价模型（Cost Model）计算每个 batch 的计算代价，通过贪心算法进行 sample 粒度的数据负载均衡，解决多模态以及长序列场景下的数据负载不均问题。
+- [BETA] **MXFP4 量化感知训练**：新增 MXFP4 QAT 训练能力，支持 MXFP4 权重量化与 MXFP8 激活计算，通过训练感知量化误差，主权重以高精度存储与更新，前反向按低精度量化计算，支持按模块配置量化策略，为低比特模型训练与部署提供基础。
+- [STABLE] **swiglu量化融合算子加速**：增强 MXFP8 低精度计算能力，支持双轴融合量化及 SwiGLU 前反向与量化融合，一次生成不同计算方向所需的量化数据与缩放因子，减少算子下发、中间张量读写及重复量化开销，提升低精度训练效率。
+- [STABLE] **FSDP2 低精度训练与 FP8 通信**：支持低精度量化参数与 FSDP2 协同，适配量化块对齐分片、量化数据及缩放因子的 AllGather，结合低精度权重驻留复用、按需分量收集及重计算与预取适配，降低参数通信量和显存开销，提升分布式低精度训练效率。
+- [STABLE] **Swap Muon 优化器**：把 Muon 的优化器状态在不参与计算时换出到 pinned CPU 内存。在优化器更新时按分片用独立拷贝流做“预取 → 更新 → 回写”流水线，从而用流水掩盖 D2H/H2D 拷贝开销，在大幅降低优化器状态占用显存的同时减小性能劣化。
+- [STABLE] **MoonEP**：MoE大模型训练支持MoonEP通信及调度算法。支持基于实时路由结果在线规划少量动态冗余专家副本，并协同规划 Token 分发与专家权重交换/副本调度。基于集合通信，实现各卡在任意路由倾斜下均稳定处理等量 Token，彻底消除热点卡拖慢、层间 Host 同步与动态显存碎片，大幅提升 MoE 训练吞吐与稳定性。
+- [STABLE] **Codegen 模型代码生成**：根据训练 YAML，将模块替换和并行策略相关 patch 写入模型源码，生成model源码及 diff，便于审查与调试。支持离线生成和训练启动时自动生成。
+- [STABLE] **进程级快恢**：进程级快速恢复能力，支持故障进程局部重拉、通信协同重建与副本状态恢复，实现训练状态一致性恢复与精度零误差高效续训，降低故障中断成本，为大规模分布式训练提供高可用保障。
+- 下个版本起，HyperParallel 不再支持 Python 3.10 和 PyTorch 2.9。
+
+#### HyperMulticore
+
+Ascend Megakernel 编程框架支持复用已有计算和通信任务，将多个操作合并到一次 Kernel 执行中。用户可通过执行配置调整已支持任务的流水线编排，减少独立 Kernel 启动开销，让矩阵计算、向量计算与通信在依赖满足时并行推进。
+
+- [STABLE] **MegaMoE 专家并行训练加速**：支持通过 `MegaMoeExperts` 接入 BF16 专家并行训练，保留模型现有的路由逻辑和专家参数管理方式。前向和反向均在同一个 Megakernel 内重叠 token 分发（Dispatch）、专家计算与结果汇合（Combine），减少通信等待。
+
+### 贡献者
+
+bellatan,BigSkySea,david-he91,fangwenyi1,gaoyong10,hbhu_bin,huangbingjian1,huan-xiaoling,hwcaifubi,hwjiaorui,hz893,jiangna1111,lichen666,lijiajie1234,lilinjie12,limingqi107,LiNuohang,looop5,m0_46749624,Margaret_wangrui,Meng107,nepdada,panzhihui1,shen_haochen,shenwei41,shuqian0,silkage_jiajia,skytier,the-truth,tiancixiao,wangyin888,WangZhenBang20000502,wang-ziqi-code,xiong-pan,xuxinglei,yanglingyue,yide12,zhangyifan999,zhangyinxia,zzhongmin
+
 ## MindSpore 2.11.0 Release Notes
 
 ### 主要特性及增强
