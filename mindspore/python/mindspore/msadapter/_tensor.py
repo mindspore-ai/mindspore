@@ -13,7 +13,6 @@ import msadapter
 import mindspore
 import mindspore.ops.function.nn_func as nn_func
 from mindspore._c_expression import typing
-from mindspore._c_expression.typing import Type
 from mindspore import Tensor, ops, mint
 from mindspore._c_expression import pyboost_detach
 from mindspore.common.hook_handle import _TensorHookHandle
@@ -28,9 +27,10 @@ try:
     from mindspore._c_expression import TensorPy as Tensor_
 except ImportError:
     from mindspore._c_expression import Tensor as Tensor_
-from .configs import use_pyboost, MS271, MS28, HAS_OP_PLUGIN
+from .configs import use_pyboost, MS28, HAS_OP_PLUGIN
 
 from ._utils import _rebuild_tensor_v2
+from ._device import _device_to_native
 from ._C.size import Size
 from .ops import (transpose, mean, repeat_interleave, unsqueeze, pow, clamp,
                   split, norm, softmax, ceil, cos, log, round,
@@ -438,8 +438,12 @@ def nelement(self):
     return math.prod(self.shape)
 
 @register_to_tensor(func_names=["cuda", "npu"])
-def move_to_cuda(self, non_blocking=False):
-    return Tensor(self.move_to("Ascend", not non_blocking), requires_grad=self.requires_grad)
+def move_to_cuda(self, device=None, non_blocking=False):
+    """Move the Tensor to the active Ascend device."""
+    target = "Ascend" if device is None else _device_to_native(device)
+    if target.partition(":")[0] != "Ascend":
+        raise RuntimeError(f"Expected a cuda or npu device, but got {device}")
+    return _ms_to(self, device=target, non_blocking=non_blocking, copy=False)
 
 @register_to_tensor(func_name="cpu")
 def move_to_cpu(self, non_blocking=False):
@@ -686,42 +690,16 @@ def device(self):
         msadapter_device.type = 'cpu'
     return msadapter_device
 
-if MS271:
-    _ms_to = mindspore.Tensor.to
-    @register_to_tensor(func_name="to")
-    def _to_with_device(self, *args, **kwargs):
-        """Move the tensor to a device using Torch device naming."""
-        if len(args) > 0:
-            arg0 = args[0]
-            if isinstance(arg0, (int, str, msadapter.device)):
-                args = (_device_to_ms(arg0), ) + args[1:]
+_ms_to = Tensor.to
 
-        device = kwargs.get("device", None)
-        if device is not None:
-            kwargs['device'] = _device_to_ms(device)
-
-        return _ms_to(self, *args, **kwargs)
-else:
-    @register_to_tensor(func_name="to")
-    def to_(self, *args, **kwargs):
-        """Move the tensor in place using Torch device and dtype semantics."""
-        dtype_to = None
-        if len(args) > 0:
-            if isinstance(args[0], Type):
-                dtype_to = args[0]
-            elif isinstance(args[0], Tensor):
-                dtype_to = args[0].dtype
-            elif len(args) > 1 and isinstance(args[1], Type):
-                dtype_to = args[1]
-
-        if dtype_to is None:
-            dtype_to = kwargs.get("dtype", None)
-        if dtype_to is None:
-            other = kwargs.get("other", None)
-            dtype_to = other.dtype if other is not None else None
-        if dtype_to is not None:
-            return mindspore.ops.cast(self, dtype_to)
-        return self
+@register_to_tensor(func_name="to")
+def _to_with_device(self, *args, **kwargs):
+    """Move the tensor to a device using Torch device naming."""
+    if args and isinstance(args[0], (int, str, msadapter.device)):
+        args = (_device_to_native(args[0]),) + args[1:]
+    if kwargs.get("device") is not None:
+        kwargs["device"] = _device_to_native(kwargs["device"])
+    return _ms_to(self, *args, **kwargs)
 
 @register_to_tensor
 def get_device(self):
@@ -868,15 +846,6 @@ def _reshape(self, *args, **kwargs):
         tensor._base = self
     return tensor
 
-def tensor_init_wrapper(init_func):
-    def wrapper(self, *args, **kwargs):
-        if self.init_finished:
-            return
-        requires_grad = kwargs.pop('requires_grad', False)
-        init_func(self, *args, **kwargs)
-        self._requires_grad = requires_grad
-    return wrapper
-
 def tensor_attr_del_wrapper(func):
     """Build a wrapper for ``Tensor.__delattr__`` that validates deletions."""
 
@@ -953,7 +922,6 @@ def is_cuda(self):
 
 __TENSOR_PATCH_DICT__ = {
     "topk": topk,
-    "__init__": tensor_init_wrapper(Tensor.__init__),
     "__delattr__": tensor_attr_del_wrapper(Tensor.__delattr__),
     "_base": None, "mean": mean, "clamp": clamp,
     "repeat_interleave": repeat_interleave, "is_sparse": False, "unsqueeze": unsqueeze,

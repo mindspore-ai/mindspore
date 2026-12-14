@@ -95,16 +95,27 @@ def test_meta_context_applies_to_native_and_adapter_allocations():
     Expectation: Allocations follow the active scope and each exit restores its parent device.
     """
     before = ms.get_current_device()
+    source = msa.tensor([2.0], device="cpu", requires_grad=True)
     with msa.device("meta"):
         assert ms.get_current_device() == ("meta", 0)
         assert ms.mint.empty((2,)).device.type == "meta"
         assert msa.empty(2).device.type == "meta"
         assert msa.tensor([1.0]).device.type == "meta"
+        meta = msa.tensor(source)
+        assert meta.device.type == "meta" and meta.dtype == source.dtype
+        assert not meta.requires_grad and source.requires_grad
+        assert msa.tensor(source, device="cpu").device.type == "cpu"
         with msa.device("cpu"):
             assert msa.empty(2).device.type == "cpu"
+            assert msa.tensor([1.0]).device.type == "cpu"
+            assert msa.tensor(source).device.type == "cpu"
         assert ms.get_current_device() == ("meta", 0)
         assert msa.empty(2).device.type == "meta"
+        assert msa.tensor(source).device.type == "meta"
     assert ms.get_current_device() == before
+    assert msa.tensor([1.0]).device.type == "cpu"
+    assert msa.tensor(source).device.type == "cpu"
+    assert msa.tensor(meta).device.type == "meta"
 
 
 def test_allocation_error_does_not_exit_native_context_early():

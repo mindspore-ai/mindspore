@@ -27,44 +27,64 @@ class TestTensorPlacement(unittest.TestCase):
         """
         Feature: Tensor creation without an explicit device.
         Description: Construct a floating-point leaf with no placement override.
-        Expectation: The factory preserves the original constructor arguments.
+        Expectation: The native factory receives no device override and the requested gradient flag.
         """
-        with patch.object(msa, "Tensor") as constructor:
+        with patch.object(msa, "_tensor_from_data") as constructor:
             result = msa.tensor([2.0], dtype=msa.float32, requires_grad=True)
-            constructor.assert_called_once_with([2.0], dtype=msa.float32)
-            self.assertTrue(result.requires_grad)
+            constructor.assert_called_once_with([2.0], dtype=msa.float32, device=None, requires_grad=True,
+                                                pin_memory=False, default_dtype=msa.get_default_dtype())
             self.assertIs(result, constructor.return_value)
 
     def test_native_device(self):
         """
         Feature: CPU and meta tensor placement.
         Description: Request a native device with explicit dtype and gradient settings.
-        Expectation: The shared placement helper receives the device and returns the result directly.
+        Expectation: The native factory receives the normalized target without switching the NPU context.
         """
-        for requested in ("cpu", "meta"):
-            with self.subTest(device=requested), patch.object(msa, "create_tensor_on_device") as constructor:
+        for requested, target in (("cpu", "CPU"), ("meta", "meta")):
+            with self.subTest(device=requested), patch.object(ms, "DeviceCtx") as context, \
+                    patch.object(msa, "_tensor_from_data") as constructor:
                 result = msa.tensor([2.0], dtype=msa.float32, device=requested, requires_grad=True)
-                constructor.assert_called_once_with([2.0], msa.float32, requested)
-                self.assertTrue(result.requires_grad)
+                context.assert_not_called()
+                constructor.assert_called_once_with([2.0], dtype=msa.float32, device=target, requires_grad=True,
+                                                    pin_memory=False, default_dtype=msa.get_default_dtype())
                 self.assertIs(result, constructor.return_value)
 
     def test_indexed_npu(self):
         """
         Feature: Explicit NPU placement.
         Description: Request the second of two mocked NPUs and enable gradients.
-        Expectation: The requested index reaches the native context and the transferred tensor becomes a leaf.
+        Expectation: The factory receives the requested index and gradient flag inside the NPU context.
         """
         with patch.object(msa.cuda, "device_count", return_value=2), patch.object(ms, "DeviceCtx") as context, \
-                patch.object(msa, "create_tensor_on_device") as constructor:
+                patch.object(msa, "_tensor_from_data") as constructor:
             result = msa.tensor([2.0], device=msa.device("npu:1"), requires_grad=True)
             context.assert_called_once_with("Ascend", 1)
             context.return_value.__enter__.assert_called_once_with()
-            constructor.assert_called_once()
-            self.assertEqual(constructor.call_args.args[0:2], ([2.0], None))
-            self.assertEqual(constructor.call_args.args[2], msa.device("npu:1"))
-            constructor.return_value.detach.assert_called_once_with()
-            self.assertTrue(result.requires_grad)
-            self.assertIs(result, constructor.return_value.detach.return_value)
+            constructor.assert_called_once_with([2.0], dtype=None, device="Ascend:1", requires_grad=True,
+                                                pin_memory=False, default_dtype=msa.get_default_dtype())
+            context.return_value.__exit__.assert_called_once_with(None, None, None)
+            self.assertIs(result, constructor.return_value)
+
+    def test_factory_error_restores_outer_device(self):
+        """
+        Feature: Nested device contexts during tensor construction.
+        Description: Redirect the NPU context to a CPU index and raise an error inside the factory.
+        Expectation: The factory observes the requested index and its failure restores the outer scope.
+        """
+        inner = ms.DeviceCtx("CPU", 1)
+
+        def fail_factory(*_args, **_kwargs):
+            self.assertEqual(ms.get_current_device(), ("CPU", 1))
+            raise RuntimeError("factory failed")
+
+        with msa.device("cpu:0"), patch.object(msa.cuda, "device_count", return_value=2), \
+                patch.object(ms, "DeviceCtx", return_value=inner) as context, \
+                patch.object(msa, "_tensor_from_data", side_effect=fail_factory):
+            with self.assertRaisesRegex(RuntimeError, "factory failed"):
+                msa.tensor([2.0], device="npu:1")
+            context.assert_called_once_with("Ascend", 1)
+            self.assertEqual(ms.get_current_device(), ("CPU", 0))
 
     def test_out_of_range_device(self):
         """
@@ -73,7 +93,7 @@ class TestTensorPlacement(unittest.TestCase):
         Expectation: Reject the index before switching devices or creating a tensor.
         """
         with patch.object(msa.cuda, "device_count", return_value=1), patch.object(ms, "DeviceCtx") as context, \
-                patch.object(msa, "create_tensor_on_device") as constructor:
+                patch.object(msa, "_tensor_from_data") as constructor:
             for requested in ("npu:1", "cuda:1"):
                 with self.subTest(device=requested), self.assertRaisesRegex(RuntimeError, "Invalid NPU device index 1"):
                     msa.tensor([1], device=requested)
