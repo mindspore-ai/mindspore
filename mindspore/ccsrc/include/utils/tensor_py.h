@@ -405,6 +405,11 @@ COMMON_EXPORT TensorPtr ConvertPyObjectToTensor(PyObject *obj);
 COMMON_EXPORT const ValuePtr ConvertToValue(const py::handle &obj);
 COMMON_EXPORT const ValuePtr ConvertPyObjectToValue(PyObject *obj);
 
+/// Normalize Python numeric data to a NumPy array and resolve its target dtype.
+/// Metadata-only construction skips integer conversion and range checks.
+COMMON_EXPORT std::pair<py::array, TypePtr> PrepareNumericData(const py::object &data, const TypePtr &dtype,
+                                                               TypeId default_dtype, bool metadata_only);
+
 /// \brief Create Tensor from a numpy array object.
 /// \param[in] input [py::array] Data value of the tensor.
 /// \param[in] type_ptr [TypePtr] Data type of the tensor.

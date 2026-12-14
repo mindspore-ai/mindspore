@@ -16,12 +16,14 @@
 
 #include "include/utils/tensor_py.h"
 
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <memory>
 #include <vector>
 #include "ir/value.h"
 #include "ir/tensor_new.h"
+#include "utils/convert_utils.h"
 #include "utils/log_adapter.h"
 #include "include/utils/convert_utils_py.h"
 #include "include/utils/pynative/dispatch/ms_dispatch_py_obj.h"
@@ -521,6 +523,135 @@ py::buffer_info GetPyBufferFromPyArray(const py::array &input) {
   return buf;
 }
 
+namespace {
+TypeId NumericArrayDtype(const py::array &array) {
+  if (!py::cast<bool>(array.dtype().attr("isnative"))) {
+    MS_EXCEPTION(ValueError) << "Tensor data must use the native byte order.";
+  }
+  const auto dtype = GetDataType(GetPyBufferFromPyArray(array));
+  if (dtype == kTypeUnknown || dtype == kObjectTypeString) {
+    MS_EXCEPTION(TypeError) << "Expected numeric tensor data, but got NumPy dtype "
+                            << py::str(array.dtype()).cast<std::string>() << ".";
+  }
+  return dtype;
+}
+
+bool IsNumericSequence(PyObject *obj) {
+  return PySequence_Check(obj) && !PyUnicode_Check(obj) && !PyBytes_Check(obj) && !PyByteArray_Check(obj);
+}
+
+TypeId InferNumericDataDtype(const py::handle &data, const py::object &numpy_scalar, TypeId default_dtype,
+                             ssize_t rank) {
+  if (py::isinstance<py::array>(data) || py::isinstance(data, numpy_scalar)) {
+    return NumericArrayDtype(py::array(py::reinterpret_borrow<py::object>(data)));
+  }
+  auto *obj = data.ptr();
+  if (PyBool_Check(obj)) {
+    return kNumberTypeBool;
+  }
+  if (PyLong_Check(obj)) {
+    return kNumberTypeInt64;
+  }
+  if (PyFloat_Check(obj)) {
+    return default_dtype;
+  }
+  if (PyComplex_Check(obj)) {
+    if (default_dtype != kNumberTypeFloat32 && default_dtype != kNumberTypeFloat64) {
+      MS_EXCEPTION(TypeError) << "The default dtype does not have a supported corresponding complex dtype.";
+    }
+    return default_dtype == kNumberTypeFloat64 ? kNumberTypeComplex128 : kNumberTypeComplex64;
+  }
+  if (rank == 0 || !IsNumericSequence(obj)) {
+    MS_EXCEPTION(TypeError) << "Expected numeric tensor data.";
+  }
+  auto sequence = py::reinterpret_borrow<py::sequence>(data);
+  if (sequence.empty()) {
+    return default_dtype;
+  }
+  auto dtype = kTypeUnknown;
+  for (const auto &item : sequence) {
+    const auto item_dtype = InferNumericDataDtype(item, numpy_scalar, default_dtype, rank - 1);
+    dtype = dtype == kTypeUnknown ? item_dtype : ConvertTypeForTensorsOrScalars(dtype, item_dtype);
+  }
+  return dtype;
+}
+
+void CheckPythonIntegers(const py::handle &data, const NumberPtr &dtype, ssize_t rank) {
+  auto *obj = data.ptr();
+  if (!PyLong_Check(obj)) {
+    if (rank > 0 && !py::isinstance<py::array>(data) && IsNumericSequence(obj)) {
+      for (const auto &item : py::reinterpret_borrow<py::sequence>(data)) {
+        CheckPythonIntegers(item, dtype, rank - 1);
+      }
+    }
+    return;
+  }
+  if (dtype->type_id() == kNumberTypeUInt64) {
+    (void)PyLong_AsUnsignedLongLong(obj);
+    if (PyErr_Occurred()) {
+      throw py::error_already_set();
+    }
+    return;
+  }
+  int overflow = 0;
+  const auto value = PyLong_AsLongLongAndOverflow(obj, &overflow);
+  if (value == -1 && PyErr_Occurred()) {
+    throw py::error_already_set();
+  }
+  if (overflow != 0) {
+    MS_EXCEPTION(ValueError) << "Overflow when unpacking long long.";
+  }
+  const bool is_signed = dtype->IsSigned();
+  const int value_bits = dtype->nbits() - (is_signed ? 1 : 0);
+  const auto maximum = static_cast<int64_t>((uint64_t{1} << value_bits) - 1);
+  // Torch permits negative integers down to -max for uint8, uint16 and uint32.
+  const auto minimum = is_signed ? -maximum - 1 : -maximum;
+  if (value < minimum || value > maximum) {
+    MS_EXCEPTION(RuntimeError) << "Value cannot be converted to " << dtype->ToString() << " without overflow.";
+  }
+}
+
+py::array PrepareIntegerData(const py::object &data, const py::array &array, const NumberPtr &dtype) {
+  const auto type_id = dtype->type_id();
+  const auto kind = array.dtype().kind();
+  if (type_id == kNumberTypeInt64 && kind == 'i') {
+    return array;
+  }
+  CheckPythonIntegers(data, dtype, array.ndim());
+  // Mixed sequences may round large Python integers through float64. Read those integers directly.
+  if (kind == 'f' && type_id == kNumberTypeInt64) {
+    return py::array_t<int64_t>(data);
+  }
+  if (kind == 'f' && type_id == kNumberTypeUInt64) {
+    return py::array_t<uint64_t>(data);
+  }
+  return array;
+}
+}  // namespace
+
+std::pair<py::array, TypePtr> PrepareNumericData(const py::object &data, const TypePtr &dtype, TypeId default_dtype,
+                                                 bool metadata_only) {
+  const py::object numpy_scalar = py::module_::import("numpy").attr("generic");
+  const bool is_numpy = py::isinstance<py::array>(data) || py::isinstance(data, numpy_scalar);
+  auto *obj = data.ptr();
+  if (!is_numpy && !PyLong_Check(obj) && !PyFloat_Check(obj) && !PyComplex_Check(obj) && !IsNumericSequence(obj)) {
+    MS_EXCEPTION(TypeError) << "Expected numeric tensor data.";
+  }
+  py::array array(data);
+  auto target_dtype = dtype;
+  if (!is_numpy && target_dtype == nullptr) {
+    target_dtype = TypeIdToType(InferNumericDataDtype(data, numpy_scalar, default_dtype, array.ndim()));
+  }
+  if (!is_numpy && !metadata_only && (target_dtype->isa<Int>() || target_dtype->isa<UInt>())) {
+    array = PrepareIntegerData(data, array, target_dtype->cast<NumberPtr>());
+  }
+  const auto array_dtype = NumericArrayDtype(array);
+  if (target_dtype == nullptr) {
+    target_dtype = TypeIdToType(array_dtype);
+  }
+  return {std::move(array), std::move(target_dtype)};
+}
+
 TensorPtr MakeTensor(const py::array &input, const TypePtr &type_ptr) {
   py::gil_scoped_acquire acquire;
   // Get input buffer info.
@@ -539,18 +670,20 @@ TensorPtr MakeTensor(const py::array &input, const TypePtr &type_ptr) {
   if (data_type == TypeId::kTypeUnknown) {
     data_type = buf_type;
   }
-  // Convert input array to C contiguous if need.
   std::unique_ptr<char[]> tmp_buf;
-  if (!IsCContiguous(input)) {
-    Py_buffer pybuf;
-    if (PyObject_GetBuffer(input.ptr(), &pybuf, PyBUF_ANY_CONTIGUOUS) != 0) {
-      MS_LOG(EXCEPTION) << "Failed to get buffer from the input!";
-    }
-    tmp_buf = std::make_unique<char[]>(pybuf.len);
-    if (PyBuffer_ToContiguous(tmp_buf.get(), &pybuf, pybuf.len, 'C') != 0) {
+  constexpr char kSwappedByteOrder = PY_BIG_ENDIAN ? '<' : '>';
+  if (buf_type != kTypeUnknown && input.dtype().byteorder() == kSwappedByteOrder) {
+    // Convert byte order and layout together. Raw buffer copies do not swap bytes.
+    auto native_dtype = input.dtype().attr("newbyteorder")("=");
+    py::array native = py::module_::import("numpy").attr("asarray")(input, native_dtype, py::arg("order") = "C");
+    buf = GetPyBufferFromPyArray(native);
+  } else if (!IsCContiguous(input)) {
+    auto *view = buf.view();
+    tmp_buf = std::make_unique<char[]>(view->len);
+    if (PyBuffer_ToContiguous(tmp_buf.get(), view, view->len, 'C') != 0) {
+      PyErr_Clear();
       MS_LOG(EXCEPTION) << "Can't copy numpy.ndarray to a contiguous buffer.";
     }
-    PyBuffer_Release(&pybuf);
     buf.ptr = tmp_buf.get();
   }
   // Get tensor shape.

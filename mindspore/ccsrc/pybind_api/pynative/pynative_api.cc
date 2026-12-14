@@ -36,6 +36,7 @@ void RegPyNativeModule(py::module *m) {
   mindspore::tensor::RegCOOTensor(m);
   mindspore::tensor::RegRowTensor(m);
   mindspore::tensor::RegPyTensor(m);
+  mindspore::tensor::RegTensorFactories(m);
   mindspore::tensor::RegTensorUtilsApi(m);
   mindspore::pynative::RegPyNativeExecutor(m);
   mindspore::pynative::RegisterPyBoostFunction(m);
