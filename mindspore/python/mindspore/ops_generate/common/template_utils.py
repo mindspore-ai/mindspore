@@ -26,6 +26,10 @@ class Template:
     def __init__(self, code_pattern):
         self.code_pattern = code_pattern
 
+    def consumes(self, key):
+        """Return whether rendering uses the given template parameter."""
+        return any(match.group(2).strip("{},") == key for match in self.regular_match.finditer(self.code_pattern))
+
     @staticmethod
     def load_from_file(file_path):
         """load template from file"""
