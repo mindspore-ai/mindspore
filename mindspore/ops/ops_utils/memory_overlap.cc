@@ -14,9 +14,35 @@
  * limitations under the License.
  */
 #include "ops_utils/memory_overlap.h"
+#include <algorithm>
+#include <limits>
 #include "ir/tensor.h"
 
 namespace mindspore {
+bool IsNonOverlappingAndDense(const ShapeVector &shape, const ShapeVector &strides) {
+  if (shape.size() != strides.size()) {
+    return false;
+  }
+  std::vector<size_t> axes;
+  for (size_t axis = 0; axis < shape.size(); ++axis) {
+    if (shape[axis] > 1) {
+      axes.push_back(axis);
+    }
+  }
+  std::sort(axes.begin(), axes.end(), [&strides](size_t lhs, size_t rhs) { return strides[lhs] < strides[rhs]; });
+  int64_t expected_stride = 1;
+  for (const auto axis : axes) {
+    if (strides[axis] != expected_stride) {
+      return false;
+    }
+    if (expected_stride > std::numeric_limits<int64_t>::max() / shape[axis]) {
+      return false;
+    }
+    expected_stride *= shape[axis];
+  }
+  return true;
+}
+
 MemOverlap IsInternalOverlap(const TensorPtr &variable_tensor) {
   // For tensor is contiguous, never has overlap in tensor.
   if (variable_tensor->is_contiguous()) {
@@ -77,16 +103,18 @@ MemOverlapStatus GetOverlapStatus(const TensorPtr &a, const TensorPtr &b) {
   if (a->DataSize() == 0 || b->DataSize() == 0) {
     return MemOverlapStatus::NO;
   }
-  if (!a->is_contiguous() || !b->is_contiguous()) {
-    return MemOverlapStatus::TOO_HARD;
-  }
   if (a->unsafe_data() == b->unsafe_data()) {
+    // Dense transposes cover a single storage interval just like contiguous views.
+    if ((!a->is_contiguous() && !IsNonOverlappingAndDense(a->shape(), a->stride())) ||
+        (!b->is_contiguous() && !IsNonOverlappingAndDense(b->shape(), b->stride()))) {
+      return MemOverlapStatus::TOO_HARD;
+    }
     const auto a_begin = GetTensorData(a);
     const auto a_end = a_begin + a->DataSize() * static_cast<size_t>(a->DataItemSize());
     const auto b_begin = GetTensorData(b);
     const auto b_end = b_begin + b->DataSize() * static_cast<size_t>(b->DataItemSize());
     if (a_begin == b_begin && a_end == b_end) {
-      return MemOverlapStatus::FULL;
+      return a->stride() == b->stride() ? MemOverlapStatus::FULL : MemOverlapStatus::PARTIAL;
     }
     if (a_begin < b_end && b_begin < a_end) {
       return MemOverlapStatus::PARTIAL;

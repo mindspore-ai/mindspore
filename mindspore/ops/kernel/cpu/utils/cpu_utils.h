@@ -29,23 +29,28 @@
 namespace mindspore {
 namespace kernel {
 OPS_HOST_API void ForceLinkOpsHost();
+template <typename T, typename S>
+inline T CastElement(const S &value) {
+  if constexpr (std::is_same_v<S, std::complex<float>> || std::is_same_v<S, std::complex<double>>) {
+    if constexpr (std::is_same_v<T, bool>) {
+      return value.real() != 0 || value.imag() != 0;
+    } else if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>) {
+      return static_cast<T>(value);
+    } else {
+      return static_cast<T>(std::real(value));
+    }
+  } else if constexpr (std::is_same_v<T, std::complex<float>> || std::is_same_v<T, std::complex<double>>) {
+    return static_cast<T>(std::complex<double>(static_cast<double>(value), 0.0));
+  } else {
+    return static_cast<T>(value);
+  }
+}
+
 template <typename S, typename T>
 void Cast(const S *in, T *out, size_t size) {
   auto task = [&in, &out](size_t start, size_t end) {
     for (size_t i = start; i < end; i++) {
-      if constexpr ((std::is_same_v<S, std::complex<float>>) || (std::is_same_v<S, std::complex<double>>)) {
-        if constexpr ((std::is_same_v<T, std::complex<float>>) || (std::is_same_v<T, std::complex<double>>)) {
-          out[i] = static_cast<T>(in[i]);
-        } else {
-          out[i] = static_cast<T>(std::real(in[i]));
-        }
-      } else if constexpr ((std::is_same_v<T, std::complex<float>>) || (std::is_same_v<T, std::complex<double>>)) {
-        double realValue = static_cast<double>(in[i]);
-        std::complex<double> complexValue(realValue, 0.0);
-        out[i] = (std::is_same_v<T, std::complex<float>>) ? static_cast<T>(complexValue) : complexValue;
-      } else {
-        out[i] = static_cast<T>(in[i]);
-      }
+      out[i] = CastElement<T>(in[i]);
     }
   };
   CPUKernelUtils::ParallelFor(task, size);

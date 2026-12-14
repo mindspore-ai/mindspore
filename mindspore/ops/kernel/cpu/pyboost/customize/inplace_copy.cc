@@ -16,9 +16,9 @@
 
 #include "mindspore/ops/kernel/cpu/pyboost/customize/inplace_copy.h"
 #include <memory>
-#include "kernel/cpu/copy_with_slice_cpu_kernel.h"
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
-#include "include/runtime/hardware_abstract/device_context/device_context_manager.h"
+#include "infer/ops_func_impl/inplace_copy.h"
+#include "mindspore/ops/ops_utils/memory_overlap.h"
 
 namespace mindspore {
 namespace kernel {
@@ -26,33 +26,29 @@ namespace pyboost {
 void InplaceCopyCPUCustomize(const std::shared_ptr<OpRunner> &op, const TensorPtr &dst, const TensorPtr &src,
                              const BoolImmPtr &non_blocking) {
   MS_LOG(DEBUG) << "InplaceCopy cpu pyboost call start";
-  PyBoostUtils::PrepareOpInputs(op->device_context(), op->stream_id(), dst, src);
-  // Set inplace output
   op->set_outputs({dst});
+  if (dst == src) {
+    return;
+  }
+  if (dst->DataSize() == 0) {
+    ops::CheckInplaceCopyShape(dst->shape(), src->shape());
+    return;
+  }
+
+  PyBoostUtils::PrepareOpInputs(op->device_context(), op->stream_id(), dst, src);
   PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([op, dst, src, non_blocking]() {
     auto device_context = op->device_context();
     const auto &outputs = op->outputs();
     // Malloc for input tensors
     PyBoostUtils::MallocOpInputs(device_context, dst, src);
-
-    if (PyBoostUtils::CanCopyCpuView(dst, src)) {
-      // Views share the base allocation. Copy their logical elements with the
-      // view offsets/strides instead of using the whole allocation's byte size.
-      if (dst->DataSize() == 0) {
-        return;
-      }
-      auto dst_storage_info = dst->storage_info();
-      if (dst_storage_info == nullptr) {
-        dst_storage_info = std::make_shared<TensorStorageInfo>(dst->shape(), dst->stride(), dst->shape(), dst->stride(),
-                                                               dst->is_contiguous());
-      }
-      CopyWithSliceCpuKernel copy_kernel;
-      if (!copy_kernel.LaunchCopyWithSlice(dst->data_type(), src->storage_info(), src->device_address(),
-                                           dst_storage_info, dst->device_address())) {
-        MS_LOG(EXCEPTION) << "InplaceCopy CPU view copy failed.";
-      }
+    // Identical views are a no-op even if the destination has broadcast dimensions.
+    if (dst->unsafe_data() == src->unsafe_data() && dst->data_type() == src->data_type() &&
+        dst->storage_offset() == src->storage_offset() && dst->shape() == src->shape() &&
+        dst->stride() == src->stride()) {
       return;
     }
+    ThrowExpectionWhenInternalOverlap(dst);
+    ThrowExpectionWhenPartialOverlap(dst, src);
 
     const auto &input_address_info =
       PyBoostUtils::GetAddressInfo(device_context, op->stream_id(), op->input_abs(), dst, src, non_blocking);

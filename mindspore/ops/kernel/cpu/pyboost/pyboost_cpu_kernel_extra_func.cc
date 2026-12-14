@@ -36,8 +36,8 @@ tensor::TensorPtr MakeCpuFallbackContiguous(const tensor::TensorPtr &input) {
 
 // View operators retain their existing input-layout policy.
 bool PrepareCpuFallbackEnabled(const std::string &name) {
-  // DistCommAllGather validates its writable tensor list before packing the send buffer.
-  if (name == "Contiguous" || name == "Copy" || name == "DistCommAllGather") {
+  // Copy and DistCommAllGather must receive the original writable tensors, not contiguous copies.
+  if (name == "Contiguous" || name == "Copy" || name == "InplaceCopy" || name == "DistCommAllGather") {
     return false;
   }
   const auto op_def = ops::GetOpDef(name);

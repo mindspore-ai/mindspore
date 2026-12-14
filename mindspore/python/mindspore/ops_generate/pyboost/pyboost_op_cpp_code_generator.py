@@ -362,12 +362,8 @@ class PyboostOpCppGenerator:
                 is_ascend_comm_op, customize_func, call_args, op_proto)
             if self.device == 'ascend' and not is_ascend_comm_op:
                 call_func_outputs = '__result'
-            prepare_cpu_inputs = 'prepare_cpu_inputs'
-            if self.device == 'cpu' and operator_name == 'inplace_copy':
-                prepare_cpu_inputs += ' && !PyBoostUtils::CanCopyCpuView(input_tensor, src_tensor)'
             call_impl = self.PYBOOST_CUSTOMIZE_CALL_TEMPLATE.replace(
                 call_args=call_args,
-                prepare_cpu_inputs=prepare_cpu_inputs,
                 return_values=call_func_outputs,
                 standalone_call=standalone_call,
                 check_expression=check_inplace_func,

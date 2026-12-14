@@ -21,8 +21,16 @@
 #include "mindspore/ops/ops_utils/op_utils.h"
 #include "ir/dtype.h"
 #include "utils/check_convert_utils.h"
+#include "utils/shape_utils.h"
 
 namespace mindspore::ops {
+void CheckInplaceCopyShape(const ShapeVector &dst_shape, const ShapeVector &src_shape) {
+  if (!IsBroadcastable(dst_shape, src_shape)) {
+    MS_EXCEPTION(RuntimeError) << "For 'InplaceCopy', cannot broadcast source shape (" << ShapeVectorToString(src_shape)
+                               << ") to destination shape (" << ShapeVectorToString(dst_shape) << ").";
+  }
+}
+
 ShapeArray InplaceCopyFuncImpl::InferShape(const PrimitivePtr &primitive, const InferInfoPtrList &input_infos) const {
   return {input_infos[kInputIndex0]->GetShape()};
 }

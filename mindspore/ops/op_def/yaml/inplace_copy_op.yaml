@@ -16,6 +16,7 @@ inplace_copy:
       inplace: input
   labels:
     side_effect_mem: True
+  need_contiguous: False
   dispatch:
     enable: True
     device_check: NoCheck
