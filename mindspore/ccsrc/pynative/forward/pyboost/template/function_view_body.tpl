@@ -5,7 +5,7 @@ inline static ${return_type} ${op_name}_view_impl(${call_args_with_type}) {
   RejectSparseLayout("${class_name}", ${call_args});
   device::DeviceType device_target;
   if (EnableDispatch()) {
-    device_target = get_device(${call_args});
+    device_target = ${device_selector}(${call_args});
   } else {
     device_target = GetDeviceTarget();
   }

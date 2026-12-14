@@ -18,5 +18,6 @@ inplace_copy:
     side_effect_mem: True
   dispatch:
     enable: True
+    device_check: NoCheck
     Ascend: InplaceCopyAscend
     CPU: InplaceCopyCPU

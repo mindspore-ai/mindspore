@@ -15,6 +15,7 @@ sparse_tensor_make_coo:
       dtype: tensor
   class:
     name: SparseTensorMakeCoo
+  need_contiguous: False
   dispatch:
     enable: True
     CPU: None
