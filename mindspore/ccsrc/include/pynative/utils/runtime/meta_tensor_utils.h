@@ -23,8 +23,10 @@
 #include "ir/tensor.h"
 
 namespace mindspore::runtime {
-PYNATIVE_UTILS_EXPORT tensor::TensorPtr CreateMetaOutputTensor(const TypeId &type_id,
-                                                               const ShapeVector &shape_vector);
+PYNATIVE_UTILS_EXPORT tensor::TensorPtr CreateMetaOutputTensor(const TypeId &type_id, const ShapeVector &shape_vector);
+// The layout describes the new allocation, with zero storage offset.
+PYNATIVE_UTILS_EXPORT tensor::TensorPtr CreateMetaOutputTensor(const TypeId &type_id, const ShapeVector &shape_vector,
+                                                               const TensorStorageInfoPtr &storage_info);
 PYNATIVE_UTILS_EXPORT void CreateMetaOutputTensors(const AbstractBasePtr &abstract,
                                                    std::vector<tensor::TensorPtr> *outputs);
 }  // namespace mindspore::runtime
