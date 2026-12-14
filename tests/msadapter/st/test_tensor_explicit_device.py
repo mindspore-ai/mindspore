@@ -73,7 +73,8 @@ def test_tensor_leaf_and_context(device):
 @pytest.mark.env_onecard
 @arg_mark(plat_marks=["platform_ascend"], level_mark="level0", card_mark="onecard", mem_peak=0.1)
 @pytest.mark.parametrize("dtype", [msa.float32, msa.int64])
-def test_list_on_current_npu(device, dtype):
+@pytest.mark.parametrize("factory", ["tensor", "as_tensor"])
+def test_list_on_current_npu(device, dtype, factory):
     """
     Feature: Explicit NPU placement.
     Description: Construct a list tensor inside a matching device scope.
@@ -81,7 +82,7 @@ def test_list_on_current_npu(device, dtype):
     """
     with msa.device(device):
         for target in ("npu", device, msa.device(device)):
-            out = msa.tensor([3, -4], dtype=dtype, device=target)
+            out = getattr(msa, factory)([3, -4], dtype=dtype, device=target)
             assert out.device == msa.device(device) and out.dtype == dtype
             np.testing.assert_array_equal(out.asnumpy(), [3, -4])
 

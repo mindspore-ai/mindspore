@@ -1,6 +1,7 @@
 """Translate between adapter device descriptors and MindSpore device names."""
 
 import mindspore
+from mindspore.common.device import _get_scoped_device
 
 
 _DEVICE_TARGETS = {
@@ -53,9 +54,15 @@ def _device_target_and_index(value):
     return target, index
 
 
-def _device_to_native(value):
-    """Translate an explicit device while retaining any Ascend index."""
-    target, index = _device_spec(value)
+def _device_to_native(value, *, use_scope=False):
+    """Translate an explicit device or use the active device scope for a factory."""
+    if value is None:
+        scoped_device = _get_scoped_device() if use_scope else None
+        if scoped_device is None:
+            return None
+        target, index = scoped_device.device_target, scoped_device.device_id
+    else:
+        target, index = _device_spec(value)
     if target == "Ascend" and index is not None:
         return f"{target}:{index}"
     return target

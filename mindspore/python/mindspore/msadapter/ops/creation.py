@@ -49,7 +49,8 @@ def as_strided(input, size, stride, storage_offset=None):
 
 # from_numpy
 def from_numpy(ndarray):
-    return mindspore.Tensor(ndarray)
+    """Share the storage and element strides of a NumPy array on CPU."""
+    return mindspore.from_numpy(ndarray)
 
 
 # zeros

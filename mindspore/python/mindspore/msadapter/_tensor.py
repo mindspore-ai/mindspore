@@ -39,6 +39,7 @@ from .ops import (transpose, mean, repeat_interleave, unsqueeze, pow, clamp,
                   addcmul, lerp, triu, as_strided, add as _add, unflatten as _unflatten,
                   unfold as _unfold, topk)
 from .ops.other import _diff_impl
+from .ops.tensor import _factory_device
 from .ops._promotion import normalize_scalar
 from .ops._inner import get_item, standardize_device
 from .ops.pointwise import real as _real, imag as _imag
@@ -822,15 +823,6 @@ def _reshape(self, *args, **kwargs):
         tensor._base = self
     return tensor
 
-def tensor_init_wrapper(init_func):
-    def wrapper(self, *args, **kwargs):
-        if self.init_finished:
-            return
-        requires_grad = kwargs.pop('requires_grad', False)
-        init_func(self, *args, **kwargs)
-        self._requires_grad = requires_grad
-    return wrapper
-
 def tensor_attr_del_wrapper(func):
     """Build a wrapper for ``Tensor.__delattr__`` that validates deletions."""
 
@@ -889,11 +881,10 @@ def new_empty(self, size,  *, dtype=None, device=None):
     return ori_new_empty(self, size, dtype=dtype, device=device)
 
 @register_to_tensor
-def new_tensor(self, data):
-    if isinstance(data, mindspore.Tensor):
-        return data.to(device=self.device.type, dtype=self.dtype)
-    result = mindspore.Tensor(data, dtype=self.dtype)
-    return result.to(device=self.device.type)
+def new_tensor(self, data, *, dtype=None, device=None, requires_grad=False):
+    """Create an independent leaf using the receiver's dtype and device by default."""
+    with _factory_device(device, use_scope=False) as target:
+        return Tensor_.new_tensor(self, data, dtype=dtype, device=target, requires_grad=requires_grad)
 
 @register_to_tensor
 @property
@@ -907,7 +898,6 @@ def is_cuda(self):
 
 __TENSOR_PATCH_DICT__ = {
     "topk": topk,
-    "__init__": tensor_init_wrapper(Tensor.__init__),
     "__delattr__": tensor_attr_del_wrapper(Tensor.__delattr__),
     "_base": None, "mean": mean, "clamp": clamp,
     "repeat_interleave": repeat_interleave, "is_sparse": False, "unsqueeze": unsqueeze,
