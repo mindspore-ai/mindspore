@@ -33,7 +33,7 @@ REG_BPROP_BUILDER("InplaceCopy").FreeUselessValues_IO({i0, i1, i2}, {}).SetBody(
   NodePtr ds = nullptr;
   if (src->need_compute_grad_out()) {
     auto res = BinopGradCommon(ib, dst, src, nullptr, dout);
-    ds = res[1];
+    ds = ib->Cast(res[1], ib->GetDtype(src));
   } else {
     ds = ib->OutZeros(src);
   }
