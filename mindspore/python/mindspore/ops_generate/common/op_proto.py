@@ -16,6 +16,7 @@
 """Op Proto module for defining operator prototypes and their arguments."""
 
 import os
+from enum import Enum, auto
 from typing import Dict, List, Optional
 from dataclasses import dataclass
 
@@ -108,15 +109,17 @@ class OpDispatch:
     Attributes:
         enable (bool): Indicates if the dispatch is enabled.
         is_comm_op (bool): Indicates if the dispatch is communication operator or not.
+        device_check (str): The device check policy for generated dispatch.
         ascend (str): The dispatch type for the Ascend device.
         cpu (str): The dispatch type for the CPU.
         gpu (str): The dispatch type for the GPU.
     """
 
     def __init__(self, enable=False, is_comm_op=False, ascend='default',
-                 internal_op_ascend='None', cpu='default', gpu='default', meta='default'):
+                 internal_op_ascend='None', cpu='default', gpu='default', meta='default', device_check='ExactSame'):
         self.enable = enable
         self.is_comm_op = is_comm_op
+        self.device_check = device_check
         self.ascend = ascend
         self.internal_op_ascend = internal_op_ascend
         self.cpu = cpu
@@ -138,6 +141,16 @@ class StructInfo:
     results: List[ResInfo]
 
 
+class FunctionBodyKind(Enum):
+    """Kinds of generated PyBoost function bodies."""
+
+    NONE = auto()
+    NORMAL = auto()
+    VIEW = auto()
+    CUSTOM_VIEW = auto()
+    COMM = auto()
+
+
 class OpProto:
     """
     Defines a prototype for an operator in MindSpore.
@@ -154,6 +167,7 @@ class OpProto:
         op_args_signature (OpArgsSignature): The signature of the operator's arguments.
         op_returns (list): A list of return values for the operator.
         op_view (bool): Indicates if the operator is a view operator.
+        need_contiguous (bool): Whether PyBoost may make the operator's tensor inputs contiguous.
     """
 
     def __init__(self,
@@ -172,7 +186,8 @@ class OpProto:
                  bprop_expander=True,
                  non_differentiable=False,
                  composite=False,
-                 struct_info=None):
+                 struct_info=None,
+                 need_contiguous: bool = True):
         self.op_name = op_name
         self.op_args = op_args
         self.op_function = op_function
@@ -189,6 +204,20 @@ class OpProto:
         self.non_differentiable = non_differentiable
         self.composite = composite
         self.struct_info = struct_info
+        self.need_contiguous = need_contiguous
+
+    @property
+    def function_body_kind(self) -> FunctionBodyKind:
+        """Return the generated PyBoost function body kind for this prototype."""
+        if self.op_dispatch is None or self.composite:
+            return FunctionBodyKind.NONE
+        if self.op_view:
+            if not self.bprop_expander or self.op_name == 'reshape':
+                return FunctionBodyKind.CUSTOM_VIEW
+            return FunctionBodyKind.VIEW
+        if self.op_dispatch.is_comm_op:
+            return FunctionBodyKind.COMM
+        return FunctionBodyKind.NORMAL
 
     @staticmethod
     def load_from_yaml(op_name, op_data):
@@ -226,6 +255,9 @@ class OpProto:
         if not isinstance(op_graph_view, bool):
             raise TypeError(
                 f'The graph view value should be bool, but get {type(op_graph_view)}, op name is {op_name}.')
+        need_contiguous = op_data.get('need_contiguous', True)
+        if not isinstance(need_contiguous, bool):
+            raise TypeError(f'need_contiguous must be bool for {op_name}.')
         op_inplace = is_inplace_op(op_returns)
         # get op labels
         op_labels = op_data.get('labels', None)
@@ -235,12 +267,12 @@ class OpProto:
         composite = op_data.get('composite', False)
         non_differentiable = op_data.get('non-differentiable', False)
         struct_info = get_op_struct_info(op_data, op_args, op_returns, op_inplace)
-        op_proto = OpProto(op_name=op_name, op_args=op_args, op_returns=op_returns, op_function=op_function,
-                           op_class=op_class, op_dispatch=op_dispatch, op_args_signature=op_args_signature,
-                           op_view=op_view, op_graph_view=op_graph_view, op_inplace=op_inplace, op_labels=op_labels,
-                           op_deprecated=op_deprecated, bprop_expander=bprop_expander,
-                           non_differentiable=non_differentiable, composite=composite, struct_info=struct_info)
-        return op_proto
+        return OpProto(op_name=op_name, op_args=op_args, op_returns=op_returns, op_function=op_function,
+                       op_class=op_class, op_dispatch=op_dispatch, op_args_signature=op_args_signature,
+                       op_view=op_view, op_graph_view=op_graph_view, op_inplace=op_inplace, op_labels=op_labels,
+                       op_deprecated=op_deprecated, bprop_expander=bprop_expander,
+                       non_differentiable=non_differentiable, composite=composite, struct_info=struct_info,
+                       need_contiguous=need_contiguous)
 
 
 class OpProtoLoader(ResourceLoader):
@@ -460,13 +492,17 @@ def get_op_dispatch(op_name, op_data):
     if not isinstance(enable, bool):
         raise TypeError(
             f'The dispatch enable value should be bool, but get {type(enable)}, op name is {op_name}.')
+    device_check = op_dispatch.get('device_check', 'ExactSame')
+    if device_check not in ('ExactSame', 'NoCheck'):
+        raise ValueError(f'dispatch.device_check must be ExactSame or NoCheck, got {device_check!r}, '
+                         f'op name is {op_name}.')
     is_comm_op = op_dispatch.get('is_comm_op', False)
     ascend = op_dispatch.get('Ascend', 'default')
     internal_op_ascend = op_dispatch.get('InternalOpAscend', 'None')
     cpu = op_dispatch.get('CPU', 'default')
     gpu = op_dispatch.get('GPU', 'default')
     meta = op_dispatch.get('meta', 'default')
-    return OpDispatch(enable, is_comm_op, ascend, internal_op_ascend, cpu, gpu, meta)
+    return OpDispatch(enable, is_comm_op, ascend, internal_op_ascend, cpu, gpu, meta, device_check=device_check)
 
 
 def get_op_class(op_name, op_data) -> OpClass:

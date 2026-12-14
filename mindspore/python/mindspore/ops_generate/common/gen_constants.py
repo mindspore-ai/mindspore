@@ -58,13 +58,13 @@ TENSOR_PY_CC_PATH = "mindspore/ccsrc/pybind_api/pynative/tensor/tensor_register/
 
 # yaml keys def
 OP_KEYS = {'args', 'args_signature', 'returns', 'function', 'class', 'view', 'graph_view', 'dispatch', 'labels',
-           'bprop_expander', 'non-differentiable', 'composite', 'gen_opapi'}
+           'bprop_expander', 'non-differentiable', 'composite', 'gen_opapi', 'need_contiguous'}
 ARG_KEYS = {'dtype', 'default', 'prim_init', 'type_cast', 'arg_handler', 'disable_tensor_to_scalar'}
 RETURN_KEYS = {'dtype', 'inplace', 'type_cast'}
 ARG_SIGNATURE_KEYS = {'rw_write', 'rw_read', 'rw_ref', 'dtype_group'}
 CLASS_KEYS = {'name', 'disable'}
 FUNCTION_KEYS = {'name', 'disable'}
-DISPATCH_KEYS = {'enable', 'is_comm_op', 'Ascend', 'InternalOpAscend', 'GPU', 'CPU', 'meta'}
+DISPATCH_KEYS = {'enable', 'is_comm_op', 'device_check', 'Ascend', 'InternalOpAscend', 'GPU', 'CPU', 'meta'}
 TENSOR_FUNC_KEYS = {'op_yaml', 'py_method', 'kwonlyargs',
                     'varargs', 'disable_scalar_tensor',
                     'alias', 'Ascend', 'GPU', 'CPU', 'interface'}
