@@ -5811,16 +5811,19 @@ def one_hot_ext(tensor, num_classes):
 
 def from_numpy(array):
     r"""
-    Convert a NumPy array to Tensor.
-    If the data is not C contiguous, the data will be copied to be C contiguous,
-    and then the tensor is constructed.
-    Otherwise, the tensor will be constructed using this NumPy array without copy.
+    Create a CPU Tensor that shares the NumPy array's storage and preserves its element strides.
+    Changes to the array are visible in the Tensor, including for transposes and strided slices.
+    Do not write through the Tensor if the array is read-only or has overlapping elements.
 
     Args:
         array (numpy.ndarray): The input array.
 
     Returns:
         Tensor, which has the same data type as the input array.
+
+    Raises:
+        ValueError: If the array has non-native byte order, a non-positive item size, negative strides,
+            or byte strides that are not multiples of the item size.
 
     Examples:
         >>> import numpy as np

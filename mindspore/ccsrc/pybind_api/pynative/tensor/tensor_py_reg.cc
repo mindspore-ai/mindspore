@@ -352,7 +352,11 @@ extern int TensorPython_set_shape(PyObject *self, PyObject *list_obj, void *) {
     shape.push_back(value);
   }
 
-  obj->value.GetTensor()->set_shape(shape);
+  const auto &tensor = obj->value.GetTensor();
+  if (tensor->need_pipeline_sync()) {
+    runtime::Pipeline::Get().WaitForward();
+  }
+  tensor->set_shape(shape);
   return 0;
   HANDLE_MS_EXCEPTION_RET_FAIL_END
 }
@@ -1079,18 +1083,33 @@ extern PyObject *TensorPython_repr(PyObject *self, PyObject *args) {
   HANDLE_MS_EXCEPTION_END
 }
 
-extern PyObject *TensorPython_from_numpy(PyObject *self, PyObject *args) {
+static PyObject *TensorPython_new_tensor(PyObject *self, PyObject *args, PyObject *kwargs) {
   HANDLE_MS_EXCEPTION
-  PyObject *numpy_array;
-  if (!PyArg_ParseTuple(args, "O", &numpy_array)) {
+  static const char *keywords[] = {"data", "dtype", "device", "requires_grad", nullptr};
+  PyObject *data = nullptr;
+  PyObject *dtype = Py_None;
+  PyObject *device = Py_None;
+  PyObject *requires_grad = Py_False;
+  if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O|$OOO:new_tensor", const_cast<char **>(keywords), &data, &dtype,
+                                   &device, &requires_grad)) {
     return nullptr;
   }
-  if (!py::isinstance<py::array>(numpy_array)) {
+  auto input = py::reinterpret_borrow<py::object>(data);
+  return TensorPybind::NewTensor(self, input, dtype, device, requires_grad).release().ptr();
+  HANDLE_MS_EXCEPTION_END
+}
+
+static PyObject *TensorPython_from_numpy(PyObject *, PyObject *args) {
+  HANDLE_MS_EXCEPTION
+  PyObject *array = nullptr;
+  if (!PyArg_ParseTuple(args, "O", &array)) {
+    return nullptr;
+  }
+  if (!py::isinstance<py::array>(array)) {
     PyErr_SetString(PyExc_TypeError, "Expected a NumPy array.");
     return nullptr;
   }
-  py::array input = py::cast<py::array>(numpy_array);
-  return tensor::PackTensor(tensor::MakeTensorOfNumpy(input));
+  return TensorPybind::FromNumpy(py::reinterpret_borrow<py::array>(array)).release().ptr();
   HANDLE_MS_EXCEPTION_END
 }
 
@@ -1853,6 +1872,8 @@ static PyMethodDef Tensor_methods[] = {
                                 )mydelimiter"},
   {"data_sync", (PyCFunction)TensorPython_data_sync, METH_VARARGS, "Synchronize data with optional wait"},
   {"__repr__", (PyCFunction)TensorPython_repr, METH_NOARGS, "Return the string representation of the tensor."},
+  {"new_tensor", (PyCFunction)TensorPython_new_tensor, METH_VARARGS | METH_KEYWORDS,
+   "Copy data into a new leaf, defaulting to the dtype and device of this tensor."},
   {"from_numpy", TensorPython_from_numpy, METH_STATIC | METH_VARARGS, R"mydelimiter(
                                 Creates a Tensor from a numpy.ndarray without copy.
 

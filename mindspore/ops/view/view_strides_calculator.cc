@@ -19,6 +19,7 @@
 #include <utility>
 #include <memory>
 #include <functional>
+#include <limits>
 #include <numeric>
 
 namespace mindspore::ops {
@@ -94,15 +95,19 @@ int64_t ComputeStorageNelements(int64_t storage_offset, const std::vector<int64_
   if (shape.size() != stride.size()) {
     MS_LOG(EXCEPTION) << "unequal shape length (" << shape.size() << ") and stride length (" << stride.size() << ")";
   }
+  constexpr auto kMaxElements = std::numeric_limits<int64_t>::max();
   int64_t size = 1;
   for (size_t i = 0; i < shape.size(); ++i) {
     if (shape[i] == 0) {
       return 0;
     }
-    if (shape[i] < 0 || stride[i] < 0) {
+    if (shape[i] < 0 || stride[i] < 0 || (shape[i] > 1 && stride[i] > (kMaxElements - size) / (shape[i] - 1))) {
       MS_LOG(EXCEPTION) << "Storage size calculation overflowed with sizes=" << shape << " and strides=" << stride;
     }
     size += stride[i] * (shape[i] - 1);
+  }
+  if (storage_offset > kMaxElements - size) {
+    MS_LOG(EXCEPTION) << "Storage size calculation overflowed with offset=" << storage_offset;
   }
   return size + storage_offset;
 }
