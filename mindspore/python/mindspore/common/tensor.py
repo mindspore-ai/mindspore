@@ -2668,7 +2668,8 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
             >>> print(output.shape)
             (4, 2)
         """
-        return tensor_operator_registry.get('uniform_')(self, from_=from_, to=to, generator=generator)
+        tensor_operator_registry.get('uniform_')(self, from_=from_, to=to, generator=generator)
+        return self
 
     def exponential_(self, lambd=1, *, generator=None):
         r"""

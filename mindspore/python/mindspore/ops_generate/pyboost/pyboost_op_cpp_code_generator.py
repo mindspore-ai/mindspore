@@ -1,4 +1,4 @@
-# Copyright 2024 Huawei Technologies Co., Ltd
+# Copyright 2024-2026 Huawei Technologies Co., Ltd
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -642,6 +642,7 @@ class AclnnOpCppCodeGenerator:
             else:
                 call_args_with_type = op_parser.parse_call_args_with_types()
             inplace_process = _generate_inplace_process_cpp_code(op_proto)
+            meta_inplace_process = _generate_meta_inplace_process(op_proto)
             inplace_indices = get_inplace_indices(op_proto)
             inplace_indices_str = ', '.join(str(i) for i in inplace_indices)
             call_impl = self.PYBOOST_CALL_TEMPLATE.replace(aclnn_name=aclnn_name,
@@ -660,6 +661,7 @@ class AclnnOpCppCodeGenerator:
                                                            return_values=call_func_outputs,
                                                            outputs=real_output,
                                                            inplace_process=inplace_process,
+                                                           meta_inplace_process=meta_inplace_process,
                                                            inplace_indices=inplace_indices_str,
                                                            cast_input_code=cast_input_code,
                                                            real_call_args_tensor=real_call_args_tensor,
@@ -1377,6 +1379,23 @@ def _generate_cpp_func_return(op_proto):
     else:
         raise Exception("Not return found")
     return cpp_func_return
+
+
+def _generate_meta_inplace_process(op_proto):
+    """Reuse inplace targets on the metadata-only path, including mixed-device arithmetic."""
+    lines = []
+    if op_proto.op_name == 'inplace_copy':
+        # Copying out of meta requires data, unlike arithmetic dispatched for metadata inference.
+        lines.extend([
+            'if (input_tensor->device_type() != device::DeviceType::kMeta &&',
+            '    src_tensor->device_type() == device::DeviceType::kMeta) {',
+            '  MS_EXCEPTION(NotImplementedError) << "Cannot copy out of meta tensor; no data!";',
+            '}',
+        ])
+    for index, result in enumerate(op_proto.op_returns):
+        if result.inplace:
+            lines.append(f'outputs_[{index}] = {result.inplace}_tensor;')
+    return '\n'.join(lines)
 
 
 def _generate_inplace_process_cpp_code(op_proto):

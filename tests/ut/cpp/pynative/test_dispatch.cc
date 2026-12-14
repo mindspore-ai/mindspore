@@ -1,5 +1,5 @@
 /**
-* Copyright 2025 Huawei Technologies Co., Ltd
+* Copyright 2025-2026 Huawei Technologies Co., Ltd
 *
 * Licensed under the Apache License, Version 2.0 (the "License");
 * you may not use this file except in compliance with the License.
@@ -63,6 +63,25 @@ TEST_F(DispatchTest, TestTraits) {
 
   static_assert(is_vector_value<std::vector<mindspore::ValuePtr>>::value, "vector<ValuePtr> should be vector value");
   static_assert(!is_vector_value<std::vector<int>>::value, "vector<int> should not be vector value");
+}
+
+/// Feature: Lightweight meta input detection.
+/// Description: Probe null optional pointers and nested mixed-device value containers.
+/// Expectation: Null inputs are ignored and nested meta tensors are detected without validation errors.
+TEST_F(DispatchTest, TestHasMetaInput) {
+  tensor::TensorPtr null_tensor;
+  ValuePtr null_value;
+  ValueTuplePtr null_tuple;
+  EXPECT_FALSE(HasMetaInput());
+  EXPECT_FALSE(HasMetaInput(null_tensor, null_value, null_tuple, 1));
+  auto real = MakeTensor(device::DeviceType::kCPU);
+  auto meta = MakeTensor(device::DeviceType::kMeta);
+  EXPECT_FALSE(HasMetaInput(real, MakeValue(1)));
+  EXPECT_TRUE(HasMetaInput(null_tensor, real, meta));
+  auto nested = MakeValueTuple({real, MakeValueTuple({meta})});
+  EXPECT_TRUE(HasMetaInput(nested));
+  EXPECT_TRUE(HasMetaInput(ValuePtr(nested)));
+  EXPECT_TRUE(HasMetaInput(std::vector<ValuePtr>{null_value, nested}));
 }
 
 /// Feature: Device dispatch helper.
