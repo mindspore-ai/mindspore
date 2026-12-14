@@ -15,33 +15,22 @@
  */
 #include "include/pynative/utils/pyboost/functions/composite/to_other.h"
 
+#include <memory>
 #include "include/pynative/utils/pyboost/functions/composite/to_base.h"
-#include "include/pynative/utils/pyboost/functions/auto_generate/functions.h"
 
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr to_other(const mindspore::tensor::TensorPtr &self, const mindspore::tensor::TensorPtr &other,
                            const mindspore::BoolImmPtr &non_blocking, const mindspore::BoolImmPtr &copy) {
-  CheckTensorInitialized(self);
-  device::DeviceType device_value = GetDeviceTypeChecked(other);
-  TypeId dtype_value = other->data_type();
-  bool non_blocking_value = GetValue<bool>(non_blocking);
-  bool copy_value = GetValue<bool>(copy);
-
-  MS_LOG(DEBUG) << "Start ToOther, input is " << self->ToString()
-                << " device:" << device::GetDeviceNameByType(device_value)
-                << " dtype:" << TypeIdToType(dtype_value)->ToString() << " non_blocking:" << non_blocking_value
-                << " copy:" << copy_value;
-
-  auto output = ToProcessor(self, device_value, dtype_value, non_blocking_value, copy_value)
-                  .Contiguous()
-                  .Cast()
-                  .Device()
-                  .Copy()
-                  .Get();
-  MS_LOG(DEBUG) << "End ToDevice";
-  return output;
+  const auto target_device = GetDeviceTypeChecked(other);
+  // Only an explicit to("meta") may use an uninitialized input. The dense Meta copy skips this check.
+  if (target_device == device::DeviceType::kMeta && !self->has_sparse_storage()) {
+    CheckTensorInitialized(self);
+  }
+  const auto device = DeviceTypeToEnum(target_device);
+  const auto dtype = std::make_shared<Int64Imm>(other->data_type_c());
+  return ToImpl(self, device, dtype, non_blocking, GetValue<bool>(copy));
 }
 }  // namespace pyboost
 }  // namespace kernel

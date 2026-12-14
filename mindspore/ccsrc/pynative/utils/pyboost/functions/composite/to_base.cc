@@ -1,5 +1,5 @@
 /**
- * Copyright 2025 Huawei Technologies Co., Ltd
+ * Copyright 2025-2026 Huawei Technologies Co., Ltd
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,33 +16,15 @@
 
 #include "include/pynative/utils/pyboost/functions/composite/to_base.h"
 
+#include <map>
+#include <memory>
+#include "include/pynative/utils/pyboost/functions/composite/composite_utils.h"
+#include "include/pynative/utils/pyboost/functions/composite/to_copy.h"
+#include "mindspore/ops/include/op_enum.h"
+
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
-device::DeviceType GetDeviceType(Device device) {
-  static std::map<Device, device::DeviceType> device_type_map = {{DEVICE_ASCEND, device::DeviceType::kAscend},
-                                                                 {DEVICE_NPU_LOWER, device::DeviceType::kAscend},
-                                                                 {DEVICE_CPU, device::DeviceType::kCPU},
-                                                                 {DEVICE_CPU_LOWER, device::DeviceType::kCPU},
-                                                                 {DEVICE_META_LOWER, device::DeviceType::kMeta}};
-  auto iter = device_type_map.find(device);
-  if (iter == device_type_map.end()) {
-    MS_LOG(EXCEPTION) << "Not support to device for " << device;
-  }
-  return iter->second;
-}
-
-Int64ImmPtr GetDeviceByDeviceType(device::DeviceType device_type) {
-  static std::map<device::DeviceType, Int64ImmPtr> device_map = {
-    {device::DeviceType::kAscend, MakeValue<int64_t>(static_cast<int64_t>(Device::DEVICE_ASCEND))->cast<Int64ImmPtr>()},
-    {device::DeviceType::kCPU, MakeValue<int64_t>(static_cast<int64_t>(Device::DEVICE_CPU))->cast<Int64ImmPtr>()}};
-  auto iter = device_map.find(device_type);
-  if (iter == device_map.end()) {
-    MS_LOG(EXCEPTION) << "Not support to device for " << device_type;
-  }
-  return iter->second;
-}
-
 void CheckTensorInitialized(const tensor::TensorPtr &tensor) {
   MS_EXCEPTION_IF_NULL(tensor);
   if (tensor->has_sparse_storage()) {
@@ -72,52 +54,40 @@ device::DeviceType GetDeviceTypeChecked(const tensor::TensorPtr &tensor) {
   return tensor->device_type();
 }
 
-ToProcessor &ToProcessor::Contiguous() {
-  if (!tensor_->has_sparse_storage() && !tensor_->is_contiguous()) {
-    tensor_ = pyboost::contiguous(tensor_);
+Int64ImmPtr DeviceTypeToEnum(device::DeviceType device_type) {
+  static const std::map<device::DeviceType, Int64ImmPtr> device_map = {
+    {device::DeviceType::kAscend, std::make_shared<Int64Imm>(ops::DEVICE_ASCEND)},
+    {device::DeviceType::kCPU, std::make_shared<Int64Imm>(ops::DEVICE_CPU)},
+    {device::DeviceType::kMeta, std::make_shared<Int64Imm>(ops::DEVICE_META_LOWER)}};
+  auto iter = device_map.find(device_type);
+  if (iter == device_map.end()) {
+    MS_LOG(EXCEPTION) << "Not support to device for " << device_type;
   }
-  return *this;
+  return iter->second;
 }
 
-ToProcessor &ToProcessor::Cast() {
-  if (tensor_->data_type() != dtype_) {
-    auto dtype_ptr = MakeValue<int64_t>(static_cast<int64_t>(dtype_))->cast<Int64ImmPtr>();
-    tensor_ = cast(tensor_, dtype_ptr);
+namespace {
+bool CanReuseInput(const tensor::TensorPtr &self, const std::optional<Int64ImmPtr> &device,
+                   const std::optional<Int64ImmPtr> &dtype) {
+  if (dtype && GetValue<int64_t>(*dtype) != self->data_type_c()) {
+    return false;
   }
-  return *this;
+  // Sparse tensors store device addresses on their components.
+  if (self->has_sparse_storage()) {
+    CheckTensorInitialized(self);
+  } else if (self->device_address() == nullptr) {
+    return false;
+  }
+  return !device || self->device_type() == GetDeviceName(self, device);
 }
+}  // namespace
 
-ToProcessor &ToProcessor::Device() {
-  if (tensor_->has_sparse_storage() && GetDeviceTypeChecked(tensor_) != device_type_) {
-    MS_EXCEPTION(TypeError) << "Sparse Tensor device migration to this backend is not registered.";
+tensor::TensorPtr ToImpl(const tensor::TensorPtr &self, const std::optional<Int64ImmPtr> &device,
+                         const std::optional<Int64ImmPtr> &dtype, const BoolImmPtr &non_blocking, bool copy) {
+  if (!copy && CanReuseInput(self, device, dtype)) {
+    return self;
   }
-  if (GetDeviceTypeChecked(tensor_) != device_type_) {
-    auto dtype_ptr = MakeValue<int64_t>(static_cast<int64_t>(dtype_))->cast<Int64ImmPtr>();
-    bool pin_memory = non_blocking_ && device_type_ == device::DeviceType::kCPU;
-    auto new_output = pyboost::empty_like(tensor_, dtype_ptr, GetDeviceByDeviceType(device_type_),
-                                          std::make_shared<BoolImm>(pin_memory));
-    auto non_blocking_ptr = MakeValue<bool>(static_cast<int64_t>(non_blocking_))->cast<BoolImmPtr>();
-    pyboost::inplace_copy(new_output, tensor_, non_blocking_ptr);
-    tensor_ = new_output;
-  }
-  return *this;
-}
-
-ToProcessor &ToProcessor::Copy() {
-  if (origin_ == tensor_.get() && copy_ && tensor_->has_sparse_storage()) {
-    tensor_ = pyboost::clone(tensor_);
-    return *this;
-  }
-  if (origin_ == tensor_.get() && copy_) {
-    auto dtype_ptr = MakeValue<int64_t>(static_cast<int64_t>(dtype_))->cast<Int64ImmPtr>();
-    bool pin_memory = non_blocking_ && device_type_ == device::DeviceType::kCPU;
-    auto new_output = pyboost::empty_like(tensor_, dtype_ptr, GetDeviceByDeviceType(device_type_),
-                                          std::make_shared<BoolImm>(pin_memory));
-    auto non_blocking_ptr = MakeValue<bool>(static_cast<int64_t>(non_blocking_))->cast<BoolImmPtr>();
-    pyboost::inplace_copy(new_output, tensor_, non_blocking_ptr);
-    tensor_ = new_output;
-  }
-  return *this;
+  return pyboost::to_copy(self, device, dtype, non_blocking);
 }
 }  // namespace pyboost
 }  // namespace kernel
