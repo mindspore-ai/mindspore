@@ -729,15 +729,16 @@ def test_ms_dispatch_to_dtype():
     """
     Feature: Ms dispatch
     Description: Test dtensor to(ms.float32) via ms dispatch.
-    Expectation: Result is correct and ToDtype is recorded.
+    Expectation: Dispatch wraps the converted tensor and observes the copy into the requested dtype.
     """
     x = _make_base_dtensor([1, 1, 1, 1])
     y = ms.ops.Split(axis=0, output_num=2)(x)
     y1 = y[1].to(ms.float32)
     assert isinstance(y1, DTensor)
+    assert y1.dtype == ms.float32 and y1.device == y[1].device
+    assert y1.data_ptr() != y[1].data_ptr()
     assert np.allclose(y1.asnumpy(), np.array([1.0, 1.0]))
-    # to(dtype) calls Cast internally
-    assert RUN_OPS == ["Split", "Cast"]
+    assert RUN_OPS == ["Split", "InplaceCopy"]
 
 
 def test__update_data_shallow_copy_tensor():

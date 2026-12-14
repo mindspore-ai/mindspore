@@ -17,6 +17,7 @@
 #ifndef MINDSPORE_MINDSPORE_CCSRC_INCLUDE_PYNATIVE_UTILS_RUNTIME_OP_RUNNER_H_
 #define MINDSPORE_MINDSPORE_CCSRC_INCLUDE_PYNATIVE_UTILS_RUNTIME_OP_RUNNER_H_
 
+#include <optional>
 #include <vector>
 #include <string>
 #include "include/utils/pynative/op_runner_info.h"
@@ -41,6 +42,8 @@ class PYNATIVE_UTILS_EXPORT OpRunner {
                                const tensor::TensorPtrList &input_tensors, const tensor::TensorPtrList &output_tensors,
                                size_t stream_id);
   static DeviceContext *GetDeviceContext(device::DeviceType device_type);
+  // Query the execution device for diagnostics without initializing or waiting for it.
+  static std::optional<uint32_t> GetCachedDeviceId(device::DeviceType device_type);
   static void ChildAfterFork();
 };
 

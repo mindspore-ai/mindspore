@@ -17,7 +17,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include "mindapi/base/types.h"
@@ -254,16 +256,47 @@ StrToEnumMap StrToDeviceMap = {{"Ascend", Device::DEVICE_ASCEND},
                                {"cpu", Device::DEVICE_CPU_LOWER},
                                {"meta", Device::DEVICE_META_LOWER}};
 REG_STRING_TO_ENUM_SPECIAL(device, StrToDeviceMap);
+
+std::pair<std::string, std::optional<uint32_t>> ParseDeviceSpec(const std::string &spec) {
+  const auto separator = spec.find(':');
+  if (separator == std::string::npos) {
+    return {spec, std::nullopt};
+  }
+  auto name = spec.substr(0, separator);
+  if (name != "Ascend" && name != "npu") {
+    return {spec, std::nullopt};
+  }
+
+  uint32_t device_id = 0;
+  const auto end = spec.data() + spec.size();
+  const auto parsed = std::from_chars(spec.data() + separator + 1, end, device_id);
+  if (parsed.ec != std::errc() || parsed.ptr != end) {
+    MS_EXCEPTION(ValueError) << "Invalid device ordinal in " << spec << ".";
+  }
+  return {std::move(name), device_id};
+}
 }  // namespace
 
-int64_t StringToEnumImpl(const std::string &op_name, const std::string &arg_name, const std::string &enum_string) {
-  const auto &string_to_enum_map = reg_string_to_enum_helper.GetValues(arg_name);
-  const auto enum_val_iter = string_to_enum_map.find(arg_name == "device" ? enum_string : StrToUpper(enum_string));
-  if (enum_val_iter == string_to_enum_map.end()) {
-    MS_EXCEPTION(ValueError) << "Failed to convert the value \"" << enum_string << "\" of input '" << arg_name
-                             << "' of '" << op_name << "' to enum.";
+ParsedEnum ParseEnumArg(const std::string &op_name, const std::string &arg_name, const std::string &value) {
+  std::string key;
+  std::optional<uint32_t> requested_device_id;
+  if (arg_name == "device") {
+    std::tie(key, requested_device_id) = ParseDeviceSpec(value);
+  } else {
+    key = StrToUpper(value);
   }
-  return enum_val_iter->second;
+
+  const auto &values = reg_string_to_enum_helper.GetValues(arg_name);
+  const auto iter = values.find(key);
+  if (iter == values.end()) {
+    MS_EXCEPTION(ValueError) << "Failed to convert the value \"" << value << "\" of input '" << arg_name << "' of '"
+                             << op_name << "' to enum.";
+  }
+  return {iter->second, requested_device_id};
+}
+
+int64_t StringToEnumImpl(const std::string &op_name, const std::string &arg_name, const std::string &enum_string) {
+  return ParseEnumArg(op_name, arg_name, enum_string).value;
 }
 }  // namespace ops
 }  // namespace mindspore

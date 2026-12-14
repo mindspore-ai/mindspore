@@ -24,9 +24,11 @@
 #include "include/op_enum.h"
 #include "frontend/jit/ps/parse/data_converter.h"
 #include "utils/anf_utils.h"
+#include "utils/ms_context.h"
 #include "include/utils/tensor_py.h"
 #include "include/utils/pynative/py_parse.h"
 #include "include/pynative/forward/pyboost/arg_handler_py.h"
+#include "include/pynative/utils/runtime/op_runner.h"
 
 namespace py = pybind11;
 
@@ -56,6 +58,14 @@ PyObject *PackToPyList(Args &&...args) {
   return list;
 }
 
+void LogDeviceMismatch(const std::string &spec, uint32_t requested_id) {
+  const auto cached_id = runtime::OpRunner::GetCachedDeviceId(device::DeviceType::kAscend);
+  const auto active_id = cached_id ? *cached_id : MsContext::GetInstance()->get_param<uint32_t>(MS_CTX_DEVICE_ID);
+  if (requested_id != active_id) {
+    MS_LOG(INFO) << "Requested device " << spec << " differs from the " << (cached_id ? "execution" : "configured")
+                 << " device Ascend:" << active_id << ". Only the device type is used.";
+  }
+}
 }  // namespace
 
 Int64ImmPtr ConvertInt(PyObject *obj) {
@@ -96,6 +106,14 @@ PyObject *DtypeToTypeId(const std::string &op_name, const std::string &arg_name,
   return Py_None;
 }
 
+int64_t ConvertEnumArg(const std::string &op_name, const std::string &arg_name, const std::string &value) {
+  const auto parsed = ops::ParseEnumArg(op_name, arg_name, value);
+  if (parsed.requested_device_id.has_value() && IS_OUTPUT_ON(kInfo)) {
+    LogDeviceMismatch(value, *parsed.requested_device_id);
+  }
+  return parsed.value;
+}
+
 PyObject *StrToEnum(const std::string &op_name, const std::string &arg_name, PyObject *obj) {
   if (obj == Py_None) {
     return Py_None;
@@ -107,9 +125,12 @@ PyObject *StrToEnum(const std::string &op_name, const std::string &arg_name, PyO
                       << ".";
     Py_DECREF(obj_type);
   }
-  auto string_value = PyUnicode_AsUTF8(obj);
-  auto enum_value = mindspore::ops::StringToEnumImpl(op_name, arg_name, string_value);
-  return PyLong_FromLong(enum_value);
+  Py_ssize_t length = 0;
+  const char *text = PyUnicode_AsUTF8AndSize(obj, &length);
+  if (text == nullptr) {
+    throw py::error_already_set();
+  }
+  return PyLong_FromLong(ConvertEnumArg(op_name, arg_name, std::string(text, length)));
 }
 
 PyObject *ToPair(const std::string &op_name, const std::string &arg_name, PyObject *arg_val) {

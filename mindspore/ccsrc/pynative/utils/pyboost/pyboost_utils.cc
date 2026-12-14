@@ -305,7 +305,8 @@ tensor::TensorPtr PyBoostUtils::CreateOutputTensor(const DeviceContext *device_c
   // View tensor shares the device_address with input tensor
   output_tensor->set_device_address(input_device_address);
   output_tensor->set_storage_info(storage_info);
-  MS_LOG(DEBUG) << "Create output tensor " << output_tensor->ToString() << " with " << storage_info->ToString();
+  MS_LOG(DEBUG) << "Create output tensor " << output_tensor->GetShapeAndDataTypeInfo() << " with "
+                << storage_info->ToString();
 
   return output_tensor;
 }
