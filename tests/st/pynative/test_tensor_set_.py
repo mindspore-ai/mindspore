@@ -284,11 +284,11 @@ def test_inplace_copy_after_set_(mode):
           level_mark='level0',
           card_mark='onecard')
 @pytest.mark.parametrize('mode', [ms.PYNATIVE_MODE])
-def test_inplace_copy_errors_after_set_with_unequal_mem_size(mode):
+def test_inplace_copy_after_set_with_larger_storage(mode):
     """
     Feature: Tensor.set_
-    Description: Verify the CPU inplace copy exception result after Tensor.set_ with unequal_mem_size of copy side
-    Expectation: success
+    Description: Copy into a contiguous view backed by a larger CPU allocation.
+    Expectation: Only the six elements selected by set_ change.
     """
     ms.set_device('CPU')
     ms.set_context(mode=mode)
@@ -305,11 +305,9 @@ def test_inplace_copy_errors_after_set_with_unequal_mem_size(mode):
 
     t3 = Tensor([6, 7, 8, 9, 10, 11], dtype=ms.int32)
 
-    # test inplace copy_ exception after set_ with unequal_mem_size of copy side
-    with pytest.raises(RuntimeError) as err:
-        t2.copy_(t3)
-        _pynative_executor.sync()
-    assert "an unexpected kernel has been launched" in str(err.value)
+    t2.copy_(t3)
+    np.testing.assert_array_equal(t2.asnumpy(), t3.asnumpy())
+    np.testing.assert_array_equal(t1.asnumpy(), [6, 7, 8, 9, 10, 11, 7, 8])
 
 
 @arg_mark(plat_marks=['cpu_linux'],
