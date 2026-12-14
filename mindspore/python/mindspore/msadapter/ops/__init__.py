@@ -1,9 +1,10 @@
 """core ops like torch funcional api"""
 import importlib
 
-from msadapter.ops import optim, array, blas, comparison, pointwise, creation, random, reduction, other, \
-    tensor, spectral, _inner, comm_func, prim
-
+from msadapter.ops import (optim, array, blas, comparison, pointwise, creation, random, reduction, other as _other_ops,
+                           tensor as _tensor_ops, spectral, _inner, comm_func, prim)
+from msadapter._ms_dispatch_bridge import _TO_COPY
+from msadapter._ops import OpOverloadPacket
 from mindspore.ops.auto_generate import sigmoid_grad_op
 from .array import *
 from .blas import *
@@ -66,6 +67,7 @@ _ATEN_IMPLS = {
 
 class _AtenNamespace:
     topk = _topk_op
+    _to_copy = OpOverloadPacket(_TO_COPY)
 
     def __getattr__(self, name):
         return _AtenOp(name, _ATEN_IMPLS.get(name))
@@ -84,8 +86,8 @@ __all__.extend(pointwise.__all__)
 __all__.extend(random.__all__)
 __all__.extend(reduction.__all__)
 __all__.extend(spectral.__all__)
-__all__.extend(tensor.__all__)
-__all__.extend(other.__all__)
+__all__.extend(_tensor_ops.__all__)
+__all__.extend(_other_ops.__all__)
 
 
 class vllm():

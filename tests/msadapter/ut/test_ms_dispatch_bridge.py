@@ -221,6 +221,7 @@ def test_ms_op_name_mapping():
     assert get_torch_op_name("MatMulExt") == "matmul"
     assert get_torch_op_name("SplitTensor") == "split"
     assert get_torch_op_name("SumExt") == "sum"
+    assert get_torch_op_name("ToCopy") == "_to_copy"
     assert get_torch_op_name("NpuFusionAttention") == "npu_fusion_attention"
     assert get_torch_op_name("InplaceAddExt") == "InplaceAddExt"
     assert get_torch_op_name("AcosExt") is None
