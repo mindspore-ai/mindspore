@@ -773,3 +773,4 @@ NPU Custom Operators
     :template: classtemplate.rst
 
     mindspore.mint.npu.npu_rms_norm
+    mindspore.mint.npu.npu_swiglu

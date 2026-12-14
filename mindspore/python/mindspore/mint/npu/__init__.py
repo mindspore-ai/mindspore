@@ -15,10 +15,14 @@
 """Ascend NPU custom operators."""
 from mindspore._c_expression import pyboost_detach as _detach
 from mindspore.ops.auto_generate.gen_ops_prim import NpuRmsNorm as _NpuRmsNorm
+from mindspore.ops.auto_generate.gen_ops_prim import NpuSwiglu as _NpuSwiglu
+from mindspore.ops.auto_generate.gen_ops_prim import NpuSwigluBackward as _NpuSwigluBackward
 
-__all__ = ['npu_rms_norm']
+__all__ = ['npu_rms_norm', 'npu_swiglu']
 
 _npu_rms_norm = _NpuRmsNorm()
+_npu_swiglu = _NpuSwiglu()
+_npu_swiglu_backward = _NpuSwigluBackward()
 
 
 def npu_rms_norm(input, gamma, epsilon=1e-6):  # pylint: disable=redefined-builtin
@@ -77,3 +81,53 @@ def npu_rms_norm(input, gamma, epsilon=1e-6):  # pylint: disable=redefined-built
     y, rstd = _npu_rms_norm(input, gamma, epsilon)
     # PTA marks the saved statistics non-differentiable; detaching preserves its storage.
     return y, _detach(rstd)
+
+
+def npu_swiglu(input, dim=-1):
+    r"""
+    Applies the SwiGLU activation by splitting `input` into two equal parts along `dim`.
+
+    If the two parts are :math:`A` and :math:`B`, the output is
+    :math:`A \operatorname{sigmoid}(A) B`.
+
+    .. versionadded:: 3.0
+
+    Note:
+        Supports Ascend A2 and Ascend 950 training products in PyNative mode.
+        First-order differentiation with respect to `input` is supported. Higher-order
+        differentiation is not supported. Empty and non-contiguous inputs are unsupported.
+
+    Args:
+        input (Tensor): Input of dtype float16, bfloat16 or float32, with rank from 1 to 8.
+            Its size along `dim` must be divisible by 2.
+        dim (int, optional): Dimension along which to split `input`. Must be in
+            :math:`[-input.ndim, input.ndim - 1]`. Default: ``-1``.
+
+    Returns:
+        Tensor, with the same dtype and rank as `input`. The size along `dim` is halved.
+
+    Raises:
+        TypeError: If `input` is not a Tensor, its dtype is unsupported, or `dim` is not an int.
+        ValueError: If the input rank or `dim` is out of range, or the selected dimension is odd.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> import numpy as np
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE, device_target="Ascend")
+        >>> x = Tensor(np.ones((2, 8)), ms.float32)
+        >>> output = mint.npu.npu_swiglu(x)
+        >>> print(output.shape, output.dtype)
+        (2, 4) Float32
+    """
+    return _npu_swiglu(input, dim)
+
+
+
+
+def npu_swiglu_backward(grad_output, input, dim=-1):
+    r"""Internal first-order gradient helper for :func:`mindspore.mint.npu.npu_swiglu`."""
+    return _npu_swiglu_backward(grad_output, input, dim)

@@ -4066,5 +4066,11 @@ REG_BPROP_BUILDER("LightningIndexer").FreeUselessValues_IO({i5}, {i1}).SetBody((
           ib->OutZeros(return_value)};
 }));
 
+REG_BPROP_BUILDER("NpuSwiglu").FreeUselessValues_O().SetBody(BODYFUNC(ib) {
+  const auto &input = ib->GetInput(i0);
+  const auto &dim = ib->GetInput(i1);
+  const auto &dout = ib->GetInput(i3);
+  return {ib->Emit("NpuSwigluBackward", {dout, input, dim}), ib->OutZeros(dim)};
+});
 REG_BPROP_BUILDERS_END
 }  // namespace mindspore::expander::bprop

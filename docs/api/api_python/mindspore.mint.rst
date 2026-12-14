@@ -768,3 +768,4 @@ NPU 自定义算子
     :template: classtemplate.rst
 
     mindspore.mint.npu.npu_rms_norm
+    mindspore.mint.npu.npu_swiglu
