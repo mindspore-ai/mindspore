@@ -17,6 +17,8 @@
 #ifndef MINDSPORE_OPS_KERNEL_CPU_OP_PLUGIN_CUSTOM_KERNEL_INPUT_INFO_H_
 #define MINDSPORE_OPS_KERNEL_CPU_OP_PLUGIN_CUSTOM_KERNEL_INPUT_INFO_H_
 
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -43,8 +45,7 @@ struct OpPluginOutputShapeInfo {
 };
 
 // KernelInputInfo is an interface class.
-// There is also a copy of the same code in the ms_op_plugin repository.
-// Both sides should be consistent and neither side's code should be modified separately.
+// The integrated CPU plugin includes this header to share the same interface.
 class KernelInputInfo {
  public:
   KernelInputInfo() = default;
@@ -77,6 +78,10 @@ class KernelInputInfo {
 
   virtual OpPluginOutputShapeInfo *GetOutputShapeInfo() = 0;
   virtual void SetOutputShapeInfo(std::unique_ptr<OpPluginOutputShapeInfo>) = 0;
+
+  // ABI-neutral string access for plugins built with a different libstdc++ string ABI.
+  // Appended to preserve the virtual slots used by existing external plugins.
+  virtual const char *GetStrInputData(size_t idx, size_t *length) = 0;
 
   std::vector<size_t> workspace_;
 };

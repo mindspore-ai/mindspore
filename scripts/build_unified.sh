@@ -127,10 +127,18 @@ if [[ -z "$torch_npu_url" ]]; then
     torch_npu_wheels=("$root"/third_party/torch_npu/dist/*.whl)
     [[ ${#torch_npu_wheels[@]} == 1 ]] || { echo 'Expected one native torch_npu wheel; clear stale dist/ wheels and retry' >&2; exit 1; }
 fi
+# Build against the same installed CPU Torch used by torch_npu. Keep generated
+# registry, binaries and staged runtime in the build tree, never in the source.
+plugin_build_dir="$root/build/unified-op-plugin"
+plugin_payload_dir="$plugin_build_dir/payload"
+rm -rf -- "$plugin_payload_dir"
+bash op_plugin/build.sh --component --python "$python_command" \
+    --build-dir "$plugin_build_dir/native" --output-dir "$plugin_payload_dir" \
+    --jobs "${MS_OP_PLUGIN_JOBS:-2}"
 # NumPy 1.x headers require a NumPy 1.x runtime. This fact belongs to the build.
 requirements=()
 if [[ $("$python_command" -c 'import numpy; print(numpy.__version__.split(".")[0])') == 1 ]]; then
     requirements+=(--require 'numpy<2')
 fi
 "$python_command" scripts/packaging/merge_whl.py ${requirements[@]+"${requirements[@]}"} \
-    --module-wheel "${torch_npu_wheels[0]}" --output-dir "$root/output" "${ms_wheels[0]}"
+    --module-wheel "${torch_npu_wheels[0]}" --op-plugin-dir "$plugin_payload_dir" --output-dir "$root/output" "${ms_wheels[0]}"

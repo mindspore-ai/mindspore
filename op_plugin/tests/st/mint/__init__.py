@@ -1,0 +1,1 @@
+"""Mint ST tests package."""

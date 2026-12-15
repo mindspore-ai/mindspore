@@ -119,7 +119,7 @@ class MergeWheelTest(unittest.TestCase):
                 info.external_attr = (0o100755 if path == 'torch_npu/bin/helper' else 0o100644) << 16
                 archive.writestr(info, data)
 
-    def run_merge(self, *wheels, succeeds=True, module=None, requirements=()):
+    def run_merge(self, *wheels, succeeds=True, module=None, requirements=(), op_plugin=None):
         """Run the public merger and check its output or failure isolation."""
         expected_filename = wheels[0].name
         previous = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in self.output.glob('*.whl')}
@@ -128,7 +128,8 @@ class MergeWheelTest(unittest.TestCase):
         env['_GLIBCXX_USE_CXX11_ABI'] = 'wrong-host-abi'
         result = subprocess.run(['bash', str(COMMAND), '--output-dir', str(self.output),
                                  *map(str, wheels), *(['--module-wheel', str(module)] if module else []),
-                                 *[arg for value in requirements for arg in ('--require', value)]],
+                                 *[arg for value in requirements for arg in ('--require', value)],
+                                 *(['--op-plugin-dir', str(op_plugin)] if op_plugin else [])],
                                 cwd=self.work, env=env,
                                 capture_output=True, text=True, timeout=90, check=False)
         self.assertEqual((ROOT / 'version.txt').read_bytes(), self.version_before)
@@ -146,6 +147,37 @@ class MergeWheelTest(unittest.TestCase):
         self.assertEqual(Path(str(wheel) + '.sha256').read_text(encoding='utf-8').split()[0],
                          hashlib.sha256(wheel.read_bytes()).hexdigest())
         return wheel
+
+    def test_integrated_plugin_is_in_unified_wheel(self):
+        base = self.wheel('base')
+        native = self.wheel('native', torch_npu=True, native=True)
+        plugin = self.work / 'plugin'
+        plugin.mkdir()
+        libraries = {}
+        for name in ('libc10.so', 'libtorch_cpu.so'):
+            payload = name.encode()
+            (plugin / name).write_bytes(payload)
+            libraries[name] = hashlib.sha256(payload).hexdigest()
+        (plugin / 'libms_op_plugin.so').write_bytes(b'plugin')
+        (plugin / 'LICENSE').write_text('Apache license')
+        (plugin / 'torch_licenses').mkdir()
+        (plugin / 'torch_licenses/LICENSE').write_text('Torch license')
+        (plugin / 'component.json').write_text(json.dumps({
+            'version': '0.3.0', 'torch_version': '2.13.0+cpu', 'source_commit': 'abc',
+            'cxx11_abi': 1, 'architecture': platform.machine(), 'libraries': libraries}))
+        wheel = self.run_merge(base, module=native, op_plugin=plugin)
+        result = subprocess.run([sys.executable, str(ROOT / 'scripts/packaging/check_unified.py'),
+                                 '--wheel', str(wheel), '--require-op-plugin'],
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        with zipfile.ZipFile(wheel) as archive:
+            names = archive.namelist()
+            self.assertIn('mindspore/_bundled/ms_op_plugin/libtorch_cpu.so', names)
+            self.assertFalse(any(name.startswith('ms_op_plugin/') for name in names))
+            metadata = next(name for name in names if name.endswith('.dist-info/METADATA'))
+            body = archive.read(metadata).decode()
+            self.assertIn('License-File: ms-op-plugin/LICENSE', body)
+            self.assertIn('License-File: ms-op-plugin/torch/LICENSE', body)
 
     def test_torch_npu_in_base_with_multiple_gpu_versions_and_legacy_layout(self):
         """Merge legacy GPU layouts while preserving the base wheel's torch_npu payload."""

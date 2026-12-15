@@ -2,6 +2,7 @@
 import argparse
 import configparser
 import fnmatch
+import hashlib
 import importlib.metadata
 import importlib.util
 import json
@@ -14,6 +15,7 @@ import tempfile
 import zipfile
 
 BUNDLE = 'mindspore/_bundled/torch_npu/'
+OP_PLUGIN = 'mindspore/_bundled/ms_op_plugin/'
 
 
 def check_torch_npu_payload(names, components=None):
@@ -32,7 +34,28 @@ def check_torch_npu_payload(names, components=None):
             assert any(fnmatch.fnmatch(name, pattern) for name in names), component + ' native module missing'
 
 
-def check_wheel(filename):
+def check_op_plugin_payload(archive, components):
+    """Check the bundled CPU plugin's manifest, licenses and runtime libraries."""
+    names = archive.namelist()
+    manifest_name = OP_PLUGIN + 'component.json'
+    assert manifest_name in names, 'Built-in CPU plugin manifest missing'
+    manifest = json.loads(archive.read(manifest_name))
+    plugins = [component for component in components['components'] if component['name'] == 'ms-op-plugin']
+    assert len(plugins) == 1 and plugins[0]['version'] == manifest['version'], 'Invalid plugin component'
+    assert OP_PLUGIN + 'libms_op_plugin.so' in names, 'Built-in CPU plugin library missing'
+    assert OP_PLUGIN + 'LICENSE' in names, 'Built-in CPU plugin license missing'
+    assert OP_PLUGIN + 'torch_licenses/LICENSE' in names, 'PyTorch license missing'
+    assert {'libtorch_cpu.so', 'libc10.so'} <= manifest['libraries'].keys(), 'Torch CPU libraries missing'
+    for library, expected in manifest['libraries'].items():
+        assert Path(library).name == library, 'Invalid plugin library name'
+        digest = hashlib.sha256()
+        with archive.open(OP_PLUGIN + library) as stream:
+            for block in iter(lambda stream=stream: stream.read(1024 * 1024), b''):
+                digest.update(block)
+        assert digest.hexdigest() == expected, 'Incorrect plugin library: ' + library
+
+
+def check_wheel(filename, require_op_plugin=False):
     """Check the unified wheel's payload, metadata and entry points."""
     with zipfile.ZipFile(filename) as archive:
         names = archive.namelist()
@@ -49,6 +72,8 @@ def check_wheel(filename):
         metadata = BytesParser().parsebytes(archive.read(metadata_root + '/METADATA'))
         assert metadata['Name'] == 'mindspore', metadata['Name']
         components = json.loads(archive.read(metadata_root + '/components.json'))
+        if require_op_plugin or OP_PLUGIN + 'component.json' in names:
+            check_op_plugin_payload(archive, components)
         core = [component for component in components['components'] if component['name'] == 'mindspore']
         assert len(core) == 1, f'{filename}: Expected exactly one mindspore component, found {len(core)}'
         assert core[0]['version'] == metadata['Version'], (
@@ -88,13 +113,15 @@ def runtime_components(distribution):
             ('rpc', 'torch_npu/lib/libtensorpipe.so'))}
 
 
-def check_runtime(device, require_no_torch, shared_ascend=False, torch_npu_source=None):
-    """Verify framework imports and execution in separate Python processes."""
-    distribution = importlib.metadata.distribution('mindspore')
+def runtime_cases(distribution, device, require_no_torch, shared_ascend):
+    """Build isolated import and execution cases for the installed components."""
     components = runtime_components(distribution)
     mindspore = '''
 import mindspore as ms
 import numpy as np
+import os
+assert 'MS_OP_PLUGIN_PATH' not in os.environ
+assert 'mindspore._op_plugin' not in sys.modules
 ms.set_context(mode=ms.PYNATIVE_MODE, device_target='CPU')
 x = ms.Tensor(np.array([1., 2., 3.], dtype=np.float32))
 np.testing.assert_allclose((x + x).asnumpy(), [2., 4., 6.])
@@ -115,6 +142,29 @@ assert x.grad.tolist() == [2., 4., 6.]
         'mindspore then torch': mindspore + torch,
         'torch then mindspore': torch + mindspore,
     }
+    if Path(distribution.locate_file(OP_PLUGIN + 'component.json')).is_file():
+        cases['msadapter CPU operator plugin'] = """
+import mindspore as ms
+import numpy as np
+import ctypes
+import os
+assert 'MS_OP_PLUGIN_PATH' not in os.environ
+assert 'mindspore._op_plugin' not in sys.modules
+assert 'torch' not in sys.modules
+ms.set_context(mode=ms.PYNATIVE_MODE, device_target='CPU')
+import mindspore.msadapter as adapter
+from mindspore.msadapter import configs
+assert ms._op_plugin.is_enabled()
+assert os.environ['MS_OP_PLUGIN_PATH'] == ms._op_plugin._path
+registered = ms._op_plugin._handle.IsKernelRegistered
+registered.argtypes = [ctypes.c_char_p]
+registered.restype = ctypes.c_bool
+assert registered(b'Sin') and registered(b'NonZero')
+assert configs.HAS_OP_PLUGIN
+value = adapter.tensor([0., 1., 2.], device='cpu')
+np.testing.assert_allclose(adapter.sin(value).asnumpy(), np.sin([0., 1., 2.]), rtol=1e-6)
+np.testing.assert_array_equal(adapter.nonzero(value).asnumpy(), [[1], [2]])
+"""
     compiler_imports = ''
     if components['torchair']:
         compiler_imports += 'from torch_npu.dynamo import torchair\n'
@@ -123,8 +173,9 @@ assert x.grad.tolist() == [2., 4., 6.]
     if compiler_imports:
         cases['torch_npu compiler modules'] = torch + compiler_imports + "assert 'mindspore' not in sys.modules\n"
     if require_no_torch:
-        cases = {'mindspore without torch installed':
-                 "import importlib.util\nassert importlib.util.find_spec('torch') is None\n" + cases['mindspore only']}
+        no_torch = "import importlib.util\nassert importlib.util.find_spec('torch') is None\n"
+        cases = {name: no_torch + case for name, case in cases.items()
+                 if name in ('mindspore only', 'msadapter CPU operator plugin')}
     if device is not None:
         torch_ascend = f'''
 import torch
@@ -151,7 +202,15 @@ np.testing.assert_allclose(grad.asnumpy(), [2., 4., 6.])
             cases['torch Ascend forward/backward'] = torch_ascend + "assert 'mindspore' not in sys.modules\n"
             if shared_ascend:
                 cases['shared Ascend runtimes'] = torch_ascend + mindspore_ascend
+    return cases
+
+
+def check_runtime(device, require_no_torch, shared_ascend=False, torch_npu_source=None):
+    """Verify framework imports and execution in separate Python processes."""
+    distribution = importlib.metadata.distribution('mindspore')
+    cases = runtime_cases(distribution, device, require_no_torch, shared_ascend)
     env = dict(os.environ, TORCH_DEVICE_BACKEND_AUTOLOAD='1', PYTHONNOUSERSITE='1')
+    env.pop('MS_OP_PLUGIN_PATH', None)
     source_check = ''
     if torch_npu_source:
         bundle = str(distribution.locate_file(BUNDLE).resolve())
@@ -180,6 +239,7 @@ if __name__ == '__main__':
     parser.add_argument('--wheel')
     parser.add_argument('--module-wheel')
     parser.add_argument('--runtime', action='store_true')
+    parser.add_argument('--require-op-plugin', action='store_true')
     parser.add_argument('--device', type=int)
     parser.add_argument('--require-no-torch', action='store_true')
     parser.add_argument('--shared-ascend', action='store_true')
@@ -195,6 +255,6 @@ if __name__ == '__main__':
             check_torch_npu_payload(module_archive.namelist())
         print('Native torch_npu wheel contents OK')
     if args.wheel:
-        check_wheel(args.wheel)
+        check_wheel(args.wheel, args.require_op_plugin)
     if args.runtime:
         check_runtime(args.device, args.require_no_torch, args.shared_ascend, args.torch_npu_source)

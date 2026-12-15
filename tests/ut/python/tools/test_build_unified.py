@@ -21,7 +21,7 @@ class NativeBuildFlowTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root)
-        for name in ('scripts/packaging', 'third_party/torch_npu/ci', 'bin'):
+        for name in ('scripts/packaging', 'third_party/torch_npu/ci', 'op_plugin', 'bin'):
             (self.root / name).mkdir(parents=True)
         shutil.copy2(ROOT / 'scripts/build_unified.sh', self.root / 'scripts/build_unified.sh')
         shutil.copy2(ROOT / 'scripts/packaging/resolve_torch_npu_wheel.py',
@@ -40,6 +40,14 @@ printf 'torch_npu %s ABI=%s\n' "$*" "${_GLIBCXX_USE_CXX11_ABI:-unset}" >> "$TRAC
 mkdir -p dist
 printf native-torch_npu > dist/torch_npu-test.whl
 ''')
+        self.write('op_plugin/build.sh', """#!/bin/bash
+printf 'op_plugin %s\\n' "$*" >> "$TRACE"
+[[ "${FAIL_STAGE:-}" != op_plugin ]] || exit 24
+while [[ $# -gt 0 ]]; do
+    if [[ "$1" == --output-dir ]]; then mkdir -p "$2"; fi
+    shift
+done
+""")
         self.write('scripts/packaging/merge_whl.py', '''import os, pathlib, sys
 assert '' not in sys.argv[1:], 'Unexpected empty argument'
 with open(os.environ['TRACE'], 'a') as f:
@@ -47,6 +55,7 @@ with open(os.environ['TRACE'], 'a') as f:
 assert pathlib.Path(sys.argv[-1]).read_text() == 'native-ms'
 assert pathlib.Path(sys.argv[sys.argv.index('--output-dir') + 1]) == pathlib.Path(sys.argv[-1]).parent
 assert pathlib.Path(sys.argv[sys.argv.index('--module-wheel') + 1]).read_text() == 'native-torch_npu'
+assert pathlib.Path(sys.argv[sys.argv.index('--op-plugin-dir') + 1]).is_dir()
 ''')
         self.env = dict(os.environ, PATH=str(self.root / 'bin') + ':' + os.environ['PATH'],
                         TRACE=str(self.root / 'trace'), MS_PYTHON_EXECUTABLE=sys.executable)
@@ -75,7 +84,8 @@ assert pathlib.Path(sys.argv[sys.argv.index('--module-wheel') + 1]).read_text() 
         self.assertIn('mindspore -e ascend -j4 ABI=unset', trace)
         self.assertIn('--torch=2.13.0 --disable_rpc ABI=1', trace)
         self.assertLess(trace.index('mindspore '), trace.index('torch_npu '))
-        self.assertLess(trace.index('torch_npu '), trace.index('merge '))
+        self.assertLess(trace.index('torch_npu '), trace.index('op_plugin '))
+        self.assertLess(trace.index('op_plugin '), trace.index('merge '))
 
     def test_default_build_compiles_source_without_download(self):
         """The unchanged build command compiles both modules without querying a release."""
@@ -183,7 +193,7 @@ destination.write_text('native-torch_npu')
                 self.assertEqual('--require numpy<2' in trace, numpy_version.startswith('1.'))
 
     def test_failed_native_build_never_merges(self):
-        for stage, code in (('ms', 17), ('torch_npu', 18)):
+        for stage, code in (('ms', 17), ('torch_npu', 18), ('op_plugin', 24)):
             with self.subTest(stage=stage):
                 self.env['FAIL_STAGE'] = stage
                 result, trace = self.run_build()
