@@ -16,6 +16,7 @@ from mindspore._c_expression import typing
 from mindspore import Tensor, ops, mint
 from mindspore._c_expression import pyboost_detach
 from mindspore.common.hook_handle import _TensorHookHandle
+from mindspore.ops.composite.base import _is_differentiable_type
 
 try:
     from mindspore.common._stub_tensor import StubTensor
@@ -43,7 +44,7 @@ from .ops.tensor import _factory_device
 from .ops._promotion import normalize_scalar
 from .ops._inner import get_item, standardize_device
 from .ops.pointwise import real as _real, imag as _imag
-from .overrides import DisableTorchFunction
+from .overrides import DisableTorchFunction, handle_torch_function, has_torch_function
 from ._ms_dispatch_bridge import install_torch_subclass_bridges
 
 
@@ -228,6 +229,11 @@ def _bool(self):
 @register_to_tensor
 def register_hook(self, hook):
     """Register a backward hook on the tensor."""
+    if has_torch_function((self,)):
+        return handle_torch_function(Tensor.register_hook, (self,), self, hook)
+    if not self.requires_grad:
+        raise RuntimeError("cannot register a hook on a tensor that doesn't require gradient")
+
     def check_hook_fn(hook_fn):
         if not (isinstance(hook_fn, (FunctionType, MethodType)) or callable(hook_fn)):
             raise TypeError(f"When using 'hook_type(hook_fn)', the type of 'hook_fn' must be python "
@@ -335,18 +341,29 @@ def retain_grad(self):
 def is_leaf(self):
     return self._is_leaf
 
+
+def _parse_requires_grad(requires_grad=True):
+    """Validate the flag while preserving the original arguments for subclass dispatch."""
+    if not isinstance(requires_grad, bool):
+        raise TypeError(f"requires_grad_(): argument 'requires_grad' (position 1) must be bool, "
+                        f"not {type(requires_grad).__name__}")
+    return requires_grad
+
+
 @register_to_tensor
-def requires_grad_(self, requires_grad=True):
-    """Set whether gradients are required for this tensor."""
-    if not hasattr(self, "requires_grad"):
-        raise AttributeError("Input must have 'requires_grad' attribute.")
-    if requires_grad == self.requires_grad:
-        return self
-    if not self.is_leaf:
+def requires_grad_(self, *args, **kwargs):
+    """Set whether gradients are required for this tensor (default True)."""
+    requires_grad = _parse_requires_grad(*args, **kwargs)
+    if has_torch_function((self,)):
+        return handle_torch_function(Tensor.requires_grad_, (self,), self, *args, **kwargs)
+    if requires_grad and not _is_differentiable_type(self.dtype):
+        raise RuntimeError("only Tensors of floating point dtype can require gradients")
+    if not requires_grad and not self.is_leaf:
         raise RuntimeError("you can only change requires_grad flags of leaf variables. "
                            "If you want to use a computed variable in a subgraph that doesn't require differentiation "
                            "use var_no_grad = var.detach().")
-    self.requires_grad = requires_grad
+    # ParamInfo can already report True before the native parameter leaf exists.
+    self._requires_grad = requires_grad
     return self
 
 @register_to_tensor

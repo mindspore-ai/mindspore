@@ -115,7 +115,7 @@ BackwardNodePtr BuildAutoGradMeta(const tensor::TensorPtr &tensor) {
     return fn;
   }
   auto grad_node = auto_grad_meta_data->UnsafeGetGradNodeImpl();
-  if (grad_node == nullptr) {
+  if (!auto_grad_meta_data->requires_grad() || grad_node == nullptr) {
     MS_LOG(EXCEPTION) << "The tensor requires grad is false, which can not register tensor hook";
   }
   return grad_node;
