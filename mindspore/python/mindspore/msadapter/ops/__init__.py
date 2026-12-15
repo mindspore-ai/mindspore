@@ -1,4 +1,6 @@
 """core ops like torch funcional api"""
+from mindspore.ops.auto_generate import sigmoid_grad_op
+
 from . import optim, array, blas, comparison, pointwise, creation, random, reduction, other, \
     tensor, spectral, _inner, comm_func
 from .array import *
@@ -25,20 +27,35 @@ def load_library(lib_path):
 
 
 class _AtenOp:
-    def __init__(self, name):
+    """Stub for an aten operator entry in the msadapter aten namespace."""
+
+    def __init__(self, name, impl=None):
         self._name = name
+        self._impl = impl
 
     def __call__(self, *args, **kwargs):
-        raise NotImplementedError(f"aten.{self._name} is not implemented in msadapter")
+        if self._impl is None:
+            raise NotImplementedError(f"aten.{self._name} is not implemented in msadapter")
+        return self._impl(*args, **kwargs)
 
     @property
     def default(self):
         return self
 
 
+def _aten_sigmoid_backward(grad_output, output):
+    """Compute aten.sigmoid_backward via the native SigmoidGrad op."""
+    return sigmoid_grad_op(output, grad_output)
+
+
+_ATEN_IMPLS = {
+    "sigmoid_backward": _aten_sigmoid_backward,
+}
+
+
 class _AtenNamespace:
     def __getattr__(self, name):
-        return _AtenOp(name)
+        return _AtenOp(name, _ATEN_IMPLS.get(name))
 
 
 aten = _AtenNamespace()
@@ -59,11 +76,14 @@ __all__.extend(other.__all__)
 
 
 class vllm():
+    """vllm namespace placeholder for aten compatibility."""
     def __init__(self):
         pass
 
+    @staticmethod
     def dequant_mxfp4():
         pass
 
+    @staticmethod
     def quant_dequant_mxfp4():
         pass
