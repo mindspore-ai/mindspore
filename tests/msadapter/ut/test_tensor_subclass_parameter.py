@@ -24,7 +24,9 @@ import pytest
 
 from mindspore import msadapter as msa
 from mindspore._c_expression import _DisableMsDispatchMode
+from mindspore.common.api import _pynative_executor
 from mindspore.graph._parse.parser import convert_to_ms_tensor
+from mindspore.ops import GradOperation
 
 
 class LayoutTensor(msa.Tensor):
@@ -195,6 +197,78 @@ def test_parameter_retains_subclass_and_registration(requires_grad):
             (parameter * 2).sum().backward()
         np.testing.assert_array_equal(parameter.grad.asnumpy(), [4.0, 4.0])
         assert source.grad is None
+
+
+def test_subclass_parameter_default_weight_gradient():
+    """
+    Feature: Automatic weight collection for custom Tensor parameters.
+    Description: Differentiate without supplying an explicit weight list.
+    Expectation: The detached subclass is collected as a parameter leaf.
+    """
+    parameter = msa.nn.Parameter(LayoutTensor(msa.tensor([2.0, 3.0])))
+
+    def net(x):
+        return (parameter * x).sum()
+
+    x = msa.tensor([5.0, 7.0], requires_grad=True)
+    old_grad_flag = _pynative_executor.grad_flag()
+    try:
+        gradients = GradOperation(get_by_list=True)(net)(x)
+    finally:
+        _pynative_executor.set_grad_flag(old_grad_flag)
+    assert len(gradients) == 1
+    np.testing.assert_array_equal(gradients[0].asnumpy(), [5.0, 7.0])
+
+
+def test_requires_grad_method_dispatch():
+    """
+    Feature: Tensor subclass overrides of requires_grad_.
+    Description: Intercept an integer tensor's calls before the default dtype check.
+    Expectation: Only valid arguments reach the hook, with their original calling convention.
+    """
+    class OverrideTensor(msa.Tensor):
+        @classmethod
+        def __torch_function__(cls, func, types, args=(), kwargs=None):
+            assert func is msa.Tensor.requires_grad_
+            assert types == (cls,) and args[0] is tensor
+            return args[1:], kwargs
+
+    tensor = msa.Tensor._make_subclass(OverrideTensor, msa.tensor([1], dtype=msa.int32), False)
+    assert tensor.requires_grad_() == ((), {})
+    assert tensor.requires_grad_(True) == ((True,), {})
+    assert tensor.requires_grad_(requires_grad=False) == ((), {"requires_grad": False})
+    for flag in (1, None):
+        with pytest.raises(TypeError, match="bool"):
+            tensor.requires_grad_(flag)
+    assert not tensor.requires_grad
+
+
+def test_requires_grad_method_nonleaf():
+    """
+    Feature: Gradient requests on a nonleaf Tensor.
+    Description: Repeat the enabled flag, then attempt to disable it.
+    Expectation: Only disabling fails and the original gradient edge survives.
+    """
+    source = msa.tensor([2.0], requires_grad=True)
+    result = source * 3
+    assert result.requires_grad_(True) is result
+    with pytest.raises(RuntimeError, match="leaf"):
+        result.requires_grad_(False)
+    result.sum().backward()
+    np.testing.assert_array_equal(source.grad.asnumpy(), [3.0])
+
+
+def test_requires_grad_method_dtype():
+    """
+    Feature: Gradient requests on integer Tensor leaves.
+    Description: Explicitly freeze an integer leaf, then request gradients.
+    Expectation: Only enabling gradients fails and the flag remains false.
+    """
+    tensor = msa.tensor([1], dtype=msa.int32)
+    assert tensor.requires_grad_(False) is tensor
+    with pytest.raises(RuntimeError, match="floating point"):
+        tensor.requires_grad_()
+    assert not tensor.requires_grad
 
 
 def test_parameter_rejects_invalid_detach():
