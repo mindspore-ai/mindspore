@@ -35,6 +35,7 @@
       "third_party/patch",
       "config",
       ".claude",
+      ".agents",
       "CLAUDE.md",
       "tests/msadapter"
     ],

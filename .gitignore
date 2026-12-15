@@ -144,3 +144,6 @@ mindspore/ops/kernel/ascend/internal/prebuild/x86_64/*ms_kernels_dependency
 # tools
 .cursorignore
 .claude/settings.local.json
+.config/gitcode-token
+.pr-review/
+
