@@ -102,6 +102,63 @@ std::optional<TensorPtr> NpuFusionAttentionGenDropoutMask(const TensorPtr &query
   }
   return std::nullopt;
 }
+
+// Dispatches the pre-950 kernels: the kernel selection follows the torch_npu capability dispatch over the V3/V4/V5
+// kernels, driven by `sink`, the TND layout and the APIs available in the current CANN package.
+void NpuFusionAttentionDispatchLessThan950(
+  const tensor::TensorPtr &query, const tensor::TensorPtr &key, const tensor::TensorPtr &value,
+  const std::optional<tensor::TensorPtr> &pse, const std::optional<TensorPtr> &mask,
+  const std::optional<tensor::TensorPtr> &padding_mask, const std::optional<tensor::TensorPtr> &atten_mask,
+  const std::optional<tensor::TensorPtr> &sink, const std::vector<int64_t> &prefix_array,
+  const std::vector<int64_t> &actual_seq_qlen_array, const std::vector<int64_t> &actual_seq_kvlen_array,
+  const std::vector<int64_t> &empty_start_idx, double scale_value, double keep_prob_value, int64_t pre_tokens_value,
+  int64_t next_tokens_value, int64_t head_num_value, const std::string &layout, int64_t inner_precise_value,
+  int64_t sparse_mode_value, const std::string &softmax_layout_value, const std::string &softmax_out_layout,
+  const TensorPtr &softmax_max, const TensorPtr &softmax_sum, const TensorPtr &softmax_out,
+  const TensorPtr &attention_out) {
+  const bool is_tnd = layout == "TND";
+  static const bool has_sink_tnd = dynamic_mx_quant_utils::IsAclnnApiAvailable("aclnnFlashAttentionVarLenScoreV5");
+  static const bool has_sink = dynamic_mx_quant_utils::IsAclnnApiAvailable("aclnnFlashAttentionScoreV3");
+  static const bool has_tnd_v4 = dynamic_mx_quant_utils::IsAclnnApiAvailable("aclnnFlashAttentionVarLenScoreV4");
+  if (sink.has_value() && is_tnd) {
+    if (!has_sink_tnd) {
+      MS_LOG(EXCEPTION) << "aclnnFlashAttentionVarLenScoreV5 is required by 'sink' while 'input_layout' is 'TND', "
+                           "but it is not available on the current CANN package.";
+    }
+    DISPATCH_ACLNN(aclnnFlashAttentionVarLenScoreV5, query, nullptr, key, nullptr, value, pse, mask, padding_mask,
+                   atten_mask, sink, prefix_array, actual_seq_qlen_array, actual_seq_kvlen_array, empty_start_idx,
+                   empty_start_idx, scale_value, keep_prob_value, pre_tokens_value, next_tokens_value, head_num_value,
+                   layout, inner_precise_value, sparse_mode_value, kNpuFusionAttentionPseType, softmax_out_layout,
+                   softmax_max, softmax_sum, softmax_out, attention_out);
+  } else if (sink.has_value()) {
+    if (!has_sink) {
+      MS_LOG(EXCEPTION) << "aclnnFlashAttentionScoreV3 is required by 'sink', but it is not available on the current "
+                           "CANN package.";
+    }
+    DISPATCH_ACLNN(aclnnFlashAttentionScoreV3, query, key, value, pse, mask, padding_mask, atten_mask, sink,
+                   prefix_array, empty_start_idx, empty_start_idx, scale_value, keep_prob_value, pre_tokens_value,
+                   next_tokens_value, head_num_value, layout, inner_precise_value, sparse_mode_value,
+                   kNpuFusionAttentionPseType, softmax_max, softmax_sum, softmax_out, attention_out);
+  } else if (is_tnd && softmax_layout_value == "TND" && has_tnd_v4) {
+    DISPATCH_ACLNN(aclnnFlashAttentionVarLenScoreV4, query, key, value, pse, mask, padding_mask, atten_mask,
+                   prefix_array, actual_seq_qlen_array, actual_seq_kvlen_array, scale_value, keep_prob_value,
+                   pre_tokens_value, next_tokens_value, head_num_value, layout, inner_precise_value, sparse_mode_value,
+                   softmax_out_layout, softmax_max, softmax_sum, softmax_out, attention_out);
+  } else if (is_tnd) {
+    if (softmax_layout_value == "TND") {
+      MS_LOG(EXCEPTION) << "The param softmax_layout is not supported while aclnnFlashAttentionVarLenScoreV4 is not "
+                           "available on the current CANN package.";
+    }
+    DISPATCH_ACLNN(aclnnFlashAttentionVarLenScore, query, key, value, pse, mask, padding_mask, atten_mask, prefix_array,
+                   actual_seq_qlen_array, actual_seq_kvlen_array, scale_value, keep_prob_value, pre_tokens_value,
+                   next_tokens_value, head_num_value, layout, inner_precise_value, sparse_mode_value, softmax_max,
+                   softmax_sum, softmax_out, attention_out);
+  } else {
+    DISPATCH_ACLNN(aclnnFlashAttentionScore, query, key, value, pse, mask, padding_mask, atten_mask, prefix_array,
+                   scale_value, keep_prob_value, pre_tokens_value, next_tokens_value, head_num_value, layout,
+                   inner_precise_value, sparse_mode_value, softmax_max, softmax_sum, softmax_out, attention_out);
+  }
+}
 }  // namespace
 
 NpuFusionAttentionResult NpuFusionAttentionAscendCustomize(
@@ -167,47 +224,11 @@ NpuFusionAttentionResult NpuFusionAttentionAscendCustomize(
 
   MS_LOG(DEBUG) << "NpuFusionAttention start, layout: " << layout << ", is_tnd: " << is_tnd;
   if (is_less_than_950) {
-    static const bool has_sink_tnd = dynamic_mx_quant_utils::IsAclnnApiAvailable("aclnnFlashAttentionVarLenScoreV5");
-    static const bool has_sink = dynamic_mx_quant_utils::IsAclnnApiAvailable("aclnnFlashAttentionScoreV3");
-    static const bool has_tnd_v4 = dynamic_mx_quant_utils::IsAclnnApiAvailable("aclnnFlashAttentionVarLenScoreV4");
-    if (sink.has_value() && is_tnd) {
-      if (!has_sink_tnd) {
-        MS_LOG(EXCEPTION) << "aclnnFlashAttentionVarLenScoreV5 is required by 'sink' while 'input_layout' is 'TND', "
-                             "but it is not available on the current CANN package.";
-      }
-      DISPATCH_ACLNN(aclnnFlashAttentionVarLenScoreV5, query, nullptr, key, nullptr, value, pse, mask, padding_mask,
-                     atten_mask, sink, prefix_array, actual_seq_qlen_array, actual_seq_kvlen_array, empty_start_idx,
-                     empty_start_idx, scale_value, keep_prob_value, pre_tokens_value, next_tokens_value, head_num_value,
-                     layout, inner_precise_value, sparse_mode_value, kNpuFusionAttentionPseType, softmax_out_layout,
-                     softmax_max, softmax_sum, softmax_out, attention_out);
-    } else if (sink.has_value()) {
-      if (!has_sink) {
-        MS_LOG(EXCEPTION) << "aclnnFlashAttentionScoreV3 is required by 'sink', but it is not available on the current "
-                             "CANN package.";
-      }
-      DISPATCH_ACLNN(aclnnFlashAttentionScoreV3, query, key, value, pse, mask, padding_mask, atten_mask, sink,
-                     prefix_array, empty_start_idx, empty_start_idx, scale_value, keep_prob_value, pre_tokens_value,
-                     next_tokens_value, head_num_value, layout, inner_precise_value, sparse_mode_value,
-                     kNpuFusionAttentionPseType, softmax_max, softmax_sum, softmax_out, attention_out);
-    } else if (is_tnd && softmax_layout_value == "TND" && has_tnd_v4) {
-      DISPATCH_ACLNN(aclnnFlashAttentionVarLenScoreV4, query, key, value, pse, mask, padding_mask, atten_mask,
-                     prefix_array, actual_seq_qlen_array, actual_seq_kvlen_array, scale_value, keep_prob_value,
-                     pre_tokens_value, next_tokens_value, head_num_value, layout, inner_precise_value,
-                     sparse_mode_value, softmax_out_layout, softmax_max, softmax_sum, softmax_out, attention_out);
-    } else if (is_tnd) {
-      if (softmax_layout_value == "TND") {
-        MS_LOG(EXCEPTION) << "The param softmax_layout is not supported while aclnnFlashAttentionVarLenScoreV4 is not "
-                             "available on the current CANN package.";
-      }
-      DISPATCH_ACLNN(aclnnFlashAttentionVarLenScore, query, key, value, pse, mask, padding_mask, atten_mask,
-                     prefix_array, actual_seq_qlen_array, actual_seq_kvlen_array, scale_value, keep_prob_value,
-                     pre_tokens_value, next_tokens_value, head_num_value, layout, inner_precise_value,
-                     sparse_mode_value, softmax_max, softmax_sum, softmax_out, attention_out);
-    } else {
-      DISPATCH_ACLNN(aclnnFlashAttentionScore, query, key, value, pse, mask, padding_mask, atten_mask, prefix_array,
-                     scale_value, keep_prob_value, pre_tokens_value, next_tokens_value, head_num_value, layout,
-                     inner_precise_value, sparse_mode_value, softmax_max, softmax_sum, softmax_out, attention_out);
-    }
+    NpuFusionAttentionDispatchLessThan950(query, key, value, pse, mask, padding_mask, atten_mask, sink, prefix_array,
+                                          actual_seq_qlen_array, actual_seq_kvlen_array, empty_start_idx, scale_value,
+                                          keep_prob_value, pre_tokens_value, next_tokens_value, head_num_value, layout,
+                                          inner_precise_value, sparse_mode_value, softmax_layout_value,
+                                          softmax_out_layout, softmax_max, softmax_sum, softmax_out, attention_out);
   } else {
     // The 950 path keeps the torch_npu behaviour: queryRope/keyRope, the dequant scales and sink are not supported yet
     // and are therefore always passed as empty tensors.

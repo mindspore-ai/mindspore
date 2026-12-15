@@ -72,70 +72,65 @@ void NpuFusionAttentionGradCheckRank(const std::string &op_name, const std::stri
     rank == kNpuFusionAttentionGradRank3 || rank == kNpuFusionAttentionGradRank4,
     "For " + op_name + ", the rank of '" + arg_name + "' must be 3 or 4, but got " + std::to_string(rank) + ".");
 }
-}  // namespace
 
-int32_t NpuFusionAttentionGradFuncImpl::CheckValidation(const PrimitivePtr &primitive,
-                                                        const InferInfoPtrList &input_infos) const {
-  const auto &op_name = primitive->name();
-  const auto &query = input_infos[kNpuFusionAttentionGradQueryIndex];
-  const auto &key = input_infos[kNpuFusionAttentionGradKeyIndex];
-  const auto &value = input_infos[kNpuFusionAttentionGradValueIndex];
-  const auto &dy = input_infos[kNpuFusionAttentionGradDyIndex];
-  const auto &head_num = input_infos[kNpuFusionAttentionGradHeadNumIndex];
-  const auto &input_layout = input_infos[kNpuFusionAttentionGradInputLayoutIndex];
-  const auto &keep_prob = input_infos[kNpuFusionAttentionGradKeepProbIndex];
-  const auto &actual_seq_qlen = input_infos[kNpuFusionAttentionGradActualSeqQLenIndex];
-  const auto &actual_seq_kvlen = input_infos[kNpuFusionAttentionGradActualSeqKvLenIndex];
-  const auto &sparse_mode = input_infos[kNpuFusionAttentionGradSparseModeIndex];
-
-  bool need_retry = false;
-
-  NpuFusionAttentionGradCheckRank(op_name, "query", query);
-  NpuFusionAttentionGradCheckRank(op_name, "key", key);
-  NpuFusionAttentionGradCheckRank(op_name, "value", value);
-  NpuFusionAttentionGradCheckRank(op_name, "dy", dy);
-
+// Checks `head_num` when its value is ready, and requests a retry while it is still dynamic.
+void NpuFusionAttentionGradCheckHeadNum(const std::string &op_name, const InferInfoPtr &head_num, bool *need_retry) {
   const auto head_num_opt = head_num->GetScalarValue<int64_t>();
   if (head_num_opt.has_value()) {
     MS_CHECK_VALUE(head_num_opt.value() > 0, "For " + op_name +
                                                ", the value of 'head_num' must be greater than 0, but got " +
                                                std::to_string(head_num_opt.value()) + ".");
   } else {
-    need_retry = true;
+    *need_retry = true;
   }
+}
 
+// Checks `keep_prob` when its value is ready, and requests a retry while it is still dynamic.
+void NpuFusionAttentionGradCheckKeepProb(const std::string &op_name, const InferInfoPtr &keep_prob, bool *need_retry) {
   const auto keep_prob_opt = keep_prob->GetScalarValue<float>();
   if (keep_prob_opt.has_value()) {
     MS_CHECK_VALUE(keep_prob_opt.value() > 0 && keep_prob_opt.value() <= 1,
                    "For " + op_name + ", the value of 'keep_prob' must be in range of (0, 1], but got " +
                      std::to_string(keep_prob_opt.value()) + ".");
   } else {
-    need_retry = true;
+    *need_retry = true;
   }
+}
 
+// Parses and validates `input_layout`, returning the layout mode while it is still dynamic requests a retry.
+std::optional<FASInputLayoutMode> NpuFusionAttentionGradParseLayout(const std::string &op_name,
+                                                                    const InferInfoPtr &input_layout,
+                                                                    bool *need_retry) {
   const auto input_layout_opt = input_layout->GetScalarValue<std::string>();
   std::optional<FASInputLayoutMode> layout;
-  if (input_layout_opt.has_value()) {
-    const std::string upper_layout = NpuFusionAttentionGradToUpper(input_layout_opt.value());
-    MS_CHECK_VALUE(upper_layout == "BSH" || upper_layout == "SBH" || upper_layout == "BNSD" || upper_layout == "BSND" ||
-                     upper_layout == "TND",
-                   "For " + op_name + ", the value of 'input_layout' must be BSH/SBH/BNSD/BSND/TND, but got '" +
-                     input_layout_opt.value() + "'.");
-    if (upper_layout == "TND") {
-      layout = FASInputLayoutMode::TND;
-    } else if (upper_layout == "BSH") {
-      layout = FASInputLayoutMode::BSH;
-    } else if (upper_layout == "SBH") {
-      layout = FASInputLayoutMode::SBH;
-    } else if (upper_layout == "BNSD") {
-      layout = FASInputLayoutMode::BNSD;
-    } else {
-      layout = FASInputLayoutMode::BSND;
-    }
-  } else {
-    need_retry = true;
+  if (!input_layout_opt.has_value()) {
+    *need_retry = true;
+    return layout;
   }
+  const std::string upper_layout = NpuFusionAttentionGradToUpper(input_layout_opt.value());
+  MS_CHECK_VALUE(upper_layout == "BSH" || upper_layout == "SBH" || upper_layout == "BNSD" || upper_layout == "BSND" ||
+                   upper_layout == "TND",
+                 "For " + op_name + ", the value of 'input_layout' must be BSH/SBH/BNSD/BSND/TND, but got '" +
+                   input_layout_opt.value() + "'.");
+  if (upper_layout == "TND") {
+    layout = FASInputLayoutMode::TND;
+  } else if (upper_layout == "BSH") {
+    layout = FASInputLayoutMode::BSH;
+  } else if (upper_layout == "SBH") {
+    layout = FASInputLayoutMode::SBH;
+  } else if (upper_layout == "BNSD") {
+    layout = FASInputLayoutMode::BNSD;
+  } else {
+    layout = FASInputLayoutMode::BSND;
+  }
+  return layout;
+}
 
+// Validates `sparse_mode` and the TND sequence-length inputs for the given layout.
+void NpuFusionAttentionGradCheckSparseMode(const std::string &op_name, const InferInfoPtr &sparse_mode,
+                                           const std::optional<FASInputLayoutMode> &layout,
+                                           const InferInfoPtr &actual_seq_qlen, const InferInfoPtr &actual_seq_kvlen,
+                                           bool *need_retry) {
   const auto sparse_mode_opt = sparse_mode->GetScalarValue<int64_t>();
   if (sparse_mode_opt.has_value() && layout.has_value()) {
     const int64_t sparse_mode_value = sparse_mode_opt.value();
@@ -166,9 +161,35 @@ int32_t NpuFusionAttentionGradFuncImpl::CheckValidation(const PrimitivePtr &prim
                        std::to_string(sparse_mode_value) + ".");
     }
   } else {
-    need_retry = true;
+    *need_retry = true;
   }
+}
+}  // namespace
 
+int32_t NpuFusionAttentionGradFuncImpl::CheckValidation(const PrimitivePtr &primitive,
+                                                        const InferInfoPtrList &input_infos) const {
+  const auto &op_name = primitive->name();
+  const auto &query = input_infos[kNpuFusionAttentionGradQueryIndex];
+  const auto &key = input_infos[kNpuFusionAttentionGradKeyIndex];
+  const auto &value = input_infos[kNpuFusionAttentionGradValueIndex];
+  const auto &dy = input_infos[kNpuFusionAttentionGradDyIndex];
+  const auto &head_num = input_infos[kNpuFusionAttentionGradHeadNumIndex];
+  const auto &input_layout = input_infos[kNpuFusionAttentionGradInputLayoutIndex];
+  const auto &keep_prob = input_infos[kNpuFusionAttentionGradKeepProbIndex];
+  const auto &actual_seq_qlen = input_infos[kNpuFusionAttentionGradActualSeqQLenIndex];
+  const auto &actual_seq_kvlen = input_infos[kNpuFusionAttentionGradActualSeqKvLenIndex];
+  const auto &sparse_mode = input_infos[kNpuFusionAttentionGradSparseModeIndex];
+
+  bool need_retry = false;
+
+  NpuFusionAttentionGradCheckRank(op_name, "query", query);
+  NpuFusionAttentionGradCheckRank(op_name, "key", key);
+  NpuFusionAttentionGradCheckRank(op_name, "value", value);
+  NpuFusionAttentionGradCheckRank(op_name, "dy", dy);
+  NpuFusionAttentionGradCheckHeadNum(op_name, head_num, &need_retry);
+  NpuFusionAttentionGradCheckKeepProb(op_name, keep_prob, &need_retry);
+  const auto layout = NpuFusionAttentionGradParseLayout(op_name, input_layout, &need_retry);
+  NpuFusionAttentionGradCheckSparseMode(op_name, sparse_mode, layout, actual_seq_qlen, actual_seq_kvlen, &need_retry);
   return need_retry ? OP_CHECK_RETRY : OP_CHECK_SUCCESS;
 }
 

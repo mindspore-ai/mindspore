@@ -84,6 +84,71 @@ std::optional<TensorPtr> NpuFusionAttentionGradGenDropoutMask(const TensorPtr &q
   auto dropout_gen_mask_ext_op = CREATE_PYBOOST_OP(DropoutGenMaskExt, device::DeviceType::kAscend);
   return dropout_gen_mask_ext_op->Call(shape, p, seed.value(), offset.value(), dtype);
 }
+
+// Dispatches the pre-950 grad kernels: the kernel selection follows the torch_npu capability dispatch over the
+// V3/V4/V5 grad kernels, driven by `sink`, the TND layout and the APIs available in the current CANN package.
+void NpuFusionAttentionGradDispatchLessThan950(
+  const tensor::TensorPtr &query, const tensor::TensorPtr &key, const tensor::TensorPtr &value,
+  const tensor::TensorPtr &dy, const std::optional<tensor::TensorPtr> &pse, const std::optional<TensorPtr> &mask,
+  const std::optional<tensor::TensorPtr> &padding_mask, const std::optional<tensor::TensorPtr> &atten_mask,
+  const std::optional<tensor::TensorPtr> &softmax_max, const std::optional<tensor::TensorPtr> &softmax_sum,
+  const std::optional<tensor::TensorPtr> &softmax_in, const std::optional<tensor::TensorPtr> &attention_in,
+  const std::optional<tensor::TensorPtr> &sink, const std::vector<int64_t> &prefix_array,
+  const std::vector<int64_t> &actual_seq_qlen_array, const std::vector<int64_t> &actual_seq_kvlen_array,
+  const std::vector<int64_t> &empty_start_idx, double scale_value, double keep_prob_value, int64_t pre_tokens_value,
+  int64_t next_tokens_value, int64_t head_num_value, const std::string &layout, int64_t inner_precise_value,
+  int64_t sparse_mode_value, const std::string &softmax_layout_value, const std::string &softmax_in_layout,
+  const TensorPtr &dquery, const TensorPtr &dkey, const TensorPtr &dvalue, const TensorPtr &dpse,
+  const TensorPtr &dsink) {
+  const bool is_tnd = layout == "TND";
+  static const bool has_sink_tnd =
+    dynamic_mx_quant_utils::IsAclnnApiAvailable("aclnnFlashAttentionUnpaddingScoreGradV5");
+  static const bool has_sink = dynamic_mx_quant_utils::IsAclnnApiAvailable("aclnnFlashAttentionScoreGradV3");
+  static const bool has_tnd_v4 = dynamic_mx_quant_utils::IsAclnnApiAvailable("aclnnFlashAttentionUnpaddingScoreGradV4");
+  if (sink.has_value() && is_tnd) {
+    if (!has_sink_tnd) {
+      MS_LOG(EXCEPTION)
+        << "aclnnFlashAttentionUnpaddingScoreGradV5 is required by 'sink' while 'input_layout' is 'TND', "
+           "but it is not available on the current CANN package.";
+    }
+    DISPATCH_ACLNN(aclnnFlashAttentionUnpaddingScoreGradV5, query, nullptr, key, nullptr, value, dy, pse, mask,
+                   padding_mask, atten_mask, softmax_max, softmax_sum, softmax_in, attention_in, sink, prefix_array,
+                   actual_seq_qlen_array, actual_seq_kvlen_array, empty_start_idx, empty_start_idx, scale_value,
+                   keep_prob_value, pre_tokens_value, next_tokens_value, head_num_value, layout, inner_precise_value,
+                   sparse_mode_value, kNpuFusionAttentionGradPseType, softmax_in_layout, dquery, nullptr, dkey, nullptr,
+                   dvalue, dpse, dsink);
+  } else if (sink.has_value()) {
+    if (!has_sink) {
+      MS_LOG(EXCEPTION) << "aclnnFlashAttentionScoreGradV3 is required by 'sink', but it is not available on the "
+                           "current CANN package.";
+    }
+    DISPATCH_ACLNN(aclnnFlashAttentionScoreGradV3, query, key, value, dy, pse, mask, padding_mask, atten_mask,
+                   softmax_max, softmax_sum, softmax_in, attention_in, sink, prefix_array, empty_start_idx,
+                   empty_start_idx, scale_value, keep_prob_value, pre_tokens_value, next_tokens_value, head_num_value,
+                   layout, inner_precise_value, sparse_mode_value, kNpuFusionAttentionGradPseType, dquery, dkey, dvalue,
+                   dpse, dsink);
+  } else if (is_tnd && softmax_layout_value == "TND" && has_tnd_v4) {
+    DISPATCH_ACLNN(aclnnFlashAttentionUnpaddingScoreGradV4, query, key, value, dy, pse, mask, padding_mask, atten_mask,
+                   softmax_max, softmax_sum, softmax_in, attention_in, prefix_array, actual_seq_qlen_array,
+                   actual_seq_kvlen_array, scale_value, keep_prob_value, pre_tokens_value, next_tokens_value,
+                   head_num_value, layout, inner_precise_value, sparse_mode_value, dquery, dkey, dvalue, dpse,
+                   softmax_in_layout);
+  } else if (is_tnd) {
+    if (softmax_layout_value == "TND") {
+      MS_LOG(EXCEPTION) << "The param softmax_layout is not supported while aclnnFlashAttentionUnpaddingScoreGradV4 "
+                           "is not available on the current CANN package.";
+    }
+    DISPATCH_ACLNN(aclnnFlashAttentionUnpaddingScoreGrad, query, key, value, dy, pse, mask, padding_mask, atten_mask,
+                   softmax_max, softmax_sum, softmax_in, attention_in, prefix_array, actual_seq_qlen_array,
+                   actual_seq_kvlen_array, scale_value, keep_prob_value, pre_tokens_value, next_tokens_value,
+                   head_num_value, layout, inner_precise_value, sparse_mode_value, dquery, dkey, dvalue, dpse);
+  } else {
+    DISPATCH_ACLNN(aclnnFlashAttentionScoreGrad, query, key, value, dy, pse, mask, padding_mask, atten_mask,
+                   softmax_max, softmax_sum, softmax_in, attention_in, prefix_array, scale_value, keep_prob_value,
+                   pre_tokens_value, next_tokens_value, head_num_value, layout, inner_precise_value, sparse_mode_value,
+                   dquery, dkey, dvalue, dpse);
+  }
+}
 }  // namespace
 
 NpuFusionAttentionGradResult NpuFusionAttentionGradAscendCustomize(
@@ -144,54 +209,11 @@ NpuFusionAttentionGradResult NpuFusionAttentionGradAscendCustomize(
 
   MS_LOG(DEBUG) << "NpuFusionAttentionGrad start, layout: " << layout << ", is_tnd: " << is_tnd;
   if (is_less_than_950) {
-    static const bool has_sink_tnd =
-      dynamic_mx_quant_utils::IsAclnnApiAvailable("aclnnFlashAttentionUnpaddingScoreGradV5");
-    static const bool has_sink = dynamic_mx_quant_utils::IsAclnnApiAvailable("aclnnFlashAttentionScoreGradV3");
-    static const bool has_tnd_v4 =
-      dynamic_mx_quant_utils::IsAclnnApiAvailable("aclnnFlashAttentionUnpaddingScoreGradV4");
-    if (sink.has_value() && is_tnd) {
-      if (!has_sink_tnd) {
-        MS_LOG(EXCEPTION)
-          << "aclnnFlashAttentionUnpaddingScoreGradV5 is required by 'sink' while 'input_layout' is 'TND', "
-             "but it is not available on the current CANN package.";
-      }
-      DISPATCH_ACLNN(aclnnFlashAttentionUnpaddingScoreGradV5, query, nullptr, key, nullptr, value, dy, pse, mask,
-                     padding_mask, atten_mask, softmax_max, softmax_sum, softmax_in, attention_in, sink, prefix_array,
-                     actual_seq_qlen_array, actual_seq_kvlen_array, empty_start_idx, empty_start_idx, scale_value,
-                     keep_prob_value, pre_tokens_value, next_tokens_value, head_num_value, layout, inner_precise_value,
-                     sparse_mode_value, kNpuFusionAttentionGradPseType, softmax_in_layout, dquery, nullptr, dkey,
-                     nullptr, dvalue, dpse, dsink);
-    } else if (sink.has_value()) {
-      if (!has_sink) {
-        MS_LOG(EXCEPTION) << "aclnnFlashAttentionScoreGradV3 is required by 'sink', but it is not available on the "
-                             "current CANN package.";
-      }
-      DISPATCH_ACLNN(aclnnFlashAttentionScoreGradV3, query, key, value, dy, pse, mask, padding_mask, atten_mask,
-                     softmax_max, softmax_sum, softmax_in, attention_in, sink, prefix_array, empty_start_idx,
-                     empty_start_idx, scale_value, keep_prob_value, pre_tokens_value, next_tokens_value, head_num_value,
-                     layout, inner_precise_value, sparse_mode_value, kNpuFusionAttentionGradPseType, dquery, dkey,
-                     dvalue, dpse, dsink);
-    } else if (is_tnd && softmax_layout_value == "TND" && has_tnd_v4) {
-      DISPATCH_ACLNN(aclnnFlashAttentionUnpaddingScoreGradV4, query, key, value, dy, pse, mask, padding_mask,
-                     atten_mask, softmax_max, softmax_sum, softmax_in, attention_in, prefix_array,
-                     actual_seq_qlen_array, actual_seq_kvlen_array, scale_value, keep_prob_value, pre_tokens_value,
-                     next_tokens_value, head_num_value, layout, inner_precise_value, sparse_mode_value, dquery, dkey,
-                     dvalue, dpse, softmax_in_layout);
-    } else if (is_tnd) {
-      if (softmax_layout_value == "TND") {
-        MS_LOG(EXCEPTION) << "The param softmax_layout is not supported while aclnnFlashAttentionUnpaddingScoreGradV4 "
-                             "is not available on the current CANN package.";
-      }
-      DISPATCH_ACLNN(aclnnFlashAttentionUnpaddingScoreGrad, query, key, value, dy, pse, mask, padding_mask, atten_mask,
-                     softmax_max, softmax_sum, softmax_in, attention_in, prefix_array, actual_seq_qlen_array,
-                     actual_seq_kvlen_array, scale_value, keep_prob_value, pre_tokens_value, next_tokens_value,
-                     head_num_value, layout, inner_precise_value, sparse_mode_value, dquery, dkey, dvalue, dpse);
-    } else {
-      DISPATCH_ACLNN(aclnnFlashAttentionScoreGrad, query, key, value, dy, pse, mask, padding_mask, atten_mask,
-                     softmax_max, softmax_sum, softmax_in, attention_in, prefix_array, scale_value, keep_prob_value,
-                     pre_tokens_value, next_tokens_value, head_num_value, layout, inner_precise_value,
-                     sparse_mode_value, dquery, dkey, dvalue, dpse);
-    }
+    NpuFusionAttentionGradDispatchLessThan950(
+      query, key, value, dy, pse, mask, padding_mask, atten_mask, softmax_max, softmax_sum, softmax_in, attention_in,
+      sink, prefix_array, actual_seq_qlen_array, actual_seq_kvlen_array, empty_start_idx, scale_value, keep_prob_value,
+      pre_tokens_value, next_tokens_value, head_num_value, layout, inner_precise_value, sparse_mode_value,
+      softmax_layout_value, softmax_in_layout, dquery, dkey, dvalue, dpse, dsink);
   } else {
     // The 950 path keeps the torch_npu behaviour: the rope, dequant-scale and dy-scale operands are not supported yet
     // and are therefore always passed as empty tensors.

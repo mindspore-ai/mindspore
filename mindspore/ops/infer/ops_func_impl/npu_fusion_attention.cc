@@ -102,46 +102,36 @@ int64_t NpuFusionAttentionValueHeadDim(int64_t query_h, int64_t key_h, int64_t v
   }
   return value_h / divisor;
 }
-}  // namespace
 
-int32_t NpuFusionAttentionFuncImpl::CheckValidation(const PrimitivePtr &primitive,
-                                                    const InferInfoPtrList &input_infos) const {
-  const auto &op_name = primitive->name();
-  const auto &query = input_infos[kIndex0];
-  const auto &key = input_infos[kIndex1];
-  const auto &value = input_infos[kIndex2];
-  const auto &head_num = input_infos[kIndex3];
-  const auto &input_layout = input_infos[kIndex4];
-  const auto &keep_prob = input_infos[kIndex9];
-  const auto &actual_seq_qlen = input_infos[kIndex14];
-  const auto &actual_seq_kvlen = input_infos[kIndex15];
-  const auto &sparse_mode = input_infos[kIndex16];
-  const auto &softmax_layout = input_infos[kIndex19];
-
-  bool need_retry = false;
-
-  NpuFusionAttentionCheckRank(op_name, "query", query);
-  NpuFusionAttentionCheckRank(op_name, "key", key);
-  NpuFusionAttentionCheckRank(op_name, "value", value);
-
+// Checks `head_num` when its value is ready, and requests a retry while it is still dynamic.
+void NpuFusionAttentionCheckHeadNum(const std::string &op_name, const InferInfoPtr &head_num, bool *need_retry) {
   const auto head_num_opt = head_num->GetScalarValue<int64_t>();
   if (head_num_opt.has_value()) {
     MS_CHECK_VALUE(head_num_opt.value() > 0, "For " + op_name +
                                                ", the value of 'head_num' must be greater than 0, but got " +
                                                std::to_string(head_num_opt.value()) + ".");
   } else {
-    need_retry = true;
+    *need_retry = true;
   }
+}
 
+// Checks `keep_prob` when its value is ready, and requests a retry while it is still dynamic.
+void NpuFusionAttentionCheckKeepProb(const std::string &op_name, const InferInfoPtr &keep_prob, bool *need_retry) {
   const auto keep_prob_opt = keep_prob->GetScalarValue<float>();
   if (keep_prob_opt.has_value()) {
     MS_CHECK_VALUE(keep_prob_opt.value() > 0 && keep_prob_opt.value() <= 1,
                    "For " + op_name + ", the value of 'keep_prob' must be in range of (0, 1], but got " +
                      std::to_string(keep_prob_opt.value()) + ".");
   } else {
-    need_retry = true;
+    *need_retry = true;
   }
+}
 
+// Parses and validates `input_layout` and checks the rank of q/k/v accordingly, returning the layout mode.
+std::optional<FASInputLayoutMode> NpuFusionAttentionCheckInputLayout(const std::string &op_name,
+                                                                     const InferInfoPtr &input_layout,
+                                                                     const InferInfoPtr &query, const InferInfoPtr &key,
+                                                                     const InferInfoPtr &value, bool *need_retry) {
   const auto input_layout_opt = input_layout->GetScalarValue<std::string>();
   std::optional<FASInputLayoutMode> layout;
   if (input_layout_opt.has_value()) {
@@ -156,24 +146,36 @@ int32_t NpuFusionAttentionFuncImpl::CheckValidation(const PrimitivePtr &primitiv
     NpuFusionAttentionCheckLayoutRank(op_name, "key", key, rank4_required);
     NpuFusionAttentionCheckLayoutRank(op_name, "value", value, rank4_required);
   } else {
-    need_retry = true;
+    *need_retry = true;
   }
+  return layout;
+}
 
-  if (!softmax_layout->IsNone()) {
-    const auto softmax_layout_opt = softmax_layout->GetScalarValue<std::string>();
-    if (softmax_layout_opt.has_value()) {
-      const std::string layout_str = NpuFusionAttentionToUpper(softmax_layout_opt.value());
-      MS_CHECK_VALUE(layout_str == "TND" || layout_str.empty(),
-                     "For " + op_name + ", the value of 'softmax_layout' only supports 'TND' or empty, but got '" +
-                       softmax_layout_opt.value() + "'.");
-      const bool layout_is_tnd = layout_str == "TND";
-      MS_CHECK_VALUE(!layout_is_tnd || (layout.has_value() && layout.value() == FASInputLayoutMode::TND),
-                     "For " + op_name + ", 'softmax_layout' can be 'TND' only when 'input_layout' is 'TND'.");
-    } else {
-      need_retry = true;
-    }
+// Validates `softmax_layout`: only empty or "TND", and "TND" requires the input layout to be TND as well.
+void NpuFusionAttentionCheckSoftmaxLayout(const std::string &op_name, const InferInfoPtr &softmax_layout,
+                                          const std::optional<FASInputLayoutMode> &layout, bool *need_retry) {
+  if (softmax_layout->IsNone()) {
+    return;
   }
+  const auto softmax_layout_opt = softmax_layout->GetScalarValue<std::string>();
+  if (softmax_layout_opt.has_value()) {
+    const std::string layout_str = NpuFusionAttentionToUpper(softmax_layout_opt.value());
+    MS_CHECK_VALUE(layout_str == "TND" || layout_str.empty(),
+                   "For " + op_name + ", the value of 'softmax_layout' only supports 'TND' or empty, but got '" +
+                     softmax_layout_opt.value() + "'.");
+    const bool layout_is_tnd = layout_str == "TND";
+    MS_CHECK_VALUE(!layout_is_tnd || (layout.has_value() && layout.value() == FASInputLayoutMode::TND),
+                   "For " + op_name + ", 'softmax_layout' can be 'TND' only when 'input_layout' is 'TND'.");
+  } else {
+    *need_retry = true;
+  }
+}
 
+// Validates `sparse_mode` and the TND sequence-length inputs for the given layout.
+void NpuFusionAttentionCheckSparseMode(const std::string &op_name, const InferInfoPtr &sparse_mode,
+                                       const std::optional<FASInputLayoutMode> &layout,
+                                       const InferInfoPtr &actual_seq_qlen, const InferInfoPtr &actual_seq_kvlen,
+                                       bool *need_retry) {
   const auto sparse_mode_opt = sparse_mode->GetScalarValue<int64_t>();
   if (sparse_mode_opt.has_value() && layout.has_value()) {
     const int64_t sparse_mode_value = sparse_mode_opt.value();
@@ -204,9 +206,35 @@ int32_t NpuFusionAttentionFuncImpl::CheckValidation(const PrimitivePtr &primitiv
                        std::to_string(sparse_mode_value) + ".");
     }
   } else {
-    need_retry = true;
+    *need_retry = true;
   }
+}
+}  // namespace
 
+int32_t NpuFusionAttentionFuncImpl::CheckValidation(const PrimitivePtr &primitive,
+                                                    const InferInfoPtrList &input_infos) const {
+  const auto &op_name = primitive->name();
+  const auto &query = input_infos[kIndex0];
+  const auto &key = input_infos[kIndex1];
+  const auto &value = input_infos[kIndex2];
+  const auto &head_num = input_infos[kIndex3];
+  const auto &input_layout = input_infos[kIndex4];
+  const auto &keep_prob = input_infos[kIndex9];
+  const auto &actual_seq_qlen = input_infos[kIndex14];
+  const auto &actual_seq_kvlen = input_infos[kIndex15];
+  const auto &sparse_mode = input_infos[kIndex16];
+  const auto &softmax_layout = input_infos[kIndex19];
+
+  bool need_retry = false;
+
+  NpuFusionAttentionCheckRank(op_name, "query", query);
+  NpuFusionAttentionCheckRank(op_name, "key", key);
+  NpuFusionAttentionCheckRank(op_name, "value", value);
+  NpuFusionAttentionCheckHeadNum(op_name, head_num, &need_retry);
+  NpuFusionAttentionCheckKeepProb(op_name, keep_prob, &need_retry);
+  const auto layout = NpuFusionAttentionCheckInputLayout(op_name, input_layout, query, key, value, &need_retry);
+  NpuFusionAttentionCheckSoftmaxLayout(op_name, softmax_layout, layout, &need_retry);
+  NpuFusionAttentionCheckSparseMode(op_name, sparse_mode, layout, actual_seq_qlen, actual_seq_kvlen, &need_retry);
   return need_retry ? OP_CHECK_RETRY : OP_CHECK_SUCCESS;
 }
 
