@@ -1,8 +1,7 @@
 mindspore.Tensor.is_meta
 ==========================
 
-.. py:method:: mindspore.Tensor.is_meta
-    :property:
+.. py:attribute:: mindspore.Tensor.is_meta
     
     判断当前tensor是否位于meta设备。
 
