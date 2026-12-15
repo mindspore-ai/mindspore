@@ -16,20 +16,21 @@ import time
 import warnings
 from collections import namedtuple
 from datetime import timedelta
-from typing import Any, Callable, Dict, List, Optional, Tuple, TYPE_CHECKING, Union
-import mindspore.communication._comm_helper
-from typing_extensions import deprecated
 from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple, TYPE_CHECKING, Union
 
 import numpy as np
+from typing_extensions import deprecated
+import msadapter
+from msadapter._C._distributed_c10d import ProcessGroupHCCL
+from msadapter.utils._typing_utils import not_none
+
 import mindspore
-from mindspore.communication import init, GlobalComm, get_group_size, get_process_group_ranks as _get_group_ranks, \
-    create_group, get_rank as _get_rank
+import mindspore.communication._comm_helper
+from mindspore.communication import init, GlobalComm, get_group_size, create_group, get_rank as _get_rank
 from mindspore.common.api import _pynative_executor
 from mindspore.mint.distributed import batch_isend_irecv
 
-import msadapter
-from msadapter._C._distributed_c10d import ProcessGroupHCCL, ProcessGroupGloo
 # from msadapter._C import _DistStoreError as DistStoreError
 from .c10d import (
     # _DistributedBackendOptions,
@@ -58,11 +59,11 @@ from .c10d import (
 )
 # from msadapter._utils_internal import set_pytorch_distributed_envs_from_justknobs
 # from msadapter.monitor import _WaitCounter
-from msadapter.utils._typing_utils import not_none
 
-from .c10d_logger import _exception_logger, _time_logger
+from .c10d_logger import _exception_logger
 from .constants import default_pg_nccl_timeout, default_pg_timeout
-from .rendezvous import register_rendezvous_handler, rendezvous  # noqa: F401
+# Re-export both rendezvous entry points for callers importing them from distributed_c10d.
+from .rendezvous import register_rendezvous_handler, rendezvous  # pylint: disable=unused-import
 
 
 __all__ = [
@@ -150,7 +151,8 @@ _unpickler = pickle.Unpickler
 
 
 try:
-    from msadapter._C._distributed_c10d import ProcessGroupMPI
+    # Optional backends are imported independently after __all__ is defined.
+    from msadapter._C._distributed_c10d import ProcessGroupMPI  # pylint: disable=ungrouped-imports
 
     ProcessGroupMPI.__module__ = "msadapter.distributed.distributed_c10d"
     __all__ += ["ProcessGroupMPI"]
@@ -426,6 +428,7 @@ class BackendConfig:
         return self.device_backend_map
 
 
+# The public group.WORLD namespace and group= keyword are both part of the c10d API.
 class P2POp(mindspore.mint.distributed.P2POp):
     """
     A class to build point-to-point operations for ``batch_isend_irecv``.
@@ -451,14 +454,14 @@ class P2POp(mindspore.mint.distributed.P2POp):
         op: Callable,
         tensor: msadapter.Tensor,
         peer: Optional[int] = None,
-        group: Optional[ProcessGroup] = None,
+        group: Optional[ProcessGroup] = None,  # pylint: disable=redefined-outer-name
         tag: int = 0,
         group_peer: Optional[int] = None,
     ):
         """Init."""
-        if op == isend:
+        if op is isend:
             op = 'isend'
-        elif op == irecv:
+        elif op is irecv:
             op = 'irecv'
         else:
             raise ValueError("For P2POp, the input op should be `msadapter.distributed.isend` or "
@@ -472,7 +475,7 @@ class P2POp(mindspore.mint.distributed.P2POp):
         op: Callable,
         tensor: msadapter.Tensor,
         peer: Optional[int] = None,
-        group: Optional[ProcessGroup] = None,
+        group: Optional[ProcessGroup] = None,  # pylint: disable=redefined-outer-name
         tag: int = 0,
         group_peer: Optional[int] = None,
     ):
@@ -497,7 +500,8 @@ class P2POp(mindspore.mint.distributed.P2POp):
         else:
             return super().__repr__()
 
-        return f"P2POp({op_name} pg={group_name}, group_src={s}, group_dst={d},  {self.tensor.shape}, {self.tensor.dtype})"
+        return (f"P2POp({op_name} pg={group_name}, group_src={s}, group_dst={d},  "
+                f"{self.tensor.shape}, {self.tensor.dtype})")
 
 
 class _CollOp:
@@ -578,7 +582,6 @@ class _World:
 
         TODO don't expose the map, expose fine grained ops
         """
-        global _pg_map
         return _pg_map
 
     @property
@@ -588,7 +591,6 @@ class _World:
 
         TODO don't expose the map, expose fine grained ops
         """
-        global _pg_names
         return _pg_names
 
     @property
@@ -598,7 +600,6 @@ class _World:
 
         TODO don't expose the map, expose fine grained ops
         """
-        global _pg_group_ranks
         return _pg_group_ranks
 
     @property
@@ -608,7 +609,6 @@ class _World:
 
         TODO don't expose the map, expose fine grained ops
         """
-        global _pg_backend_config
         return _pg_backend_config
 
     @property
@@ -618,7 +618,6 @@ class _World:
 
         TODO don't expose group_count, use something else instead
         """
-        global _group_count
         return _group_count
 
     @group_count.setter
@@ -629,12 +628,10 @@ class _World:
 
     @property
     def tags_to_pg(self) -> Dict[str, List[ProcessGroup]]:
-        global _tags_to_pg
         return _tags_to_pg
 
     @property
     def pg_to_tag(self) -> Dict[ProcessGroup, str]:
-        global _pg_to_tag
         return _pg_to_tag
 
     @property
@@ -650,7 +647,7 @@ class _World:
         """
         config_info: List[Dict[str, Any]] = []
         default_pg_size = _get_group_size(None)
-        for pg in self.pg_map.keys():
+        for pg in self.pg_map:
             ranks = self.pg_group_ranks[pg]
             config_info.append(
                 {
@@ -699,6 +696,7 @@ class GroupMember(metaclass=_WorldMeta):
 
 
 def _get_default_timeout(backend: Backend) -> timedelta:
+    """Select the process group timeout for the given backend."""
     # see note on nccl vs other backend timeout (constants.py)
     if backend == Backend.NCCL:
         if not isinstance(default_pg_nccl_timeout, timedelta):
@@ -709,8 +707,7 @@ def _get_default_timeout(backend: Backend) -> timedelta:
             )
             return default_pg_timeout
         return default_pg_nccl_timeout
-    else:
-        return default_pg_timeout
+    return default_pg_timeout
 
 
 def _check_valid_timeout(timeout: Any) -> None:
@@ -726,7 +723,7 @@ _default_pg_init_method: Optional[str] = None
 STORE_BASED_BARRIER_PREFIX = "store_based_barrier_key"
 
 
-def _get_object_coll_device(group: Optional[ProcessGroup] = None) -> str:
+def _get_object_coll_device(group: Optional[ProcessGroup] = None) -> str:  # pylint: disable=redefined-outer-name
     """
     .. note:: This is an internal helper and does not have backward
         compatibility, please use with caution.
@@ -763,35 +760,29 @@ def _get_object_coll_device(group: Optional[ProcessGroup] = None) -> str:
         if isinstance(group, ProcessGroupGloo):
             # RPC uses Gloo for object collectives
             return "cpu"
-        else:
-            raise ValueError(f"Expecting a ProcessGroup, but got a {type(group)}.")
+        raise ValueError(f"Expecting a ProcessGroup, but got a {type(group)}.")
 
-    """
-    ``group._device_types`` is a property pybind that returns the devices
-    ("cpu", "cuda", etc) supported by ``group``. Can be multiple if the
-    ``group`` supports multiple devices.
-    """
-    devices = group._device_types
+    # ProcessGroup exposes its supported devices through its internal bindings.
+    devices = group._device_types  # pylint: disable=protected-access
 
     if len(devices) == 1:
         # User fixed exactly one backend in `init_process_group`
         return devices[0].type
-    elif len(devices) == 0:
+    if len(devices) == 0:
         # No backend has been registered with this PG (maybe because no
         # collective has been run?) We pick cpu as the default and hopefully
         # this would lazily init Gloo or other available cpu backend.
         return "cpu"
-    elif msadapter.device("cpu") in devices:
+    if msadapter.device("cpu") in devices:
         # There are multiple backends in this PG and cpu is among them.
         # cpu is preferred as the object is in cpu memory. No need for device
         # copy.
         return "cpu"
-    else:
-        # No cpu in the backend list. Randomly pick the first backend
-        return devices[0].type
+    # No cpu in the backend list. Randomly pick the first backend
+    return devices[0].type
 
 
-def _device_capability(group: Optional[ProcessGroup] = None) -> List[str]:
+def _device_capability(group: Optional[ProcessGroup] = None) -> List[str]:  # pylint: disable=redefined-outer-name
     """
     Return the device type(s) supported by ``group``.
 
@@ -803,7 +794,7 @@ def _device_capability(group: Optional[ProcessGroup] = None) -> List[str]:
         List[str]: A list of device types supported by ``group``.
     """
     group = group or _get_default_group()
-    return [device.type for device in group._device_types]
+    return [device.type for device in group._device_types]  # pylint: disable=protected-access
 
 
 def _store_based_barrier(
@@ -859,12 +850,12 @@ def _store_based_barrier(
                 e,
             )
 
-            if timedelta(seconds=(time.time() - start)) > timeout:
-                raise DistStoreError(  # noqa: B904
+            if timedelta(seconds=time.time() - start) > timeout:
+                raise DistStoreError(
                     "Timed out initializing process group in store based barrier on "
                     f"rank {rank}, for key: {store_key} (world_size={world_size}, "
                     f"num_workers_joined={worker_count}, timeout={timeout} error={e})"
-                )
+                ) from e
 
     logger.info(
         "Rank %s: Completed store-based barrier for key:%s with %s nodes.",
@@ -874,7 +865,7 @@ def _store_based_barrier(
     )
 
 
-def _rank_not_in_group(group: Optional[ProcessGroup]) -> bool:
+def _rank_not_in_group(group: Optional[ProcessGroup]) -> bool:  # pylint: disable=redefined-outer-name
     """Check if the current process's rank is not in a given group."""
     if group is None:
         return False
@@ -889,7 +880,7 @@ def _warn_not_in_group(op_name) -> None:
     )
 
 
-def get_group_rank(group: ProcessGroup, global_rank: int) -> int:
+def get_group_rank(group: ProcessGroup, global_rank: int) -> int:  # pylint: disable=redefined-outer-name
     """
     Translate a global rank into a group rank.
 
@@ -917,7 +908,7 @@ def get_group_rank(group: ProcessGroup, global_rank: int) -> int:
     return group_ranks[global_rank]
 
 
-def get_global_rank(group: ProcessGroup, group_rank: int) -> int:
+def get_global_rank(group: ProcessGroup, group_rank: int) -> int:  # pylint: disable=redefined-outer-name
     """
     Translate a group rank into a global rank.
 
@@ -950,12 +941,12 @@ def get_global_rank(group: ProcessGroup, group_rank: int) -> int:
     "please use `msadapter.distributed.distributed_c10d.get_global_rank` instead",
     category=FutureWarning,
 )
-def _get_global_rank(group, rank) -> int:
+def _get_global_rank(group, rank) -> int:  # pylint: disable=redefined-outer-name
     """Use get_global_rank as this method is deprecated."""
     return get_global_rank(group, rank)
 
 
-def get_process_group_ranks(group: ProcessGroup) -> List[int]:
+def get_process_group_ranks(group: ProcessGroup) -> List[int]:  # pylint: disable=redefined-outer-name
     """
     Get all ranks associated with ``group``.
 
@@ -968,7 +959,7 @@ def get_process_group_ranks(group: ProcessGroup) -> List[int]:
     return list(_world.pg_group_ranks[group].keys())
 
 
-def _get_group_size(group) -> int:
+def _get_group_size(group) -> int:  # pylint: disable=redefined-outer-name
     """Get a given group's world size."""
     if group is GroupMember.WORLD or group is None:
         default_pg = _get_default_group()
@@ -977,17 +968,17 @@ def _get_group_size(group) -> int:
 
 
 def _get_group_size_by_name(group_name: str) -> int:
-    group = _resolve_process_group(group_name)
-    return group.size()
+    pg = _resolve_process_group(group_name)
+    return pg.size()
 
 
 def _resolve_group_name_by_ranks_and_tag(ranks: List[int], tag: str) -> str:
     # TODO(yifu): remove this function once ranks + tag is not a supported
     # identifier for process group for functional collectives.
-    group = _find_pg_by_ranks_and_tag(tag, ranks)
-    if group is None:
+    pg = _find_pg_by_ranks_and_tag(tag, ranks)
+    if pg is None:
         raise ValueError("")
-    return group.group_name
+    return pg.group_name
 
 
 def _check_single_tensor(param, param_name) -> None:
@@ -1006,13 +997,14 @@ def _check_tensor_list(param, param_name) -> None:
             f"""Invalid function argument. Expected parameter `{param_name}` of type List[msadapter.Tensor]
              but got {type(param)} instead."""
         )
-    elif not all(isinstance(p, msadapter.Tensor) for p in param):
+    if not all(isinstance(p, msadapter.Tensor) for p in param):
         raise TypeError(
             f"""Invalid function argument. Expected parameter `{param_name}` of type List[msadapter.Tensor]
              but got {type(param)} with elements of type {[type(p) for p in param]}."""
         )
 
 
+# pylint: disable-next=redefined-outer-name
 def _group_or_default_group(group: Optional[ProcessGroup] = None) -> ProcessGroup:
     if group is None or group is GroupMember.WORLD:
         group = _get_default_group()
@@ -1020,7 +1012,7 @@ def _group_or_default_group(group: Optional[ProcessGroup] = None) -> ProcessGrou
 
 
 def _canonicalize_group_rank(
-    group: ProcessGroup,
+    group: ProcessGroup,  # pylint: disable=redefined-outer-name
     global_rank: Optional[int] = None,
     group_rank: Optional[int] = None,
     return_global: bool = False,
@@ -1042,7 +1034,7 @@ def _canonicalize_group_rank(
     return global_rank if return_global else group_rank
 
 
-def _check_not_self_rank(group: ProcessGroup, rank: int, rank_type: str):
+def _check_not_self_rank(group: ProcessGroup, rank: int, rank_type: str):  # pylint: disable=redefined-outer-name
     if group.rank() == rank:
         raise ValueError(
             f"Invalid {rank_type} rank: {rank_type} rank should not be the same as "
@@ -1055,6 +1047,7 @@ def _as_iterable(obj) -> collections.abc.Iterable:
 
 
 def _ensure_all_tensors_same_dtype(*tensors) -> None:
+    """Check that all tensors in the collective have the same dtype."""
     last_dtype = None
     for tensor in itertools.chain.from_iterable(map(_as_iterable, tensors)):
         tensor_dtype = tensor.dtype
@@ -1098,8 +1091,8 @@ def _check_p2p_op_list(p2p_op_list) -> None:
             "to be of type ``msadapter.distributed.P2POp``."
         )
 
-    group = p2p_op_list[0].group
-    if not all(group == p2p_op.group for p2p_op in p2p_op_list):
+    pg = p2p_op_list[0].group
+    if not all(pg == p2p_op.group for p2p_op in p2p_op_list):
         raise ValueError("All ops need to use the same group.")
 
 
@@ -1183,8 +1176,7 @@ def _get_default_group() -> ProcessGroup:
         )
     if TYPE_CHECKING:
         return not_none(GroupMember.WORLD)
-    else:
-        return GroupMember.WORLD
+    return GroupMember.WORLD
 
 
 def _get_default_store() -> Store:
@@ -1205,7 +1197,7 @@ def _update_default_pg(pg) -> None:
     # msadapter._C._distributed_c10d._set_global_rank(rank)
 
 
-def get_backend_config(group: Optional[ProcessGroup] = None) -> str:
+def get_backend_config(group: Optional[ProcessGroup] = None) -> str:  # pylint: disable=redefined-outer-name
     """
     Return the backend configuration of the given process group.
 
@@ -1225,7 +1217,7 @@ def get_backend_config(group: Optional[ProcessGroup] = None) -> str:
     return str(not_none(backend_config))
 
 
-def get_backend(group: Optional[ProcessGroup] = None) -> Backend:
+def get_backend(group: Optional[ProcessGroup] = None) -> Backend:  # pylint: disable=redefined-outer-name
     """
     Return the backend of the given process group.
 
@@ -1248,7 +1240,7 @@ def get_backend(group: Optional[ProcessGroup] = None) -> Backend:
 def _get_process_group_uid(pg: ProcessGroup) -> int:
     backend = None
     try:
-        backend = pg._get_backend(msadapter.device("cuda"))
+        backend = pg._get_backend(msadapter.device("cuda"))  # pylint: disable=protected-access
     except RuntimeError:
         pass
     if is_nccl_available() and isinstance(backend, ProcessGroupNCCL):
@@ -1256,7 +1248,7 @@ def _get_process_group_uid(pg: ProcessGroup) -> int:
     return -1
 
 
-def _get_pg_config(group: Optional[ProcessGroup] = None) -> Dict[str, Any]:
+def _get_pg_config(group: Optional[ProcessGroup] = None) -> Dict[str, Any]:  # pylint: disable=redefined-outer-name
     """
     Return the pg configuration of the given process group.
 
@@ -1277,7 +1269,7 @@ def _get_all_pg_configs() -> List[Dict[str, Any]]:
 
     """
     config_info: List[Dict[str, Any]] = [
-        _get_pg_config(pg) for pg in _world.pg_map.keys()
+        _get_pg_config(pg) for pg in _world.pg_map
     ]
     return config_info
 
@@ -1308,7 +1300,7 @@ def get_node_local_rank(fallback_rank: Optional[int] = None) -> int:
     """
     if "LOCAL_RANK" in os.environ:
         return int(os.environ["LOCAL_RANK"])
-    elif fallback_rank is not None:
+    if fallback_rank is not None:
         return int(fallback_rank)
     raise RuntimeError(
         "LOCAL_RANK is not in the environment. Consider passing fallback_rank to allow `get_node_local_rank` to work, "
@@ -1335,14 +1327,15 @@ def _add_ephemeral_timeout_for_all_pgs(timeout: timedelta) -> None:
     Returns:
         None.
     """
-    for pg in _world.pg_map.keys():
-        devices = pg._device_types
+    for pg in _world.pg_map:
+        devices = pg._device_types  # pylint: disable=protected-access
         if msadapter.device("cuda") in devices:
-            backend = pg._get_backend(msadapter.device("cuda"))
+            backend = pg._get_backend(msadapter.device("cuda"))  # pylint: disable=protected-access
             if is_nccl_available() and isinstance(backend, ProcessGroupNCCL):
-                backend._add_ephemeral_timeout(timeout)
+                backend._add_ephemeral_timeout(timeout)  # pylint: disable=protected-access
 
 
+# pylint: disable-next=redefined-outer-name
 def _set_pg_timeout(timeout: timedelta, group: Optional[ProcessGroup] = None) -> None:
     """
     Set the timeout for the given process group when users want to use a different timeout instead of
@@ -1368,14 +1361,14 @@ def _set_pg_timeout(timeout: timedelta, group: Optional[ProcessGroup] = None) ->
     if _rank_not_in_group(group):
         raise ValueError("Invalid process group specified")
     assert isinstance(group, ProcessGroup)
-    devices = group._device_types
+    devices = group._device_types  # pylint: disable=protected-access
     backends = set()
     if msadapter.device("cpu") in devices and is_gloo_available():
-        backend = group._get_backend(msadapter.device("cpu"))
+        backend = group._get_backend(msadapter.device("cpu"))  # pylint: disable=protected-access
         if isinstance(backend, ProcessGroupGloo):
             backends.add(backend)
     if msadapter.device("cuda") in devices:
-        backend = group._get_backend(msadapter.device("cuda"))
+        backend = group._get_backend(msadapter.device("cuda"))  # pylint: disable=protected-access
         if is_nccl_available() and isinstance(backend, ProcessGroupNCCL):
             backends.add(backend)  # type: ignore[arg-type]
         elif is_gloo_available() and isinstance(backend, ProcessGroupGloo):
@@ -1383,7 +1376,7 @@ def _set_pg_timeout(timeout: timedelta, group: Optional[ProcessGroup] = None) ->
     if len(backends) == 0:
         warnings.warn("Set timeout is now only supported for either nccl or gloo.")
     for backend in backends:
-        backend._set_default_timeout(timeout)
+        backend._set_default_timeout(timeout)  # pylint: disable=protected-access
 
 
 class _Tmp:
@@ -1402,6 +1395,7 @@ _tmp = _Tmp()
 
 
 def _get_host_and_ip(distributed_init_method):
+    """Extract the scheduler host and port from a distributed initialization URL."""
     try:
         _, ip_str, port_str = distributed_init_method.split(":")
         ip = ip_str.split("/")[-1]
@@ -1410,13 +1404,13 @@ def _get_host_and_ip(distributed_init_method):
         raise RuntimeError(
             "Cannot get host and port information from %s, error: %s!"
             % (distributed_init_method, str(e))
-        )
+        ) from e
 
     return ip, port
 
 
 def _get_env_or_raise(env_var: str) -> str:
-
+    """Read a required rendezvous environment variable."""
     def _rendezvous_error(msg):
         return ValueError("Error initializing torch.distributed using " + msg)
 
@@ -1429,8 +1423,7 @@ def _get_env_or_raise(env_var: str) -> str:
     env_val = os.environ.get(env_var, None)
     if not env_val:
         raise _env_error(env_var)
-    else:
-        return env_val
+    return env_val
 
 @_exception_logger
 def init_process_group(
@@ -1540,7 +1533,6 @@ def init_process_group(
             backend = 'hccl'
         elif backend == 'gloo':
             backend = 'mccl'
-    global _world
 
     global _backend
     global _default_pg_init_method
@@ -1561,9 +1553,10 @@ def init_process_group(
     if not os.getenv("MS_ROLE"):
         # Not call from msrun, should call a subprocess for scheduler.
         if rank == 0:
-            with open(str(Path() / "schedule.log"), "w") as scheduler_f:
+            with open(str(Path() / "schedule.log"), "w", encoding="utf-8") as scheduler_f:
                 script = Path(__file__).parent / "scheduler_init.py"
-                sched_p = subprocess.Popen(
+                # The scheduler outlives initialization and is owned by _tmp.
+                sched_p = subprocess.Popen(  # pylint: disable=consider-using-with
                     [
                         sys.executable,
                         str(script),
@@ -1578,7 +1571,6 @@ def init_process_group(
                     stdout=scheduler_f,
                     stderr=subprocess.STDOUT,
                 )
-                global _tmp
                 _tmp.set_sched_process(sched_p)
 
         os.environ["MS_WORKER_NUM"] = str(world_size)
@@ -1693,12 +1685,13 @@ def init_process_group(
 
 
 def _get_split_source(pg):
+    """Find a backend that supports splitting the given process group."""
     split_from = None
     if pg.bound_device_id:
-        split_from = pg._get_backend(pg.bound_device_id)
+        split_from = pg._get_backend(pg.bound_device_id)  # pylint: disable=protected-access
     elif pg is _world.default_pg:
         try:
-            split_from = pg._get_backend(msadapter.device("cuda"))
+            split_from = pg._get_backend(msadapter.device("cuda"))  # pylint: disable=protected-access
         except RuntimeError:
             # no cuda device associated with this backend
             pass
@@ -1722,12 +1715,12 @@ def _shutdown_backend(pg):
     """
     backend = None
     try:
-        backend = pg._get_backend(msadapter.device("cuda"))
+        backend = pg._get_backend(msadapter.device("cuda"))  # pylint: disable=protected-access
     except (RuntimeError, ValueError):
         pass
     if is_nccl_available() and isinstance(backend, ProcessGroupNCCL):
         # explicitly call shutdown to ensure that NCCL resources are released
-        backend._shutdown()
+        backend._shutdown()  # pylint: disable=protected-access
 
 
 def _abort_backend(pg: ProcessGroup):
@@ -1737,7 +1730,7 @@ def _abort_backend(pg: ProcessGroup):
     No op for other backends.
     """
     try:
-        backend = pg._get_backend(msadapter.device("cuda"))
+        backend = pg._get_backend(msadapter.device("cuda"))  # pylint: disable=protected-access
     except RuntimeError:
         backend = None
     if isinstance(backend, ProcessGroupNCCL):
@@ -1766,7 +1759,6 @@ def _new_process_group_helper(
 
     This function is called with ``global_ranks_in_group == []`` for the default group.
     """
-    global _world
 
     if group_name in _world.pg_names.values():
         raise ValueError(
@@ -1856,7 +1848,7 @@ def _new_process_group_helper(
     return pg, prefix_store
 
 
-def _abort_process_group(group: Optional[ProcessGroup] = None):
+def _abort_process_group(group: Optional[ProcessGroup] = None):  # pylint: disable=redefined-outer-name
     """
     Abort a given process group. If group.WORLD (i.e. `None`) is given, all
     process groups including the default one will be aborted.
@@ -1872,7 +1864,6 @@ def _abort_process_group(group: Optional[ProcessGroup] = None):
         automatically handle errors or timeouts for you including aborting the
         ProcessGroup.
     """
-    global _world
 
     if group == GroupMember.NON_GROUP_MEMBER:
         return
@@ -1884,7 +1875,7 @@ def _abort_process_group(group: Optional[ProcessGroup] = None):
         raise ValueError("Invalid process group specified or has been destroyed.")
 
     try:
-        backend = pg._get_backend(msadapter.device("cuda"))
+        backend = pg._get_backend(msadapter.device("cuda"))  # pylint: disable=protected-access
     except RuntimeError:
         backend = None
 
@@ -1900,12 +1891,12 @@ def _abort_process_group(group: Optional[ProcessGroup] = None):
         # This ensures that different NCCL communicators' abort calls won't
         # deadlock each other.
         # For details, please see: <https://github.com/pytorch/pytorch/issues/119797>
-        backend._group_start()
+        backend._group_start()  # pylint: disable=protected-access
         for pg_to_abort in sorted(
             _world.pg_names, key=lambda x: _world.pg_names[x], reverse=True
         ):
             _abort_backend(pg_to_abort)
-        backend._group_end()
+        backend._group_end()  # pylint: disable=protected-access
 
         _update_default_pg(None)
         _world.pg_map.clear()
@@ -1932,7 +1923,7 @@ def _abort_process_group(group: Optional[ProcessGroup] = None):
         del _world.pg_names[pg]
         del _world.pg_group_ranks[pg]
         del _world.pg_backend_config[pg]
-        if pg in _world.pg_coalesce_state.keys():
+        if pg in _world.pg_coalesce_state:
             warnings.warn(
                 "Some coalesced collectives haven't been launched when "
                 "ProcessGroup is aborted. They will be cleaned."
@@ -1946,12 +1937,12 @@ def _abort_process_group(group: Optional[ProcessGroup] = None):
                 _world.tags_to_pg[tag].remove(pg)
                 if tag.startswith("ptd:"):
                     _world.tags_to_pg[""].remove(pg)
-            except Exception:
+            except (KeyError, ValueError):
                 pass
         _unregister_process_group(pg.group_name)
 
 
-def get_rank(group: Optional[ProcessGroup] = None) -> int:
+def get_rank(group: Optional[ProcessGroup] = None) -> int:  # pylint: disable=redefined-outer-name
     """
     Return the rank of the current process in the provided ``group``, default otherwise.
 
@@ -1978,7 +1969,7 @@ def get_rank(group: Optional[ProcessGroup] = None) -> int:
     return get_group_rank(group, default_pg.rank())
 
 
-def get_world_size(group: Optional[ProcessGroup] = None) -> int:
+def get_world_size(group: Optional[ProcessGroup] = None) -> int:  # pylint: disable=redefined-outer-name
     """
     Return the number of processes in the current process group.
 
@@ -2000,7 +1991,7 @@ def get_world_size(group: Optional[ProcessGroup] = None) -> int:
 def isend(
     tensor: msadapter.Tensor,
     dst: Optional[int] = None,
-    group: Optional[ProcessGroup] = None,
+    group: Optional[ProcessGroup] = None,  # pylint: disable=redefined-outer-name
     tag: int = 0,
     group_dst: Optional[int] = None,
 ) -> Optional[Work]:
@@ -2045,7 +2036,7 @@ def isend(
 def irecv(
     tensor: msadapter.Tensor,
     src: Optional[int] = None,
-    group: Optional[ProcessGroup] = None,
+    group: Optional[ProcessGroup] = None,  # pylint: disable=redefined-outer-name
     tag: int = 0,
     group_src: Optional[int] = None,
 ) -> Optional[Work]:
@@ -2082,16 +2073,15 @@ def irecv(
     group = _group_or_default_group(group)
     if src is None and group_src is None:
         return group.recv_anysource([tensor], tag)
-    else:
-        group_src = _canonicalize_group_rank(group, src, group_src)
-        return group.recv([tensor], group_src, tag)
+    group_src = _canonicalize_group_rank(group, src, group_src)
+    return group.recv([tensor], group_src, tag)
 
 
 @_exception_logger
 def send(
     tensor: msadapter.Tensor,
     dst: Optional[int] = None,
-    group: Optional[ProcessGroup] = None,
+    group: Optional[ProcessGroup] = None,  # pylint: disable=redefined-outer-name
     tag: int = 0,
     group_dst: Optional[int] = None,
 ) -> None:
@@ -2123,7 +2113,7 @@ def send(
 def recv(
     tensor: msadapter.Tensor,
     src: Optional[int] = None,
-    group: Optional[ProcessGroup] = None,
+    group: Optional[ProcessGroup] = None,  # pylint: disable=redefined-outer-name
     tag: int = 0,
     group_src: Optional[int] = None,
 ) -> int:
@@ -2152,14 +2142,15 @@ def recv(
     work.wait()
     if src is None:
         if group_src is None:
-            group_src = work._source_rank()
+            group_src = work._source_rank()  # pylint: disable=protected-access
         group = _group_or_default_group(group)
         _check_not_self_rank(group, group_src, "source")
         src = get_global_rank(group, group_src)
     return src
 
 
-class _IllegalWork(Work):
+class _IllegalWork(Work):  # pylint: disable=abstract-method
+    """Placeholder that rejects per-operation waits while collectives are coalesced."""
     def __getattribute__(self, name):
         if name in [
             "is_success",
@@ -2174,6 +2165,7 @@ class _IllegalWork(Work):
 
 
 class _CoalescingManager:
+    """Collect work handles for a batch of asynchronous operations."""
     def __init__(self) -> None:
         self.works: List[Work] = []
 
@@ -2188,7 +2180,7 @@ class _CoalescingManager:
 
 @contextlib.contextmanager
 def _coalescing_manager(
-    group: Optional[ProcessGroup] = None,
+    group: Optional[ProcessGroup] = None,  # pylint: disable=redefined-outer-name
     device: Optional[msadapter.device] = None,
     async_ops: Optional[bool] = False,
 ):
@@ -2226,10 +2218,11 @@ def _coalescing_manager(
             "ProcessGroup has non-empty op list at the start of coalescing"
         )
     if device:
-        group._start_coalescing(device)
+        group._start_coalescing(device)  # pylint: disable=protected-access
     cm = _CoalescingManager()
     yield cm
     op_list = _world.pg_coalesce_state.pop(group)
+    work = None
     if op_list:
         # Collectives supporting "Fast Path" coalescing are captured.
         # See implementation in corresponding collective APIs.
@@ -2238,19 +2231,19 @@ def _coalescing_manager(
         # - coalesced `all_gather_into_tensor`
         # - coalesced `reduce_scatter_tensor`
         op0 = op_list[0].op
-        if op0 == all_reduce:
+        if op0 is all_reduce:
             tensors = [op.tensor for op in op_list]
             all_reduce_opts = AllreduceCoalescedOptions()
             all_reduce_opts.reduceOp = not_none(op_list[0].redop)
             work = group.allreduce_coalesced(tensors, all_reduce_opts)
-        elif op0 == all_gather_into_tensor:
+        elif op0 is all_gather_into_tensor:
             inputs = []
             outputs = []
             for op in op_list:
                 inputs.append(op.tensor)
                 outputs.append(not_none(op.dst_tensor))
             work = group.allgather_into_tensor_coalesced(outputs, inputs)
-        elif op0 == reduce_scatter_tensor:
+        elif op0 is reduce_scatter_tensor:
             inputs = []
             outputs = []
             for op in op_list:
@@ -2267,19 +2260,21 @@ def _coalescing_manager(
 
     if device:
         # Old style of letting each coll inside the context manager to call into C++ counterpart via python binding
-        work = group._end_coalescing(device)
+        work = group._end_coalescing(device)  # pylint: disable=protected-access
 
+    if not op_list and not device:
+        return
     if async_ops:
-        cm.append(work)  # type: ignore[possibly-undefined]
+        cm.append(work)
     else:
-        work.wait()  # type: ignore[possibly-undefined]
+        work.wait()
 
 
 @_exception_logger
 def broadcast(
     tensor: msadapter.Tensor,
     src: Optional[int] = None,
-    group: Optional[ProcessGroup] = None,
+    group: Optional[ProcessGroup] = None,  # pylint: disable=redefined-outer-name
     async_op: bool = False,
     group_src: Optional[int] = None,
 ):
@@ -2309,7 +2304,7 @@ def broadcast(
     # _check_single_tensor(tensor, "tensor")
     if _rank_not_in_group(group):
         _warn_not_in_group("broadcast")
-        return
+        return None
 
     opts = BroadcastOptions()
     opts.rootRank = group_src
@@ -2318,11 +2313,11 @@ def broadcast(
     work = group.broadcast([tensor], opts)
     if async_op:
         return work
-    else:
-        work.wait()
+    work.wait()
+    return None
 
 @_exception_logger
-def all_reduce(tensor, op=ReduceOp.SUM, group=None, async_op=False):
+def all_reduce(tensor, op=ReduceOp.SUM, group=None, async_op=False):  # pylint: disable=redefined-outer-name
     """
     Reduces the tensor data across all machines in a way that all get the final result.
 
@@ -2373,7 +2368,7 @@ def all_reduce(tensor, op=ReduceOp.SUM, group=None, async_op=False):
     _check_single_tensor(tensor, "tensor")
     if _rank_not_in_group(group):
         _warn_not_in_group("all_reduce")
-        return
+        return None
 
     if tensor.is_complex():
         if not supports_complex(op):
@@ -2385,29 +2380,28 @@ def all_reduce(tensor, op=ReduceOp.SUM, group=None, async_op=False):
     if group is None:
         group = _get_default_group()
 
-    if group in _world.pg_coalesce_state.keys():
+    if group in _world.pg_coalesce_state:
         # We are in coalescing context, do not issue single operation, just append a collective representation
         coll = _CollOp(all_reduce, tensor, None, op, None)
         _world.pg_coalesce_state[group].append(coll)
         if async_op:
             return _IllegalWork()
-        else:
-            return None
+        return None
 
     # If the group is not created by calling init_process_group() or new_group(),
     # then call allreduce directly on the backend, and currently only ProcessGroupGloo backend is supported.
     if group not in _world.pg_map:
-        backend = group._get_single_gloo_backend()
+        backend = group._get_single_gloo_backend()  # pylint: disable=protected-access
         if backend is not None and not async_op:
             backend.allreduce([tensor], opts)
-            return
+            return None
 
     work = group.allreduce([tensor], opts)
 
     if async_op:
         return work
-    else:
-        work.wait()
+    work.wait()
+    return None
 
 
 @_exception_logger
@@ -2417,7 +2411,7 @@ def all_reduce(tensor, op=ReduceOp.SUM, group=None, async_op=False):
     "https://pymsadapter.org/docs/main/distributed.html#collective-functions",
     category=FutureWarning,
 )
-def all_reduce_coalesced(tensors, op=ReduceOp.SUM, group=None, async_op=False):
+def all_reduce_coalesced(tensors, op=ReduceOp.SUM, group=None, async_op=False):  # pylint: disable=redefined-outer-name
     """
     WARNING: at this time individual shape checking is not implemented across nodes.
 
@@ -2457,7 +2451,7 @@ def all_reduce_coalesced(tensors, op=ReduceOp.SUM, group=None, async_op=False):
     _ensure_all_tensors_same_dtype(tensors)
     if _rank_not_in_group(group):
         _warn_not_in_group("all_reduce_coalesced")
-        return
+        return None
 
     if any(t.is_complex() for t in tensors) and not supports_complex(op):
         raise ValueError(f"all_reduce does not support {op} on complex tensors")
@@ -2471,8 +2465,8 @@ def all_reduce_coalesced(tensors, op=ReduceOp.SUM, group=None, async_op=False):
 
     if async_op:
         return work.get_future()
-    else:
-        work.wait()
+    work.wait()
+    return None
 
 
 @_exception_logger
@@ -2480,7 +2474,7 @@ def reduce(
     tensor: msadapter.Tensor,
     dst: Optional[int] = None,
     op=ReduceOp.SUM,
-    group: Optional[ProcessGroup] = None,
+    group: Optional[ProcessGroup] = None,  # pylint: disable=redefined-outer-name
     async_op: bool = False,
     group_dst: Optional[int] = None,
 ):
@@ -2512,7 +2506,7 @@ def reduce(
     _check_single_tensor(tensor, "tensor")
     if _rank_not_in_group(group):
         _warn_not_in_group("reduce")
-        return
+        return None
 
     opts = ReduceOptions()
     opts.reduceOp = op
@@ -2524,30 +2518,38 @@ def reduce(
     #     work.wait()
     return out
 
+# Keep the shared object-communication helper signature compatible with callers.
+# pylint: disable-next=redefined-outer-name
 def _object_to_tensor(obj, device, group):
+    """Serialize an object and place its bytes and length on the communication device."""
     f = io.BytesIO()
     _pickler(f).dump(obj)
     byte_data = f.getvalue()
-    byte_tensor = msadapter.Tensor(msadapter.Tensor.convert_bytes_to_tensor(byte_data, (len(byte_data),), msadapter.uint8))
+    byte_tensor = msadapter.Tensor(
+        msadapter.Tensor.convert_bytes_to_tensor(byte_data, (len(byte_data),), msadapter.uint8)
+    )
     # Do not replace `msadapter.ByteTensor` or `msadapter.LongTensor` with msadapter.tensor and specifying dtype.
     # Otherwise, it will cause 100X slowdown.
     # See: <https://github.com/pytorch/pytorch/issues/65696>
     local_size = msadapter.Tensor([byte_tensor.numel()], dtype=msadapter.int32)
+    if device is not None:
+        byte_tensor = byte_tensor.to(device)
+        local_size = local_size.to(device)
     return byte_tensor, local_size
 
 
-def _tensor_to_object(tensor, tensor_size, group):
+def _tensor_to_object(tensor, tensor_size, group):  # pylint: disable=redefined-outer-name
     buf = tensor.asnumpy().tobytes()[:tensor_size]
     return _unpickler(io.BytesIO(buf)).load()
 
 
-def _numpy_tensor_to_object(tensor, tensor_size, group):
+def _numpy_tensor_to_object(tensor, tensor_size, group):  # pylint: disable=redefined-outer-name
     buf = tensor.tobytes()[:tensor_size]
     return _unpickler(io.BytesIO(buf)).load()
 
 
 @_exception_logger
-def all_gather_object(object_list, obj, group=None):
+def all_gather_object(object_list, obj, group=None):  # pylint: disable=redefined-outer-name
     """
     Gathers picklable objects from the whole group into a list.
 
@@ -2604,14 +2606,14 @@ def all_gather_object(object_list, obj, group=None):
         _warn_not_in_group("all_gather_object")
         return
 
-    # current_device = _get_object_coll_device(group)
-    input_tensor, local_size = _object_to_tensor(obj, None, group)
+    current_device = _get_object_coll_device(group)
+    input_tensor, local_size = _object_to_tensor(obj, current_device, group)
 
     # Gather all local sizes. This is so that we can find the max size, and index
     # until the correct size when deserializing the tensors.
     group_size = get_world_size(group=group)
     object_sizes_tensor = msadapter.zeros(
-        group_size, dtype=msadapter.int32
+        group_size, dtype=msadapter.int32, device=current_device
     )
     object_size_list = [
         object_sizes_tensor[i].unsqueeze(dim=0) for i in range(group_size)
@@ -2621,10 +2623,12 @@ def all_gather_object(object_list, obj, group=None):
     max_object_size = int(max(object_size_list).item())  # type: ignore[type-var]
     # Resize tensor to max size across all ranks.
     if max_object_size - input_tensor.shape[0] > 0:
-        input_tensor = msadapter.concat([input_tensor, msadapter.zeros(max_object_size - input_tensor.shape[0], dtype=input_tensor.dtype)])
+        padding = msadapter.zeros(max_object_size - input_tensor.shape[0],
+                                  dtype=input_tensor.dtype, device=current_device)
+        input_tensor = msadapter.concat([input_tensor, padding])
 
     coalesced_output_tensor = msadapter.empty(
-        max_object_size * group_size, dtype=input_tensor.dtype
+        max_object_size * group_size, dtype=input_tensor.dtype, device=current_device
     )
     # Output tensors are nonoverlapping views of coalesced_output_tensor
     output_tensors = [
@@ -2644,7 +2648,7 @@ def gather_object(
     obj: Any,
     object_gather_list: Optional[List[Any]] = None,
     dst: Optional[int] = None,
-    group: Optional[ProcessGroup] = None,
+    group: Optional[ProcessGroup] = None,  # pylint: disable=redefined-outer-name
     group_dst: Optional[int] = None,
 ):
     """
@@ -2718,7 +2722,6 @@ def gather_object(
     # Ensure object_gather_list is specified appropriately.
     my_global_rank = get_rank()
     _validate_output_list_for_rank(my_global_rank, global_dst, object_gather_list)
-    # current_device = _get_object_coll_device(group)
     input_tensor, local_size = _object_to_tensor(obj, None, group)
     # Gather all local sizes. This is so that we can find the max size, and index
     # until the correct size when deserializing the tensors.
@@ -2736,7 +2739,8 @@ def gather_object(
     max_object_size = int(max(object_size_list).item())  # type: ignore[type-var]
     # Resize tensor to max size across all ranks.
     if max_object_size - input_tensor.shape[0] > 0:
-        input_tensor = msadapter.concat([input_tensor, msadapter.zeros(max_object_size - input_tensor.shape[0], dtype=input_tensor.dtype)])
+        padding = msadapter.zeros(max_object_size - input_tensor.shape[0], dtype=input_tensor.dtype)
+        input_tensor = msadapter.concat([input_tensor, padding])
 
     # Avoid populating output tensors if the result won't be gathered on this rank.
     if my_global_rank == global_dst:
@@ -2769,7 +2773,7 @@ def gather_object(
 def send_object_list(
     object_list: List[Any],
     dst: Optional[int] = None,
-    group: Optional[ProcessGroup] = None,
+    group: Optional[ProcessGroup] = None,  # pylint: disable=redefined-outer-name
     device: Optional[msadapter.device] = None,
     group_dst: Optional[int] = None,
 ):
@@ -2868,7 +2872,7 @@ def send_object_list(
 def recv_object_list(
     object_list: List[Any],
     src: Optional[int] = None,
-    group: Optional[ProcessGroup] = None,
+    group: Optional[ProcessGroup] = None,  # pylint: disable=redefined-outer-name
     device: Optional[msadapter.device] = None,
     group_src: Optional[int] = None,
 ):
@@ -2939,7 +2943,7 @@ def recv_object_list(
     # received to this device.
     current_device = device or _get_object_coll_device(group)
     object_sizes_tensor = msadapter.empty(
-        len(object_list), dtype=msadapter.long, device=current_device
+        len(object_list), dtype=msadapter.int32, device=current_device
     )
 
     # Receive object sizes
@@ -2948,7 +2952,7 @@ def recv_object_list(
     # Tensor to receive serialized objects into.
     object_tensor = msadapter.empty(  # type: ignore[call-overload]
         msadapter.sum(object_sizes_tensor).item(),  # type: ignore[arg-type]
-        dtype=msadapter.int8,
+        dtype=msadapter.uint8,
         device=current_device,
     )
 
@@ -2970,7 +2974,7 @@ def recv_object_list(
 def broadcast_object_list(
     object_list: List[Any],
     src: Optional[int] = None,
-    group: Optional[ProcessGroup] = None,
+    group: Optional[ProcessGroup] = None,  # pylint: disable=redefined-outer-name
     device: Optional[msadapter.device] = None,
     group_src: Optional[int] = None,
 ):
@@ -3098,7 +3102,7 @@ def scatter_object_list(
     scatter_object_output_list: List[Any],
     scatter_object_input_list: Optional[List[Any]] = None,
     src: Optional[int] = None,
-    group: Optional[ProcessGroup] = None,
+    group: Optional[ProcessGroup] = None,  # pylint: disable=redefined-outer-name
     group_src: Optional[int] = None,
 ):
     """
@@ -3174,7 +3178,6 @@ def scatter_object_list(
         )
 
     my_global_rank = get_rank()
-    # pg_device = _get_object_coll_device(group)
     if my_global_rank == global_src:
         if scatter_object_input_list is None:
             raise ValueError(
@@ -3191,11 +3194,10 @@ def scatter_object_list(
         # Src rank broadcasts the maximum tensor size. This is because all ranks are
         # expected to call into scatter() with equal-sized tensors.
         max_tensor_size = max(tensor_sizes)  # type: ignore[possibly-undefined]
-        for i in range(len(tensor_list)):  # type: ignore[possibly-undefined]
-            # tensor.resize_(max_tensor_size)
-            tensor = tensor_list[i]
+        for i, tensor in enumerate(tensor_list):  # type: ignore[possibly-undefined]
             if max_tensor_size - tensor.shape[0] > 0:
-                tensor = msadapter.concat([tensor, msadapter.zeros(max_tensor_size.item() - tensor.shape[0], dtype=tensor.dtype)])
+                padding = msadapter.zeros(max_tensor_size.item() - tensor.shape[0], dtype=tensor.dtype)
+                tensor = msadapter.concat([tensor, padding])
             tensor_list[i] = tensor
     else:
         max_tensor_size = msadapter.tensor([0], dtype=msadapter.long)
@@ -3227,7 +3229,7 @@ def scatter_object_list(
 
 
 @_exception_logger
-def all_gather(tensor_list, tensor, group=None, async_op=False):
+def all_gather(tensor_list, tensor, group=None, async_op=False):  # pylint: disable=redefined-outer-name
     """
     Gathers tensors from the whole group in a list.
 
@@ -3285,7 +3287,7 @@ def all_gather(tensor_list, tensor, group=None, async_op=False):
     _ensure_all_tensors_same_dtype(tensor_list, tensor)
     if _rank_not_in_group(group):
         _warn_not_in_group("all_gather")
-        return
+        return None
 
     if not tensor_list:
         raise ValueError('`tensor_list` do not support empty list for now.')
@@ -3299,11 +3301,12 @@ def all_gather(tensor_list, tensor, group=None, async_op=False):
 
     if async_op:
         return work
-    else:
-        work.wait()
+    work.wait()
+    return None
 
 
 @_exception_logger
+# pylint: disable-next=redefined-outer-name
 def all_gather_into_tensor(output_tensor, input_tensor, group=None, async_op=False):
     """
     Gather tensors from all ranks and put them in a single output tensor.
@@ -3362,7 +3365,7 @@ def all_gather_into_tensor(output_tensor, input_tensor, group=None, async_op=Fal
     _check_single_tensor(output_tensor, "output_tensor")
     if _rank_not_in_group(group):
         _warn_not_in_group("all_gather_into_tensor")
-        return
+        return None
 
     output_tensor = (
         output_tensor
@@ -3380,21 +3383,20 @@ def all_gather_into_tensor(output_tensor, input_tensor, group=None, async_op=Fal
 
     group = group or _get_default_group()
 
-    if group in _world.pg_coalesce_state.keys():
+    if group in _world.pg_coalesce_state:
         # We are in coalescing context, do not issue single operation, just append a collective representation
         coll = _CollOp(all_gather_into_tensor, input_tensor, output_tensor)
         _world.pg_coalesce_state[group].append(coll)
         if async_op:
             return _IllegalWork()
-        else:
-            return None
+        return None
 
-    work = group._allgather_base(output_tensor, input_tensor, opts)
+    work = group._allgather_base(output_tensor, input_tensor, opts)  # pylint: disable=protected-access
 
     if async_op:
         return work
-    else:
-        work.wait()
+    work.wait()
+    return None
 
 
 @_exception_logger
@@ -3403,7 +3405,7 @@ def all_gather_into_tensor(output_tensor, input_tensor, group=None, async_op=Fal
     "Please use `msadapter.distributed.all_gather_into_tensor` instead.",
     category=FutureWarning,
 )
-def _all_gather_base(output_tensor, input_tensor, group=None, async_op=False):
+def _all_gather_base(output_tensor, input_tensor, group=None, async_op=False):  # pylint: disable=redefined-outer-name
     """
     Single tensor all gather. Gathers a single tensor from all ranks, and puts them in a single output tensor.
 
@@ -3435,7 +3437,7 @@ def _all_gather_base(output_tensor, input_tensor, group=None, async_op=False):
     category=FutureWarning,
 )
 def all_gather_coalesced(
-    output_tensor_lists, input_tensor_list, group=None, async_op=False
+    output_tensor_lists, input_tensor_list, group=None, async_op=False  # pylint: disable=redefined-outer-name
 ):
     """
     Gathers input tensors from the whole group in a list in a coalesced manner.
@@ -3484,7 +3486,7 @@ def all_gather_coalesced(
     # do shape and type checking.
     if _rank_not_in_group(group):
         _warn_not_in_group("all_gather_coalesced")
-        return
+        return None
     _check_tensor_list(input_tensor_list, "input_tensor_list")
     _ensure_all_tensors_same_dtype(input_tensor_list)
     if not isinstance(output_tensor_lists, list):
@@ -3508,8 +3510,8 @@ def all_gather_coalesced(
 
     if async_op:
         return work.get_future()
-    else:
-        work.wait()
+    work.wait()
+    return None
 
 
 def _validate_output_list_for_rank(my_rank, dst, gather_list):
@@ -3530,7 +3532,7 @@ def gather(
     tensor: msadapter.Tensor,
     gather_list: Optional[List[msadapter.Tensor]] = None,
     dst: Optional[int] = None,
-    group: Optional[ProcessGroup] = None,
+    group: Optional[ProcessGroup] = None,  # pylint: disable=redefined-outer-name
     async_op: bool = False,
     group_dst: Optional[int] = None,
 ):
@@ -3585,7 +3587,7 @@ def gather(
     group = _group_or_default_group(group)
     if _rank_not_in_group(group):
         _warn_not_in_group("gather")
-        return
+        return None
     if dst is None and group_dst is None:
         dst = 0
     global_dst = _canonicalize_group_rank(group, dst, group_dst, return_global=True)
@@ -3602,8 +3604,8 @@ def gather(
 
     if async_op:
         return work
-    else:
-        work.wait()
+    work.wait()
+    return None
 
 
 @_exception_logger
@@ -3611,7 +3613,7 @@ def scatter(
     tensor: msadapter.Tensor,
     scatter_list: Optional[List[msadapter.Tensor]] = None,
     src: Optional[int] = None,
-    group: Optional[ProcessGroup] = None,
+    group: Optional[ProcessGroup] = None,  # pylint: disable=redefined-outer-name
     async_op: bool = False,
     group_src: Optional[int] = None,
 ):
@@ -3676,7 +3678,7 @@ def scatter(
     group_src = _canonicalize_group_rank(group, src, group_src, return_global=False)
     if _rank_not_in_group(group):
         _warn_not_in_group("scatter")
-        return
+        return None
     scatter_list = [
         t if not t.is_complex() else msadapter.view_as_real(t) for t in scatter_list
     ]
@@ -3707,11 +3709,12 @@ def scatter(
 
     if async_op:
         return work
-    else:
-        work.wait()
+    work.wait()
+    return None
 
 
 @_exception_logger
+# pylint: disable-next=redefined-outer-name
 def reduce_scatter(output, input_list, op=ReduceOp.SUM, group=None, async_op=False):
     """
     Reduces, then scatters a list of tensors to all processes in a group.
@@ -3736,7 +3739,7 @@ def reduce_scatter(output, input_list, op=ReduceOp.SUM, group=None, async_op=Fal
     _ensure_all_tensors_same_dtype(output, input_list)
     if _rank_not_in_group(group):
         _warn_not_in_group("reduce_scatter")
-        return
+        return None
 
     opts = ReduceScatterOptions()
     opts.reduceOp = op
@@ -3746,11 +3749,12 @@ def reduce_scatter(output, input_list, op=ReduceOp.SUM, group=None, async_op=Fal
 
     if async_op:
         return work
-    else:
-        work.wait()
+    work.wait()
+    return None
 
 
 @_exception_logger
+# pylint: disable-next=redefined-outer-name
 def reduce_scatter_tensor(output, input, op=ReduceOp.SUM, group=None, async_op=False):
     """
     Reduces, then scatters a tensor to all ranks in a group.
@@ -3810,7 +3814,7 @@ def reduce_scatter_tensor(output, input, op=ReduceOp.SUM, group=None, async_op=F
 
     if _rank_not_in_group(group):
         _warn_not_in_group("reduce_scatter_tensor")
-        return
+        return None
 
     opts = ReduceScatterOptions()
     opts.reduceOp = op
@@ -3820,20 +3824,19 @@ def reduce_scatter_tensor(output, input, op=ReduceOp.SUM, group=None, async_op=F
 
     # Check if we are in coalescing context
     # If we are, do not issue single operation, just append a collective representation
-    if group in _world.pg_coalesce_state.keys():
+    if group in _world.pg_coalesce_state:
         coll = _CollOp(reduce_scatter_tensor, input, output, op, None)
         _world.pg_coalesce_state[group].append(coll)
         if async_op:
             return _IllegalWork()
-        else:
-            return None
+        return None
 
-    work = group._reduce_scatter_base(output, input, opts)
+    work = group._reduce_scatter_base(output, input, opts)  # pylint: disable=protected-access
 
     if async_op:
         return work
-    else:
-        work.wait()
+    work.wait()
+    return None
 
 
 @deprecated(
@@ -3841,6 +3844,7 @@ def reduce_scatter_tensor(output, input, op=ReduceOp.SUM, group=None, async_op=F
     "Please use `msadapter.distributed.reduce_scatter_tensor` instead.",
     category=FutureWarning,
 )
+# pylint: disable-next=redefined-outer-name
 def _reduce_scatter_base(output, input, op=ReduceOp.SUM, group=None, async_op=False):
     """
     Reduces, then scatters a flattened tensor to all processes in a group.
@@ -3870,7 +3874,7 @@ def all_to_all_single(
     input,
     output_split_sizes=None,
     input_split_sizes=None,
-    group=None,
+    group=None,  # pylint: disable=redefined-outer-name
     async_op=False,
 ):
     """
@@ -3963,22 +3967,13 @@ def all_to_all_single(
         tensor([3+3j, 7+7j, 11+11j, 15+15j])                            # Rank 2
         tensor([4+4j, 8+8j, 12+12j, 16+16j])                            # Rank 3
     """
-    if group is not None:
-        return mindspore.mint.distributed.all_to_all_single(output,
-                                                           input,
-                                                           output_split_sizes,
-                                                           input_split_sizes,
-                                                           group._name,
-                                                           async_op)
-    else:
-        return mindspore.mint.distributed.all_to_all_single(output,
-                                                           input,
-                                                           output_split_sizes,
-                                                           input_split_sizes,
-                                                           group,
-                                                           async_op)
+    group_name = group._name if group is not None else None  # pylint: disable=protected-access
+    return mindspore.mint.distributed.all_to_all_single(
+        output, input, output_split_sizes, input_split_sizes, group_name, async_op
+    )
 
 @_exception_logger
+# pylint: disable-next=redefined-outer-name
 def all_to_all(output_tensor_list, input_tensor_list, group=None, async_op=False):
     """
     Scatters list of input tensors to all processes in a group and return gathered list of tensors in output list.
@@ -4071,7 +4066,7 @@ def all_to_all(output_tensor_list, input_tensor_list, group=None, async_op=False
     """
     if _rank_not_in_group(group):
         _warn_not_in_group("all_to_all")
-        return
+        return None
 
     opts = AllToAllOptions()
     _check_tensor_list(output_tensor_list, "output_tensor_list")
@@ -4090,12 +4085,13 @@ def all_to_all(output_tensor_list, input_tensor_list, group=None, async_op=False
 
     if async_op:
         return work
-    else:
-        work.wait()
+    work.wait()
+    return None
 
 
 @_exception_logger
 def barrier(
+    # pylint: disable-next=redefined-outer-name
     group: Optional[ProcessGroup] = GroupMember.WORLD, async_op=False, device_ids=None
 ):
     """
@@ -4118,7 +4114,7 @@ def barrier(
     """
     if _rank_not_in_group(group):
         _warn_not_in_group("barrier")
-        return
+        return None
 
     opts = BarrierOptions()
     # opts.device = msadapter.device(_get_object_coll_device(group))
@@ -4136,13 +4132,13 @@ def barrier(
     # wait for new op
     if async_op:
         return work
-    else:
-        work.wait()
-        _pynative_executor.sync()
+    work.wait()
+    _pynative_executor.sync()
+    return None
 
 
 def monitored_barrier(
-    group: Optional[ProcessGroup] = GroupMember.WORLD,
+    group: Optional[ProcessGroup] = GroupMember.WORLD,  # pylint: disable=redefined-outer-name
     timeout=None,
     wait_all_ranks=False,
 ):
@@ -4197,7 +4193,7 @@ def monitored_barrier(
     # "Invalid process group" error is raised.
     if _rank_not_in_group(group):
         _warn_not_in_group("monitored_barrier")
-        return
+        return None
 
     if get_backend(group) != Backend.GLOO:
         raise ValueError("monitored_barrier is only implemented for GLOO backend.")
@@ -4228,6 +4224,7 @@ def _create_process_group_wrapper(
     world_size: int,
     timeout: timedelta = default_pg_timeout,
 ):
+    """Wrap a process group with a Gloo helper for collective checks."""
     assert _GLOO_AVAILABLE, "ProcessGroupWrapper unsupported without GLOO backend."
 
     # (whc) this appears to be just for the gloo backend? if so, `default_pg_timeout` is appropriate...
@@ -4252,6 +4249,7 @@ def _hash_ranks_to_str(ranks: List[int]) -> str:
 
 # Takes a list of ranks and computes an integer color
 def _process_group_color(ranks: List[int]) -> int:
+    """Compute a nonnegative split color from the participating ranks."""
     # Convert list to tuple to make it hashable
     ranks = tuple(ranks)
     hash_value = hash(ranks)
@@ -4266,7 +4264,6 @@ def _process_group_color(ranks: List[int]) -> int:
 
 def _process_group_name(ranks, use_hashed_name):
     # Create name for a process group.
-    global _world
     if use_hashed_name:
         pg_name = _hash_ranks_to_str(ranks)
     else:
@@ -4291,7 +4288,7 @@ def _is_safe_to_split() -> bool:
     users must be aware that a pg is only splittable after the first collective is
     issued.
     """
-    return False if _get_default_group().bound_device_id is None else True
+    return _get_default_group().bound_device_id is not None
 
 
 def split_group(
@@ -4338,14 +4335,13 @@ def split_group(
     if split_ranks is None:
         raise ValueError("split_ranks cannot be None")
 
-    global _world
     default_pg = _get_default_group()
     device_id = default_pg.bound_device_id
     if not device_id:
         raise RuntimeError(
             "No device associated with the default pg, not safe to split any process groups"
         )
-    _default_backend, default_store = _world.pg_map[default_pg]
+    _, default_store = _world.pg_map[default_pg]
     global_rank = default_pg.rank()
     global_world_size = default_pg.size()
 
@@ -4366,7 +4362,7 @@ def split_group(
         )
 
     parent_group_rank = parent_global_to_group_ranks[global_rank]
-    parent_backend = parent_pg._get_backend(msadapter.device("cuda"))
+    parent_backend = parent_pg._get_backend(msadapter.device("cuda"))  # pylint: disable=protected-access
 
     # if the parent backend does not support splitting, raise error
     # currently this API only support NCCL backend
@@ -4409,19 +4405,19 @@ def split_group(
     my_group = None
     group_rank = -1
 
-    for split_group in split_ranks:
-        if len(split_group) == 0:
+    for subgroup_ranks in split_ranks:
+        if len(subgroup_ranks) == 0:
             raise ValueError("the split group cannot be empty")
-        if len(split_group) > global_world_size:
+        if len(subgroup_ranks) > global_world_size:
             raise ValueError(
                 "the split group's size should be less or equal to the world_size set by init_process_group"
             )
-        if len(split_group) != len(set(split_group)):
+        if len(subgroup_ranks) != len(set(subgroup_ranks)):
             raise ValueError("the split group cannot have duplicate ranks")
-        split_group = sorted(split_group)
-        if parent_group_rank in split_group:
-            my_group = split_group
-            group_rank = split_group.index(parent_group_rank)
+        subgroup_ranks = sorted(subgroup_ranks)
+        if parent_group_rank in subgroup_ranks:
+            my_group = subgroup_ranks
+            group_rank = subgroup_ranks.index(parent_group_rank)
             break
     # if my rank does not belong to any sub group,
     # no_color split should be called
@@ -4441,9 +4437,9 @@ def split_group(
     )
     backend_type = ProcessGroup.BackendType.NCCL
     pg.bound_device_id = device_id
-    pg._set_default_backend(backend_type)
+    pg._set_default_backend(backend_type)  # pylint: disable=protected-access
 
-    pg_options._timeout = timeout
+    pg_options._timeout = timeout  # pylint: disable=protected-access
     pg_options.split_from = parent_backend
     pg_options.split_color = _process_group_color(my_group)
     pg_options.global_ranks_in_group = global_ranks_in_my_group
@@ -4451,18 +4447,18 @@ def split_group(
     backend_class = ProcessGroupNCCL(
         prefix_store, group_rank, len(my_group), pg_options
     )
-    backend_class._set_sequence_number_for_group()
+    backend_class._set_sequence_number_for_group()  # pylint: disable=protected-access
 
-    pg._register_backend(msadapter.device("cuda"), backend_type, backend_class)
+    pg._register_backend(msadapter.device("cuda"), backend_type, backend_class)  # pylint: disable=protected-access
 
     # set group_name and group_desc to backend
     assert group_name is not None
     assert group_desc is not None
-    pg._set_group_name(group_name)
-    pg._set_group_desc(group_desc)
+    pg._set_group_name(group_name)  # pylint: disable=protected-access
+    pg._set_group_desc(group_desc)  # pylint: disable=protected-access
 
     # always eagerly initialize the backend in split_group
-    eager_backend = pg._get_backend(device_id)
+    eager_backend = pg._get_backend(device_id)  # pylint: disable=protected-access
     eager_backend.eager_connect_single_device(device_id)
 
     # update global state
@@ -4590,7 +4586,6 @@ def _new_group_with_tag(
     :: N.B. The mechanism is experimental and tied to the functional collectives effort, see
     ``msadapter.distributed._functional_collectives`` for reference on how to use it.
     """
-    global _world
 
     default_pg = _get_default_group()
     # if device_id is None:
@@ -4703,7 +4698,7 @@ def _new_group_with_tag(
 
 def new_subgroups(
     group_size=None,
-    group=None,
+    group=None,  # pylint: disable=redefined-outer-name
     timeout=None,
     backend=None,
     pg_options=None,
@@ -4901,30 +4896,32 @@ def new_subgroups_by_enumeration(
 
     return cur_subgroup, subgroups
 
-def destroy_process_group(group = None):
+def destroy_process_group(group = None):  # pylint: disable=redefined-outer-name
     if isinstance(group, ProcessGroup):
         mindspore.mint.distributed.destroy_process_group(group.name())
     else:
         mindspore.mint.distributed.destroy_process_group(group)
 
 def _find_pg_by_ranks_and_tag(tag: str, ranks: List[int]) -> Optional[ProcessGroup]:
+    """Look up a process group by matching its tag and member ranks."""
     if len(tag) > 0 and not tag.startswith("ptd:") and not tag.startswith("user:"):
         tag = f"user:{tag}"
 
-    for group in _world.tags_to_pg.get(tag, []):
-        if group.size() != len(ranks):
+    for pg in _world.tags_to_pg.get(tag, []):
+        if pg.size() != len(ranks):
             continue
 
-        group_ranks = get_process_group_ranks(group)
+        group_ranks = get_process_group_ranks(pg)
         good = all(r in group_ranks for r in ranks)
         if good:
-            return group
+            return pg
     return None
 
 
 def _find_or_create_pg_by_ranks_and_tag(
     tag: str, ranks: List[int], stride: int
 ) -> ProcessGroup:
+    """Reuse a matching process group or create the subgroup for this rank."""
     assert (
         len(ranks) % stride == 0
     ), f"Ranks length ({len(ranks)}) must be divisible by stride ({stride})"
