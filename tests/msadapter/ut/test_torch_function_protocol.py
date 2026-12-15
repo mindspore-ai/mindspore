@@ -457,6 +457,62 @@ def test_diff_dispatches_subclass_through_core_bridge():
                for func, _, _, _ in TorchFunctionTensor.calls)
 
 
+def test_register_hook_dispatches_to_local_tensor():
+    """
+    Feature: Tensor.register_hook delegates to __torch_function__.
+    Description: Register through a wrapper whose gradient node is independent of its local tensor.
+    Expectation: The hook transforms the local gradient until its handle is removed.
+    """
+    local = msa.tensor([1.0], requires_grad=True)
+    # Dispatch must precede the gradient check so the local tensor decides.
+    wrapper = msa.Tensor._make_subclass(TorchFunctionTensor, local, False)
+    wrapper._local_tensor = local
+    TorchFunctionTensor.calls.clear()
+    seed = msa.tensor([3.0])
+
+    handle = wrapper.register_hook(lambda grad: grad * 2)
+    try:
+        local.backward(seed)
+        np.testing.assert_array_equal(local.grad.asnumpy(), [6.0])
+        assert [call[0] for call in TorchFunctionTensor.calls] == [msa.Tensor.register_hook]
+    finally:
+        handle.remove()
+        TorchFunctionTensor.calls.clear()
+
+    local.grad = None
+    local.backward(seed)
+    np.testing.assert_array_equal(local.grad.asnumpy(), [3.0])
+
+
+@pytest.mark.parametrize("subclass", [False, True])
+def test_register_hook_rejects_disabled_leaf(subclass):
+    """
+    Feature: Tensor.register_hook checks the current gradient flag.
+    Description: Register on a fresh leaf and again after enabling and disabling gradients.
+    Expectation: Both registrations fail and a hook installed while enabled survives freezing.
+    """
+    x = msa.tensor([1.0])
+    if subclass:
+        x = msa.Tensor._make_subclass(_SubclassBase, x, False)
+    error = "cannot register a hook on a tensor that doesn't require gradient"
+    with pytest.raises(RuntimeError, match=error):
+        x.register_hook(lambda grad: grad * 3)
+    assert not x.requires_grad
+
+    x.requires_grad_(True)
+    handle = x.register_hook(lambda grad: grad * 2)
+    try:
+        x.requires_grad_(False)
+        with pytest.raises(RuntimeError, match=error):
+            x.register_hook(lambda grad: grad * 3)
+        assert not x.requires_grad
+        x.requires_grad_(True)
+        x.backward(msa.tensor([1.0]))
+        np.testing.assert_array_equal(x.grad.asnumpy(), [2.0])
+    finally:
+        handle.remove()
+
+
 def test_disable_subclass_context_keeps_dispatch_bridge():
     """
     Feature: Independence of the two disable mechanisms.
