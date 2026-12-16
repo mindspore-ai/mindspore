@@ -13,16 +13,34 @@
 # limitations under the License.
 # ============================================================================
 """Ascend NPU custom operators."""
+from mindspore import Tensor
+from mindspore import dtype as mstype
 from mindspore._c_expression import pyboost_detach as _detach
+from mindspore.ops.auto_generate.gen_ops_prim import NpuFusionAttention as _NpuFusionAttention
 from mindspore.ops.auto_generate.gen_ops_prim import NpuRmsNorm as _NpuRmsNorm
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSwiglu as _NpuSwiglu
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSwigluBackward as _NpuSwigluBackward
 
-__all__ = ['npu_rms_norm', 'npu_swiglu']
+__all__ = ['npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu']
 
 _npu_rms_norm = _NpuRmsNorm()
+_npu_fusion_attention = _NpuFusionAttention()
 _npu_swiglu = _NpuSwiglu()
 _npu_swiglu_backward = _NpuSwigluBackward()
+
+# The default Philox generator is advanced by ten before a dropout mask is generated, both here and in torch_npu
+# (`philox_engine_inputs(10)`), so that both frameworks consume the same amount of random state per call.
+_FUSION_ATTENTION_GENERATOR_STEP = 10
+
+
+def _advance_default_generator_for_dropout():
+    """Advances the default Philox generator and returns the (seed, offset) pair for the dropout mask."""
+    # Mirror torch_npu, which advances the default generator before generating the dropout mask, so that both
+    # frameworks consume the same amount of random state per call.
+    # pylint: disable=import-outside-toplevel,protected-access
+    from mindspore.common.generator import default_generator
+    seed_tensor, offset_tensor = default_generator._step(Tensor(_FUSION_ATTENTION_GENERATOR_STEP, mstype.int64))
+    return int(seed_tensor.asnumpy()), int(offset_tensor.asnumpy())
 
 
 def npu_rms_norm(input, gamma, epsilon=1e-6):  # pylint: disable=redefined-builtin
@@ -83,7 +101,7 @@ def npu_rms_norm(input, gamma, epsilon=1e-6):  # pylint: disable=redefined-built
     return y, _detach(rstd)
 
 
-def npu_swiglu(input, dim=-1):
+def npu_swiglu(input, dim=-1):  # pylint: disable=redefined-builtin
     r"""
     Applies the SwiGLU activation by splitting `input` into two equal parts along `dim`.
 
@@ -128,6 +146,106 @@ def npu_swiglu(input, dim=-1):
 
 
 
-def npu_swiglu_backward(grad_output, input, dim=-1):
+def npu_swiglu_backward(grad_output, input, dim=-1):  # pylint: disable=redefined-builtin
     r"""Internal first-order gradient helper for :func:`mindspore.mint.npu.npu_swiglu`."""
     return _npu_swiglu_backward(grad_output, input, dim)
+
+
+def npu_fusion_attention(query, key, value, head_num, input_layout, pse=None, padding_mask=None, atten_mask=None,
+                         scale=1.0, keep_prob=1.0, pre_tockens=2147483647, next_tockens=2147483647, inner_precise=0,
+                         prefix=None, actual_seq_qlen=None, actual_seq_kvlen=None, sparse_mode=0,
+                         gen_mask_parallel=True, sync=False, softmax_layout="", sink=None, dropout_mask=None,
+                         seed=0, offset=0):
+    r"""
+    Applies the fused multi-head attention used by large language models on Ascend devices.
+
+    The operator combines the query/key/value projection scaling, the optional attention mask, the optional dropout
+    application and the softmax normalization into a single kernel, and returns the auxiliary statistics needed by
+    the backward pass together with the dropout random state.
+
+    Note:
+        Only Ascend PyNative execution is supported. The first-order gradients of `query`, `key`, `value`, `pse` and
+        `sink` are supported; higher-order gradients are not supported. Only `attention_out` is differentiable and
+        Float64 inputs are not supported.
+        On Ascend 950 chips `sink` is ignored and the backward `pse` gradient is an uncomputed buffer, matching
+        torch_npu. `gen_mask_parallel` and `sync` are torch_npu compatibility flags and do not change the behavior.
+
+    Args:
+        query (Tensor): Query tensor of shape :math:`(B, S_0, H)`/ :math:`(S_0, B, H)` for 3-D inputs and
+            :math:`(B, N, S_0, D)`/ :math:`(B, S_0, N, D)` for 4-D inputs. Supported dtypes are float16, bfloat16
+            and float32.
+        key (Tensor): Key tensor with the same dtype as `query`. Its shape follows `input_layout`.
+        value (Tensor): Value tensor with the same dtype as `query`. Its shape follows `input_layout`.
+        head_num (int): Number of attention heads. Must be greater than 0.
+        input_layout (str): `query`/`key`/`value` layout, case-insensitive: ``BSH``/``SBH``/``BNSD``/``BSND``/``TND``.
+        pse (Tensor, optional): Positional encoding added to the raw attention scores before scaling. The supported
+            shapes are :math:`(B, N, S_0, S_1)` and :math:`(1, N, S_0, S_1)`. Default: ``None``.
+        padding_mask (Tensor, optional): Padding mask with dtype bool or uint8. Default: ``None``.
+        atten_mask (Tensor, optional): Attention mask with dtype bool or uint8. Default: ``None``.
+        scale (float, optional): Scaling factor applied to the attention scores. Default: ``1.0``.
+        keep_prob (float, optional): Dropout keep probability in :math:`(0, 1]`; ``1.0`` disables it. Default: ``1.0``.
+        pre_tockens (int, optional): Number of tokens to the left of the current token. Default: ``2147483647``.
+        next_tockens (int, optional): Number of tokens to the right of the current token. Default: ``2147483647``.
+        inner_precise (int, optional): Precision mode of the internal computation. Default: ``0``.
+        prefix (list[int], optional): Prefix sequence lengths used by the prefix sparse mode. Default: ``None``.
+        actual_seq_qlen (list[int], optional): Cumulative `query` sequence lengths for ``TND``. Default: ``None``.
+        actual_seq_kvlen (list[int], optional): Cumulative `key`/`value` seq lengths for ``TND``. Default: ``None``.
+        sparse_mode (int, optional): Sparse mode of the attention mask. Default: ``0``.
+        gen_mask_parallel (bool, optional): Reserved flag for torch_npu signature compatibility. Default: ``True``.
+        sync (bool, optional): Reserved flag for torch_npu signature compatibility. Default: ``False``.
+        softmax_layout (str, optional): Softmax stats layout: ``""`` or ``"TND"`` (needs ``TND`` input). Default:
+            ``""``.
+        sink (Tensor, optional): Attention sink of shape :math:`(N,)` for the streaming softmax. Default: ``None``.
+        dropout_mask (Tensor, optional): Dropout mask replacing generation from `seed`/`offset`. Default: ``None``.
+        seed (int, optional): Seed for the dropout mask, honoured only with `dropout_mask`. Default: ``0``.
+        offset (int, optional): Offset for the dropout mask, honoured only with `dropout_mask`. Default: ``0``.
+
+    Returns:
+        tuple, a tuple containing:
+        - **attention_out** (Tensor) - The attention output, with the same dtype as `query`. Its shape is
+          :math:`(B, S_0, H)`/ :math:`(S_0, B, H)`, :math:`(B, N, S_0, D)`/ :math:`(B, S_0, N, D)` or
+          :math:`(T, N, D)` for the ``BSH``/``SBH``, ``BNSD``/``BSND`` and ``TND`` layouts respectively.
+        - **softmax_max** (Tensor) - The row-wise maximum of the attention scores, with dtype float32.
+        - **softmax_sum** (Tensor) - The row-wise sum of the exponentiated attention scores, with dtype float32.
+        - **softmax_out** (Tensor) - An empty auxiliary tensor with the same dtype as `query`.
+        - **seed** (int) - The seed used to generate the dropout mask.
+        - **offset** (int) - The offset used to generate the dropout mask.
+        - **numels** (int) - The number of elements of the dropout mask, always computed from the shapes, also when
+          `dropout_mask` is provided (torch_npu leaves it uninitialized in that case).
+
+    Raises:
+        TypeError: If `query`, `key` or `value` is not a Tensor.
+        ValueError: If the dtype of `query`, `key` or `value` is not float16, float32 or bfloat16, the dtype of
+            `atten_mask` is neither bool nor uint8, or the rank of `query`, `key` or `value` is neither 3 nor 4
+            (or not 4 for the ``BNSD``/``BSND`` layouts).
+        ValueError: If `head_num` is not greater than 0, or `keep_prob` is not in :math:`(0, 1]`.
+        ValueError: If `input_layout` is not one of ``BSH``, ``SBH``, ``BNSD``, ``BSND`` and ``TND``, or
+            `softmax_layout` is neither ``""`` nor ``"TND"``, or ``"TND"`` while `input_layout` is not ``"TND"``.
+        ValueError: If `sparse_mode` is out of range for the given `input_layout`, or `actual_seq_qlen` or
+            `actual_seq_kvlen` is ``None`` while `input_layout` is ``"TND"``.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> import numpy as np
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE, device_target="Ascend")
+        >>> query = key = value = Tensor(np.ones((2, 2, 8, 8)), ms.float16)
+        >>> attention_out, softmax_max, softmax_sum, softmax_out, seed, offset, numels = \
+        ...     mint.npu.npu_fusion_attention(query, key, value, 2, "BNSD", scale=0.125)
+        >>> print(attention_out.shape, attention_out.dtype)
+        (2, 2, 8, 8) Float16
+    """
+    if dropout_mask is None and 0.0 < keep_prob < 1.0:
+        seed, offset = _advance_default_generator_for_dropout()
+
+    outputs = _npu_fusion_attention(query, key, value, head_num, input_layout, pse, padding_mask, atten_mask,
+                                    float(scale), float(keep_prob), pre_tockens, next_tockens, inner_precise, prefix,
+                                    actual_seq_qlen, actual_seq_kvlen, sparse_mode, gen_mask_parallel, sync,
+                                    softmax_layout if softmax_layout else None, sink, dropout_mask, seed, offset)
+    attention_out, softmax_max, softmax_sum, softmax_out, out_seed, out_offset, numels = outputs
+    # PTA marks the auxiliary outputs non-differentiable, detaching them preserves their storage.
+    return (attention_out, _detach(softmax_max), _detach(softmax_sum), _detach(softmax_out), int(out_seed.asnumpy()),
+            int(out_offset.asnumpy()), int(numels.asnumpy()))
