@@ -344,7 +344,7 @@ def test_bytecode_build_str():
     base_input = Tensor(np.array([1, 2], np.int32))
     pynative_result, jit_result = _run_cell(BuildStrNet, base_input)
     match_array(pynative_result[0], jit_result[0])
-    assert pynative_result[1] == jit_result[1] == "(2,),Int32"
+    assert pynative_result[1] == jit_result[1] == "(2,),int32"
 
 
 @arg_mark(plat_marks=['cpu_linux'], level_mark='level1', card_mark='onecard')

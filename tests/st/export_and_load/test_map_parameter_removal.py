@@ -125,13 +125,13 @@ def test_legacy_map_checkpoint_rejected(include_dense, tmp_path):
         dense = checkpoint.value.add()
         dense.tag = "weight"
         dense.tensor.dims.extend([2])
-        dense.tensor.tensor_type = "Float32"
+        dense.tensor.tensor_type = "float32"
         dense.tensor.tensor_content = np.array([1.0, 2.0], np.float32).tobytes()
     legacy = checkpoint.value.add()
     legacy.tag = "legacy_table"
-    for dtype, array in (("Int32", np.array([1], np.int32)),
-                         ("Float32", np.array([[2.0]], np.float32)),
-                         ("Int32", np.array([1], np.int32))):
+    for dtype, array in (("int32", np.array([1], np.int32)),
+                         ("float32", np.array([[2.0]], np.float32)),
+                         ("int32", np.array([1], np.int32))):
         tensor = legacy.maptensor.tensor.add()
         tensor.dims.extend(array.shape)
         tensor.tensor_type = dtype

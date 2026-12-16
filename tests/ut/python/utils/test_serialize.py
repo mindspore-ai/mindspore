@@ -358,6 +358,24 @@ def test_load_param_into_net():
     assert net.conv1.weight.data.asnumpy()[0][0][0][0] == 1
 
 
+@pytest.mark.parametrize("dtype, name", [(mstype.float32, "float32"), (mstype.uint8, "uint8"),
+                                        (mstype.bfloat16, "bfloat16"), (mstype.bool_, "bool")])
+def test_checkpoint_dtype_name(tmp_path, dtype, name):
+    """
+    Feature: Check checkpoint dtype name.
+    Description: Save and load checkpoints with float32, uint8, bfloat16 and bool tensors.
+    Expectation: The Python dtype name, serialized tensor_type and loaded dtype match.
+    """
+    tensor = Tensor([1, 0], dtype=dtype)
+    assert str(tensor.dtype) == name
+    path = tmp_path / "dtype.ckpt"
+    save_checkpoint([{"name": "weight", "data": tensor}], str(path))
+    checkpoint = serialization.Checkpoint()
+    checkpoint.ParseFromString(path.read_bytes())
+    assert checkpoint.value[0].tensor.tensor_type == name
+    assert load_checkpoint(str(path))["weight"].dtype == dtype
+
+
 def test_save_load_checkpoint_for_different_type():
     """
     Feature: Test save/load checkpoint.
@@ -514,7 +532,7 @@ def test_load_checkpoint_rejects_oversized_chunked_tensor_content(tmp_path):
         value = checkpoint.value.add()
         value.tag = "weight"
         value.tensor.dims.append(1)
-        value.tensor.tensor_type = "Float32"
+        value.tensor.tensor_type = "float32"
         value.tensor.tensor_content = b"\x00" * 4
     ckpt_file = tmp_path / "long_chunked.ckpt"
     ckpt_file.write_bytes(checkpoint.SerializeToString())

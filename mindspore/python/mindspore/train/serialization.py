@@ -77,21 +77,21 @@ from mindspore._c_expression import load_mindir, _encrypt, _decrypt, _is_cipher_
     split_mindir, split_dynamic_mindir, _get_snapshot_params
 from mindspore.common.generator import Generator
 
-tensor_to_ms_type = {"Int8": mstype.int8, "UInt8": mstype.uint8, "Int16": mstype.int16, "UInt16": mstype.uint16,
-                     "Int32": mstype.int32, "UInt32": mstype.uint32, "Int64": mstype.int64, "UInt64": mstype.uint64,
-                     "Float16": mstype.float16, "Float32": mstype.float32, "Float64": mstype.float64,
-                     "Bool": mstype.bool_, "str": mstype.string, "BFloat16": mstype.bfloat16, "Int4": mstype.qint4x2}
+tensor_to_ms_type = {"int8": mstype.int8, "uint8": mstype.uint8, "int16": mstype.int16, "uint16": mstype.uint16,
+                     "int32": mstype.int32, "uint32": mstype.uint32, "int64": mstype.int64, "uint64": mstype.uint64,
+                     "float16": mstype.float16, "float32": mstype.float32, "float64": mstype.float64,
+                     "bool": mstype.bool_, "str": mstype.string, "bfloat16": mstype.bfloat16, "int4": mstype.qint4x2}
 
-_tensor_to_np_type = {"Int8": np.int8, "UInt8": np.uint8, "Int16": np.int16, "UInt16": np.uint16,
-                      "Int32": np.int32, "UInt32": np.uint32, "Int64": np.int64, "UInt64": np.uint64,
-                      "Float16": np.float16, "Float32": np.float32, "Float64": np.float64, "Bool": np.bool_, "str": "U"}
+_tensor_to_np_type = {"int8": np.int8, "uint8": np.uint8, "int16": np.int16, "uint16": np.uint16,
+                      "int32": np.int32, "uint32": np.uint32, "int64": np.int64, "uint64": np.uint64,
+                      "float16": np.float16, "float32": np.float32, "float64": np.float64, "bool": np.bool_, "str": "U"}
 
 
 mindir_to_tensor_type = {1: mstype.float32, 2: mstype.uint8, 3: mstype.int8, 4: mstype.uint16,
                          5: mstype.int16, 6: mstype.int32, 7: mstype.int64, 10: mstype.float16,
                          11: mstype.float64, 12: mstype.uint32, 13: mstype.uint64}
 
-safetensors_to_mstype = {'Int4': mstype.qint4x2}
+safetensors_to_mstype = {'int4': mstype.qint4x2}
 
 _ckpt_mutex = RLock()
 
@@ -111,7 +111,7 @@ _ckpt_fs_initialized = False
 
 def tensor_to_np_type(tensor_type_str):
     """tensor to numpy type"""
-    if tensor_type_str == "BFloat16":
+    if tensor_type_str == "bfloat16":
         from mindspore.common import np_dtype
         if not np_dtype.np_dtype_valid(True):
             raise TypeError(

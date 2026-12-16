@@ -45,7 +45,7 @@ def test_tensor_type(mode):
     x = Tensor([[-1.1, 0.3, 3.6], [10.4, 3.5, -3.2]], dtype=ms.float32)
     net = Net()
     output = net(x)
-    expect_output1 = "Float32"
+    expect_output1 = "float32"
     assert output == expect_output1
     net = Net(dtype=ms.int32)
     output = net(x)

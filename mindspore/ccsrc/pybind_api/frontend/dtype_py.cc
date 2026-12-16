@@ -48,7 +48,9 @@ void RegTyping(py::module *m) {
            return false;
          })
     .def("__hash__", &Type::hash)
-    .def("__str__", &Type::ToString)
+    .def("__str__", [](const Type &type) {
+      return type.isa<Number>() ? type.ToReprString() : type.ToString();
+    })
     .def("__repr__", &Type::ReprString)
     .def("__deepcopy__", [](const TypePtr &t, py::dict) {
       if (t == nullptr) {

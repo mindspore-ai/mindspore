@@ -1489,7 +1489,7 @@ def extra_sample_inputs_tensor_new_fill(op_info: OpInfo, dtype=None, device=None
             make_func((3, 4, 5)),
             op_args=((6, 7, 8), value),
             op_kwargs={'dtype': ms.float32},
-            sample_name=f"{op_info.name}_extra_full_value_{value}_dtype_Float32",
+            sample_name=f"{op_info.name}_extra_full_value_{value}_dtype_float32",
         )
 
     yield OpSampleInput(
