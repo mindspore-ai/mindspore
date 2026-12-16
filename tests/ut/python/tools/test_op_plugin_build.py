@@ -10,8 +10,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[4]
 
 
-@pytest.fixture
-def plugin_build(tmp_path):
+@pytest.fixture(name="plugin_build")
+def plugin_build_fixture(tmp_path):
+    """Prepare an isolated plugin source tree and stub the native build tools."""
     source = tmp_path / 'plugin source'
     (source / 'scripts').mkdir(parents=True)
     (source / 'tools').mkdir()
@@ -62,6 +63,7 @@ def test_component_build_reuses_upstream_entrypoint_and_selected_python(plugin_b
     Expectation: The original native build stages the component using the selected CPU Torch and Python.
     """
     source, tmp, env = plugin_build
+    env['MAX_JOBS'] = '8'
     build, output = tmp / 'build folder', tmp / 'component folder'
     result = subprocess.run(['bash', str(source / 'build.sh'), '--component', '--python', sys.executable,
                              '--build-dir', str(build), '--output-dir', str(output), '--jobs', '3'],
@@ -83,11 +85,13 @@ def test_standalone_build_still_calls_original_package_entrypoint(plugin_build):
     Expectation: The standalone packaging script creates a wheel without requiring a CPU-only Torch build.
     """
     source, tmp, env = plugin_build
-    result = subprocess.run(['bash', str(source / 'build.sh'), '--python', sys.executable, '--jobs', '2'],
+    env['MAX_JOBS'] = '5'
+    result = subprocess.run(['bash', str(source / 'build.sh'), '--python', sys.executable],
                             cwd=tmp, env=env, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     trace = (tmp / 'trace').read_text()
     assert '--require-cpu' not in trace and 'standalone package' in trace
+    assert 'make -j5\n' in trace
     assert (source / 'output/plugin.whl').is_file()
 
 

@@ -35,7 +35,7 @@ mkdir -p output
 printf native-ms > output/mindspore-test.whl
 ''')
         self.write('third_party/torch_npu/ci/build.sh', '''#!/bin/bash
-printf 'torch_npu %s ABI=%s\n' "$*" "${_GLIBCXX_USE_CXX11_ABI:-unset}" >> "$TRACE"
+printf 'torch_npu %s ABI=%s MAX_JOBS=%s\n' "$*" "${_GLIBCXX_USE_CXX11_ABI:-unset}" "${MAX_JOBS:-unset}" >> "$TRACE"
 [[ "${FAIL_STAGE:-}" != torch_npu ]] || exit 18
 mkdir -p dist
 printf native-torch_npu > dist/torch_npu-test.whl
@@ -60,6 +60,7 @@ assert pathlib.Path(sys.argv[sys.argv.index('--op-plugin-dir') + 1]).is_dir()
         self.env = dict(os.environ, PATH=str(self.root / 'bin') + ':' + os.environ['PATH'],
                         TRACE=str(self.root / 'trace'), MS_PYTHON_EXECUTABLE=sys.executable)
         self.env.pop('_GLIBCXX_USE_CXX11_ABI', None)
+        self.env.pop('MAX_JOBS', None)
         self.env.pop('CONDA_PREFIX', None)
         self.env.pop('VIRTUAL_ENV', None)
 
@@ -79,10 +80,12 @@ assert pathlib.Path(sys.argv[sys.argv.index('--op-plugin-dir') + 1]).is_dir()
         return result, trace
 
     def test_native_options_and_abi_are_separate(self):
+        self.env['MAX_JOBS'] = '7'
         result, trace = self.run_build('--torch=2.13.0', '--disable_rpc', '-e', 'ascend', '-j4')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('mindspore -e ascend -j4 ABI=unset', trace)
-        self.assertIn('--torch=2.13.0 --disable_rpc ABI=1', trace)
+        self.assertIn('--torch=2.13.0 --disable_rpc ABI=1 MAX_JOBS=7', trace)
+        self.assertIn('--jobs 7\n', trace)
         self.assertLess(trace.index('mindspore '), trace.index('torch_npu '))
         self.assertLess(trace.index('torch_npu '), trace.index('op_plugin '))
         self.assertLess(trace.index('op_plugin '), trace.index('merge '))
@@ -94,6 +97,7 @@ assert pathlib.Path(sys.argv[sys.argv.index('--op-plugin-dir') + 1]).is_dir()
         result, trace = self.run_build()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(trace.startswith('git submodule update --init --recursive -- third_party/torch_npu\n'))
+        self.assertIn('--jobs 8\n', trace)
         self.assertLess(trace.index('mindspore '), trace.index('torch_npu --python'))
         self.assertLess(trace.index('torch_npu --python'), trace.index('merge '))
 
@@ -126,10 +130,12 @@ destination.write_text('native-torch_npu')
         """Download first, compile only MindSpore, merge, and remove temporary downloads."""
         self.stub_official_download()
         self.env['_GLIBCXX_USE_CXX11_ABI'] = '0'
+        self.env['MAX_JOBS'] = '6'
         result, trace = self.run_build('--torch-npu-wheel=' + WHEEL_URL, '-j4')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn('git ', trace)
         self.assertNotIn('torch_npu --python', trace)
+        self.assertIn('--jobs 6\n', trace)
         self.assertIn('mindspore -V 910b -e ascend -j4 ABI=0', trace)
         self.assertLess(trace.index('download '), trace.index('mindspore '))
         self.assertLess(trace.index('mindspore '), trace.index('merge '))
