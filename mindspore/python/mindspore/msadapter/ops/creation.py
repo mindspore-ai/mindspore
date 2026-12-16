@@ -61,7 +61,6 @@ def as_strided(self, size, stride, storage_offset=None):
 def from_numpy(ndarray):
     return mindspore.Tensor(ndarray)
 
-# frombuffer
 
 # zeros
 _zeros = ops.Zeros()
@@ -350,13 +349,64 @@ def heaviside(input, values):
     return ops.heaviside(input, values)
 
 
+class _CPUBufferTensor(mindspore.Tensor):
+    """Keep checkpoint views on the host when the active device is an accelerator.
+
+    Native view operations follow the current device and can otherwise move the
+    entire buffer before slicing. Only wrap the views needed by the CPU reader.
+    """
+
+    def view(self, *args, **kwargs):
+        with mindspore.DeviceCtx("CPU", 0):
+            return mindspore.Tensor._make_subclass(_CPUBufferTensor, super().view(*args, **kwargs)) # pylint: disable=protected-access
+
+    def reshape(self, *args, **kwargs):
+        with mindspore.DeviceCtx("CPU", 0):
+            return mindspore.Tensor._make_subclass(_CPUBufferTensor, super().reshape(*args, **kwargs)) # pylint: disable=protected-access
+
+    def __getitem__(self, key):
+        with mindspore.DeviceCtx("CPU", 0):
+            return super().__getitem__(key)
+
+
+def asarray(obj, *, dtype=None, device=None, copy=None, requires_grad=False):
+    """Create a CPU uint8 tensor from a contiguous byte buffer.
+
+    Writable buffers are shared by default. Read-only buffers need a private
+    copy because MindSpore tensors may write through their backing address.
+    """
+    if dtype != mindspore.uint8 or device not in (None, "cpu"):
+        raise NotImplementedError("asarray only supports dtype=uint8 on CPU")
+    if requires_grad is not False:
+        raise ValueError("asarray only supports requires_grad=False for uint8")
+    if copy is not None and not isinstance(copy, bool):
+        raise TypeError("copy must be a bool or None")
+    if not isinstance(obj, (bytes, bytearray, memoryview)):
+        raise TypeError("asarray expects bytes, bytearray or memoryview")
+    # Own a separate export even if the caller releases its original view.
+    buffer = memoryview(obj)
+    if not buffer.c_contiguous or buffer.itemsize != 1 or buffer.ndim != 1:
+        raise ValueError("asarray expects a contiguous one-dimensional byte buffer")
+    if buffer.readonly and copy is False:
+        raise ValueError("asarray cannot share a read-only buffer with copy=False")
+    if not buffer.nbytes:
+        tensor = empty(0, dtype=dtype, device="cpu")
+    else:
+        if copy or buffer.readonly:
+            buffer = bytearray(buffer)
+        tensor = frombuffer(buffer, dtype=dtype)
+    if _creation_target_is_cpu():
+        return tensor
+    return mindspore.Tensor._make_subclass(_CPUBufferTensor, tensor) # pylint: disable=protected-access
+
+
 def frombuffer(buffer, *, dtype=None, count=-1, offset=0, requires_grad=False):
     tensor = mindspore.frombuffer(buffer, dtype=dtype, count=count, offset=offset)
     tensor.requires_grad = requires_grad
     return tensor
 
 
-__all__ = ['arange', 'as_strided', 'complex', 'empty', 'empty_like',
+__all__ = ['arange', 'asarray', 'as_strided', 'complex', 'empty', 'empty_like',
            'eye', 'from_numpy', 'full', 'full_like', 'frombuffer',
            'heaviside', 'linspace', 'logspace', 'ones', 'ones_like',
            'polar', 'range', 'zeros', 'zeros_like'
