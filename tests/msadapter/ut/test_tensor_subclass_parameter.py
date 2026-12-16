@@ -415,7 +415,11 @@ def test_parameter_subclass_wrapping_skips_second_initialization(requires_grad, 
 
         def __init__(self, data, layout):
             initializations.append(layout)
-            self.layout = layout
+            self._layout = layout
+
+        @property
+        def layout(self):
+            return self._layout
 
         def detach(self):
             return LayoutParameter(self, self.layout)
