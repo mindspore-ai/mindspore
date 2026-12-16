@@ -1736,8 +1736,12 @@ class SkipCallbackLayerNormMode(MsDispatchMode):
     skipping the callback. Tests PostDispatchGrad with a multi-output op.
     LayerNorm has no 'dispatch: enable: True', so it routes through RunOpStub.
     RunOpStub args format: (Primitive, op_name_str, (input_x, gamma, beta, ...)).
-    Note: the LayerNorm primitive returns (output, mean, variance);
-    its LayerNormGrad consumer expects the untransformed variance."""
+    The saved statistic can be variance or reciprocal standard deviation."""
+
+    def __init__(self, native_stat):
+        super().__init__()
+        self.native_stat = native_stat
+
     def __ms_dispatch__(self, func, args=(), kwargs=None):
         RUN_OPS.append(func.name)
         if func.name == "LayerNorm":
@@ -1751,9 +1755,14 @@ class SkipCallbackLayerNormMode(MsDispatchMode):
             rstd = 1.0 / np.sqrt(var + eps)
             normed = (x_np - mean) * rstd
             out = normed * gamma_np + beta_np
+            # Identify the backend convention from forward only, never from the gradient under test.
+            matches_var = np.allclose(self.native_stat, var, atol=1e-4)
+            matches_rstd = np.allclose(self.native_stat, rstd, atol=1e-4)
+            assert matches_var != matches_rstd, f"Expected either variance or rstd, got {self.native_stat}"
+            stat = var if matches_var else rstd
             return (Tensor(out.astype(np.float32)),
                     Tensor(mean.astype(np.float32)),
-                    Tensor(var.astype(np.float32)))
+                    Tensor(stat.astype(np.float32)))
         if kwargs is None:
             kwargs = {}
         return func(*args, **kwargs)
@@ -1774,13 +1783,15 @@ def test_runopstub_dispatch_grad_layernorm_callback_skipped():
     gamma = Tensor(np.ones(3, dtype=np.float32))
     beta = Tensor(np.zeros(3, dtype=np.float32))
 
-    # Callback-skipped path
+    # Probe outside dispatch so the intercepted call still skips func().
+    _, _, native_stat = ops.LayerNorm(begin_norm_axis=-1)(x, gamma, beta)
     RUN_OPS = []
-    with SkipCallbackLayerNormMode():
+    with SkipCallbackLayerNormMode(native_stat.asnumpy()):
         def forward_fn(x):
             out, _, _ = ops.LayerNorm(begin_norm_axis=-1)(x, gamma, beta)
             return (out * out).sum()
         value_skip, grad_skip = ms.value_and_grad(forward_fn)(x)
+    assert "LayerNorm" in RUN_OPS
 
     # Reference: callback-called path
     RUN_OPS = []
