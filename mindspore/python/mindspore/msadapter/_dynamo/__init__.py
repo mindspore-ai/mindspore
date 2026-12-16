@@ -24,10 +24,12 @@ from .decorators import (
 
 from . import config
 from . import _trace_wrapped_higher_order_op
+from . import eval_frame
 
 __all__ = [
     "allow_in_graph",
     "assume_constant_result",
     "disable",
     "mark_static_address",
+    "eval_frame",
 ]
