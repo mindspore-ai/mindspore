@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""BatchMatMul tests on GPU."""
 from tests.mark_utils import arg_mark
 
 import os
@@ -30,7 +31,7 @@ from mindspore.ops import functional as F
 
 class BatchMatMulNet(nn.Cell):
     def __init__(self, transpose_a=False, transpose_b=False):
-        super(BatchMatMulNet, self).__init__()
+        super().__init__()
         self.batch_matmul = P.BatchMatMul(transpose_a, transpose_b)
 
     def construct(self, x, y):
@@ -39,7 +40,7 @@ class BatchMatMulNet(nn.Cell):
 
 class BatchMatMulDynamicRank(nn.Cell):
     def __init__(self, transpose_a=False, transpose_b=False):
-        super(BatchMatMulDynamicRank, self).__init__()
+        super().__init__()
         self.op = P.BatchMatMul(transpose_a, transpose_b)
         self.reduce_sum = P.ReduceSum(keep_dims=False)
 
@@ -199,7 +200,7 @@ def test_4d_fp_16():
 
 class BatchMatMulDynamic(nn.Cell):
     def __init__(self, transpose_a=False, transpose_b=False):
-        super(BatchMatMulDynamic, self).__init__()
+        super().__init__()
         self.batch_matmul = P.BatchMatMul(transpose_a, transpose_b)
         self.test_dynamic = inner.GpuConvertToDynamicShape()
 
