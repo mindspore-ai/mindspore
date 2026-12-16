@@ -13,6 +13,8 @@
 # limitations under the License.
 # ============================================================================
 
+"""Tests for BroadcastTo across input types and shapes."""
+
 import numpy as np
 import pytest
 import mindspore as ms
@@ -175,6 +177,50 @@ class BroadcastToNet(Cell):
 
     def construct(self, input_x):
         return self.broadcastto(input_x)
+
+
+@arg_mark(plat_marks=['platform_ascend'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
+@pytest.mark.parametrize('data', [
+    np.array([1 + 2 ** -40, -2.5], np.float64),
+    np.array([1 + 2j, -3 - 4j], np.complex64),
+    np.array([1 + 2 ** -40 + 2j, -3 - 4j], np.complex128),
+    np.array([-32768, 32767], np.int16),
+    np.array([0, 2 ** 16 - 1], np.uint16),
+    np.array([0, 2 ** 32 - 1], np.uint32),
+    np.array([0, 2 ** 64 - 1], np.uint64),
+])
+def test_broadcast_to_ascend_inplace_copy(data):
+    """
+    Feature: BroadcastTo on Ascend.
+    Description: Broadcast dtypes unsupported by aclnnExpand along leading and singleton dimensions.
+    Expectation: Preserve the original dtype and values exactly.
+    """
+    context.set_context(mode=ms.GRAPH_MODE)
+    shape = (3, 2, 4)
+    net = BroadcastToNet(shape)
+    net.set_jit_config(ms.JitConfig(jit_level="O0"))
+    x = data.reshape(2, 1)
+    output = net(Tensor(x)).asnumpy()
+    assert output.dtype == data.dtype
+    np.testing.assert_array_equal(output, np.broadcast_to(x, shape))
+
+
+@arg_mark(plat_marks=['platform_ascend'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
+@pytest.mark.parametrize('dtype', [ms.float8_e4m3fn, ms.float8_e5m2, ms.hifloat8])
+def test_broadcast_to_ascend_byte_patterns(dtype):
+    """
+    Feature: BroadcastTo on Ascend.
+    Description: Broadcast every byte pattern for the supported 8-bit floating-point inputs.
+    Expectation: Preserve the original dtype and all bits.
+    """
+    context.set_context(mode=ms.GRAPH_MODE)
+    data = bytes(range(256))
+    x = Tensor(Tensor.convert_bytes_to_tensor(data, (1, 256), dtype))
+    net = BroadcastToNet((3, 256))
+    net.set_jit_config(ms.JitConfig(jit_level="O0"))
+    output = net(x)
+    assert output.dtype == dtype
+    assert output.get_bytes() == data * 3
 
 
 @arg_mark(plat_marks=['platform_ascend', 'platform_gpu', 'cpu_linux', 'cpu_windows', 'cpu_macos'], level_mark='level1',

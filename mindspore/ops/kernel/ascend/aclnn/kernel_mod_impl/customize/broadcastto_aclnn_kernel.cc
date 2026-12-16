@@ -14,22 +14,66 @@
  * limitations under the License.
  */
 #include "kernel/ascend/aclnn/kernel_mod_impl/customize/broadcastto_aclnn_kernel.h"
-#include <utility>
+#include <vector>
+#include "view/broadcast_to_strides_calc.h"
 
 namespace mindspore {
 namespace kernel {
 namespace broadcastto {
+namespace {
+bool NeedsInplaceCopy(TypeId dtype) {
+  switch (dtype) {
+    case kNumberTypeFloat64:
+    case kNumberTypeComplex64:
+    case kNumberTypeComplex128:
+    case kNumberTypeInt16:
+    case kNumberTypeUInt16:
+    case kNumberTypeUInt32:
+    case kNumberTypeUInt64:
+    case kNumberTypeFloat8E4M3FN:
+    case kNumberTypeFloat8E5M2:
+    case kNumberTypeHiFloat8:
+      return true;
+    default:
+      return false;
+  }
+}
+
+KernelTensorPtr MakeBroadcastToView(KernelTensor *input, const ShapeVector &shape) {
+  const auto &input_shape = input->GetShapeVector();
+  const auto &storage = input->tensor_storage_info();
+  const auto &strides = storage == nullptr ? ops::GetOriStrides(input_shape) : storage->strides;
+  auto view = input->CloneKernelTensor();
+  view->SetShapeVector(shape);
+  view->set_tensor_storage_info(ops::BroadCastToStrideCalc(input_shape, strides, storage, shape)[0]);
+  return view;
+}
+}  // namespace
+
 void BroadcastToAclnnKernelMod::GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs,
                                                  const std::vector<KernelTensor *> &outputs) {
-  shape_ = outputs[0]->GetShapeVector();
-  GetWorkspaceForResize(inputs[kIndex0], shape_, outputs[kIndex0]);
+  ClearOpsWorkSpaceList();
+  auto input = inputs[kIndex0];
+  auto output = outputs[kIndex0];
+  shape_ = output->GetShapeVector();
+  input_view_ = NeedsInplaceCopy(input->dtype_id()) ? MakeBroadcastToView(input, shape_) : nullptr;
+  if (input_view_ != nullptr) {
+    GetWorkspaceForResizeInplaceCopy(output, input_view_.get());
+  } else {
+    GetWorkspaceForResize(input, shape_, output);
+  }
 }
 
 bool BroadcastToAclnnKernelMod::Launch(const std::vector<KernelTensor *> &inputs,
                                        const std::vector<KernelTensor *> &workspace,
                                        const std::vector<KernelTensor *> &outputs, void *stream_ptr) {
   MS_EXCEPTION_IF_NULL(stream_ptr);
-  RunOp(stream_ptr, workspace, inputs[kIndex0], shape_, outputs[kIndex0]);
+  if (input_view_ != nullptr) {
+    input_view_->set_device_ptr(inputs[kIndex0]->device_ptr());
+    RunOpInplaceCopy(stream_ptr, workspace, outputs[kIndex0], input_view_.get());
+  } else {
+    RunOp(stream_ptr, workspace, inputs[kIndex0], shape_, outputs[kIndex0]);
+  }
   return true;
 }
 
