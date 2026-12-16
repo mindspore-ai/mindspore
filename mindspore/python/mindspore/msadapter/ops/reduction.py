@@ -1,7 +1,11 @@
 """reduction op"""
+import math
+import numbers
+import msadapter
 import mindspore
 from mindspore import ops
 from mindspore.ops._primitive_cache import _get_cache_prim
+from mindspore.common._grad_function import _Function
 from ..configs import use_pyboost, DEVICE_TARGET, HAS_OP_PLUGIN
 
 from ._inner import call_ms_func
@@ -53,8 +57,7 @@ def any(input, dim=None, keepdim=False, *, out=None):
     if use_pyboost() and has_any:
         if dim is None:
             return call_ms_func(mindspore.mint.any, input, out=out)
-        else:
-            return call_ms_func(mindspore.mint.any, input, dim, keepdim, out=out)
+        return call_ms_func(mindspore.mint.any, input, dim, keepdim, out=out)
     return call_ms_func(ops.any, input, dim, out=out)
 
 # max
@@ -79,13 +82,51 @@ def logsumexp(input, dim, keepdim=False):
 
 # mean
 has_mean = hasattr(mindspore.mint, 'mean')
-def mean(input, dim=None, keepdim=False, *, dtype=None):
+
+
+def _mean(tensor, dim, keepdim, dtype):
     if use_pyboost() and has_mean:
-        return mindspore.mint.mean(input, dim, keepdim, dtype=dtype)
-    out = ops.mean(input, dim, keepdim)
+        return mindspore.mint.mean(tensor, dim, keepdim, dtype=dtype)
+    out = ops.mean(tensor, dim, keepdim)
     if dtype is not None:
         out = out.astype(dtype)
     return out
+
+
+class _AscendMean(_Function):  # pylint: disable=abstract-method
+    """Divide the sensitivity by the reduction size before expanding it."""
+
+    @staticmethod
+    def forward(ctx, tensor, dim, keepdim):
+        """Save the broadcast shape and reduction size for the native mean result."""
+        result = _mean(tensor, dim, keepdim, None)
+        axes = (int(dim),) if isinstance(dim, numbers.Integral) else dim
+        rank = tensor.ndim
+        # Both None and an empty dimension sequence reduce all axes.
+        reduced = {axis % rank for axis in axes} if axes else set(range(rank))
+        ctx.input_shape = tuple(tensor.shape)
+        ctx.grad_shape = tuple(1 if i in reduced else size for i, size in enumerate(ctx.input_shape))
+        ctx.count = math.prod(ctx.input_shape[i] for i in reduced)
+        return result
+
+    @staticmethod
+    def backward(ctx, grad_output):
+        """Scale the upstream gradient in FP32 and broadcast it to the input shape."""
+        # Multiplying by a rounded reciprocal changes FP32 results for sizes such as 3584.
+        # An explicit sensitivity can be lower precision even for a FP32 output.
+        if grad_output.dtype in (mindspore.float16, mindspore.bfloat16):
+            grad_output = grad_output.to(mindspore.float32)
+        grad = grad_output / ctx.count
+        return grad.reshape(ctx.grad_shape).expand(ctx.input_shape), None, None
+
+
+def mean(input, dim=None, keepdim=False, *, dtype=None):
+    """Return the mean over the requested dimensions."""
+    if (input.dtype == mindspore.float32 and dtype in (None, mindspore.float32) and input.requires_grad
+            and mindspore.get_context("mode") == mindspore.PYNATIVE_MODE and msadapter.is_grad_enabled()
+            and input.device.type == "npu" and input.ndim and 0 not in input.shape):
+        return _AscendMean.apply(input, dim, keepdim)
+    return _mean(input, dim, keepdim, dtype)
 
 # nanmean
 
@@ -136,6 +177,7 @@ def nanquantile(input, q, dim=None, keepdim=False, *, interpolation='linear'):
 # std
 has_std = hasattr(mindspore.mint, 'std')
 def std(input, dim=None, *, correction=1, keepdim=False):
+    """Compute the standard deviation over the requested dimensions."""
     if use_pyboost() and has_std:
         return mindspore.mint.std(input, dim=dim, correction=correction, keepdim=keepdim)
     if DEVICE_TARGET == 'GPU':
@@ -167,6 +209,7 @@ def sum(input, dim=None, keepdim=False, *, dtype=None):
 # unique
 has_unique = hasattr(mindspore.mint, 'unique')
 def unique(input, sorted=True, return_inverse=False, return_counts=False, dim=None):
+    """Return unique elements and optionally their inverse indices and counts."""
     if has_unique and (HAS_OP_PLUGIN or mindspore.get_context('device_target') != 'CPU'):
         return mindspore.mint.unique(input, sorted, return_inverse, return_counts, dim)
 
@@ -218,5 +261,8 @@ def count_nonzero(input, dim=None):
         dim = ()
     return ops.count_nonzero(input, dim)
 
-__all__ = ['all', 'amax', 'amin', 'aminmax', 'any', 'argmax', 'argmin', 'count_nonzero', 'logsumexp', 'max', 'mean', 'median', 'min', 'nanmedian', 'nanquantile', 'nansum', 'norm', 'prod', 'quantile', 'std', 'std_mean', 'sum', 'unique', 'unique_consecutive', 'var', 'var_mean']
-
+__all__ = [
+    'all', 'amax', 'amin', 'aminmax', 'any', 'argmax', 'argmin', 'count_nonzero', 'logsumexp', 'max', 'mean',
+    'median', 'min', 'nanmedian', 'nanquantile', 'nansum', 'norm', 'prod', 'quantile', 'std', 'std_mean', 'sum',
+    'unique', 'unique_consecutive', 'var', 'var_mean'
+]
