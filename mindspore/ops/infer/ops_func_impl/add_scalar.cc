@@ -14,58 +14,31 @@
  * limitations under the License.
  */
 
-#include <string>
 #include "infer/ops_func_impl/add_scalar.h"
+#include "infer/ops_func_impl/binary_ext_op.h"
 #include "mindspore/ops/ops_utils/op_utils.h"
 
 namespace mindspore {
 namespace ops {
-namespace {
-bool isIntegralType(TypeId t) {
-  return t == kNumberTypeInt8 || t == kNumberTypeInt16 || t == kNumberTypeInt32 || t == kNumberTypeInt64 ||
-         t == kNumberTypeUInt8 || t == kNumberTypeUInt16 || t == kNumberTypeUInt32 || t == kNumberTypeUInt64;
-}
-
-bool isFloatType(TypeId t) {
-  return t == kNumberTypeBFloat16 || t == kNumberTypeFloat16 || t == kNumberTypeFloat32 || t == kNumberTypeFloat64;
-}
-
-bool isBoolType(TypeId t) { return t == kNumberTypeBool; }
-
-TypeId GetOutputType(const PrimitivePtr &primitive, TypeId input_type, TypeId other_type, TypeId alpha_type) {
-  if (alpha_type == kNumberTypeFloat32 && !isFloatType(input_type)) {
-    MS_EXCEPTION(ValueError) << "For '" << primitive->name() << "', floating alpha need floating input, but got "
-                             << TypeIdToType(input_type)->ToString();
-  }
-
-  if (alpha_type == kNumberTypeBool && !isBoolType(input_type)) {
-    MS_EXCEPTION(ValueError) << "For '" << primitive->name() << "', boolean alpha need boolean input, but got "
-                             << TypeIdToType(input_type)->ToString();
-  }
-
-  if ((isIntegralType(input_type) || isBoolType(input_type)) && isFloatType(other_type)) {
-    return kNumberTypeFloat32;
-  }
-
-  if (isBoolType(input_type) && isIntegralType(other_type)) {
-    return kNumberTypeInt64;
-  }
-
-  return input_type;
-}
-}  // namespace
-
 ShapeArray AddScalarFuncImpl::InferShape(const PrimitivePtr &primitive, const InferInfoPtrList &input_infos) const {
   return {input_infos[0]->GetShape()};
 }
 
 std::vector<TypeId> AddScalarFuncImpl::InferType(const PrimitivePtr &primitive,
                                                  const InferInfoPtrList &input_infos) const {
-  TypeId input_type = input_infos[kInputIndex0]->GetType();
-  TypeId other_type = input_infos[kInputIndex1]->GetType();
-  TypeId alpha_type = input_infos[kInputIndex2]->GetType();
-  auto out_type = GetOutputType(primitive, input_type, other_type, alpha_type);
-  return {out_type};
+  const auto result = InferAddSubScalarType(primitive, input_infos);
+  const auto input = input_infos[kInputIndex0]->GetType();
+  const auto alpha = input_infos[kInputIndex2]->GetType();
+  if (alpha == kNumberTypeFloat32 && result != kNumberTypeComplex64 && result != kNumberTypeComplex128 &&
+      TensorScalarTypeLevel(input) < TensorScalarTypeLevel(kNumberTypeFloat32)) {
+    MS_EXCEPTION(ValueError) << "For '" << primitive->name() << "', floating alpha need floating input, but got "
+                             << TypeIdToType(input)->ToString();
+  }
+  if (alpha == kNumberTypeBool && input != kNumberTypeBool) {
+    MS_EXCEPTION(ValueError) << "For '" << primitive->name() << "', boolean alpha need boolean input, but got "
+                             << TypeIdToType(input)->ToString();
+  }
+  return {result};
 }
 }  // namespace ops
 }  // namespace mindspore

@@ -22,6 +22,8 @@
 
 namespace mindspore {
 namespace ops {
+TypeId InferAddSubScalarType(const PrimitivePtr &primitive, const InferInfoPtrList &input_infos);
+
 class OPS_API BinaryExtOpFuncImpl : public OpFuncImpl {
  public:
   ShapeArray InferShape(const PrimitivePtr &primitive, const InferInfoPtrList &input_infos) const override;

@@ -156,11 +156,9 @@ TypeId ResultType(const tensor::TensorPtr &tensor, const ScalarPtr &scalar) {
   auto scalar_type = scalar->type()->type_id();
   // Python numbers are wrapped scalars, with the default dtype of their category.
   if (IsComplexType(scalar_type)) {
-    scalar_type = kNumberTypeComplex64;
-    if (tensor->data_type() == kNumberTypeFloat16) {
-      MS_EXCEPTION(TypeError) << "Complex32 tensor results are not supported.";
-    }
-  } else if (IsFloatingTypeId(scalar_type)) {
+    return ops::PromoteTensorScalarType(tensor->data_type(), scalar_type);
+  }
+  if (IsFloatingTypeId(scalar_type)) {
     scalar_type = kNumberTypeFloat32;
   }
   return CombineCategories(tensor->data_type(), scalar_type);

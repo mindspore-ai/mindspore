@@ -32,8 +32,8 @@ tensor::TensorPtr InplaceSubExtAscendCustomize(const TensorPtr &input_tensor, co
     MS_EXCEPTION(TypeError) << "For InplaceSubExt"
                             << ", Boolean alpha only supported for Boolean results.";
   }
-  if ((PyBoostUtils::IsFloat(alpha) &&
-       (!PyBoostUtils::IsFloat(input_tensor) || !PyBoostUtils::IsFloat(other_tensor)))) {
+  if (PyBoostUtils::IsFloat(alpha) && !PyBoostUtils::IsComplex(input_tensor) &&
+      (!PyBoostUtils::IsFloat(input_tensor) || !PyBoostUtils::IsFloat(other_tensor))) {
     MS_EXCEPTION(TypeError) << "For InplaceSubExt"
                             << ", For integral input tensors, argument alpha must not be a floating point number";
   }

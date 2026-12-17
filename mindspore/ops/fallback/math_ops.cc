@@ -63,15 +63,7 @@ REG_FALLBACK_BUILDER("AddScalar").SetBody(BODYFUNC(ib) {
                             << TypeIdToString(y_type) << " is not supported.";
   }
 
-  std::set<TypeId> kSet = {kNumberTypeUInt8, kNumberTypeInt8, kNumberTypeInt16, kNumberTypeInt32, kNumberTypeInt64};
-  auto promote_type = TypeIdToType(kNumberTypeFloat32);
-  if ((kSet.find(x_type) != kSet.end()) && y_type == kNumberTypeFloat32) {
-    promote_type = TypeIdToType(kNumberTypeFloat32);
-  } else if (x_type == kNumberTypeBool && (y_type == kNumberTypeFloat32 || y_type == kNumberTypeInt64)) {
-    promote_type = TypeIdToType(y_type);
-  } else {
-    promote_type = TypeIdToType(x_type);
-  }
+  auto promote_type = TypeIdToType(ops::PromoteTensorScalarType(x_type, y_type));
   auto x_cast = ib->Cast(x, promote_type);
   auto y_cast = ib->ScalarToTensor(y, promote_type);
   auto alpha_cast = ib->ScalarToTensor(alpha, promote_type);
@@ -92,15 +84,7 @@ REG_FALLBACK_BUILDER("SubScalar").SetBody(BODYFUNC(ib) {
                             << TypeIdToString(y_type) << " is not supported.";
   }
 
-  std::set<TypeId> kSet = {kNumberTypeUInt8, kNumberTypeInt8, kNumberTypeInt16, kNumberTypeInt32, kNumberTypeInt64};
-  auto promote_type = TypeIdToType(kNumberTypeFloat32);
-  if ((kSet.find(x_type) != kSet.end()) && y_type == kNumberTypeFloat32) {
-    promote_type = TypeIdToType(kNumberTypeFloat32);
-  } else if (x_type == kNumberTypeBool && (y_type == kNumberTypeFloat32 || y_type == kNumberTypeInt64)) {
-    promote_type = TypeIdToType(y_type);
-  } else {
-    promote_type = TypeIdToType(x_type);
-  }
+  auto promote_type = TypeIdToType(ops::PromoteTensorScalarType(x_type, y_type));
   auto x_cast = ib->Cast(x, promote_type);
   auto y_cast = ib->ScalarToTensor(y, promote_type);
   auto alpha_cast = ib->ScalarToTensor(alpha, promote_type);
