@@ -1,4 +1,4 @@
-# Copyright 2024 Huawei Technologies Co., Ltd
+# Copyright 2024-2026 Huawei Technologies Co., Ltd
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -122,6 +122,7 @@ from mindspore._c_expression import run_backward
 from mindspore._c_expression.typing import Type as dtype
 from mindspore.ops.operations._sequence_ops import TensorToScalar
 from mindspore.ops.operations._inner_ops import Generator as GeneratorOp
+from ._device import _device_target_and_index
 from mindspore import Tensor, default_generator, Generator as msGenerator
 from mindspore.common.api import _pynative_executor
 from msadapter.configs import MS28
@@ -209,7 +210,13 @@ def tensor(data, dtype=None, device=None, requires_grad=False, pin_memory=False)
     if device is None:
         out = Tensor(data, dtype=dtype)
     else:
-        out = create_tensor_on_device(data, dtype, device)
+        target, index = _device_target_and_index(device)
+        if target == "Ascend":
+            # Device selection is shared by PyNative threads; do not enter this scope concurrently.
+            with cuda.device(index):
+                out = create_tensor_on_device(data, dtype, device).detach()
+        else:
+            out = create_tensor_on_device(data, dtype, device)
     out.requires_grad = requires_grad
     return out
 

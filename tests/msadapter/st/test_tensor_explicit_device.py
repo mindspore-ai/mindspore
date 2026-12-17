@@ -1,0 +1,70 @@
+# Copyright 2026 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
+"""Check explicit tensor factory placement and leaf gradients on Ascend."""
+import os
+
+import numpy as np
+import pytest
+
+import mindspore as ms
+from mindspore import msadapter as msa
+from tests.mark_utils import arg_mark
+
+
+@pytest.fixture(name="device", scope="module")
+def ascend_device() -> str:
+    """Select the assigned NPU before allocating inputs."""
+    card = int(os.environ.get("DEVICE_ID", "0"))
+    ms.set_device("Ascend", card)
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    return f"npu:{card}"
+
+
+@pytest.mark.env_onecard
+@arg_mark(plat_marks=["platform_ascend"], level_mark="level0", card_mark="onecard", mem_peak=0.1)
+@pytest.mark.parametrize("kind", ["list", "array", "scalar"])
+def test_tensor_index_device(device, kind):
+    """
+    Feature: MSAdapter tensor factory.
+    Description: Use explicitly placed integral data as indices of a device table.
+    Expectation: The indices and table share the requested NPU and preserve the lookup values.
+    """
+    data = {"list": [1, 1, 2], "array": np.array([1, 1, 2], np.int64), "scalar": 2}[kind]
+    ids = msa.tensor(data, device=device, dtype=msa.int64)
+    table = msa.tensor([3, 4, 5], dtype=msa.int64).to(device)
+    assert ids.device == table.device == msa.device(device)
+    assert ids.dtype == msa.int64
+    np.testing.assert_array_equal(table[ids].asnumpy(), np.asarray(data) + 3)
+
+
+@pytest.mark.env_onecard
+@arg_mark(plat_marks=["platform_ascend"], level_mark="level0", card_mark="onecard", mem_peak=0.1)
+def test_tensor_leaf_and_context(device):
+    """
+    Feature: MSAdapter tensor factory gradient flags.
+    Description: Request gradients using a device descriptor and construct CPU and meta tensors.
+    Expectation: The NPU result is a leaf with local gradients and placement does not leak to other calls.
+    """
+    before = ms.get_current_device()
+    x = msa.tensor([1., 2.], device=msa.device(device), requires_grad=True)
+    assert x.device == msa.device(device)
+    assert x.is_leaf and x.requires_grad
+    x.square().sum().backward()
+    assert x.grad.device == x.device
+    np.testing.assert_array_equal(x.grad.asnumpy(), [2., 4.])
+    assert msa.tensor([1], device="cpu").device.type == "cpu"
+    assert msa.tensor([1], device="meta").device.type == "meta"
+    after = ms.get_current_device()
+    assert (after.device_target, after.device_id) == (before.device_target, before.device_id)
