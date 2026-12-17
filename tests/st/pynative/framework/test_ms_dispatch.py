@@ -777,7 +777,7 @@ def test_ms_dispatch_grad():
     Description: Test grad with ms dispatch.
     Expectation: Result is correct and Grad is recorded.
     """
-    x = _make_base_dtensor([1, 1, 1])
+    x = _make_base_dtensor([1., 1., 1.])
 
     def forward_fn(x):
         return x.sin()
@@ -2196,6 +2196,7 @@ def test_ms_dispatch():
     test_ms_dispatch_nested_mode_guard()
     test_ms_dispatch_nested_mode_guard_with_dtensor()
 
+    test_ms_dispatch_grad()
     test_ms_dispatch_mode_guard_with_grad()
     test_ms_dispatch_nested_mode_guard_with_grad()
     test_ms_dispatch_nested_mode_guard_and_dtensor_with_grad()
