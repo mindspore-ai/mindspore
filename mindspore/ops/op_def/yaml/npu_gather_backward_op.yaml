@@ -1,0 +1,23 @@
+# operator npu_gather_backward
+npu_gather_backward:
+  args:
+    grad:
+      dtype: tensor
+    self_size:
+      dtype: tuple[int]
+    dim:
+      dtype: int
+    index:
+      dtype: tensor
+    sparse_grad:
+      dtype: bool
+  returns:
+    dx:
+      dtype: tensor
+  class:
+    name: NpuGatherBackward
+  function:
+    disable: True
+  dispatch:
+    enable: True
+    Ascend: NpuGatherBackwardAscend

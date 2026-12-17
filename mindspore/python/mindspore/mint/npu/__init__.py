@@ -20,6 +20,7 @@ from mindspore.ops.auto_generate.gen_ops_prim import NpuFusionAttention as _NpuF
 from mindspore.ops.auto_generate.gen_ops_prim import NpuRmsNorm as _NpuRmsNorm
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSwiglu as _NpuSwiglu
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSwigluBackward as _NpuSwigluBackward
+from mindspore.ops.auto_generate.gen_ops_prim import NpuGatherBackward as _NpuGatherBackward
 
 __all__ = ['npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu']
 
@@ -27,6 +28,7 @@ _npu_rms_norm = _NpuRmsNorm()
 _npu_fusion_attention = _NpuFusionAttention()
 _npu_swiglu = _NpuSwiglu()
 _npu_swiglu_backward = _NpuSwigluBackward()
+_npu_gather_backward = _NpuGatherBackward()
 
 # The default Philox generator is advanced by ten before a dropout mask is generated, both here and in torch_npu
 # (`philox_engine_inputs(10)`), so that both frameworks consume the same amount of random state per call.
@@ -249,3 +251,35 @@ def npu_fusion_attention(query, key, value, head_num, input_layout, pse=None, pa
     # PTA marks the auxiliary outputs non-differentiable, detaching them preserves their storage.
     return (attention_out, _detach(softmax_max), _detach(softmax_sum), _detach(softmax_out), int(out_seed.asnumpy()),
             int(out_offset.asnumpy()), int(numels.asnumpy()))
+
+
+def npu_gather_backward(grad, self_size, dim, index, sparse_grad):
+    r"""
+    Computes the gradient of ``torch_npu.npu_gather`` on Ascend NPU.
+
+    The dense output is first created with zero values using `self_size` and then
+    updated by scatter-adding `grad` along `dim` according to `index`.
+
+    Note:
+        Only Ascend PyNative execution is supported. ``sparse_grad=True`` (sparse COO
+        output) is not supported by the current implementation and is rejected explicitly.
+
+    Args:
+        grad (Tensor): Gradient of the gathered output.
+        self_size (Union[tuple[int], list[int]]): Shape of the original gathered input.
+        dim (int): Gather dimension.
+        index (Tensor): Gather index.
+        sparse_grad (bool): Whether to return a sparse COO tensor. Only ``False`` is supported.
+
+    Returns:
+        Tensor, the gradient with shape ``self_size`` and the same dtype as `grad`.
+
+    Raises:
+        ValueError: If ``sparse_grad`` is ``True``.
+
+    Supported Platforms:
+        ``Ascend``
+    """
+    if sparse_grad:
+        raise ValueError("For npu_gather_backward, sparse_grad=True is not supported.")
+    return _npu_gather_backward(grad, tuple(self_size), dim, index, sparse_grad)
