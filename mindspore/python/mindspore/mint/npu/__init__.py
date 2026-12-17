@@ -21,14 +21,18 @@ from mindspore.ops.auto_generate.gen_ops_prim import NpuRmsNorm as _NpuRmsNorm
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSwiglu as _NpuSwiglu
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSwigluBackward as _NpuSwigluBackward
 from mindspore.ops.auto_generate.gen_ops_prim import NpuGatherBackward as _NpuGatherBackward
+from mindspore.ops.auto_generate.gen_ops_prim import NpuMoeTokenUnpermute as _NpuMoeTokenUnpermute
+from mindspore.ops.auto_generate.gen_ops_prim import NpuMoeTokenUnpermuteGrad as _NpuMoeTokenUnpermuteGrad
 
-__all__ = ['npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu']
+__all__ = ['npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu', 'npu_moe_token_unpermute']
 
 _npu_rms_norm = _NpuRmsNorm()
 _npu_fusion_attention = _NpuFusionAttention()
 _npu_swiglu = _NpuSwiglu()
 _npu_swiglu_backward = _NpuSwigluBackward()
 _npu_gather_backward = _NpuGatherBackward()
+_npu_moe_token_unpermute = _NpuMoeTokenUnpermute()
+_npu_moe_token_unpermute_grad = _NpuMoeTokenUnpermuteGrad()
 
 # The default Philox generator is advanced by ten before a dropout mask is generated, both here and in torch_npu
 # (`philox_engine_inputs(10)`), so that both frameworks consume the same amount of random state per call.
@@ -283,3 +287,158 @@ def npu_gather_backward(grad, self_size, dim, index, sparse_grad):
     if sparse_grad:
         raise ValueError("For npu_gather_backward, sparse_grad=True is not supported.")
     return _npu_gather_backward(grad, tuple(self_size), dim, index, sparse_grad)
+
+
+def npu_moe_token_unpermute(permuted_tokens, sorted_indices, probs=None, padded_mode=False, restore_shape=None):
+    r"""
+    Unpermutes MoE token representations according to `sorted_indices`, optionally
+    weighting and summing them with `probs`.
+
+    When `probs` is provided, let :math:`topK` be ``probs.shape[1]`` and
+    :math:`tokens` be ``sorted_indices.shape[0] // topK``:
+
+    .. math::
+
+        O_i = \sum_{j=0}^{topK - 1} P_{i, j} \cdot T_{S_{i \cdot topK + j}}
+
+    When `probs` is ``None``, :math:`topK = 1` and :math:`O_i = T_{S_i}`, where
+    :math:`T` denotes `permuted_tokens`, :math:`S` denotes `sorted_indices`, and
+    :math:`P` denotes `probs`.
+
+    .. versionadded:: 3.0
+
+    Note:
+        - Supports Atlas A2 and Ascend 950 products in PyNative mode.
+        - Supports first-order differentiation with respect to `permuted_tokens` and
+          `probs`. Higher-order differentiation is not supported.
+        - Currently only ``padded_mode=False`` is supported. On Atlas A2 products,
+          ``topK`` must be less than or equal to 512.
+
+    Args:
+        permuted_tokens (Tensor): Permuted input tokens of shape
+            :math:`(tokens\_num \times topK\_num, hidden\_size)`. Supported dtypes:
+            float16, bfloat16, float32. Non-contiguous tensors are supported.
+        sorted_indices (Tensor): 1-D tensor of shape :math:`(tokens\_num \times topK\_num)`
+            specifying source positions in `permuted_tokens`. Supported dtype: int32.
+            Values are in :math:`[0, tokens\_num \times topK\_num - 1]` without duplicates.
+            Non-contiguous tensors are supported.
+        probs (Tensor, optional): Routing probability weights of shape
+            :math:`(tokens\_num, topK\_num)`. Supported dtypes: float16, bfloat16,
+            float32. May differ in floating-point precision from `permuted_tokens`.
+            When ``None``, :math:`topK\_num` is treated as 1. Default: ``None``.
+        padded_mode (bool, optional): Whether padded mode is enabled. Currently only
+            ``False`` is supported. Default: ``False``.
+        restore_shape (Union[tuple[int], list[int]], optional): Target output shape used
+            when `padded_mode` is ``True``. Default: ``None``.
+
+    Returns:
+        Tensor, unpermuted tokens of shape :math:`(tokens\_num, hidden\_size)` with the
+        same dtype as `permuted_tokens`.
+
+    Raises:
+        TypeError: If `permuted_tokens` or `sorted_indices` is not a Tensor, or `probs`
+            is neither ``None`` nor a Tensor.
+        TypeError: If `permuted_tokens` or `probs` is not float16, bfloat16 or float32,
+            or `sorted_indices` is not int32.
+        TypeError: If `padded_mode` is not a bool, or `restore_shape` is neither ``None``
+            nor a tuple/list of ints.
+        ValueError: If `permuted_tokens` is not 2-D, `sorted_indices` is not 1-D, or
+            `probs` (when provided) is not 2-D.
+        ValueError: If the second dimension of `probs` is less than or equal to 0, or
+            `padded_mode` is ``True``.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> import numpy as np
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE, device_target="Ascend")
+        >>> permuted_tokens = Tensor(
+        ...     np.array([[1, 1], [2, 2], [3, 3], [4, 4], [1, 1], [2, 2], [3, 3], [4, 4]], np.float16)
+        ... )
+        >>> sorted_indices = Tensor(np.array([0, 4, 5, 1, 2, 6, 7, 3], np.int32))
+        >>> probs = Tensor(np.ones((4, 2), np.float16) / 2)
+        >>> out = mint.npu.npu_moe_token_unpermute(permuted_tokens, sorted_indices, probs=probs)
+        >>> print(out)
+        [[1. 1.]
+         [2. 2.]
+         [3. 3.]
+         [4. 4.]]
+    """
+    return _npu_moe_token_unpermute(permuted_tokens, sorted_indices, probs, padded_mode, restore_shape)
+
+
+def npu_moe_token_unpermute_grad(
+    permuted_tokens, grad_unpermuted_tokens, sorted_indices, probs=None, padded_mode=False, restore_shape=None
+):
+    r"""
+    Computes the first-order gradients of :func:`mindspore.mint.npu.npu_moe_token_unpermute`
+    with respect to `permuted_tokens` and `probs`.
+
+    .. versionadded:: 3.0
+
+    Note:
+        - Supports Atlas A2 and Ascend 950 products in PyNative mode.
+        - Higher-order differentiation is not supported.
+        - Currently only ``padded_mode=False`` is supported.
+
+    Args:
+        permuted_tokens (Tensor): Forward input tokens of shape
+            :math:`(tokens\_num \times topK\_num, hidden\_size)`. Supported dtypes:
+            float16, bfloat16, float32.
+        grad_unpermuted_tokens (Tensor): Upstream gradient of the unpermuted output of
+            shape :math:`(tokens\_num, hidden\_size)`. Supported dtypes: float16,
+            bfloat16, float32.
+        sorted_indices (Tensor): 1-D int32 tensor of shape
+            :math:`(tokens\_num \times topK\_num)` from the forward pass.
+        probs (Tensor, optional): Forward routing probabilities of shape
+            :math:`(tokens\_num, topK\_num)`. Supported dtypes: float16, bfloat16,
+            float32. Default: ``None``.
+        padded_mode (bool, optional): Whether padded mode is enabled. Currently only
+            ``False`` is supported. Default: ``False``.
+        restore_shape (Union[tuple[int], list[int]], optional): Target output shape used
+            when `padded_mode` is ``True``. Default: ``None``.
+
+    Returns:
+        tuple (Tensor), a tuple of two tensors ``(grad_permuted_tokens, grad_probs)``.
+
+        - **grad_permuted_tokens** (Tensor) - Gradient with respect to `permuted_tokens`,
+          with the same shape and dtype as `permuted_tokens`.
+        - **grad_probs** (Tensor) - Gradient with respect to `probs` with the same shape
+          and dtype as `probs` when `probs` is provided; otherwise a 0-D placeholder
+          tensor with the same dtype as `grad_unpermuted_tokens`.
+
+    Raises:
+        TypeError: If `permuted_tokens`, `grad_unpermuted_tokens` or `sorted_indices` is
+            not a Tensor, or `probs` is neither ``None`` nor a Tensor.
+        TypeError: If `permuted_tokens`, `grad_unpermuted_tokens` or `probs` is not
+            float16, bfloat16 or float32, or `sorted_indices` is not int32.
+        TypeError: If `padded_mode` is not a bool, or `restore_shape` is neither ``None``
+            nor a tuple/list of ints.
+        ValueError: If `permuted_tokens` or `grad_unpermuted_tokens` is not 2-D,
+            `sorted_indices` is not 1-D, or `probs` (when provided) is not 2-D.
+        ValueError: If `padded_mode` is ``True``.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> import numpy as np
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE, device_target="Ascend")
+        >>> permuted_tokens = Tensor(np.array([[1, 2], [3, 4], [5, 6], [7, 8]], np.float16))
+        >>> grad_out = Tensor(np.ones((2, 2), np.float16))
+        >>> sorted_indices = Tensor(np.array([0, 2, 1, 3], np.int32))
+        >>> probs = Tensor(np.array([[0.25, 0.75], [0.5, 0.5]], np.float32))
+        >>> d_tokens, d_probs = mint.npu.npu_moe_token_unpermute_grad(
+        ...     permuted_tokens, grad_out, sorted_indices, probs=probs
+        ... )
+        >>> print(d_tokens.shape, d_probs.shape)
+        (4, 2) (2, 2)
+    """
+    return _npu_moe_token_unpermute_grad(
+        permuted_tokens, grad_unpermuted_tokens, sorted_indices, probs, padded_mode, restore_shape
+    )

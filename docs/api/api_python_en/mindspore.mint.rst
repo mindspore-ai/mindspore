@@ -776,3 +776,4 @@ NPU Custom Operators
     mindspore.mint.npu.npu_swiglu
     mindspore.mint.npu.npu_fusion_attention
     mindspore.mint.npu.npu_gather_backward
+    mindspore.mint.npu.npu_moe_token_unpermute
