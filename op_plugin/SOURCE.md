@@ -16,8 +16,9 @@ The build environment must contain the supported CPU Torch. The upstream bundled
 LibTorch archives and LFS binaries were not imported into MindSpore; standalone
 builds in this repository also require a suitable installed Torch.
 
-Run `scripts/build_unified.sh` from the MindSpore root. `MS_OP_PLUGIN_JOBS`
-controls plugin compilation parallelism. The unified wheel contains the plugin,
+Run `scripts/build_unified.sh` from the MindSpore root. `MAX_JOBS` controls
+parallelism for the plugin and source builds of torch_npu. The unified build
+defaults to eight plugin jobs when `MAX_JOBS` is unset. The unified wheel contains the plugin,
 its actual Torch CPU shared-library closure and Torch distribution licenses.
 Inspect it with `scripts/packaging/check_unified.py --wheel <wheel> --require-op-plugin`.
 

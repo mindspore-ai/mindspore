@@ -85,7 +85,8 @@ bash scripts/build_unified.sh
 
 原来的构建命令无需增加参数：默认依次编译 MindSpore 和 torch_npu，再合并两者的 wheel。
 源码构建需在当前 Python 环境中安装匹配的 PyTorch 及 torch_npu 原生构建依赖。
-`-j` 控制 MindSpore；`MAX_JOBS` 仅在源码编译 torch_npu 时生效：
+`-j` 控制 MindSpore 的编译并行度，`MAX_JOBS` 同时控制 torch_npu 源码编译和 op_plugin 编译。
+使用预编译的 torch_npu wheel 时，`MAX_JOBS` 仍控制 op_plugin。未设置时，统一构建默认使用 8 个任务编译 op_plugin。
 
 ```bash
 MAX_JOBS=48 bash scripts/build_unified.sh -e ascend -V 910b -j48

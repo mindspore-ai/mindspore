@@ -134,7 +134,7 @@ plugin_payload_dir="$plugin_build_dir/payload"
 rm -rf -- "$plugin_payload_dir"
 bash op_plugin/build.sh --component --python "$python_command" \
     --build-dir "$plugin_build_dir/native" --output-dir "$plugin_payload_dir" \
-    --jobs "${MS_OP_PLUGIN_JOBS:-2}"
+    --jobs "${MAX_JOBS:-8}"
 # NumPy 1.x headers require a NumPy 1.x runtime. This fact belongs to the build.
 requirements=()
 if [[ $("$python_command" -c 'import numpy; print(numpy.__version__.split(".")[0])') == 1 ]]; then

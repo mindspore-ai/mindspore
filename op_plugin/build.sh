@@ -198,7 +198,7 @@ Build MindSpore Op Plugin
 Options:
     -h, --help          Show this help message
     -a, --asan <on|off> Enable/disable ASAN (Address Sanitizer), default: off
-    -j, --jobs <num>    Number of parallel jobs for make, default: 32
+    -j, --jobs <num>    Parallel make jobs (defaults to MAX_JOBS or CPU-based detection)
     -c, --clean         Clean build directories before building
     -v, --verbose       Enable verbose output
     --clean-only        Only clean build directories and exit
@@ -245,6 +245,7 @@ source "${SCRIPT_DIR}/scripts/libtorch_utils.sh"
 
 # Parse command line arguments
 parse_args() {
+    local jobs="${MAX_JOBS:-}"
     while [[ $# -gt 0 ]]; do
         case $1 in
             -h|--help)
@@ -267,8 +268,7 @@ parse_args() {
                     usage
                     exit 1
                 fi
-                check_positive_int "$2" "$1"
-                THREAD_NUM="$2"
+                jobs="$2"
                 shift 2
                 ;;
             -c|--clean)
@@ -306,6 +306,10 @@ parse_args() {
                 ;;
         esac
     done
+    if [[ -n "$jobs" ]]; then
+        check_positive_int "$jobs" "--jobs or MAX_JOBS"
+        THREAD_NUM="$jobs"
+    fi
 }
 
 
