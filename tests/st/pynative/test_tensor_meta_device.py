@@ -18,7 +18,7 @@ import pytest
 import numpy as np
 
 import mindspore as ms
-from mindspore import mint, nn, Tensor, Parameter
+from mindspore import mint, nn, ops, Tensor, Parameter
 from mindspore.common.initializer import initializer, One
 from mindspore._c_expression import DeviceManagerConf
 from tests.mark_utils import arg_mark
@@ -619,6 +619,321 @@ def test_meta_tensor_repr(mode):
 
 
 @arg_mark(plat_marks=['cpu_linux', 'platform_ascend'],
+          level_mark='level1',
+          card_mark='onecard', mem_peak=0.01)
+@pytest.mark.parametrize('mode', [ms.PYNATIVE_MODE])
+def test_creation_ops_in_graph_mode(mode):
+    """
+    Feature: Creation ops in graph mode
+    Description: The Python entry points of creation ops are parsed by the graph parser, so they
+                 must not contain statements the parser does not support (e.g. a local import).
+    Expectation: The graph compiles and runs.
+    """
+    ms.context.set_context(mode=ms.GRAPH_MODE, jit_config={"jit_level": "O0"})
+
+    class Net(nn.Cell):
+        def construct(self, x):
+            eye = ops.eye(x.shape[0], None)
+            zeros = mint.zeros((2, 2), dtype=ms.float32)
+            ones = mint.ones((2, 2), dtype=ms.float32)
+            full = mint.full((2, 2), 1.0, dtype=ms.float32)
+            return (eye + zeros + ones + full, mint.zeros_like(x), mint.ones_like(x),
+                    mint.full_like(x, 2.0))
+
+    x = Tensor(np.ones((2,), dtype=np.float32))
+    result = Net()(x)
+    assert result[0].shape == (2, 2)
+    for tensor in result[1:]:
+        assert tensor.shape == (2,)
+
+    ms.context.set_context(mode=mode)
+
+
+@arg_mark(plat_marks=['cpu_linux', 'platform_ascend'],
+          level_mark='level0',
+          card_mark='onecard', mem_peak=0.01)
+@pytest.mark.parametrize('mode', [ms.PYNATIVE_MODE])
+def test_meta_tensor_creation_ops(mode):
+    """
+    Feature: Meta device
+    Description: Creation ops honor the explicit meta device through the Python entry points.
+    Expectation: All outputs are meta tensors without device memory.
+    """
+    ms.context.set_context(mode=mode)
+    x = Tensor([[1, 2], [3, 4]], dtype=ms.float32)
+
+    creation_cases = {
+        'zeros': lambda: mint.zeros((2, 3), dtype=ms.float32, device='meta'),
+        'ones': lambda: mint.ones((2, 3), dtype=ms.float32, device='meta'),
+        'full': lambda: mint.full((2, 3), 3.0, dtype=ms.float32, device='meta'),
+        'arange': lambda: mint.arange(2, device='meta'),
+        'linspace': lambda: mint.linspace(0, 1, 5, dtype=ms.float32, device='meta'),
+        'eye': lambda: mint.eye(3, dtype=ms.float32, device='meta'),
+        'randperm': lambda: mint.randperm(5, device='meta'),
+        'zeros_like': lambda: mint.zeros_like(x, device='meta'),
+        'ones_like': lambda: mint.ones_like(x, device='meta'),
+        'full_like': lambda: mint.full_like(x, 2.0, device='meta'),
+    }
+    for name, func in creation_cases.items():
+        out = func()
+        assert out.device == 'meta', f"{name} should be created on meta, but got {out.device}"
+        assert out.data_ptr() == 0, f"{name} should not allocate device memory"
+
+    # *_like without an explicit device inherits the device of the meta input.
+    meta_x = Tensor([[1, 2], [3, 4]], dtype=ms.float32, device='meta')
+    for name, func in {'zeros_like': mint.zeros_like, 'ones_like': mint.ones_like}.items():
+        out = func(meta_x)
+        assert out.device == 'meta', f"{name} should inherit the meta input device"
+        assert out.data_ptr() == 0
+    out = mint.full_like(meta_x, 2.0)
+    assert out.device == 'meta'
+    assert out.data_ptr() == 0
+
+    # Integer arithmetic must be kept exact: converting both endpoints to float first would
+    # collapse (2**53, 2**53 + 1) to an empty range.
+    for start, end in ((2 ** 53, 2 ** 53 + 1), (-(2 ** 53) - 1, -(2 ** 53)), (253, 254)):
+        out = mint.arange(start, end, device='meta')
+        assert out.shape == (1,), f"arange({start}, {end}) got shape {out.shape}"
+        assert out.dtype == ms.int64
+        assert out.data_ptr() == 0
+
+
+@arg_mark(plat_marks=['platform_ascend'],
+          level_mark='level1',
+          card_mark='onecard', mem_peak=0.01)
+@pytest.mark.parametrize('mode', [ms.PYNATIVE_MODE])
+def test_meta_creation_matches_real_output(mode):
+    """
+    Feature: Meta device
+    Description: Meta creation must report the same shape and dtype as the real creation op.
+                 This guards the Python-side shape/dtype inference from drifting away from the
+                 operator infer implementation.
+    Expectation: shape and dtype are identical between meta and real tensors.
+    """
+    ms.context.set_context(mode=mode)
+    x = Tensor([[1, 2], [3, 4]], dtype=ms.float32)
+
+    cases = [
+        ('zeros', lambda device: mint.zeros((2, 3), dtype=ms.int32, device=device)),
+        ('ones', lambda device: mint.ones((2, 3), dtype=ms.float32, device=device)),
+        ('full_int', lambda device: mint.full((2, 3), 3, device=device)),
+        ('full_float', lambda device: mint.full((2, 3), 3.0, device=device)),
+        ('arange_int', lambda device: mint.arange(2, device=device)),
+        ('arange_float', lambda device: mint.arange(0, 3, 1.2, device=device)),
+        ('arange_negative', lambda device: mint.arange(7, 1, -2, device=device)),
+        ('arange_dtype', lambda device: mint.arange(0, 5, 2, dtype=ms.float32, device=device)),
+        # The pybind scalar conversion promotes floats to float32, so these two endpoints
+        # collapse to the same value and the range is empty.
+        ('arange_float32_collapse',
+         lambda device: mint.arange(16777216.0, 16777217.0, device=device)),
+        ('linspace', lambda device: mint.linspace(0, 1, 5, device=device)),
+        ('eye', lambda device: mint.eye(3, device=device)),
+        ('randperm', lambda device: mint.randperm(5, device=device)),
+        ('zeros_like', lambda device: mint.zeros_like(x, device=device)),
+        ('ones_like', lambda device: mint.ones_like(x, device=device)),
+        ('full_like', lambda device: mint.full_like(x, 2.0, device=device)),
+    ]
+    for name, func in cases:
+        real = func(None)
+        meta = func('meta')
+        assert meta.device == 'meta'
+        assert meta.data_ptr() == 0
+        assert meta.shape == real.shape, f"{name}: shape {meta.shape} != {real.shape}"
+        assert meta.dtype == real.dtype, f"{name}: dtype {meta.dtype} != {real.dtype}"
+
+
+@arg_mark(plat_marks=['cpu_linux', 'platform_ascend'],
+          level_mark='level1',
+          card_mark='onecard', mem_peak=0.01)
+@pytest.mark.parametrize('mode', [ms.PYNATIVE_MODE])
+def test_creation_device_boundary(mode):
+    """
+    Feature: Meta device
+    Description: Validate the device argument at the Python/C++ boundary of creation ops.
+    Expectation: Supported devices work and unsupported devices raise a clear error.
+    """
+    ms.context.set_context(mode=mode)
+    current = ms.get_context('device_target')
+
+    # device=None keeps the previous behavior on every backend.
+    assert mint.zeros((2,)).device != 'meta'
+    assert mint.ones((2,)).device != 'meta'
+
+    # The meta device is implemented at the Python entry through the native `empty` operator,
+    # so it is available on every backend.
+    for out in (mint.zeros((2,), device='meta'), mint.ones((2,), device='meta'),
+                mint.full((2,), 1.0, device='meta')):
+        assert out.device == 'meta'
+        assert out.data_ptr() == 0
+
+    if current == 'Ascend':
+        # Python entry points reject a cross-device request before it reaches C++.
+        with pytest.raises(RuntimeError):
+            mint.zeros((2,), device='cpu')
+        with pytest.raises(RuntimeError):
+            mint.full((2,), 1.0, device='cpu')
+
+    # Unknown device strings are rejected at the Python boundary.
+    with pytest.raises(ValueError):
+        mint.zeros((2,), device='GPU')
+
+    # The native primitive interface keeps its original inputs, so the C++ graph builders
+    # that construct Zeros/Ones directly do not need a trailing device input.
+    assert ops.auto_generate.Zeros()((2,), None).shape == (2,)
+    assert ops.auto_generate.Ones()((2,), None).shape == (2,)
+
+
+@arg_mark(plat_marks=['platform_ascend'],
+          level_mark='level0',
+          card_mark='onecard', mem_peak=0.01)
+@pytest.mark.parametrize('mode', [ms.PYNATIVE_MODE])
+def test_msadapter_creation_device_passthrough(mode):
+    """
+    Feature: Meta device
+    Description: MSAdapter creation APIs forward the device argument to the native implementation.
+    Expectation: The explicit meta device is not lost by the adapter layer.
+    """
+    ms.context.set_context(mode=mode)
+    if ms.get_context('device_target') != 'Ascend':
+        pytest.skip("MSAdapter device passthrough is verified on Ascend.")
+
+    try:
+        import mindspore.msadapter  # pylint: disable=unused-import
+        import torch  # pylint: disable=import-error
+    except (ImportError, RuntimeError) as exc:
+        pytest.skip(f"MSAdapter frontend is unavailable: {exc}")
+
+    npu = torch.empty(2)
+    meta_tensors = [
+        torch.zeros(2, device='meta'),
+        torch.ones(2, device='meta'),
+        torch.full((2,), 3.0, device='meta'),
+        torch.arange(2, device='meta'),
+        torch.linspace(0, 1, 5, device='meta'),
+        torch.eye(3, device='meta'),
+        torch.randperm(2, device='meta'),
+        torch.zeros_like(npu, device='meta'),
+        torch.ones_like(npu, device='meta'),
+        torch.full_like(npu, 3.0, device='meta'),
+        torch.tensor([1.0], device='meta'),
+    ]
+    for tensor in meta_tensors:
+        assert tensor.device.type == 'meta', f"expected meta, but got {tensor.device}"
+        assert tensor.data_ptr() == 0
+
+
+@arg_mark(plat_marks=['cpu_linux', 'platform_ascend'],
+          level_mark='level1',
+          card_mark='onecard', mem_peak=0.01)
+@pytest.mark.parametrize('mode', [ms.PYNATIVE_MODE])
+def test_msadapter_tensor_as_tensor_device(mode):
+    """
+    Feature: Meta device
+    Description: tensor/as_tensor must check the real device of a Tensor input instead of
+                 assuming the current device is the requested one.
+    Expectation: meta->real raises, real->meta converts, meta->meta stays meta.
+    """
+    ms.context.set_context(mode=mode)
+    try:
+        import mindspore.msadapter as msadapter
+        from mindspore.msadapter.ops.tensor import as_tensor
+    except (ImportError, RuntimeError) as exc:
+        pytest.skip(f"MSAdapter frontend is unavailable: {exc}")
+
+    meta = Tensor([[1, 2]], dtype=ms.float32, device='meta')
+    real = Tensor([[1, 2]], dtype=ms.float32)
+
+    for func in (msadapter.tensor, as_tensor):
+        same = func(meta, device='meta')
+        assert same.is_meta
+        assert same.data_ptr() == 0
+
+        # A meta tensor cannot be silently kept meta when a real device is requested.
+        with pytest.raises(RuntimeError):
+            func(meta, device='cpu')
+
+        converted = func(real, device='meta')
+        assert converted.is_meta
+        assert converted.data_ptr() == 0
+
+
+@arg_mark(plat_marks=['cpu_linux', 'platform_ascend'],
+          level_mark='level1',
+          card_mark='onecard', mem_peak=0.01)
+@pytest.mark.parametrize('mode', [ms.PYNATIVE_MODE])
+def test_msadapter_meta_on_fallback_path(mode, monkeypatch):
+    """
+    Feature: Meta device
+    Description: An explicit meta request must bypass the real-device fallback used on CPU
+                 without OP_PLUGIN, where the legacy ops do not accept a device argument.
+    Expectation: All adapter creation APIs still return meta tensors.
+    """
+    ms.context.set_context(mode=mode)
+    try:
+        import mindspore.msadapter  # pylint: disable=unused-import
+        from mindspore.msadapter.ops import creation, random as adapter_random, spectral
+    except (ImportError, RuntimeError) as exc:
+        pytest.skip(f"MSAdapter frontend is unavailable: {exc}")
+
+    # Simulate the CPU/no-OP_PLUGIN build where the mint/pyboost path is not selected.
+    monkeypatch.setattr(creation, '_use_mint_creation', lambda: False)
+    monkeypatch.setattr(creation, 'use_mint_pynative', lambda: False)
+    monkeypatch.setattr(creation, 'use_pyboost', lambda: False)
+    monkeypatch.setattr(adapter_random, 'use_pyboost', lambda: False)
+
+    real = Tensor([[1, 2], [3, 4]], dtype=ms.float32)
+    meta_tensors = [
+        creation.zeros((2, 3), device='meta'),
+        creation.ones((2, 3), device='meta'),
+        creation.full((2, 3), 3.0, device='meta'),
+        creation.arange(5, device='meta'),
+        creation.range(0, 3, device='meta'),
+        creation.linspace(0, 1, 5, device='meta'),
+        creation.logspace(0, 1, 5, device='meta'),
+        creation.eye(3, device='meta'),
+        creation.empty((2, 3), device='meta'),
+        creation.zeros_like(real, device='meta'),
+        creation.ones_like(real, device='meta'),
+        creation.full_like(real, 2.0, device='meta'),
+        creation.empty_like(real, device='meta'),
+        adapter_random.rand(2, device='meta'),
+        adapter_random.randn(2, device='meta'),
+        adapter_random.randint(0, 5, (2,), device='meta'),
+        adapter_random.rand_like(real, device='meta'),
+        adapter_random.randn_like(real, device='meta'),
+        adapter_random.randint_like(real, 0, 5, device='meta'),
+        adapter_random.randperm(5, device='meta'),
+        adapter_random.normal(0.0, 1.0, (2, 3), device='meta'),
+        spectral.hann_window(5, device='meta'),
+    ]
+    for tensor in meta_tensors:
+        assert tensor.is_meta, f"expected meta, got device {tensor.device}"
+        assert tensor.data_ptr() == 0
+
+    # Tensor.new_* creation methods route through the same creation APIs.
+    base = Tensor([[1.0]])
+    for tensor in (base.new_zeros((2,), device='meta'), base.new_ones((2,), device='meta'),
+                   base.new_full((2,), 1.0, device='meta'), base.new_empty((2,), device='meta')):
+        assert tensor.is_meta
+        assert tensor.data_ptr() == 0
+
+    # *_like without an explicit device inherits meta from the input on the fallback path too.
+    meta_input = Tensor([[1.0, 2.0]], dtype=ms.float32, device='meta')
+    inherited = [
+        creation.zeros_like(meta_input),
+        creation.ones_like(meta_input),
+        creation.full_like(meta_input, 2.0),
+        creation.empty_like(meta_input),
+        adapter_random.rand_like(meta_input),
+        adapter_random.randn_like(meta_input),
+        adapter_random.randint_like(meta_input, 0, 5),
+    ]
+    for tensor in inherited:
+        assert tensor.is_meta
+        assert tensor.data_ptr() == 0
+
+
+@arg_mark(plat_marks=['cpu_linux', 'platform_ascend'],
           level_mark='level0',
           card_mark='onecard', mem_peak=0.01)
 @pytest.mark.parametrize('mode', [ms.PYNATIVE_MODE])
@@ -650,3 +965,4 @@ def test_all(mode):
     test_meta_tensor_contiguous(mode)
     test_meta_strided_slice_grad(mode)
     test_meta_tensor_repr(mode)
+    test_creation_device_boundary(mode)

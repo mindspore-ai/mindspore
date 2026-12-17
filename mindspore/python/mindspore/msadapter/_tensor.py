@@ -39,7 +39,7 @@ from .ops import (transpose, mean, repeat_interleave, unsqueeze, pow, clamp,
                   addcmul, lerp, triu, as_strided, add as _add, unflatten as _unflatten,
                   unfold as _unfold)
 from .ops._promotion import normalize_scalar
-from .ops._inner import get_item
+from .ops._inner import get_item, standardize_device
 from .ops.pointwise import real as _real, imag as _imag
 from .types import device as adapter_device
 from .overrides import DisableTorchFunction
@@ -789,7 +789,9 @@ def new_full(self, size, fill_value, *, dtype=None, device=None, requires_grad=F
     """Create a tensor of the given shape filled with fill_value."""
     if dtype is None:
         dtype = self.dtype
-    if mindspore.get_context('device_target') == 'CPU' and not HAS_OP_PLUGIN:
+    if device is not None and standardize_device(device) == 'meta':
+        result = msadapter.full(size, fill_value, dtype=dtype, device='meta')
+    elif mindspore.get_context('device_target') == 'CPU' and not HAS_OP_PLUGIN:
         result = mindspore.ops.full(size, fill_value, dtype=dtype)
     else:
         result = ori_new_full(self, size, fill_value, dtype=dtype)
@@ -927,8 +929,11 @@ def is_contiguous(self, **kwargs):
 ori_new_empty = Tensor.new_empty
 @register_to_tensor
 def new_empty(self, size,  *, dtype=None, device=None):
+    """Return an uninitialized tensor of `size`, using the dtype of `self` by default."""
     if not MS28:
         size = [int(sz) for sz in size]
+    if device is not None and standardize_device(device) == 'meta':
+        return msadapter.empty(size, dtype=dtype if dtype is not None else self.dtype, device='meta')
     return ori_new_empty(self, size, dtype=dtype, device=device)
 
 @register_to_tensor

@@ -94,7 +94,11 @@ def zeros(*size, dtype=None, device=None, requires_grad=False, **kwargs):
             size = ((),)
     if isinstance(size[0], (tuple, list, mindspore.Tensor)):
         size = size[0]
-    if (use_mint_pynative() or use_pyboost()) and has_zeros:
+    if device is not None and standardize_device(device) == 'meta':
+        # An explicit meta request must not be lost when the real-device implementation below
+        # falls back to a legacy op that does not accept a device argument.
+        tensor = mindspore.mint.zeros(size, dtype=dtype, device='meta')
+    elif (use_mint_pynative() or use_pyboost()) and has_zeros:
         if device == 'cpu' and not _creation_target_is_cpu():
             # Keep explicit CPU placement when the global target is not CPU.
             tensor = mindspore.Tensor(np.zeros(size), dtype=dtype)
@@ -110,9 +114,27 @@ def zeros(*size, dtype=None, device=None, requires_grad=False, **kwargs):
 # zeros_like
 has_zeros_like = hasattr(mindspore.mint, 'zeros_like')
 def zeros_like(input, *, dtype=None, layout=None, device=None, requires_grad=None, memory_format=None):
+    """
+    Returns a tensor filled with zeros with the same shape and type as the input tensor.
+
+    Args:
+        input (Tensor): The input tensor.
+        dtype (optional): The desired data type of returned tensor. If None, defaults to input's dtype.
+        device (optional): The device on which the tensor is to be allocated. Default: None.
+        requires_grad (bool, optional): If autograd should record operations on the returned tensor. Default: None.
+
+    Returns:
+        Tensor: A tensor of zeros with the same shape as input.
+    """
     if dtype is None:
         dtype = input.dtype
-    if _use_mint_creation() and has_zeros_like:
+    if device is None and isinstance(input, mindspore.Tensor) and input.is_meta:
+        # A *_like op inherits the device of its input; keep that inheritance on the CPU
+        # fallback path as well.
+        device = 'meta'
+    if device is not None and standardize_device(device) == 'meta':
+        tensor = mindspore.mint.zeros_like(input, dtype=dtype, device='meta')
+    elif _use_mint_creation() and has_zeros_like:
         tensor = mindspore.mint.zeros_like(input, dtype=dtype)
     else:
         tensor = ops.zeros_like(input, dtype=dtype)
@@ -144,7 +166,9 @@ def ones(*size, dtype=None, device=None, requires_grad=False, **kwargs):
         dtype = get_default_dtype()
     if dtype == bool:
         dtype = mindspore.bool_
-    if (use_mint_pynative() or use_pyboost()) and has_ones:
+    if device is not None and standardize_device(device) == 'meta':
+        tensor = mindspore.mint.ones(size, dtype=dtype, device='meta')
+    elif (use_mint_pynative() or use_pyboost()) and has_ones:
         tensor = mindspore.mint.ones(size, dtype=dtype)
     else:
         tensor = _ones(size, dtype)
@@ -155,9 +179,25 @@ def ones(*size, dtype=None, device=None, requires_grad=False, **kwargs):
 # ones_like
 has_ones_like = hasattr(mindspore.mint, 'ones_like')
 def ones_like(input, *, dtype=None, layout=None, device=None, requires_grad=None, memory_format=None):
+    """
+    Returns a tensor filled with ones with the same shape and type as the input tensor.
+
+    Args:
+        input (Tensor): The input tensor.
+        dtype (optional): The desired data type of returned tensor. If None, defaults to input's dtype.
+        device (optional): The device on which the tensor is to be allocated. Default: None.
+        requires_grad (bool, optional): If autograd should record operations on the returned tensor. Default: None.
+
+    Returns:
+        Tensor: A tensor of ones with the same shape as input.
+    """
     if dtype is None:
         dtype = input.dtype
-    if _use_mint_creation() and has_ones_like:
+    if device is None and isinstance(input, mindspore.Tensor) and input.is_meta:
+        device = 'meta'
+    if device is not None and standardize_device(device) == 'meta':
+        tensor = mindspore.mint.ones_like(input, dtype=dtype, device='meta')
+    elif _use_mint_creation() and has_ones_like:
         tensor = mindspore.mint.ones_like(input, dtype=dtype)
     else:
         tensor = ops.ones_like(input, dtype=dtype)
@@ -182,6 +222,10 @@ def arange(start=0, end=None, step=1, *, out=None, dtype=None, layout=msadapter.
     with msadapter.device(device) if device is not None else nullcontext():
         if _use_mint_creation() and has_arange:
             tensor = mindspore.mint.arange(start, end, step, dtype=dtype)
+        elif device is not None and standardize_device(device) == 'meta' and has_arange:
+            # The legacy ops.arange path converts scalars via ScalarToTensor and relies on
+            # value-dependent Range inference, which cannot infer a static meta shape.
+            tensor = mindspore.mint.arange(start, end, step, dtype=dtype)
         else:
             tensor = ops.arange(start, end, step, dtype=dtype)
     tensor.requires_grad = requires_grad
@@ -190,11 +234,15 @@ def arange(start=0, end=None, step=1, *, out=None, dtype=None, layout=msadapter.
 # range
 def range(start=0, end=None, step=1, *, out=None, dtype=None, layout=msadapter.strided,
           device=None, requires_grad=False):
+    """Return a 1-D tensor of numbers from `start` to `end` (inclusive) with step size `step`."""
     if end is None:
         start, end = 0, start
-    out = ops.range(start, end + 1, step)
-    if dtype is not None:
-        out = out.to(dtype)
+    if device is not None and standardize_device(device) == 'meta':
+        out = mindspore.mint.arange(start, end + 1, step, dtype=dtype, device='meta')
+    else:
+        out = ops.range(start, end + 1, step)
+        if dtype is not None:
+            out = out.to(dtype)
     out.requires_grad = requires_grad
     return out
 
@@ -206,7 +254,10 @@ def linspace(start, end, steps, *, out=None, dtype=None, layout=msadapter.stride
     """Return the requested number of evenly spaced values from start to end."""
     if dtype is None:
         dtype = mindspore.float32
-    if use_pyboost() and has_linspace:
+    if device is not None and standardize_device(device) == 'meta':
+        steps = steps.item() if isinstance(steps, mindspore.Tensor) else steps
+        tensor = mindspore.mint.linspace(start, end, steps, dtype=dtype, device='meta')
+    elif use_pyboost() and has_linspace:
         if isinstance(steps, mindspore.Tensor):
             steps = steps.item()
         tensor = mindspore.mint.linspace(start, end, steps, dtype=dtype)
@@ -218,14 +269,24 @@ def linspace(start, end, steps, *, out=None, dtype=None, layout=msadapter.stride
 # logspace
 def logspace(start, end, steps, base=10.0, *, out=None, dtype=None, layout=msadapter.strided,
              device=None, requires_grad=False):
-    tensor = ops.logspace(start, end, steps, base, dtype=dtype)
+    """Return a 1-D tensor of `steps` points evenly spaced on a log scale."""
+    if device is not None and standardize_device(device) == 'meta':
+        steps = steps.item() if isinstance(steps, mindspore.Tensor) else steps
+        tensor = mindspore.Tensor(shape=(int(steps),),
+                                  dtype=dtype if dtype is not None else mindspore.float32,
+                                  device='meta')
+    else:
+        tensor = ops.logspace(start, end, steps, base, dtype=dtype)
     tensor.requires_grad = requires_grad
     return tensor
 
 # eye
 has_eye = hasattr(mindspore.mint, 'eye')
 def eye(n, m=None, *, out=None, dtype=None, layout=msadapter.strided, device=None, requires_grad=False):
-    if use_pyboost() and has_eye:
+    """Return a 2-D tensor with ones on the diagonal and zeros elsewhere."""
+    if device is not None and standardize_device(device) == 'meta':
+        tensor = mindspore.mint.eye(n, m, dtype=dtype, device='meta')
+    elif use_pyboost() and has_eye:
         tensor = mindspore.mint.eye(n, m, dtype)
     else:
         tensor = ops.eye(n, m, dtype)
@@ -258,7 +319,13 @@ def empty(*size, dtype=None, device=None, requires_grad=False, pin_memory=False,
         dtype = get_default_dtype()
     # To avoid the problem in irecv and recv of using empty.
 
-    if has_empty:
+    if device == 'meta':
+        # `empty` is the only creation op that never falls back to a legacy implementation.
+        if has_empty:
+            out = mindspore.mint.empty(size, dtype=dtype, device=device, pin_memory=pin_memory)
+        else:
+            out = mindspore.Tensor(shape=size, dtype=dtype, device='meta')
+    elif has_empty:
         out = mindspore.mint.empty(size, dtype=dtype, device=device, pin_memory=pin_memory)
     else:
         out = CTensor(dtype, size)
@@ -298,7 +365,9 @@ def full(size, fill_value, *, out=None, dtype=None, layout=msadapter.strided, de
             dtype = mindspore.complex128 if get_default_dtype() == mindspore.float64 else mindspore.complex64
         else:
             dtype = get_default_dtype()
-    if _use_mint_creation() and has_full:
+    if device is not None and standardize_device(device) == 'meta':
+        tensor = mindspore.mint.full(size, fill_value, dtype=dtype, device='meta')
+    elif _use_mint_creation() and has_full:
         tensor = mindspore.mint.full(size, fill_value, dtype=dtype)
     else:
         tensor = ops.full(size, fill_value, dtype=dtype)
@@ -312,7 +381,11 @@ has_full_like = hasattr(mindspore.mint, 'full_like')
 def full_like(input, fill_value, *, dtype=None, layout=msadapter.strided, device=None, requires_grad=None,
               memory_format=msadapter.preserve_format):
     """Return a tensor with the input shape filled with fill_value."""
-    if _use_mint_creation() and has_full_like:
+    if device is None and isinstance(input, mindspore.Tensor) and input.is_meta:
+        device = 'meta'
+    if device is not None and standardize_device(device) == 'meta':
+        tensor = mindspore.mint.full_like(input, fill_value, dtype=dtype, device='meta')
+    elif _use_mint_creation() and has_full_like:
         tensor = mindspore.mint.full_like(input, fill_value, dtype=dtype)
     else:
         if dtype is None:
@@ -321,6 +394,7 @@ def full_like(input, fill_value, *, dtype=None, layout=msadapter.strided, device
     if requires_grad:
         tensor.requires_grad = requires_grad
     return tensor
+
 
 # quantize_per_tensor
 
