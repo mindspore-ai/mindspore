@@ -650,10 +650,36 @@ def softmax(input, dim, *, dtype=None):
 
 # sqrt
 has_sqrt = hasattr(mindspore.mint, 'sqrt')
-def sqrt(input, *, out=None):
+
+
+def _sqrt(tensor, *, out=None):
     if use_pyboost() and has_sqrt:
-        return call_ms_func(mindspore.mint.sqrt, input, out=out)
-    return call_ms_func(ops.sqrt, input, out=out)
+        return call_ms_func(mindspore.mint.sqrt, tensor, out=out)
+    return call_ms_func(ops.sqrt, tensor, out=out)
+
+
+class _AscendSqrt(_Function):  # pylint: disable=abstract-method
+    """Keep the native forward and match PyTorch's FP32 division in backward."""
+
+    @staticmethod
+    def forward(ctx, tensor):
+        result = _sqrt(tensor)
+        ctx.save_for_backward(result)
+        return result
+
+    @staticmethod
+    def backward(ctx, grad_output):
+        (result,) = ctx.saved_tensors
+        return grad_output / (result + result)
+
+
+def sqrt(input, *, out=None):
+    """Return the elementwise square root, preserving native out handling."""
+    if (out is None and isinstance(input, mindspore.Tensor) and input.dtype == mindspore.float32
+            and input.requires_grad and msadapter.is_grad_enabled()
+            and mindspore.get_context("mode") == mindspore.PYNATIVE_MODE and input.device.type == "npu"):
+        return _AscendSqrt.apply(input)
+    return _sqrt(input, out=out)
 
 # square
 has_square = hasattr(mindspore.mint, 'square')
