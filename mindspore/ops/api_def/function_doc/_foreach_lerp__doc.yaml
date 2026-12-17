@@ -1,0 +1,22 @@
+_foreach_lerp_:
+  description: |
+    _foreach_lerp_(input, tensors1, weight) -> List[Tensor]
+
+    In-place version of :func:`mindspore.mint._foreach_lerp`. For each index i, updates
+    ``input[i]`` as ``input[i] + weight * (tensors1[i] - input[i])`` where ``weight`` is
+    either a scalar or a tensor list aligned with the inputs.
+
+    Note:
+        This is an experimental API that is subject to change or deletion.
+
+    Args:
+        input (tuple[Tensor]): The tensor list updated in place, holding the starting points.
+        tensors1 (tuple[Tensor]): The tensor list holding the ending points. Must have
+            the same length as `input`.
+        weight (Union[float, tuple[Tensor]]): The interpolation weight. It is either a
+            scalar or a tensor list with the same length as `input`.
+
+    Raises:
+        TypeError: If `input` or `tensors1` is not a tuple/list of tensors.
+        ValueError: If `input`, `tensors1` and `weight` have different lengths.
+        TypeError: If the dtypes of the tensors are not all float16, float32 or bfloat16.
