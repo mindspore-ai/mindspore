@@ -46,9 +46,9 @@ from .overrides import DisableTorchFunction
 
 
 MS_PT_DTYPE_MAP = {
-    'Float32': 'torch.cuda.FloatTensor',
-    'BFloat16': 'torch.cuda.BFloat16Tensor',
-    'Float16': 'torch.cuda.HalfTensor',
+    mindspore.float32: 'torch.cuda.FloatTensor',
+    mindspore.bfloat16: 'torch.cuda.BFloat16Tensor',
+    mindspore.float16: 'torch.cuda.HalfTensor',
 }
 
 DTYPE_ELEMENT_SIZE_MAP = {
@@ -416,7 +416,7 @@ def is_shared(*arg, **kwarg):
 @register_to_tensor(func_name='type')
 def type_(self, dtype=None):
     if dtype is None:
-        return MS_PT_DTYPE_MAP[str(self.dtype)]
+        return MS_PT_DTYPE_MAP[self.dtype]
     return self.to(dtype)
 
 @register_to_tensor

@@ -58,6 +58,7 @@ void RegTyping(py::module *m) {
     });
   (void)py::class_<Number, Type, std::shared_ptr<Number>>(m_sub, "Number")
     .def(py::init())
+    .def("__str__", [](const Number &number) { return number.ReprString(); })
     .def_property_readonly("itemsize", &Number::ItemSize)
     .def_property_readonly("is_signed", &Number::IsSigned)
     .def_property_readonly("is_floating_point", &Number::IsFloatingPoint)

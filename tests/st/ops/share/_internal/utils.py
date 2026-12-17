@@ -602,10 +602,17 @@ def wrap_sample_inputs(input_func, sample_names, *, skip=False,
             return loss.get(device_key, None)
         return loss
 
+    # Existing skip and tolerance patterns use native type names such as Float32.
+    dtype_names = {str(dt): ms.dtype.Type.__str__(dt) for dt in ms.dtype.all_types}
+
     def wrapped_func(op_info, dtype=None, device=None, **kwargs):
         device_key = _get_device_key(device)
         for sample_input in input_func(op_info, dtype, device, **kwargs):
-            is_match = any(re.search(name, sample_input.sample_name) for name in sample_names)
+            sample_name = sample_input.sample_name
+            if "mindspore." in sample_name:
+                for display_name, native_name in dtype_names.items():
+                    sample_name = sample_name.replace(display_name, native_name)
+            is_match = any(re.search(name, sample_name) for name in sample_names)
             if not is_match:
                 yield sample_input
                 continue

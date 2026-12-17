@@ -485,7 +485,7 @@ def _transform_parallel_checkpoint(rank_id, param_total_dict, param_attr_dict, s
         requires_grad = param_attr_dict[param_name][rank_id % device_num][0]
         layerwise_parallel = param_attr_dict[param_name][rank_id % device_num][1]
         transform_param = ms.Parameter(transform_tensor, param_name, requires_grad, layerwise_parallel)
-        if param_type_dict[param_name][rank_id % device_num] == "BFloat16":
+        if param_type_dict[param_name][rank_id % device_num] == str(ms.bfloat16):
             transform_param.set_dtype(ms.bfloat16)
         transform_param_dict[param_name] = transform_param
     if device_num < 1:
@@ -499,7 +499,7 @@ def _transform_parallel_checkpoint(rank_id, param_total_dict, param_attr_dict, s
                 ms.Tensor(param_total_dict[param_name][rank_id % device_num]), param_name,
                 param_attr_dict[param_name][rank_id % device_num][0],
                 param_attr_dict[param_name][rank_id % device_num][1])
-            if param_type_dict[param_name][rank_id % device_num] == "BFloat16":
+            if param_type_dict[param_name][rank_id % device_num] == str(ms.bfloat16):
                 transform_param.set_dtype(ms.bfloat16)
             transform_param_dict[param_name] = transform_param
 

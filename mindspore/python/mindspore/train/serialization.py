@@ -82,6 +82,9 @@ tensor_to_ms_type = {"Int8": mstype.int8, "UInt8": mstype.uint8, "Int16": mstype
                      "Float16": mstype.float16, "Float32": mstype.float32, "Float64": mstype.float64,
                      "Bool": mstype.bool_, "str": mstype.string, "BFloat16": mstype.bfloat16, "Int4": mstype.qint4x2}
 
+# Keep checkpoint tags independent of the public Python dtype spelling.
+_checkpoint_type_names = {str(dtype): tag for tag, dtype in tensor_to_ms_type.items()}
+
 _tensor_to_np_type = {"Int8": np.int8, "UInt8": np.uint8, "Int16": np.int16, "UInt16": np.uint16,
                       "Int32": np.int32, "UInt32": np.uint32, "Int64": np.int64, "UInt64": np.uint64,
                       "Float16": np.float16, "Float32": np.float32, "Float64": np.float64, "Bool": np.bool_, "str": "U"}
@@ -91,7 +94,7 @@ mindir_to_tensor_type = {1: mstype.float32, 2: mstype.uint8, 3: mstype.int8, 4: 
                          5: mstype.int16, 6: mstype.int32, 7: mstype.int64, 10: mstype.float16,
                          11: mstype.float64, 12: mstype.uint32, 13: mstype.uint64}
 
-safetensors_to_mstype = {'Int4': mstype.qint4x2}
+safetensors_to_mstype = {str(mstype.qint4x2): mstype.qint4x2}
 
 _ckpt_mutex = RLock()
 
@@ -486,7 +489,7 @@ def _write_parameter_data(name, value, f, enc_key, plain_data, crc_num=0, crc_ch
         param_value.tag = name
         param_tensor = param_value.tensor
         param_tensor.dims.extend(value[0])
-        param_tensor.tensor_type = value[1]
+        param_tensor.tensor_type = _checkpoint_type_names.get(value[1], value[1])
         param_tensor.tensor_content = param_slice.tobytes()
 
         if enc_key is None:
@@ -515,7 +518,7 @@ def _write_parameter_bytes_data(name, value, f, enc_key, plain_data, crc_num=0, 
         param_value.tag = name
         param_tensor = param_value.tensor
         param_tensor.dims.extend(value[0])
-        param_tensor.tensor_type = value[1]
+        param_tensor.tensor_type = _checkpoint_type_names.get(value[1], value[1])
         param_tensor.tensor_content = bytes_value[i:i + chunk_size]
 
         if enc_key is None:
