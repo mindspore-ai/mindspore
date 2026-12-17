@@ -28,6 +28,7 @@ from .amp import *
 from .config import set_option
 from ..configs import support_bf16 as is_bf16_supported
 from .typed_tensor import *
+from ._matmul import matmul
 
 StreamCtx = stream
 
