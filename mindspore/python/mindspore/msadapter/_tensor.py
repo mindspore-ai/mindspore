@@ -37,7 +37,7 @@ from .ops import (transpose, mean, repeat_interleave, unsqueeze, pow, clamp,
                   sin, sqrt, square, sub, trunc, abs, exp, floor, gather,
                   matmul, mul, ne, absolute, amax, equal, nan_to_num, addcdiv,
                   addcmul, lerp, triu, as_strided, add as _add, unflatten as _unflatten,
-                  unfold as _unfold)
+                  unfold as _unfold, topk)
 from .ops._promotion import normalize_scalar
 from .ops._inner import get_item, standardize_device
 from .ops.pointwise import real as _real, imag as _imag
@@ -954,6 +954,7 @@ def is_cuda(self):
     return super(Tensor, self).device != 'CPU'
 
 __TENSOR_PATCH_DICT__ = {
+    "topk": topk,
     "__init__": tensor_init_wrapper(Tensor.__init__),
     "__delattr__": tensor_attr_del_wrapper(Tensor.__delattr__),
     "_base": None, "mean": mean, "clamp": clamp,
