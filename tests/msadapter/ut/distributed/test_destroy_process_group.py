@@ -3,12 +3,13 @@ from unittest.mock import Mock
 
 import pytest
 from mindspore.msadapter.distributed import distributed_c10d as c10d
+from mindspore.msadapter.distributed.distributed_c10d import _World
 
 
-@pytest.fixture
-def initialized_group(monkeypatch):
+@pytest.fixture(name='initialized_group')
+def setup_initialized_group(monkeypatch):
     """Isolate the world instance and the module-level maps backing its properties."""
-    world = c10d._World()
+    world = _World()
     monkeypatch.setattr(c10d, '_world', world)
     monkeypatch.setattr(c10d, '_group_count', 2)
     default = Mock(spec=c10d.ProcessGroup)
@@ -27,7 +28,11 @@ def initialized_group(monkeypatch):
 
 @pytest.mark.parametrize('argument', ['implicit', 'name', 'object'])
 def test_destroy_default_group(initialized_group, argument):
-    """All supported ways to destroy WORLD must leave a clean state for reinitialization."""
+    """
+    Feature: Default process group destruction.
+    Description: Destroy the default group implicitly, by name, or by process group object.
+    Expectation: WORLD, cached registrations and the group count are reset after native destruction.
+    """
     default, caches, native = initialized_group
     if argument == 'implicit':
         c10d.destroy_process_group()
@@ -37,11 +42,15 @@ def test_destroy_default_group(initialized_group, argument):
     assert not c10d.is_initialized()
     assert c10d.GroupMember.WORLD is None
     assert not any(caches)
-    assert c10d._world.group_count == 0
+    assert c10d.get_pg_count() == 0
 
 
 def test_destroy_subgroup_preserves_world(initialized_group):
-    """Destroying a subgroup must preserve the default group and its registrations."""
+    """
+    Feature: Subgroup destruction.
+    Description: Destroy a subgroup while the default process group is initialized.
+    Expectation: The default group, its registrations and the group count are preserved.
+    """
     default, caches, native = initialized_group
     subgroup = Mock(spec=c10d.ProcessGroup)
     subgroup.name.return_value = 'subgroup'
@@ -49,15 +58,19 @@ def test_destroy_subgroup_preserves_world(initialized_group):
     native.assert_called_once_with('subgroup')
     assert c10d.GroupMember.WORLD is default
     assert all(default in cache for cache in caches)
-    assert c10d._world.group_count == 2
+    assert c10d.get_pg_count() == 2
 
 
 def test_failed_destroy_preserves_world(initialized_group):
-    """Propagate native errors without clearing the Adapter's registrations."""
+    """
+    Feature: Default process group destruction failure.
+    Description: Simulate a native error when destroying the default group.
+    Expectation: The error propagates and the default group, registrations and count are preserved.
+    """
     default, caches, native = initialized_group
     native.side_effect = RuntimeError('native failure')
     with pytest.raises(RuntimeError, match='native failure'):
         c10d.destroy_process_group()
     assert c10d.GroupMember.WORLD is default
     assert all(default in cache for cache in caches)
-    assert c10d._world.group_count == 2
+    assert c10d.get_pg_count() == 2
