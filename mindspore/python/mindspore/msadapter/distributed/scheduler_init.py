@@ -15,19 +15,24 @@
 # limitations under the License.
 # ============================================================================
 
+"""Initialize the standalone MindSpore scheduler for distributed workers."""
+
 import argparse
 import os
 
 import mindspore as ms
-from msadapter.distributed.distributed_c10d import _get_env_or_raise
 
 
 def _get_host_and_ip(distributed_init_method):
+    """Use the rendezvous URL or fall back to the master environment variables."""
     try:
         _, ip_str, port_str = distributed_init_method.split(":")
         ip = ip_str.split("/")[-1]
         port = int(port_str)
-    except Exception as e:
+    except (AttributeError, TypeError, ValueError):
+        # A standalone scheduler needs the embedded Adapter only for the environment fallback.
+        from mindspore.msadapter.distributed.distributed_c10d import _get_env_or_raise  # pylint: disable=C0415
+
         ip = _get_env_or_raise("MASTER_ADDR")
         port = int(_get_env_or_raise("MASTER_PORT"))
 
@@ -35,6 +40,7 @@ def _get_host_and_ip(distributed_init_method):
 
 
 def init_ms_distributed(rank_id, rank_size, distributed_init_method):
+    """Configure and start the MindSpore scheduler."""
     comm_addr, comm_port = _get_host_and_ip(distributed_init_method)
 
     os.environ["MS_WORKER_NUM"] = str(rank_size)
