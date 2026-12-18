@@ -25,9 +25,14 @@ from mindspore.ops.auto_generate.gen_ops_prim import NpuSwigluBackward as _NpuSw
 from mindspore.ops.auto_generate.gen_ops_prim import NpuGatherBackward as _NpuGatherBackward
 from mindspore.ops.auto_generate.gen_ops_prim import NpuMoeTokenUnpermute as _NpuMoeTokenUnpermute
 from mindspore.ops.auto_generate.gen_ops_prim import NpuMoeTokenUnpermuteGrad as _NpuMoeTokenUnpermuteGrad
+from mindspore.ops.auto_generate.gen_ops_prim import NpuRotaryMul as _NpuRotaryMul
+from mindspore.ops.auto_generate.gen_ops_prim import NpuRotaryMulBackward as _NpuRotaryMulBackward
 from mindspore.ops.functional_overload import npu_grouped_matmul as _npu_grouped_matmul
 
-__all__ = ['npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu', 'npu_moe_token_unpermute', 'npu_grouped_matmul']
+__all__ = [
+    'npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu', 'npu_moe_token_unpermute', 'npu_grouped_matmul',
+    'npu_rotary_mul'
+]
 
 _npu_rms_norm = _NpuRmsNorm()
 _npu_fusion_attention = _NpuFusionAttention()
@@ -36,6 +41,8 @@ _npu_swiglu_backward = _NpuSwigluBackward()
 _npu_gather_backward = _NpuGatherBackward()
 _npu_moe_token_unpermute = _NpuMoeTokenUnpermute()
 _npu_moe_token_unpermute_grad = _NpuMoeTokenUnpermuteGrad()
+_npu_rotary_mul = _NpuRotaryMul()
+_npu_rotary_mul_backward = _NpuRotaryMulBackward()
 
 # The default Philox generator is advanced by ten before a dropout mask is generated, both here and in torch_npu
 # (`philox_engine_inputs(10)`), so that both frameworks consume the same amount of random state per call.
@@ -472,3 +479,126 @@ def _grouped_matmul_signature():
 
 npu_grouped_matmul.__doc__ = _npu_grouped_matmul.__doc__
 npu_grouped_matmul.__signature__ = _grouped_matmul_signature()
+
+
+def npu_rotary_mul(input, r1, r2, rotary_mode='half', rotate=None):
+    r"""
+    Applies rotary position embedding (RoPE) to the input tensor.
+
+    The computation is ``output = input * r1 + rotate(input) * r2``, where `r1` and
+    `r2` are the cosine and sine rotation coefficients. The rotation pattern is
+    selected by `rotary_mode`.
+
+    .. versionadded:: 3.0
+
+    Note:
+        Supports Ascend A2 and Ascend 950 training products in PyNative mode.
+        Ascend 950 additionally supports the ``quarter`` and ``interleave-half``
+        rotary modes. The `rotate` parameter is supported only on Ascend A2/A3 and
+        cannot be used together with backward propagation. Higher-order
+        differentiation is not supported.
+
+    Args:
+        input (Tensor): Input tensor of dtype float16, bfloat16 or float32. The shape
+            must be 3-D or 4-D.
+        r1 (Tensor): Cosine rotation coefficient with the same dtype family as
+            `input`. The shape must be 3-D or 4-D and broadcastable to `input`.
+        r2 (Tensor): Sine rotation coefficient with the same dtype family as `input`.
+            The shape must be 3-D or 4-D and broadcastable to `input`.
+        rotary_mode (str, optional): Rotation mode. Valid values are ``"half"``,
+            ``"interleave"``, and, on Ascend 950, ``"quarter"`` and
+            ``"interleave-half"``. Default: ``"half"``.
+        rotate (Tensor, optional): Optional 2-D equivalent transformation matrix used
+            to apply the positional transformation to `input`. Supported only on
+            Ascend A2/A3. Default: ``None``.
+
+    Returns:
+        Tensor, with the same shape and dtype as `input`.
+
+    Raises:
+        TypeError: If `input`, `r1` or `r2` is not a Tensor or has an unsupported
+            dtype.
+        TypeError: If `rotary_mode` is not a string or `rotate` is not a Tensor or
+            ``None``.
+        ValueError: If `input`, `r1` or `r2` is not 3-D or 4-D.
+        ValueError: If `rotary_mode` is not a supported value for the current
+            product.
+        ValueError: If `rotate` is provided on Ascend 950 or is not 2-D.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> import numpy as np
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE, device_target="Ascend")
+        >>> x = Tensor(np.random.rand(2, 2, 5, 128).astype(np.float32))
+        >>> r1 = Tensor(np.random.rand(1, 2, 1, 128).astype(np.float32))
+        >>> r2 = Tensor(np.random.rand(1, 2, 1, 128).astype(np.float32))
+        >>> y = mint.npu.npu_rotary_mul(x, r1, r2)
+        >>> print(y.shape)
+        (2, 2, 5, 128)
+    """
+    return _npu_rotary_mul(input, r1, r2, rotary_mode, rotate)
+
+
+def npu_rotary_mul_backward(grad, input, r1, r2, rotary_mode='half'):
+    r"""
+    Computes the first-order gradients of :func:`mindspore.mint.npu.npu_rotary_mul`.
+
+    .. versionadded:: 3.0
+
+    Note:
+        Supports Ascend A2 and Ascend 950 training products in PyNative mode.
+        Only first-order differentiation is supported. This interface does not
+        accept the `rotate` parameter and cannot be used for the forward call that
+        passed `rotate`.
+
+    Args:
+        grad (Tensor): Gradient of the forward output, with dtype float16, bfloat16
+            or float32 and shape 3-D or 4-D.
+        input (Tensor): Forward input of dtype float16, bfloat16 or float32 and shape
+            3-D or 4-D.
+        r1 (Tensor): Forward cosine rotation coefficient of dtype float16, bfloat16
+            or float32 and shape 3-D or 4-D.
+        r2 (Tensor): Forward sine rotation coefficient of dtype float16, bfloat16 or
+            float32 and shape 3-D or 4-D.
+        rotary_mode (str, optional): Forward rotation mode. Valid values are
+            ``"half"``, ``"interleave"``, and, on Ascend 950, ``"quarter"`` and
+            ``"interleave-half"``. Default: ``"half"``.
+
+    Returns:
+        tuple (Tensor), a tuple of three tensors ``(dx, dcos, dsin)``.
+
+        - **dx** (Tensor) - Gradient of `input`, with the same shape as `input`
+          and the same dtype as `input`.
+        - **dcos** (Tensor) - Gradient of `r1`, with the same shape as `r1` and
+          the same dtype as `input`.
+        - **dsin** (Tensor) - Gradient of `r2`, with the same shape as `r2` and
+          the same dtype as `input`.
+
+    Raises:
+        TypeError: If any input is not a Tensor or has an unsupported dtype.
+        TypeError: If `rotary_mode` is not a string.
+        ValueError: If any tensor input is not 3-D or 4-D.
+        ValueError: If `rotary_mode` is not a supported value for the current
+            product.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> import numpy as np
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE, device_target="Ascend")
+        >>> grad = Tensor(np.random.rand(2, 2, 5, 128).astype(np.float32))
+        >>> x = Tensor(np.random.rand(2, 2, 5, 128).astype(np.float32))
+        >>> r1 = Tensor(np.random.rand(1, 2, 1, 128).astype(np.float32))
+        >>> r2 = Tensor(np.random.rand(1, 2, 1, 128).astype(np.float32))
+        >>> dx, dcos, dsin = mint.npu.npu_rotary_mul_backward(grad, x, r1, r2)
+        >>> print(dx.shape, dcos.shape, dsin.shape)
+        (2, 2, 5, 128) (1, 2, 1, 128) (1, 2, 1, 128)
+    """
+    return _npu_rotary_mul_backward(grad, input, r1, r2, rotary_mode)

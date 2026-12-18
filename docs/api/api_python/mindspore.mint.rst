@@ -773,6 +773,7 @@ NPU 自定义算子
     mindspore.mint.npu.npu_gather_backward
     mindspore.mint.npu.npu_moe_token_unpermute
     mindspore.mint.npu.npu_grouped_matmul
+    mindspore.mint.npu.npu_rotary_mul
 
 统一稀疏张量
 ------------

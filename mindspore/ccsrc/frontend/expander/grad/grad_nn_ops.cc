@@ -4222,5 +4222,23 @@ REG_BPROP_BUILDER("NpuMoeTokenUnpermute").FreeUselessValues(FreeTensorsOfNpuMoeT
           ib->OutZeros(restore_shape)};
 });
 
+REG_BPROP_BUILDER("NpuRotaryMul").FreeUselessValues_IO({i4}, {i0}).SetBody(BODYFUNC(ib) {
+  const auto &x = ib->GetInput(i0);
+  const auto &r1 = ib->GetInput(i1);
+  const auto &r2 = ib->GetInput(i2);
+  const auto &rotary_mode = ib->GetInput(i3);
+  const auto &rotate = ib->GetInput(i4);
+  const auto &dout = ib->GetInput(i6);
+  auto rotate_value = rotate->BuildValue();
+  if (rotate_value == nullptr || !rotate_value->isa<None>()) {
+    MS_EXCEPTION(ValueError) << "For 'NpuRotaryMul', backward is not supported when 'rotate' is not None.";
+  }
+  const auto grads = ib->Emit("NpuRotaryMulBackward", {dout, x, r1, r2, rotary_mode});
+  const auto dx = ib->TupleGetItem(grads, i0);
+  const auto dr1 = ib->Cast(ib->TupleGetItem(grads, i1), ib->GetDtype(r1));
+  const auto dr2 = ib->Cast(ib->TupleGetItem(grads, i2), ib->GetDtype(r2));
+  return {dx, dr1, dr2, ib->OutZeros(rotary_mode), ib->OutZeros(rotate)};
+});
+
 REG_BPROP_BUILDERS_END
 }  // namespace mindspore::expander::bprop
