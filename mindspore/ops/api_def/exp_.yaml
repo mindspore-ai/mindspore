@@ -1,6 +1,6 @@
 exp_:
   op_yaml: inplace_exp_op.yaml
-  py_method: tensor_exp
+  py_method: tensor_inplace_exp
   Ascend: pyboost
   CPU: py_method
   GPU: py_method

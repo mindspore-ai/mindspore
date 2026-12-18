@@ -20,32 +20,63 @@
 #include "pybind_api/pynative/tensor/tensor_api/auto_generate/tensor_api.h"
 #include "pybind11/pybind11.h"
 #include "pybind_api/pynative/tensor/tensor_register/tensor_func_reg.h"
+#include "device_address/device_type.h"
+#include "utils/device_manager_conf.h"
 
 namespace py = pybind11;
 namespace mindspore {
 namespace tensor {
 
+static inline PyObject *CallTensorMethod(PyObject *self, PyObject *args, PyObject *kwargs,
+                                         PyObject *(*method)(PyObject *, PyObject *, PyObject *),
+                                         bool return_self) {
+  PyObject *result;
+  try {
+    result = method(self, args, kwargs);
+  } catch (py::error_already_set &e) {
+    e.restore();
+    return NULL;
+  } catch (const std::runtime_error &e) {
+    if (dynamic_cast<const py::index_error *>(&e)) {
+      PyErr_SetString(PyExc_IndexError, e.what());
+    } else if (dynamic_cast<const py::value_error *>(&e)) {
+      PyErr_SetString(PyExc_ValueError, e.what());
+    } else if (dynamic_cast<const py::type_error *>(&e)) {
+      PyErr_SetString(PyExc_TypeError, e.what());
+    } else {
+      PyErr_SetString(PyExc_RuntimeError, e.what());
+    }
+    return NULL;
+  }
+  if (result == nullptr || !return_self ||
+      DeviceManagerConf::GetInstance()->device_type() == device::DeviceType::kGPU) {
+    return result;
+  }
+  if (result != self && IsTensorPy(result) && IsTensorPy(self)) {
+    auto *self_py = reinterpret_cast<PyType<TensorPy> *>(self);
+    auto *result_py = reinterpret_cast<PyType<TensorPy> *>(result);
+    auto self_tensor = self_py->value.GetTensor();
+    auto result_tensor = result_py->value.GetTensor();
+    if (self_tensor != nullptr && result_tensor != nullptr &&
+        self_tensor->device_address() != result_tensor->device_address()) {
+      // A Python fallback may deliberately return a fresh tensor (for example a
+      // leaf tensor that requires grad, where in-place mutation is forbidden).
+      return result;
+    }
+  }
+  Py_DECREF(result);
+  Py_INCREF(self);
+  return self;
+}
+
 #define DEFINE_TENSOR_METHOD_CPYWRAPPER(NAME)                                                          \
   static PyObject *TensorMethod##NAME##_CPyWrapper(PyObject *self, PyObject *args, PyObject *kwargs) { \
-    PyObject* result;                                                                                  \
-    try {                                                                                              \
-      result = TensorMethod##NAME(self, args, kwargs);                                                 \
-    } catch (py::error_already_set &e) {                                                               \
-      e.restore();                                                                                     \
-      return NULL;                                                                                     \
-    } catch (const std::runtime_error &e) {                                                            \
-      if (dynamic_cast<const py::index_error *>(&e)) {                                                 \
-        PyErr_SetString(PyExc_IndexError, e.what());                                                   \
-      } else if (dynamic_cast<const py::value_error *>(&e)) {                                          \
-        PyErr_SetString(PyExc_ValueError, e.what());                                                   \
-      } else if (dynamic_cast<const py::type_error *>(&e)) {                                           \
-        PyErr_SetString(PyExc_TypeError, e.what());                                                    \
-      } else {                                                                                         \
-        PyErr_SetString(PyExc_RuntimeError, e.what());                                                 \
-      }                                                                                                \
-      return NULL;                                                                                     \
-    }                                                                                                  \
-    return result;                                                                                     \
+    return CallTensorMethod(self, args, kwargs, TensorMethod##NAME, false);                            \
+  }
+
+#define DEFINE_TENSOR_METHOD_CPYWRAPPER_INPLACE(NAME)                                                  \
+  static PyObject *TensorMethod##NAME##_CPyWrapper(PyObject *self, PyObject *args, PyObject *kwargs) { \
+    return CallTensorMethod(self, args, kwargs, TensorMethod##NAME, true);                             \
   }
 
 

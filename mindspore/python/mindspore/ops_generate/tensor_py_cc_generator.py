@@ -33,6 +33,16 @@ class TensorPyCppGenerator(BaseGenerator):
         self.TENSOR_PY_CC_TEMPLATE = template.TENSOR_PY_CC_TEMPLATE
         self.TENSOR_PY_H_TEMPLATE = template.TENSOR_PY_H_TEMPLATE
         self.cpy_wrapper_template = Template("  DEFINE_TENSOR_METHOD_CPYWRAPPER(${pascal_api_name}) \\")
+        self.inplace_cpy_wrapper_template = Template(
+            "  DEFINE_TENSOR_METHOD_CPYWRAPPER_INPLACE(${pascal_api_name}) \\")
+        # Only APIs whose CPU/Ascend paths write back (or raise before returning) may
+        # discard the method result. GPU keeps the legacy behavior in CallTensorMethod.
+        self.inplace_tensor_methods = {
+            "add_", "sub_", "mul_", "copy_",
+            "div_", "exp_", "floor_divide_", "remainder_",
+            "fill_", "fill_diagonal_", "index_copy_", "index_fill_",
+            "log_", "masked_fill_", "masked_scatter_", "put_", "scatter_", "sigmoid_",
+        }
         self.tensor_api_def_template = Template(
             '{"${snake_api_name}"'
             ', (PyCFunction)TensorMethod${pascal_api_name}_CPyWrapper, METH_VARARGS | METH_KEYWORDS},'
@@ -55,7 +65,11 @@ class TensorPyCppGenerator(BaseGenerator):
         for api_name, _ in tensor_method_protos.items():
             pascal_api_name = pyboost_utils.format_func_api_name(api_name)
             snake_api_name = api_name
-            wrapper_defs.append(self.cpy_wrapper_template.replace(pascal_api_name=pascal_api_name))
+            if api_name in self.inplace_tensor_methods:
+                wrapper_template = self.inplace_cpy_wrapper_template
+            else:
+                wrapper_template = self.cpy_wrapper_template
+            wrapper_defs.append(wrapper_template.replace(pascal_api_name=pascal_api_name))
             tensor_api_defs.append(
                 self.tensor_api_def_template.replace(
                     snake_api_name=snake_api_name,
