@@ -73,6 +73,7 @@ void RegEvent(py::module *m) {
     .def("wait", &Event::Wait)
     .def("record", &Event::Record)
     .def("elapsed_time", &EventPy::ElapsedTime)
+    .def("recorded_time", &Event::GetRecordedTime)
     .def("__repr__", &EventPy::ToStringRepr);
 }
 

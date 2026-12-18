@@ -163,6 +163,37 @@ std::string GetUceProcessStrategy() {
   return GetUceProcessStrategyForKbk(persistent_mem_blocks_info, common_mem_blocks_info, mem_uce_addr);
 }
 
+// Exposed for the msadapter torch_npu bridge: poison-page (data_ptr, len) table populated by GetMemUceInfo.
+std::vector<std::pair<intptr_t, size_t>> GetMemUceAddrList() {
+  auto device_ctx = GetDeviceCtx();
+  MS_EXCEPTION_IF_NULL(device_ctx->device_res_manager_);
+  auto mem_uce_addr = device_ctx->device_res_manager_->GetMemUceAddr();
+  std::vector<std::pair<intptr_t, size_t>> ret;
+  ret.reserve(mem_uce_addr.size());
+  for (const auto &[ptr, len] : mem_uce_addr) {
+    ret.emplace_back(reinterpret_cast<intptr_t>(ptr), len);
+  }
+  return ret;
+}
+
+// Whether any poison page falls inside a persistent/common active memory-pool block.
+// This is the allocator block-residency judge ("block_overlap") that msadapter's
+// check_uce_in_memory replicates from torch_npu, WITHOUT the graph-mode only HIGHLEVEL
+// weight check. Result uncertainty must be treated as HIGH on the Python side.
+bool GetUceBlockOverlap() {
+  auto device_ctx = GetDeviceCtx();
+  MS_EXCEPTION_IF_NULL(device_ctx->device_res_manager_);
+  auto persistent_mem_blocks_info = device_ctx->device_res_manager_->GetPersistentMemBlocksInfoStatistics();
+  auto common_mem_blocks_info = device_ctx->device_res_manager_->GetCommonMemBlocksInfoStatistics();
+  auto mem_uce_addr = device_ctx->device_res_manager_->GetMemUceAddr();
+  return GetUceLevelWithMemPoolForKbk(persistent_mem_blocks_info, common_mem_blocks_info, mem_uce_addr);
+}
+
+// Whether the last UCE error was an HBM multi-bit ECC. torch_npu exposes this on MemUceInfo
+// (is_hbm_ecc_error) and check_uce_in_memory short-circuits it to HIGH(3); mindspore tracks the
+// same signal on ErrorHandler.error_type_, exposed here for the msadapter bridge.
+bool GetIsHbmMultBitEcc() { return ErrorHandler::GetInstance().IsHbmMultBitEcc(); }
+
 void UceMemRepair(int32_t device_id) {
   auto device_ctx = GetDeviceCtx();
   device_ctx->device_res_manager_->UceMemRepair(device_id);
@@ -330,6 +361,11 @@ void RegTFT(py::module *m) {
   (void)m->def("_repair_device", &mindspore::UceMemRepair, "Repair the device.");
   (void)m->def("_get_uce_process_strategy", &mindspore::GetUceProcessStrategy, "Get UCE process strategy.");
   (void)m->def("_get_uce_mem_info", &mindspore::GetMemUceInfo, "Get UCE mem info.");
+  (void)m->def("_get_uce_mem_addr", &mindspore::GetMemUceAddrList, "Get poison page (addr, len) table.");
+  (void)m->def("_get_uce_block_overlap", &mindspore::GetUceBlockOverlap,
+               "Judge whether poison pages overlap active memory-pool blocks.");
+  (void)m->def("_get_uce_hbm_flag", &mindspore::GetIsHbmMultBitEcc,
+               "Whether the last UCE error is HBM multi-bit ECC (short-circuits check_uce_in_memory to HIGH).");
   (void)m->def("_get_optimzer_timestamps", &mindspore::GetOptimizerTimestamps,
                "Get optimizer start and finish timestamps.");
   (void)m->def("_tft_sem_post", []() { mindspore::tools::TFTWaitSem::GetInstance().Post(); }, "TFT sem start post");
