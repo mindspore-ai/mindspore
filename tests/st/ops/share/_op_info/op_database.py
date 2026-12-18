@@ -73,7 +73,7 @@ op_db: Dict[str, OpInfo] = {
         # 2.input dtype float16, element is inf/-inf, output dtype is int16
         op_extra_reference_inputs_func=wrap_sample_inputs(
             extra_reference_inputs_tensor_astype,
-            ['_(Complex128|Float64|Float16)_(large_value|inf|neginf)', '(Complex64|Complex128)_small_value'],
+            ['_(complex128|float64|float16)_(large_value|inf|neginf)', '(complex64|complex128)_small_value'],
             skip=True
         ),
         op_dynamic_inputs_func=dynamic_inputs_unary_op_tensor_astype,
@@ -187,7 +187,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_ascend910b=tuple(d for d in dtypes_as_torch if d != ms.uint8),
         op_basic_reference_inputs_func=basic_unary_op_func_with_dtype_arg,
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_unary_op_func_with_dtype_arg,
-            ['Complex\S+(small|large)_value[a-z_]+1d','extra_inf'],skip=True),
+            ['complex\S+(small|large)_value[a-z_]+1d','extra_inf'],skip=True),
         exclude_value=(10922,),
         disable_discontiguous_tensor_inputs=True,
         dtypes_cpu=(),
@@ -354,7 +354,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_ascend910b=(ms.float16, ms.float64, ms.float32,),
         not_support_dtypes=(ms.int8, ms.int16, ms.uint8, ms.bool_, ms.complex64, ms.complex128,),
         op_extra_reference_inputs_func = wrap_sample_inputs(extra_reference_inputs_unary_op_common_func,
-                            ['Float32_large_value_tensor_inputs_1d'],skip=True),
+                            ['float32_large_value_tensor_inputs_1d'],skip=True),
         dtypes_cpu=(),
         dtypes_gpu=(),
     ),
@@ -365,7 +365,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_ascend=tuple(d for d in dtypes_as_torch if d not in [ms.complex64, ms.complex128, ms.bfloat16]),
         dtypes_ascend910b=tuple(d for d in dtypes_as_torch if d not in [ms.complex64, ms.complex128]),
         op_extra_reference_inputs_func = wrap_sample_inputs(extra_reference_inputs_unary_op_common_func,
-                            ['Float32_large_value_tensor_inputs_1d'],skip=True),
+                            ['float32_large_value_tensor_inputs_1d'],skip=True),
         not_support_dtypes=(ms.complex64, ms.complex128,),
         ascend_backward_loss_override={ms.float16: 0.1},
         ascend910b_backward_loss_override={ms.bfloat16: 0.1, ms.float16:0.1},
@@ -819,7 +819,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_gpu=(),
         op_basic_reference_inputs_func=basic_sample_inputs_mint_nn_bce_with_logits_loss,
         op_extra_reference_inputs_func=wrap_sample_inputs(
-            extra_sample_inputs_mint_nn_bcewithlogitsloss, '_Float16_small_large_values_discontiguous_True', skip=True
+            extra_sample_inputs_mint_nn_bcewithlogitsloss, '_float16_small_large_values_discontiguous_True', skip=True
         ),
         op_dynamic_inputs_func=dynamic_sample_inputs_mint_nn_bcewithlogitsloss,
         op_error_inputs_func=(
@@ -1210,9 +1210,9 @@ op_db: Dict[str, OpInfo] = {
         dtypes_ascend910b=dtypes_as_torch,
         is_differentiable=False,
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_reference_inputs_tensor_item,
-                                                          "_kbk_(UInt8|B?Float16|Complex)", skip=True),
+                                                          "_kbk_(uint8|b?float16|complex)", skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_tensor_item,
-                                                        "_kbk_(UInt8|B?Float16|Complex)", skip=True),
+                                                        "_kbk_(uint8|b?float16|complex)", skip=True),
         #dynamic raise error:Tensor should have one lelment, but shape is (None, )
         op_dynamic_inputs_func=None,
         op_error_inputs_func=error_reference_inputs_tensor_item,
@@ -1227,9 +1227,9 @@ op_db: Dict[str, OpInfo] = {
         dtypes_ascend910b=dtypes_as_torch,
         convert_half_to_float=False,
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_reference_inputs_unary_op_common_func,
-                                                        '_kbk_Complex', skip=True),
+                                                        '_kbk_complex', skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_unary_op_common_func,
-                                                        '_kbk_Complex', skip=True),
+                                                        '_kbk_complex', skip=True),
         is_differentiable=False,
         dtypes_cpu=(),
         dtypes_gpu=(),
@@ -1566,7 +1566,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_cpu=tuple(),
         dtypes_gpu=tuple(),
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_sample_inputs_mint_arange,
-                                                ['BFloat16_large_sample'], skip=True),
+                                                ['bfloat16_large_sample'], skip=True),
         op_dynamic_inputs_func=None,
         op_error_inputs_func=error_inputs_other_op_mint_arange_func,
         is_differentiable=False,
@@ -1787,7 +1787,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_ascend=tuple(d for d in dtypes_as_torch if d != ms.bfloat16),
         dtypes_ascend910b=dtypes_as_torch,
         op_extra_reference_inputs_func = wrap_sample_inputs(extra_reference_inputs_binary_op_common_func,
-                            ['Complex64_1d_x_1d_small_value','Complex128_1d_x_1d_small_value'],skip=True),
+                            ['complex64_1d_x_1d_small_value','complex128_1d_x_1d_small_value'],skip=True),
         is_differentiable=False,
         supports_left_python_scalar=False,
         supports_right_python_scalar=False,
@@ -1886,7 +1886,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_ascend=tuple(d for d in dtypes_as_torch if d != ms.bfloat16),
         dtypes_ascend910b=dtypes_as_torch,
         op_extra_reference_inputs_func = wrap_sample_inputs(extra_reference_inputs_binary_op_common_func,
-                            ['Complex64_1d_x_1d_small_value','Complex128_1d_x_1d_small_value'],skip=True),
+                            ['complex64_1d_x_1d_small_value','complex128_1d_x_1d_small_value'],skip=True),
         is_differentiable=False,
         supports_left_python_scalar=False,
         supports_right_python_scalar=False,
@@ -1953,9 +1953,9 @@ op_db: Dict[str, OpInfo] = {
         not_support_dtypes=(ms.complex64, ms.complex128),
         convert_ref_scalar_to_tensor=True,
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_reference_inputs_binary_op_common_func,
-                                                          ['kbk_(Bool|Int|UInt)'], skip=True),
+                                                          ['kbk_(bool|int|uint)'], skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_binary_op_common_func,
-                                                          ['kbk_(Bool|Int|UInt)'], skip=True),
+                                                          ['kbk_(bool|int|uint)'], skip=True),
         op_error_inputs_func=error_inputs_shape_not_match_func,
         supports_left_python_scalar=False,
         supports_both_python_scalar=False,
@@ -2312,7 +2312,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_cpu=(),
         dtypes_gpu=(),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_unary_op_common_func,
-                                        ['Complex64_inf','Complex64_neginf'],skip=True),
+                                        ['complex64_inf','complex64_neginf'],skip=True),
         ascend_backward_loss_override = {ms.float16:0.008},
         ascend910b_backward_loss_override = {ms.float16:0.2},
     ),
@@ -2325,7 +2325,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_cpu=(),
         dtypes_gpu=(),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_unary_op_common_func,
-                                        ['Complex64_inf','Complex64_neginf'],skip=True),
+                                        ['complex64_inf','complex64_neginf'],skip=True),
         ascend_backward_loss_override = {ms.float16:0.008},
         ascend910b_backward_loss_override = {ms.float16:0.2},
     ),
@@ -2417,7 +2417,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_ascend=tuple(d for d in dtypes_as_torch if d != ms.bfloat16),
         dtypes_ascend910b=dtypes_as_torch,
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_unary_op_common_func,
-                                        ['Complex64_small_value','Complex128_small_value'],skip=True),
+                                        ['complex64_small_value','complex128_small_value'],skip=True),
         dtypes_cpu=(),
         dtypes_gpu=(),
         is_differentiable=False,
@@ -2462,7 +2462,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_gpu=(),
         is_differentiable=False,
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_unary_op_common_func,
-                                                          'Complex128_large_value',skip=True),
+                                                          'complex128_large_value',skip=True),
         disable_extremal_value_tensor_inputs=True,
     ),
     'Tensor.long': UnaryOpInfo(
@@ -2596,7 +2596,7 @@ op_db: Dict[str, OpInfo] = {
         not_support_dtypes=tuple(d for d in dtypes_as_torch if not d.is_floating_point),
         op_basic_reference_inputs_func=functools.partial(basic_sample_inputs_mint_interpolate, mode="bicubic"),
         op_extra_reference_inputs_func=wrap_sample_inputs(functools.partial(extra_sample_inputs_mint_interpolate,
-                                mode="bicubic"), ['np.inf','BFloat16_large_values', 'Float32_large_values'], skip=True),
+                                mode="bicubic"), ['np.inf','bfloat16_large_values', 'float32_large_values'], skip=True),
         op_dynamic_inputs_func=functools.partial(dynamic_sample_inputs_mint_interpolate, mode="bicubic"),
         op_error_inputs_func=functools.partial(error_inputs_other_op_interpolate, mode='bicubic'),
 
@@ -2682,7 +2682,7 @@ op_db: Dict[str, OpInfo] = {
         op_basic_reference_inputs_func=basic_unary_op_func_with_dtype_arg,
         #torch return wrong value (327.68) at large tensor with complex128
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_unary_op_common_func,
-                        ['Complex128_large','Complex64_empty', 'Complex128_empty'],skip=True),
+                        ['complex128_large','complex64_empty', 'complex128_empty'],skip=True),
         not_support_dtypes=(ms.bool_,),
         ascend910b_forward_loss_override={ms.bfloat16: 0.03125},
         convert_half_to_float=False,
@@ -2705,8 +2705,8 @@ op_db: Dict[str, OpInfo] = {
         # Todo: empty tensor case result not correct.
         op_basic_reference_inputs_func=basic_reduction_op_func_with_dtype_arg,
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reduction_op_func_with_dtype_arg,
-                                                    ['Complex64_empty_dim1', 'Complex64_empty_dim0',
-                                                    'Complex128_empty_dim0', 'Complex128_empty_dim1'],skip=True),
+                                                    ['complex64_empty_dim1', 'complex64_empty_dim0',
+                                                    'complex128_empty_dim0', 'complex128_empty_dim1'],skip=True),
         not_support_dtypes=(ms.bool_,),
         ascend910b_forward_loss_override={ms.bfloat16: 0.03125},
         convert_half_to_float=False,
@@ -2966,7 +2966,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_ascend910b=tuple(d for d in dtypes_as_torch if (d.is_floating_point or d.is_complex)),
         op_basic_reference_inputs_func=basic_reduction_op_func_with_dtype_arg,
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reduction_op_func_with_dtype_arg,
-        ['Complex64_empty_dim1','Complex64_empty_dim0','Complex128_empty_dim0','Complex128_empty_dim1'],
+        ['complex64_empty_dim1','complex64_empty_dim0','complex128_empty_dim0','complex128_empty_dim1'],
     skip=True),
         op_error_inputs_func=error_inputs_reduction_keepdim_func,
     ),
@@ -3006,7 +3006,7 @@ op_db: Dict[str, OpInfo] = {
         ref=wrap_op_with_dtype(torch.sum),
         op_basic_reference_inputs_func=basic_unary_op_func_with_dtype_arg,
         op_extra_reference_inputs_func=wrap_sample_inputs(
-            extra_unary_op_func_with_dtype_arg, ['Complex128_large','empty'], skip=True
+            extra_unary_op_func_with_dtype_arg, ['complex128_large','empty'], skip=True
         ),
         ascend_forward_loss_override={ms.float32: 0.0005},
         dtypes_ascend=tuple(d for d in dtypes_as_torch if d != ms.bfloat16),
@@ -3102,12 +3102,12 @@ op_db: Dict[str, OpInfo] = {
         op=tensor_min_ms,
         ref=tensor_min_torch,
         op_basic_reference_inputs_func=wrap_sample_inputs(
-            basic_reference_inputs_reduction_op_common_func, ['_default', 'BFloat16_dim0_keepdim_0d',
-                                                              'BFloat16_dim_last_0d'],skip=True
+            basic_reference_inputs_reduction_op_common_func, ['_default', 'bfloat16_dim0_keepdim_0d',
+                                                              'bfloat16_dim_last_0d'],skip=True
         ),
         op_extra_reference_inputs_func=wrap_sample_inputs(
             extra_reference_inputs_reduction_op_common_func, ['empty','_default',
-                                                              'BFloat16_single_element_3d_dim1'], skip=True
+                                                              'bfloat16_single_element_3d_dim1'], skip=True
         ),
         dtypes_ascend=(),
         dtypes_ascend910b=(ms.bool_, ms.float16, ms.float32, ms.int64, ms.bfloat16),
@@ -3121,12 +3121,12 @@ op_db: Dict[str, OpInfo] = {
         op=tensor_min_override_ms,
         ref=None,
         op_basic_reference_inputs_func=wrap_sample_inputs(
-            basic_sample_inputs_reduction_with_tensor_min, ['_default', 'BFloat16_dim0_keepdim_0d',
-                                                              'BFloat16_dim_last_0d'],skip=True
+            basic_sample_inputs_reduction_with_tensor_min, ['_default', 'bfloat16_dim0_keepdim_0d',
+                                                              'bfloat16_dim_last_0d'],skip=True
         ),
         op_extra_reference_inputs_func=wrap_sample_inputs(
             extra_reference_inputs_reduction_op_tensor_min_func, ['empty','_default',
-                                                              'BFloat16_single_element_3d_dim1'], skip=True
+                                                              'bfloat16_single_element_3d_dim1'], skip=True
         ),
         dtypes_ascend=(),
         dtypes_ascend910b=(ms.bool_, ms.float16, ms.float32, ms.int64, ms.bfloat16),
@@ -4372,9 +4372,9 @@ op_db: Dict[str, OpInfo] = {
         dtypes_ascend=tuple(d for d in dtypes_as_torch if d != ms.bfloat16),
         dtypes_ascend910b=tuple(d for d in dtypes_as_torch),
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_sample_inputs_mint_expand_as,
-                                                          ['_kbk_(Int16|Float64|Complex)'], skip=True),
+                                                          ['_kbk_(int16|float64|complex)'], skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_tensor_expand_as,
-                                                          ['_kbk_(Int16|Float64|Complex)'], skip=True),
+                                                          ['_kbk_(int16|float64|complex)'], skip=True),
         op_dynamic_inputs_func=None,
         dtypes_cpu=(),
         dtypes_gpu=(),
@@ -4801,9 +4801,9 @@ op_db: Dict[str, OpInfo] = {
         dtypes_cpu=(),
         dtypes_gpu=(),
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_sample_inputs_mint_topk,
-                                        ['_kbk_(Int16|UInt8)_largest_False', '_kbk_BFloat16'], skip=True),
+                                        ['_kbk_(int16|uint8)_largest_False', '_kbk_bfloat16'], skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_sample_inputs_mint_topk,
-                                        ['_kbk_(Int16|UInt8)_largest_False', '_kbk_BFloat16'], skip=True),
+                                        ['_kbk_(int16|uint8)_largest_False', '_kbk_bfloat16'], skip=True),
         op_dynamic_inputs_func=None,
         op_error_inputs_func=error_inputs_other_op_topk,
         not_support_dtypes=(ms.complex64, ms.complex128),
@@ -5435,9 +5435,9 @@ op_db: Dict[str, OpInfo] = {
         supports_multiple_dims=False,
         not_support_dtypes=(ms.complex64, ms.complex128, ms.float64, ms.bool_),
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_reference_inputs_reduction_op_common_func,
-                ['default_keepdim','dim0_keepdim_0d','BFloat16_dim_last_0d'],skip=True),
+                ['default_keepdim','dim0_keepdim_0d','bfloat16_dim_last_0d'],skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_reduction_op_common_func,
-                ['empty','BFloat16_single_element_1d_default','BFloat16_single_element_3d'],skip=True),
+                ['empty','bfloat16_single_element_1d_default','bfloat16_single_element_3d'],skip=True),
     ),
     'Tensor.median':ReductionOpInfo(
         name='Tensor.median',
@@ -5452,9 +5452,9 @@ op_db: Dict[str, OpInfo] = {
         is_differentiable=False,# backward not support float16 and float32 loss error.
         not_support_dtypes=(ms.complex64, ms.complex128, ms.float64, ms.bool_),
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_reference_inputs_reduction_op_common_func,
-                ['default_keepdim','dim0_keepdim_0d','BFloat16_dim_last_0d'],skip=True),
+                ['default_keepdim','dim0_keepdim_0d','bfloat16_dim_last_0d'],skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_reduction_op_common_func,
-                ['empty','BFloat16_single_element_1d_default','BFloat16_single_element_3d'],skip=True),
+                ['empty','bfloat16_single_element_1d_default','bfloat16_single_element_3d'],skip=True),
     ),
     'mint.any(input, dim, keepdim=False)':ReductionOpInfo(
         name='mint.any(input, dim, keepdim=False)',
@@ -5699,7 +5699,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_cpu=(),
         dtypes_gpu=(),
         ascend910b_forward_loss_override={ms.float32:5e-3, ms.bfloat16:0.012},
-        op_basic_reference_inputs_func=wrap_sample_inputs(basic_sample_inputs_dot, '1d_length_0_UInt8', skip=True),
+        op_basic_reference_inputs_func=wrap_sample_inputs(basic_sample_inputs_dot, '1d_length_0_uint8', skip=True),
         op_error_inputs_func=error_sample_inputs_dot,
         op_extra_reference_inputs_func=extra_sample_inputs_dot,
     ),
@@ -6318,7 +6318,7 @@ op_db: Dict[str, OpInfo] = {
         # when dtype is float16/bfloat16, torch-out is float32, but ms-out is original dtype, loss is relatively large.
         op_extra_reference_inputs_func=wrap_sample_inputs(
             extra_sample_inputs_mint_nn_crossentropyloss,
-            ['_BFloat16_extra', '_Float16_small_large', '_BFloat16_small_large'],
+            ['_bfloat16_extra', '_float16_small_large', '_bfloat16_small_large'],
             skip=True
         ),
         op_dynamic_inputs_func=dynamic_sample_inputs_mint_nn_crossentropyloss,
@@ -6846,9 +6846,9 @@ op_db: Dict[str, OpInfo] = {
         dtypes_ascend=(),
         dtypes_ascend910b=tuple(d for d in dtypes_as_torch if d not in [ms.float64, ms.complex64, ms.complex128]),
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_sample_inputs_mint_eye,
-                                                           ['_kbk_BFloat16'], skip=True),
+                                                           ['_kbk_bfloat16'], skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_sample_inputs_mint_eye,
-                                                            ['_kbk_BFloat16'], skip=True),
+                                                            ['_kbk_bfloat16'], skip=True),
         op_dynamic_inputs_func=dynamic_sample_inputs_mint_eye,
         op_error_inputs_func=error_sample_inputs_mint_eye,
         dtypes_cpu=(),
@@ -7132,9 +7132,9 @@ op_db: Dict[str, OpInfo] = {
         dtypes_cpu=(),
         dtypes_gpu=(),
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_reference_inputs_unary_op_common_func,
-                                                          ['BFloat16_7d'], skip=True),
+                                                          ['bfloat16_7d'], skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_unary_op_common_func,
-                                                          ['empty', 'BFloat16_discontiguous_tensor_inputs'], skip=True),
+                                                          ['empty', 'bfloat16_discontiguous_tensor_inputs'], skip=True),
     ),
     'Tensor.arccos': UnaryOpInfo(
         name='Tensor.arccos',
@@ -7147,9 +7147,9 @@ op_db: Dict[str, OpInfo] = {
         ascend910b_backward_loss_override={ms.bfloat16: 0.02, ms.float16: 0.003},
         not_support_dtypes=(ms.complex64, ms.complex128),
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_reference_inputs_unary_op_common_func,
-                                                          ['kbk_(Bool|Int|UInt)'], skip=True),
+                                                          ['kbk_(bool|int|uint)'], skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_unary_op_common_func,
-                                                          ['kbk_(Bool|Int|UInt)'], skip=True),
+                                                          ['kbk_(bool|int|uint)'], skip=True),
     ),
     'Tensor.any': ReductionOpInfo(
         name='Tensor.any',
@@ -7397,9 +7397,9 @@ op_db: Dict[str, OpInfo] = {
         domain=(1, None),
         ascend910b_backward_loss_override={ms.bfloat16: 0.02, ms.float16: 0.005},
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_reference_inputs_unary_op_common_func,
-                                                          ['kbk_(Bool|Int|UInt)'], skip=True),
+                                                          ['kbk_(bool|int|uint)'], skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_unary_op_common_func,
-                                                          ['kbk_(Bool|Int|UInt)'], skip=True),
+                                                          ['kbk_(bool|int|uint)'], skip=True),
     ),
     'Tensor.arcsin': UnaryOpInfo(
         name='Tensor.arcsin',
@@ -7409,9 +7409,9 @@ op_db: Dict[str, OpInfo] = {
         ascend910b_backward_loss_override={ms.bfloat16: 0.008, ms.float16: 0.003},
         dtypes_ascend910b=tuple(d for d in dtypes_as_torch if not d.is_complex),
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_reference_inputs_unary_op_common_func,
-                                                          'kbk_(Bool|Int|UInt)', skip=True),
+                                                          'kbk_(bool|int|uint)', skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_unary_op_common_func,
-                                                          'kbk_(Bool|Int|UInt)', skip=True),
+                                                          'kbk_(bool|int|uint)', skip=True),
         dtypes_cpu=(),
         dtypes_gpu=(),
         not_support_dtypes=(ms.complex64, ms.complex128),
@@ -7423,9 +7423,9 @@ op_db: Dict[str, OpInfo] = {
         dtypes_ascend=(),
         dtypes_ascend910b=dtypes_as_torch,
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_reference_inputs_unary_op_common_func,
-                                                          'kbk_(Bool|Int|UInt)', skip=True),
+                                                          'kbk_(bool|int|uint)', skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_unary_op_common_func,
-                                                          'kbk_(Bool|Int|UInt)', skip=True),
+                                                          'kbk_(bool|int|uint)', skip=True),
         dtypes_cpu=(),
         dtypes_gpu=(),
     ),
@@ -7453,9 +7453,9 @@ op_db: Dict[str, OpInfo] = {
         supports_both_python_scalar= False,
         convert_ref_scalar_to_tensor= True,
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_reference_inputs_binary_op_common_func,
-                                    'kbk_(Bool|Int|UInt)',skip=True),
+                                    'kbk_(bool|int|uint)',skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_binary_op_common_func,
-                                    'kbk_(Bool|Int|UInt)',skip=True),
+                                    'kbk_(bool|int|uint)',skip=True),
         ascend910b_backward_loss_override={ms.float16: 0.002},
         not_support_dtypes=(ms.complex64, ms.complex128),
     ),
@@ -7468,9 +7468,9 @@ op_db: Dict[str, OpInfo] = {
         dtypes_cpu=(),
         dtypes_gpu=(),
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_reference_inputs_unary_op_common_func,
-                                                          ['kbk_(Bool|Int|UInt)'],skip=True),
+                                                          ['kbk_(bool|int|uint)'],skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_unary_op_common_func,
-                                                          ['kbk_(Bool|Int|UInt)'],skip=True),
+                                                          ['kbk_(bool|int|uint)'],skip=True),
         not_support_dtypes=(ms.complex64, ms.complex128),
     ),
     'Tensor.argsort': OpInfo(
@@ -7546,12 +7546,12 @@ op_db: Dict[str, OpInfo] = {
         dtypes_gpu=(),
         op_basic_reference_inputs_func=wrap_sample_inputs(
             basic_reference_inputs_unary_op_common_func,
-            ['_kbk_(Bool|Int8|Int16|Int32|Int64|UInt8)'],
+            ['_kbk_(bool|int8|int16|int32|int64|uint8)'],
             skip=True
         ),
         op_extra_reference_inputs_func=wrap_sample_inputs(
             extra_reference_inputs_unary_op_common_func,
-            ['_kbk_(Bool|Int8|Int16|Int32|Int64|UInt8)'],
+            ['_kbk_(bool|int8|int16|int32|int64|uint8)'],
             skip=True
         ),
         ascend_forward_loss_override={ms.float32: 0.012},
@@ -7566,12 +7566,12 @@ op_db: Dict[str, OpInfo] = {
         dtypes_gpu=(),
         op_basic_reference_inputs_func=wrap_sample_inputs(
             basic_reference_inputs_unary_op_common_func,
-            ['_kbk_(Bool|Int8|Int16|Int32|Int64|UInt8)'],
+            ['_kbk_(bool|int8|int16|int32|int64|uint8)'],
             skip=True
         ),
         op_extra_reference_inputs_func=wrap_sample_inputs(
             extra_reference_inputs_unary_op_common_func,
-            ['_kbk_(Bool|Int8|Int16|Int32|Int64|UInt8)'],
+            ['_kbk_(bool|int8|int16|int32|int64|uint8)'],
             skip=True
         ),
         ascend910b_backward_loss_override={ms.float16: 0.004, ms.bfloat16: 0.014},
@@ -7605,12 +7605,12 @@ op_db: Dict[str, OpInfo] = {
         dtypes_gpu=(),
         op_basic_reference_inputs_func=wrap_sample_inputs(
             basic_reference_inputs_unary_op_common_func,
-            ['_kbk_(Bool|Int8|Int16|Int32|Int64|UInt8)'],
+            ['_kbk_(bool|int8|int16|int32|int64|uint8)'],
             skip=True
         ),
         op_extra_reference_inputs_func=wrap_sample_inputs(
             extra_reference_inputs_unary_op_common_func,
-            ['_kbk_(Bool|Int8|Int16|Int32|Int64|UInt8)'],
+            ['_kbk_(bool|int8|int16|int32|int64|uint8)'],
             skip=True
         ),
         convert_half_to_float=False,
@@ -7640,12 +7640,12 @@ op_db: Dict[str, OpInfo] = {
         # input dtype is bfloat16, beta/alpha is not int causes error in kbk
         op_basic_reference_inputs_func=wrap_sample_inputs(
             basic_sample_inputs_tensor_baddbmm,
-            ['kbk_BFloat16_beta_alpha_float_True'],
+            ['kbk_bfloat16_beta_alpha_float_True'],
             skip=True
         ),
         op_extra_reference_inputs_func=wrap_sample_inputs(
             extra_sample_inputs_tensor_baddbmm,
-            ['kbk_BFloat16_beta_alpha_float_True'],
+            ['kbk_bfloat16_beta_alpha_float_True'],
             skip=True
         ),
         op_dynamic_inputs_func=dynamic_sample_inputs_tensor_baddbmm,
@@ -7813,9 +7813,9 @@ op_db: Dict[str, OpInfo] = {
         supports_both_python_scalar=False,
         #torch not support Bool and mindspore not support Complex when rounding_mode = floor or trunc
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_reference_inputs_binary_op_common_func_tensor_divide,
-            r'^(?=.*(Bool|Complex))(?=.*(floor|trunc))', skip=True),
+            r'^(?=.*(bool|complex))(?=.*(floor|trunc))', skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_binary_op_common_func_tensor_divide,
-        [r'^(?=.*(Bool|Complex))(?=.*(floor|trunc))', 'inf_x_normal_2d_rounding_mode_floor',
+        [r'^(?=.*(bool|complex))(?=.*(floor|trunc))', 'inf_x_normal_2d_rounding_mode_floor',
          'normal_x_(inf|-inf)_2d_rounding_mode_(floor|trunc)'], skip=True),
         op_error_inputs_func=error_inputs_binary_op_tensor_divide,
         convert_half_to_float=False,
@@ -7831,7 +7831,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_cpu=(),
         dtypes_gpu=(),
         ascend910b_forward_loss_override={ms.bfloat16:0.02},
-        op_basic_reference_inputs_func=wrap_sample_inputs(basic_sample_inputs_dot, '1d_length_0_UInt8',skip=True),
+        op_basic_reference_inputs_func=wrap_sample_inputs(basic_sample_inputs_dot, '1d_length_0_uint8',skip=True),
         op_extra_reference_inputs_func=extra_sample_inputs_dot,
         op_error_inputs_func=error_sample_inputs_dot,
         op_dynamic_inputs_func=dynamic_inputs_tensor_dot,
@@ -7883,9 +7883,9 @@ op_db: Dict[str, OpInfo] = {
         dtypes_cpu=(),
         dtypes_gpu=(),
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_reference_inputs_tensor_expand,
-                                                          r'^(?=.*kbk)(?=.*(Float64|Int16|Complex))', skip=True),
+                                                          r'^(?=.*kbk)(?=.*(float64|int16|complex))', skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_tensor_expand,
-                                                          r'^(?=.*kbk)(?=.*(Float64|Int16|Complex))', skip=True),
+                                                          r'^(?=.*kbk)(?=.*(float64|int16|complex))', skip=True),
         op_error_inputs_func=error_reference_inputs_tensor_expand,
         op_dynamic_inputs_func=dynamic_sample_inputs_tensor_expand,
     ),
@@ -8002,7 +8002,7 @@ op_db: Dict[str, OpInfo] = {
         op_basic_reference_inputs_func=basic_sample_inputs_mint_cumsum,
         op_extra_reference_inputs_func=wrap_sample_inputs(
             extra_sample_inputs_mint_cumprod,
-            ['_Float16_(2d|4d|5d)_extra'],
+            ['_float16_(2d|4d|5d)_extra'],
             skip=True
         ),
         op_dynamic_inputs_func=dynamic_sample_inputs_mint_cumprod,
@@ -8071,7 +8071,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_gpu=(),
         op_basic_reference_inputs_func=wrap_sample_inputs(
             basic_sample_inputs_tensor_diag,
-            ['Complex64_empty_tensor', 'pynative_(Float32|Float16|Float64)_empty_tensor'],
+            ['complex64_empty_tensor', 'pynative_(float32|float16|float64)_empty_tensor'],
             skip=True
         ),
         op_extra_reference_inputs_func=extra_sample_inputs_mint_diag,
@@ -8091,7 +8091,7 @@ op_db: Dict[str, OpInfo] = {
         # large size: Allocate output memory failed; offset not zero, not support complex128
         op_extra_reference_inputs_func=wrap_sample_inputs(
             extra_sample_inputs_tensor_diagflat,
-            ['2d_tensor_inputs', 'Complex128_offset(19|-4|10)'],
+            ['2d_tensor_inputs', 'complex128_offset(19|-4|10)'],
             skip=True
         ),
         op_error_inputs_func=error_sample_inputs_tensor_diagflat,
@@ -8109,12 +8109,12 @@ op_db: Dict[str, OpInfo] = {
         # input >= 2D
         op_basic_reference_inputs_func=wrap_sample_inputs(
             basic_sample_inputs_tensor_diagonal,
-            ['_(0|1)d', 'kbk_(Complex64|Complex128|BFloat16)'],
+            ['_(0|1)d', 'kbk_(complex64|complex128|bfloat16)'],
             skip=True
         ),
         op_extra_reference_inputs_func=wrap_sample_inputs(
             extra_sample_inputs_tensor_diagonal,
-            ['kbk_(Complex64|Complex128|BFloat16)'],
+            ['kbk_(complex64|complex128|bfloat16)'],
             skip=True
         ),
         op_dynamic_inputs_func=dynamic_sample_inputs_tensor_diagonal,
@@ -8133,7 +8133,7 @@ op_db: Dict[str, OpInfo] = {
         op_basic_reference_inputs_func=basic_reference_inputs_tensor_diagonal_scatter,
         op_extra_reference_inputs_func=wrap_sample_inputs(
             extra_reference_inputs_tensor_diagonal_scatter,
-            ['(Float16|Float32|Float64)_(inf|-inf)'],
+            ['(float16|float32|float64)_(inf|-inf)'],
             skip=True
         ),
         op_dynamic_inputs_func=dynamic_sample_inputs_tensor_diagonal_scatter,
@@ -8149,12 +8149,12 @@ op_db: Dict[str, OpInfo] = {
         dtypes_gpu=(),
         op_basic_reference_inputs_func=wrap_sample_inputs(
             basic_sample_inputs_mint_diff,
-            ['_kbk_Bool_basic'],
+            ['_kbk_bool_basic'],
             skip=True
         ),
         op_extra_reference_inputs_func=wrap_sample_inputs(
             extra_sample_inputs_tensor_diff,
-            ['_kbk_Bool'],
+            ['_kbk_bool'],
             skip=True
         ),
         op_dynamic_inputs_func=dynamic_sample_inputs_mint_diff,
@@ -8377,7 +8377,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_cpu=(),
         dtypes_gpu=(),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_unary_op_common_func,
-                                                          'kbk_(Complex64|Complex128)_discontiguous', skip=True)
+                                                          'kbk_(complex64|complex128)_discontiguous', skip=True)
     ),
     'Tensor.is_pinned': UnaryOpInfo(
         name='Tensor.is_pinned',
@@ -8389,7 +8389,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_cpu=(),
         dtypes_gpu=(),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_unary_op_common_func,
-                                                          'kbk_(Complex64|Complex128)_discontiguous', skip=True)
+                                                          'kbk_(complex64|complex128)_discontiguous', skip=True)
     ),
     'Tensor.is_shared': UnaryOpInfo(
         name='Tensor.is_shared',
@@ -8402,7 +8402,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_cpu=(),
         dtypes_gpu=(),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_unary_op_common_func,
-                                                          'kbk_(Complex64|Complex128)_discontiguous', skip=True)
+                                                          'kbk_(complex64|complex128)_discontiguous', skip=True)
     ),
     'Tensor.is_signed': UnaryOpInfo(
         name='Tensor.is_signed',
@@ -8414,9 +8414,9 @@ op_db: Dict[str, OpInfo] = {
         dtypes_cpu=(),
         dtypes_gpu=(),
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_reference_inputs_unary_op_common_func,
-                                                          'Float16', skip=True),
+                                                          'float16', skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_unary_op_common_func,
-                                                          'Float16', skip=True)
+                                                          'float16', skip=True)
     ),
     'Tensor.isclose': BinaryOpInfo(
         name='Tensor.isclose',
@@ -8467,9 +8467,9 @@ op_db: Dict[str, OpInfo] = {
         dtypes_ascend910b=dtypes_as_torch,
         dtypes_cpu=(),
         dtypes_gpu=(),
-        op_basic_reference_inputs_func=wrap_sample_inputs(basic_reference_inputs_tensor_isnan, 'kbk_(BFloat16|Complex)',
+        op_basic_reference_inputs_func=wrap_sample_inputs(basic_reference_inputs_tensor_isnan, 'kbk_(bfloat16|complex)',
                                                           skip=True),
-        op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_unary_op_common_func, 'kbk_(BFloat16|Complex)',
+        op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_unary_op_common_func, 'kbk_(bfloat16|complex)',
                                                           skip=True),
     ),
     'Tensor.isneginf': UnaryOpInfo(
@@ -8623,9 +8623,9 @@ op_db: Dict[str, OpInfo] = {
         ascend910b_forward_loss_override={ms.bfloat16: 0.007},
         ascend910b_backward_loss_override={ms.bfloat16: 0.04, ms.float16: 0.002},
         op_basic_reference_inputs_func=wrap_sample_inputs(basic_reference_inputs_reduction_op_common_func,
-                                                          ['default','kbk_(Bool|Int8|Int16|UInt8|Int32)'],skip=True),
+                                                          ['default','kbk_(bool|int8|int16|uint8|int32)'],skip=True),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_reduction_op_common_func,
-                                                          ['default','kbk_(Bool|Int8|Int16|UInt8|Int32)','empty'],skip=True),
+                                                          ['default','kbk_(bool|int8|int16|uint8|int32)','empty'],skip=True),
 
     ),
     'Tensor.logical_xor': BinaryOpInfo(
@@ -8710,9 +8710,9 @@ op_db: Dict[str, OpInfo] = {
         op_basic_reference_inputs_func=basic_sample_inputs_tensor_mul_,
         op_extra_reference_inputs_func=extra_sample_inputs_tensor_mul_,
         op_inputs_tensor_type_promotion_func=wrap_sample_inputs(sample_inputs_binary_tensor_type_promotion_func,
-    ['Int\d*_2d_x_(Complex|Float|BFloat)\d*','Float\d*_2d_x_Complex\d*','Bool_2d_x_(Complex|Int|Float|BFloat|UInt)'], skip=True),
+    ['int\d*_2d_x_(complex|float|bfloat)\d*','float\d*_2d_x_complex\d*','bool_2d_x_(complex|int|float|bfloat|uint)'], skip=True),
         op_inputs_scalar_type_promotion_func=wrap_sample_inputs(sample_inputs_binary_scalar_type_promotion_func,
-        ['Int\d*_1d_x_(Float|BFloat)','Bool_1d_x_(UInt|BFloat|Float|Int)','Int\d*_0d_x_(Float|BFloat)','Bool_0d_x_(UInt|BFloat|Float|Int)'],skip=True),
+        ['int\d*_1d_x_(float|bfloat)','bool_1d_x_(uint|bfloat|float|int)','int\d*_0d_x_(float|bfloat)','bool_0d_x_(uint|bfloat|float|int)'],skip=True),
     ),
     'Tensor.multinomial': OpInfo(
         name='Tensor.multinomial',
@@ -8741,7 +8741,7 @@ op_db: Dict[str, OpInfo] = {
         supports_both_python_scalar=False,
         ascend910b_forward_loss_override={ms.float32: 0.003},
         op_inputs_scalar_type_promotion_func=wrap_sample_inputs(sample_inputs_binary_scalar_type_promotion_func,
-                                    ['UInt8_1d_x_(Int64|Int32)_0d','(Int8|Int16)_0d_x_UInt8_1d'],skip=True),
+                                    ['uint8_1d_x_(int64|int32)_0d','(int8|int16)_0d_x_uint8_1d'],skip=True),
     ),
     'Tensor.lu_solve': OpInfo(
         name='Tensor.lu_solve',
@@ -8784,7 +8784,7 @@ op_db: Dict[str, OpInfo] = {
         dtypes_cpu=(),
         dtypes_gpu=(),
         op_extra_reference_inputs_func=wrap_sample_inputs(extra_reference_inputs_binary_op_common_func,
-                                            'kbk_(Float16|Float32|BFloat16)_(inf|-inf)',skip=True),
+                                            'kbk_(float16|float32|bfloat16)_(inf|-inf)',skip=True),
     ),
     'Tensor.ndim': UnaryOpInfo(
         name='Tensor.ndim',

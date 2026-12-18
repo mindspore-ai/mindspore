@@ -51,7 +51,7 @@ from mindspore.parallel._utils import _mstx_range_decorator
 from mindspore.parallel.data_access_adapter import create_data_access_adapter
 from mindspore.common import dtype as mstype
 
-safetensors_to_mstype = {'Int4': mstype.qint4x2}
+safetensors_to_mstype = {'int4': mstype.qint4x2}
 
 MAX_HEADER_SIZE = 100 * 1000 * 1000
 SAFETENSORS_HEADER_SIZE = 8
