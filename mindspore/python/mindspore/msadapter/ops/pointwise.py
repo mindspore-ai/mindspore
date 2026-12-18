@@ -747,3 +747,11 @@ __all__ = ['abs', 'absolute', 'acos', 'acosh', 'add', 'addcdiv', 'addcmul', 'ang
            'pow', 'rad2deg', 'real', 'reciprocal', 'remainder', 'round', 'rsqrt', 'sigmoid', 'sign', 'sin', 'sinc',
            'sinh', 'softmax', 'sqrt', 'square', 'sub', 'subtract', 'tan', 'tanh', 'true_divide', 'trunc', 'xlogy',
            'relu', 'log10', 'nan_to_num_']
+
+# Keep alpha and mixed-dtype promotion inside the native operation to avoid intermediate rounding.
+if hasattr(mindspore.mint, "_foreach_add"):
+    _foreach_add = mindspore.mint._foreach_add
+    __all__.append("_foreach_add")
+if hasattr(mindspore.mint, "_foreach_add_"):
+    _foreach_add_ = mindspore.mint._foreach_add_
+    __all__.append("_foreach_add_")
