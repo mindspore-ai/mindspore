@@ -145,7 +145,8 @@
       "tests/ops_common.py",
       "tests/st",
       "tests/vm_impl",
-      "tests/perf_test"
+      "tests/perf_test",
+      "tests/models"
     ],
     "LLT": [
       "Smoke_CPU_Win_Level0"
