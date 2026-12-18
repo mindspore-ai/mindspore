@@ -1,0 +1,125 @@
+npu_grouped_matmul:
+  description: |
+    npu_grouped_matmul(x, weight, *, bias=None, scale=None, offset=None, antiquant_scale=None,
+    antiquant_offset=None, per_token_scale=None, group_list=None, activation_input=None,
+    activation_quant_scale=None, activation_quant_offset=None, split_item=0, group_type=None,
+    group_list_type=0, act_type=0, tuning_config=None, output_dtype=None, x_dtype=None,
+    weight_dtype=None, scale_dtype=None, per_token_scale_dtype=None) -> list[Tensor]
+
+    Performs grouped matrix multiplication on Ascend.
+
+    In the floating-point case, each group computes:
+
+    .. math::
+
+        y_i = x_i @ weight_i + bias_i.
+
+    Groups may have different row counts. Tensor group metadata also allows grouping the reduction
+    dimension. Quantization and antiquantization parameters are passed to the Ascend implementation.
+
+    Note:
+        Only PyNative execution is supported. Automatic differentiation is not provided.
+        A Tensor ``group_list`` selects the Tensor overload, which requires an explicit ``group_type``.
+        A list or tuple of integers selects the list overload. The list overload does not accept
+        ``tuning_config``, ``x_dtype``, ``weight_dtype``, ``scale_dtype`` or ``per_token_scale_dtype``.
+        Its ``per_token_scale``, activation parameters, ``group_type``, ``group_list_type`` and
+        ``act_type`` do not affect the computation, following the upstream list overload.
+        Logical dtype overrides reinterpret tensor storage; they do not perform a numerical cast.
+        Float4 logical dtype overrides are not supported. Native qint4x2 inputs and qint4x2 logical
+        dtype overrides are not supported by the existing descriptor conversion. Native qint4x2
+        weights are supported only with Tensor metadata and contiguous storage.
+        Omitted or None ``group_list`` matches the Tensor candidate first. For multiple input matrices
+        and multiple weight matrices, ``group_type=0`` with ``split_item=2`` or ``3`` returns the
+        concatenated independent products; ``group_type=-1`` supports only ``split_item`` 0 or 1,
+        and ``group_type=2`` requires ``group_list``. ``group_list=[]`` selects the independent
+        list-overload products.
+        Explicit None for ``split_item``, ``group_list_type`` or ``act_type`` has the same effect as 0.
+        Tensor M grouping uses combined outputs (``split_item=2`` or ``3``) on Ascend 950.
+        Ordinary INT8 quantization on that device uses one input tensor, one stacked weight tensor
+        and one output tensor. Other combinations remain subject to the installed CANN constraints.
+
+    Args:
+        x (tuple[Tensor] or list[Tensor]): Nonempty sequence of input matrices. Floating-point
+            computation uses float16, bfloat16 or float32. Quantized computation additionally uses
+            int8, and hardware-dependent floating-point quantization uses float8_e4m3fn or
+            float8_e5m2. Use matrices of shape :math:`(M, K)` for nonquantized Ascend 950 execution.
+            Higher-rank independent inputs depend on the device and CANN support; their output
+            shape preserves leading dimensions, but numerical support is not established on Ascend 950.
+        weight (tuple[Tensor] or list[Tensor]): Nonempty sequence of weight matrices with shape
+            :math:`(K_i, N_i)`. The Tensor overload also accepts one stacked weight tensor of shape
+            :math:`(G, K, N)`. Dtype combinations, quantized storage formats and layouts must be
+            supported by the installed CANN version and the device.
+
+    Keyword Args:
+        bias (tuple[Tensor] or list[Tensor], optional): Bias tensors for the groups. Floating-point
+            biases have shape :math:`(N_i,)`; stacked weights may use a stacked bias. Default: ``None``.
+        scale (tuple[Tensor] or list[Tensor], optional): Quantization scales. Supported combinations
+            depend on the input, weight and output dtypes. Default: ``None``.
+        offset (tuple[Tensor] or list[Tensor], optional): Quantization offsets. Default: ``None``.
+        antiquant_scale (tuple[Tensor] or list[Tensor], optional): Weight antiquantization scales.
+            Default: ``None``.
+        antiquant_offset (tuple[Tensor] or list[Tensor], optional): Weight antiquantization offsets.
+            Default: ``None``.
+        per_token_scale (tuple[Tensor] or list[Tensor], optional): Input per-token quantization scales
+            for the Tensor overload. Default: ``None``.
+        group_list (Tensor, tuple[int] or list[int], optional): Group metadata. Tensor metadata has
+            dtype int64. With ``group_list_type=0``, entries are cumulative group ends; with type 1,
+            entries are group sizes; with type 2, the shape is :math:`(G, 2)` and each row contains a
+            group index and its size. Integer sequences contain cumulative group ends. For multiple
+            outputs, the allocation follows cumulative ends. Default: ``None``.
+        activation_input (tuple[Tensor] or list[Tensor], optional): Reserved activation input tensors.
+            Default: ``None``.
+        activation_quant_scale (tuple[Tensor] or list[Tensor], optional): Reserved activation
+            quantization scales. Default: ``None``.
+        activation_quant_offset (tuple[Tensor] or list[Tensor], optional): Reserved activation
+            quantization offsets. Default: ``None``.
+        split_item (int, optional): Splitting mode. Values 0 and 1 return one tensor per group;
+            values 2 and 3 return one combined tensor. Default: ``0``.
+        group_type (int, optional): Grouped dimension for Tensor metadata: -1 means no grouping,
+            0 means the row dimension and 2 means the reduction dimension. The Tensor overload
+            requires a non-None value. Default: ``None``.
+        group_list_type (int, optional): Tensor group metadata format, one of 0, 1 or 2.
+            Default: ``0``.
+        act_type (int, optional): Activation identifier for the Tensor overload. Default: ``0``.
+        tuning_config (tuple[int] or list[int], optional): Tuning values for the Tensor overload.
+            They are used only by the CANN execution paths that accept them. Default: ``None``.
+        output_dtype (mindspore.dtype, optional): Output dtype. If None, uses the dtype of ``x[0]``.
+            Default: ``None``.
+        x_dtype (mindspore.dtype, optional): Logical input dtype for the Tensor overload.
+            Default: ``None``.
+        weight_dtype (mindspore.dtype, optional): Logical weight dtype for the Tensor overload.
+            Default: ``None``.
+        scale_dtype (mindspore.dtype, optional): Logical scale dtype for the Tensor overload.
+            Default: ``None``.
+        per_token_scale_dtype (mindspore.dtype, optional): Logical per-token scale dtype for the
+            Tensor overload. Default: ``None``.
+
+    Returns:
+        list[Tensor], the grouped matrix products. With ``split_item`` 0 or 1, each output has shape
+        :math:`(M_i, N_i)`. For backend-supported higher-rank independent inputs, the allocated
+        output shape preserves leading dimensions; this does not imply higher-rank numerical support.
+        With ``split_item`` 2 or 3, the list contains one tensor of shape :math:`(\sum_i M_i, N)`.
+        Reduction-dimension grouping with a combined output returns shape :math:`(G, M, N)`.
+        Every output uses ``output_dtype`` when supplied, otherwise the dtype of ``x[0]``.
+
+    Raises:
+        TypeError: If an argument has an incompatible type, Tensor metadata does not have int64 dtype,
+            or an unsupported qint4x2 input, list-overload weight or logical dtype override is supplied.
+        ValueError: If ``x`` or ``weight`` is empty, a splitting mode is invalid, or the required
+            ``group_type`` is omitted for the Tensor overload.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> import numpy as np
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE, device_target="Ascend")
+        >>> x = [Tensor(np.ones((16, 32)), ms.float16)]
+        >>> weight = [Tensor(np.ones((32, 64)), ms.float16)]
+        >>> output = mint.npu.npu_grouped_matmul(x, weight, group_list=[])
+        >>> print(output[0].shape)
+        (16, 64)
+
+    .. versionadded:: 3.0
