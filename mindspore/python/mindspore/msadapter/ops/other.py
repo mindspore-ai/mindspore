@@ -130,8 +130,14 @@ def cdist(x1, x2, p=2.0, compute_mode='use_mm_for_euclid_dist_if_necessary'):
 # clone
 has_clone = hasattr(mindspore.mint, 'clone')
 def clone(input):
+    return msadapter._tensor._clone_with_dispatch(input, clone, _clone_input)  # pylint: disable=protected-access
+
+
+def _clone_input(input):
     if use_pyboost() and has_clone:
         return mindspore.mint.clone(input)
+    if input.requires_grad:
+        return input.copy()
     return copy.deepcopy(input)
 
 # combinations
