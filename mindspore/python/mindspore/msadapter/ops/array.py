@@ -259,15 +259,17 @@ def scatter_update(input, indices, updates):
 has_split = hasattr(mindspore.mint, 'split')
 def split(tensor, split_size_or_sections, dim=0):
     """Split a tensor into multiple chunks along a dimension."""
+    # FIXME: mint.split accuracy issue
+    if use_pyboost() and has_split:
+        # The pyboost SplitTensor/SplitWithSize path is dispatched by MindSpore
+        # core __fallback__ / __ms_dispatch__.
+        return mindspore.mint.split(tensor, split_size_or_sections, dim)
     args = (tensor, split_size_or_sections, dim)
     has_function, has_dispatch = get_dispatch_flags(args)
     if has_function:
         return handle_torch_function(split, args, *args)
     if has_dispatch:
         return handle_torch_dispatch(split, args, *args)
-    # FIXME: mint.split accuracy issue
-    if use_pyboost() and has_split:
-        return mindspore.mint.split(tensor, split_size_or_sections, dim)
     return ops.split(tensor, split_size_or_sections, dim)
 
 # squeeze

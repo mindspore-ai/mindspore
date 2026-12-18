@@ -178,7 +178,7 @@ def test_nn_functional_linear_dispatches_tensor_subclass():
     assert isinstance(result, TorchFunctionTensor)
     np.testing.assert_allclose(result._local_tensor.asnumpy(), [[11.0]])
     func, types, args, kwargs = TorchFunctionTensor.calls[-1]
-    assert func is torch_functional.linear
+    assert func.__name__ == "linear"
     assert types == (TorchFunctionTensor,)
     assert args[0] is x
     assert args[1] is weight

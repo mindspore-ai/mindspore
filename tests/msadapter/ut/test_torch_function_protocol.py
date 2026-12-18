@@ -311,16 +311,19 @@ def test_torch_dispatch_detection_and_disable():
     """
     dispatched = TorchDispatchTensor(msa.tensor(1.0))
 
+    assert msa.overrides.get_dispatch_flags((dispatched,))[1]
     assert msa.overrides.has_torch_dispatch((dispatched,))
+    assert not msa.overrides.get_dispatch_flags((msa.tensor(1.0),))[1]
     assert not msa.overrides.has_torch_dispatch((msa.tensor(1.0),))
     with msa.overrides.DisableTorchDispatch():
+        assert not msa.overrides.get_dispatch_flags((dispatched,))[1]
         assert not msa.overrides.has_torch_dispatch((dispatched,))
-    assert msa.overrides.has_torch_dispatch((dispatched,))
+    assert msa.overrides.get_dispatch_flags((dispatched,))[1]
     # Function-disable contexts are independent and must not suppress dispatch.
     with msa.overrides.DisableTorchFunctionSubclass():
-        assert msa.overrides.has_torch_dispatch((dispatched,))
+        assert msa.overrides.get_dispatch_flags((dispatched,))[1]
     with msa.overrides.DisableTorchFunction():
-        assert msa.overrides.has_torch_dispatch((dispatched,))
+        assert msa.overrides.get_dispatch_flags((dispatched,))[1]
 
 
 def test_get_dispatch_flags_reports_both_protocols():
