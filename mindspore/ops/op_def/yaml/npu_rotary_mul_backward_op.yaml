@@ -1,0 +1,30 @@
+# operator npu_rotary_mul_backward
+npu_rotary_mul_backward:
+  args:
+    grad:
+      dtype: tensor
+    input:
+      dtype: tensor
+    r1:
+      dtype: tensor
+    r2:
+      dtype: tensor
+    rotary_mode:
+      dtype: str
+      default: "'half'"
+  returns:
+    dx:
+      dtype: tensor
+    dcos:
+      dtype: tensor
+    dsin:
+      dtype: tensor
+  class:
+    name: NpuRotaryMulBackward
+  function:
+    disable: True
+  dispatch:
+    enable: True
+    Ascend: NpuRotaryMulBackwardAscend
+    CPU: None
+    GPU: None
