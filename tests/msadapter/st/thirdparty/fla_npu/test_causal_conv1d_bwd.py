@@ -81,7 +81,7 @@ def _make_tensor(shape, *, offset=0):
 
 
 def _device(array, torch, ms_dtype):
-    return torch.tensor(np.ascontiguousarray(array), dtype=ms_dtype)
+    return torch.tensor(np.ascontiguousarray(array), dtype=ms_dtype).npu()
 
 
 def _held(tensor, ms):
@@ -355,8 +355,8 @@ def test_causal_conv1d_bwd_noncontiguous_and_stream(dut):
     x, weight, dy = _held(xd_contig, ms), _held(wd, ms), _held(_device(dy_base, torch, ms.bfloat16), ms)
     expected = _bwd_ref(x, None, weight, dy, None, None, activation=0)
     # Non-contiguous view with identical logical values: (B, T, D) -> (B, D, T) -> back.
-    x_view = ms.Tensor(base.transpose(0, 2, 1).copy(), ms.bfloat16).transpose(0, 2, 1)
-    dy_view = ms.Tensor(dy_base.transpose(0, 2, 1).copy(), ms.bfloat16).transpose(0, 2, 1)
+    x_view = ms.Tensor(base.transpose(0, 2, 1).copy(), ms.bfloat16).npu().transpose(0, 2, 1)
+    dy_view = ms.Tensor(dy_base.transpose(0, 2, 1).copy(), ms.bfloat16).npu().transpose(0, 2, 1)
     ms.runtime.synchronize()
     stream = ms.runtime.Stream()
     with ms.runtime.StreamCtx(stream):

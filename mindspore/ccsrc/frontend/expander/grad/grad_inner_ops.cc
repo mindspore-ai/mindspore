@@ -112,12 +112,13 @@ REG_BPROP_BUILDER("FillV2").SetUnusedInputs({i0, i1, i2}).SetBody(BODYFUNC(ib) {
   return {ib->OutZeros(shape), ib->Cast(dvalue, dout_typeptr)};
 });
 
-REG_BPROP_BUILDER("FillScalar").SetUnusedInputs({i0, i1, i2, i3}).SetBody(BODYFUNC(ib) {
+REG_BPROP_BUILDER("FillScalar").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(BODYFUNC(ib) {
   const auto &size = ib->GetInput(i0);
   const auto &type = ib->GetInput(i2);
-  const auto &dout = ib->GetInput(i4);
+  const auto &device = ib->GetInput(i3);
+  const auto &dout = ib->GetInput(i5);
   auto dvalue = ib->SumExt(dout, ib->EmitValue(kNone), ib->Value(false));
-  return {ib->OutZeros(size), dvalue, ib->OutZeros(type)};
+  return {ib->OutZeros(size), dvalue, ib->OutZeros(type), ib->OutZeros(device)};
 });
 
 REG_BPROP_BUILDER("FillTensor").SetUnusedInputs({i0, i1, i2, i3}).SetBody(BODYFUNC(ib) {

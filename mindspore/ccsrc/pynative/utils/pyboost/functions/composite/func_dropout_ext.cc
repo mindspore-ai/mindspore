@@ -45,7 +45,8 @@ tensor::TensorPtr func_dropout_ext(const mindspore::tensor::TensorPtr &input, co
   if (p_value == 1) {
     auto input_typeid = input->Dtype()->type_id();
     auto zeros_shape = MakeValue<std::vector<int64_t>>(input_shape)->cast<ValueTuplePtr>();
-    auto zeros_tensor = zeros(zeros_shape, std::make_shared<Int64Imm>(static_cast<int64_t>(input_typeid)));
+    auto zeros_tensor =
+      zeros(zeros_shape, std::make_shared<Int64Imm>(static_cast<int64_t>(input_typeid)), std::nullopt);
     if (inplace_) {
       return inplace_mul(input, zeros_tensor);
     }

@@ -40,6 +40,14 @@ TypePtr FillScalarFuncImpl::InferType(const PrimitivePtr &primitive,
   return std::make_shared<TensorType>(output_type);
 }
 
+ShapeArray FillScalarFuncImpl::InferShape(const PrimitivePtr &primitive, const ValuePtrList &input_values) const {
+  if (input_values.size() != kSize4) {
+    MS_EXCEPTION(ValueError) << primitive->name() << " should have" << kSize4 << "inputs. Please try other inputs";
+  }
+  const ValuePtrList fill_inputs = {input_values[kIndex0], input_values[kIndex1], input_values[kIndex2]};
+  return FillFuncImpl::InferShape(primitive, fill_inputs);
+}
+
 TypePtrList FillScalarFuncImpl::InferType(const PrimitivePtr &primitive, const ValuePtrList &input_values) const {
   auto prim_name = primitive->name();
   const auto &value_ptr = input_values[kInputIndex1]->cast<ScalarPtr>();

@@ -44,17 +44,13 @@ def _device_checked(result, torch, device):
 
 
 def _place(arguments, device, torch):
-    """Recreate the saved int32 descriptors on the current Ascend device.
-
-    Mirrors the sibling third-party test pattern in this PR: ``toggle``/``ms``
-    Tensor creation happens on the device selected by ``pytest_configure``.
-    """
-    del device
+    """Recreate the saved int32 descriptors on the requested Ascend device."""
     tensors = {}
     for field in TENSOR_FIELDS:
         values = arguments[field]
         if values is not None:
-            tensors[field] = torch.tensor(np.array(values, dtype=np.int32, copy=True), dtype=torch.int32)
+            tensor = torch.tensor(np.array(values, dtype=np.int32, copy=True), dtype=torch.int32)
+            tensors[field] = tensor.to(f"npu:{device}")
     return tensors
 
 

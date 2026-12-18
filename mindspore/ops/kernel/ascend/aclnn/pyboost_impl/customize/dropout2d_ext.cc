@@ -16,6 +16,7 @@
 #include "kernel/ascend/aclnn/pyboost_impl/customize/dropout2d_ext.h"
 
 #include <algorithm>
+#include <optional>
 
 #include "mindspore/ops/ops_utils/op_constants.h"
 #include "mindspore/ops/ops_utils/op_utils.h"
@@ -49,7 +50,8 @@ tensor::TensorPtr Dropout2dExtAscendCustomize(const tensor::TensorPtr &input, co
   if (p_ == 1) {
     auto input_typeid = input->Dtype()->type_id();
     auto zeros_shape = MakeValue<std::vector<int64_t>>({})->cast<ValueTuplePtr>();
-    auto zeros_tensor = zeros(zeros_shape, std::make_shared<Int64Imm>(static_cast<int64_t>(input_typeid)));
+    auto zeros_tensor =
+      zeros(zeros_shape, std::make_shared<Int64Imm>(static_cast<int64_t>(input_typeid)), std::nullopt);
     if (inplace_) {
       (void)inplace_mul(input, zeros_tensor);
       return input;

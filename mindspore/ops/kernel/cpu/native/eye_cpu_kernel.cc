@@ -22,7 +22,7 @@ namespace mindspore {
 namespace kernel {
 namespace eye_cpu {
 namespace {
-constexpr size_t kEyeInputsNum = 3;
+constexpr size_t kEyeInputsNum = 4;
 constexpr size_t kEyeOutputsNum = 1;
 }  // namespace
 bool EyeCpuKernelMod::Init(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &outputs) {
@@ -66,8 +66,13 @@ bool EyeCpuKernelMod::LaunchKernel(const std::vector<kernel::KernelTensor *> &in
 }
 
 // In Kernel, the type of mstype is kNumberTypeInt64;
-#define EYE_CPU_REG(MS_T, MS_S, S, T)                                                                    \
-  KernelAttr().AddInputAttr(MS_T).AddInputAttr(MS_T).AddInputAttr(kNumberTypeInt64).AddOutputAttr(MS_S), \
+#define EYE_CPU_REG(MS_T, MS_S, S, T)                          \
+  KernelAttr()                                                 \
+    .AddInputAttr(MS_T)                                        \
+    .AddInputAttr(MS_T)                                        \
+    .AddInputAttr(kNumberTypeInt64)                            \
+    .AddOptionalInputAttr(kObjectTypeNumber, kNumberTypeInt64) \
+    .AddOutputAttr(MS_S),                                      \
     &EyeCpuKernelMod::LaunchKernel<S, T>
 
 const std::vector<std::pair<KernelAttr, EyeCpuKernelMod::KernelRunFunc>> &EyeCpuKernelMod::GetFuncList() const {

@@ -32,7 +32,7 @@ void NewZerosCPUCustomize(const std::shared_ptr<OpRunner> &op, const TensorPtr &
   }
 
   auto zeros_op = CREATE_PYBOOST_OP(Zeros, device::DeviceType::kCPU);
-  auto zeros_out = zeros_op->Call(size, use_dtype);
+  auto zeros_out = zeros_op->Call(size, use_dtype, std::nullopt);
   op->set_outputs({zeros_out});
 
   MS_LOG(DEBUG) << "NewZeros Call end";

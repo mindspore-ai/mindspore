@@ -30,11 +30,13 @@ def _runtime_provenance(request):
     """
     os.environ.setdefault("DEVICE_ID", os.environ.get("DEVICE_ID", "0"))
     try:
+        import msadapter as torch
         from fla_npu.ops.ascendc import chunk_kda_bwd_prepare
 
         api_file = Path(inspect.getsourcefile(chunk_kda_bwd_prepare)).resolve()
     except Exception:  # pylint: disable=broad-except
         api_file = None
+        torch = None
     yield
     try:
         import mindspore as ms
@@ -49,8 +51,6 @@ def _runtime_provenance(request):
     except Exception:  # pylint: disable=broad-except
         extension = None
     try:
-        import msadapter as torch
-
         probe = torch.zeros((2, 2), dtype=torch.float32).to("Ascend")
         device = int(os.environ.get("DEVICE_ID", "0"))
         device_type = "npu" if str(probe.device).startswith("Ascend") or "npu" in str(probe.device) else None
@@ -101,7 +101,7 @@ def _inputs(torch, layout, tokens=64, batch=2, heads=2, varlen=False):
     state_shape = [chunks, heads_, 128, 128] if rank3 else [batch_, chunks, heads_, 128, 128]
 
     def bf(shape, seed):
-        return torch.tensor(_bf16(shape, seed), dtype=torch.bfloat16)
+        return torch.tensor(_bf16(shape, seed), dtype=torch.bfloat16).npu()
 
     aqk = bf(prefix + [64], 1)
     values = bf(prefix + [128], 2)

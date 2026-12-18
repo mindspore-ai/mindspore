@@ -25,8 +25,9 @@ namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr ArangeAscendCustomize(const ScalarPtr &start, const ScalarPtr &end, const ScalarPtr &step,
-                                        const std::optional<Int64ImmPtr> &dtype) {
-  auto output = InferOutput<1>(prim::kPrimArange, start, end, step, dtype);
+                                        const std::optional<Int64ImmPtr> &dtype,
+                                        const std::optional<Int64ImmPtr> &device) {
+  auto output = InferOutput<1>(prim::kPrimArange, start, end, step, dtype, device);
 
   TensorMalloc(output);
   DISPATCH_ACLNN(aclnnArange, start, end, step, output);

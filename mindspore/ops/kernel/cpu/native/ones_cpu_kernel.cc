@@ -22,7 +22,7 @@ namespace mindspore {
 namespace kernel {
 namespace ones_cpu {
 namespace {
-constexpr size_t kOnesInputsNum = 2;
+constexpr size_t kOnesInputsNum = 3;
 constexpr size_t kOnesOutputsNum = 1;
 }  // namespace
 
@@ -61,6 +61,7 @@ bool OnesCpuKernelMod::LaunchKernel(const std::vector<kernel::KernelTensor *> &i
 #define ONES_CPU_REG(MS_T, MS_S, T)                            \
   KernelAttr()                                                 \
     .AddInputAttr(kObjectTypeTuple, MS_T)                      \
+    .AddOptionalInputAttr(kObjectTypeNumber, kNumberTypeInt64) \
     .AddOptionalInputAttr(kObjectTypeNumber, kNumberTypeInt64) \
     .AddOutputAttr(MS_S),                                      \
     &OnesCpuKernelMod::LaunchKernel<T>

@@ -24,22 +24,26 @@ std::vector<GeneralInferParam> prepare_params() {
   generator
     .FeedInputArgs({InferInfoParam{ShapeVector{}, kNumberTypeInt64,
                                    ValuePtrList{CreateScalar<int64_t>(2), CreateScalar<int64_t>(3)}},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeFloat32)}})
+                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeFloat32)},
+                    InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone}})
     .FeedExpectedOutput({{2, 3}}, {kNumberTypeFloat32});
   generator
     .FeedInputArgs(
       {InferInfoParam{ShapeVector{}, kNumberTypeInt64,
                       ValuePtrList{CreateScalar<int64_t>(2), CreateScalar<int64_t>(3), CreateScalar<int64_t>(3)}},
-       InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeInt64)}})
+       InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeInt64)},
+       InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone}})
     .FeedExpectedOutput({{2, 3, 3}}, {kNumberTypeInt64});
   generator
     .FeedInputArgs({InferInfoParam{ShapeVector{}, kNumberTypeInt64,
                                    ValuePtrList{kValueAny, CreateScalar<int64_t>(3), CreateScalar<int64_t>(3)}},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeInt64)}})
+                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeInt64)},
+                    InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone}})
     .FeedExpectedOutput({{-1, 3, 3}}, {kNumberTypeInt64});
   generator
     .FeedInputArgs({InferInfoParam{ShapeArray{}, TypeIdList{}, ValuePtrList{}},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeInt32)}})
+                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeInt32)},
+                    InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone}})
     .FeedExpectedOutput({{}}, {kNumberTypeInt32});
   return generator.Generate();
 }

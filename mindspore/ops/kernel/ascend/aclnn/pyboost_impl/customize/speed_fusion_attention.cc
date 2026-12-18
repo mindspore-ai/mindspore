@@ -72,7 +72,8 @@ std::optional<TensorPtr> SpeedFusionAttentionDropoutGenMaskCall(const TensorPtr 
     align_length += kAppendLen;
     auto shape = std::make_shared<ValueTuple>(std::vector<ValuePtr>{MakeValue(align_length)});
     auto zeros_op = CREATE_PYBOOST_OP(Zeros, device::DeviceType::kAscend);
-    dropout_mask.emplace(zeros_op->Call(shape, std::make_shared<Int64Imm>(static_cast<int64_t>(kNumberTypeUInt8))));
+    dropout_mask.emplace(
+      zeros_op->Call(shape, std::make_shared<Int64Imm>(static_cast<int64_t>(kNumberTypeUInt8)), std::nullopt));
   }
 
   return dropout_mask;

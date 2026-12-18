@@ -27,7 +27,7 @@ from mindspore.ops._utils import arg_handler as handler
 from mindspore.ops._utils.arg_dtype_cast import DtypeToEnum
 from mindspore.common import Tensor
 from mindspore.common._sparse_tensor import CSRTensor, COOTensor
-from mindspore._c_expression import typing
+from mindspore._c_expression import typing, op_enum
 from mindspore._c_expression import TensorPy as Tensor_
 from mindspore._c_expression import pyboost_cast, pyboost_tile, pyboost_type_as
 from mindspore.common import dtype as mstype
@@ -1418,17 +1418,63 @@ def _infer_value_for_Reduce(input_x, axis, keep_dims, prim_name):
     return value
 
 
-def infer_value_for_Arange(start, end, step, dtype=None):
+_ARANGE_META_DEVICE = op_enum.str_to_enum("Arange", "device", "meta")
+
+
+def _arange_output_dtype(dtype, start, end, step):
+    """Return the output dtype used by Arange value inference."""
+    if dtype is None:
+        if any(isinstance(i, (float, np.floating)) for i in [start, end, step]):
+            return mstype.float32
+        return mstype.int64
+    if isinstance(dtype, int):
+        return typing.type_id_to_type(dtype)
+    return dtype
+
+
+def _validate_arange_bounds(start, end, step):
+    """Validate Arange bounds with the same rules as PyTorch."""
+    dstart, dend, dstep = float(start), float(end), float(step)
+    if not (math.isfinite(dstart) and math.isfinite(dend)):
+        raise ValueError(f"For 'Arange', unsupported range: {dstart} -> {dend}.")
+    if not (dstep > 0 or dstep < 0):
+        raise ValueError("For 'Arange', the 'step' must not be zero.")
+    if (dstep > 0 and dend < dstart) or (dstep < 0 and dend > dstart):
+        raise ValueError("For 'Arange', the upper bound and lower bound are inconsistent with the step sign.")
+
+
+def _arange_int_values(start, end, step, out_dtype):
+    """Build integer Arange values with PyTorch-compatible step conversion."""
+    np_dtype = mstype._dtype_to_nptype(out_dtype)  # pylint:disable=protected-access
+    xstart, xstep = int(start), int(step)
+    if xstep == 0:
+        raise ValueError("For 'Arange', the 'step' must not be zero after converting to the output dtype.")
+    if out_dtype == mstype.int64:
+        xend = int(end)
+        sgn = (xstep > 0) - (xstep < 0)
+        length = (xend - xstart + xstep - sgn) // xstep
+    else:
+        length = math.ceil((float(end) - float(start)) / float(step))
+    if length < 0 or length > np.iinfo(np.int64).max:
+        raise ValueError("For 'Arange', invalid size, possible overflow.")
+    values = xstart + np.arange(length, dtype=np.int64) * xstep
+    return Tensor(values.astype(np_dtype))
+
+
+def infer_value_for_Arange(start, end, step, dtype=None, device=None):
     """Infer value for Arange op."""
     if start is None or end is None or step is None:
         return None
-    np_dtype = np.int64
-    if dtype is None:
-        has_float = any(isinstance(i, float) for i in [start, end, step])
-        if has_float:
-            np_dtype = np.float32
-    else:
-        np_dtype = mstype._dtype_to_nptype(typing.type_id_to_type(dtype))  # pylint:disable=protected-access
+    if device in (_ARANGE_META_DEVICE, "meta"):
+        raise RuntimeError("For 'Arange', 'meta' device is not supported in graph mode.")
+    start = start.item() if isinstance(start, Tensor) else start
+    end = end.item() if isinstance(end, Tensor) else end
+    step = step.item() if isinstance(step, Tensor) else step
+    out_dtype = _arange_output_dtype(dtype, start, end, step)
+    _validate_arange_bounds(start, end, step)
+    if out_dtype in (mstype.int32, mstype.int64):
+        return _arange_int_values(start, end, step, out_dtype)
+    np_dtype = mstype._dtype_to_nptype(out_dtype)  # pylint:disable=protected-access
     return Tensor(np.arange(start, end, step, dtype=np_dtype))
 
 

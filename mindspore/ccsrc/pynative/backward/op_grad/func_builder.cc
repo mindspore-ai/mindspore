@@ -821,7 +821,9 @@ NodePtr FuncBuilder::FloorDiv(const NodePtr &input, const NodePtr &other) {
 }
 
 // Auto generate
-NodePtr FuncBuilder::Ones(const NodePtr &shape, const NodePtr &dtype) { return NativeFunc::Ones(shape, dtype); }
+NodePtr FuncBuilder::Ones(const NodePtr &shape, const NodePtr &dtype) {
+  return NativeFunc::Ones(shape, dtype, EmitValue(kNone));
+}
 
 NodePtr FuncBuilder::LerpScalar(const NodePtr &input, const NodePtr &end, const NodePtr &weight) {
   return NativeFunc::LerpScalar(input, end, weight);
@@ -870,7 +872,7 @@ NodePtr FuncBuilder::KLDiv(const NodePtr &input, const NodePtr &target, const No
 }
 
 NodePtr FuncBuilder::OnesLikeExt(const NodePtr &input, const NodePtr &dtype) {
-  return NativeFunc::OnesLikeExt(input, dtype);
+  return NativeFunc::OnesLikeExt(input, dtype, EmitValue(kNone));
 }
 
 NodePtr FuncBuilder::Embedding(const NodePtr &input, const NodePtr &weight, const NodePtr &padding_idx,
@@ -1122,7 +1124,7 @@ NodePtr FuncBuilder::DiagonalView(const NodePtr &input, const NodePtr &offset, c
 }
 
 NodePtr FuncBuilder::FillScalar(const NodePtr &size, const NodePtr &fill_value, const NodePtr &dtype) {
-  return NativeFunc::FillScalar(size, fill_value, dtype);
+  return NativeFunc::FillScalar(size, fill_value, dtype, EmitValue(kNone));
 }
 
 NodePtr FuncBuilder::AdaptiveMaxPool1D(const NodePtr &input, const NodePtr &output_size) {
@@ -1231,7 +1233,7 @@ NodePtr FuncBuilder::Addbmm(const NodePtr &input, const NodePtr &batch1, const N
 }
 
 NodePtr FuncBuilder::Arange(const NodePtr &start, const NodePtr &end, const NodePtr &step, const NodePtr &dtype) {
-  return NativeFunc::Arange(start, end, step, dtype);
+  return NativeFunc::Arange(start, end, step, dtype, EmitValue(kNone));
 }
 
 NodePtr FuncBuilder::InplaceIndexFillTensor(const NodePtr &input, const NodePtr &dim, const NodePtr &index,
@@ -1480,7 +1482,7 @@ NodePtr FuncBuilder::SortExt(const NodePtr &input, const NodePtr &dim, const Nod
 NodePtr FuncBuilder::Generator(const NodePtr &cmd, const NodePtr &inputs) { return NativeFunc::Generator(cmd, inputs); }
 
 NodePtr FuncBuilder::LinSpaceExt(const NodePtr &start, const NodePtr &end, const NodePtr &steps, const NodePtr &dtype) {
-  return NativeFunc::LinSpaceExt(start, end, steps, dtype);
+  return NativeFunc::LinSpaceExt(start, end, steps, dtype, EmitValue(kNone));
 }
 
 NodePtr FuncBuilder::InnerUnique(const NodePtr &input, const NodePtr &sorted, const NodePtr &return_inverse) {
@@ -1861,7 +1863,7 @@ NodePtr FuncBuilder::TransposeExtView(const NodePtr &input, const NodePtr &dim0,
 }
 
 NodePtr FuncBuilder::ZerosLikeExt(const NodePtr &input, const NodePtr &dtype) {
-  return NativeFunc::ZerosLikeExt(input, dtype);
+  return NativeFunc::ZerosLikeExt(input, dtype, EmitValue(kNone));
 }
 
 NodePtr FuncBuilder::NewZeros(const NodePtr &input, const NodePtr &size, const NodePtr &dtype) {
@@ -2203,7 +2205,7 @@ NodePtr FuncBuilder::InplaceScatterValueReduce(const NodePtr &input, const NodeP
 NodePtr FuncBuilder::Gcd(const NodePtr &input, const NodePtr &other) { return NativeFunc::Gcd(input, other); }
 
 NodePtr FuncBuilder::Eye(const NodePtr &n, const NodePtr &m, const NodePtr &dtype) {
-  return NativeFunc::Eye(n, m, dtype);
+  return NativeFunc::Eye(n, m, dtype, EmitValue(kNone));
 }
 
 NodePtr FuncBuilder::NanToNum(const NodePtr &input, const NodePtr &nan, const NodePtr &posinf, const NodePtr &neginf) {
@@ -2228,7 +2230,9 @@ NodePtr FuncBuilder::InplaceSubScalar(const NodePtr &input, const NodePtr &other
 
 NodePtr FuncBuilder::Copy(const NodePtr &input) { return NativeFunc::Copy(input); }
 
-NodePtr FuncBuilder::Zeros(const NodePtr &size, const NodePtr &dtype) { return NativeFunc::Zeros(size, dtype); }
+NodePtr FuncBuilder::Zeros(const NodePtr &size, const NodePtr &dtype) {
+  return NativeFunc::Zeros(size, dtype, EmitValue(kNone));
+}
 
 NodePtr FuncBuilder::Muls(const NodePtr &input, const NodePtr &other) { return NativeFunc::Muls(input, other); }
 
@@ -2486,7 +2490,7 @@ NodePtr FuncBuilder::FloorDivScalar(const NodePtr &input, const NodePtr &other) 
 }
 
 NodePtr FuncBuilder::FullLike(const NodePtr &input, const NodePtr &fill_value, const NodePtr &dtype) {
-  return NativeFunc::FullLike(input, fill_value, dtype);
+  return NativeFunc::FullLike(input, fill_value, dtype, EmitValue(kNone));
 }
 
 NodePtr FuncBuilder::Empty(const NodePtr &size, const NodePtr &dtype, const NodePtr &device,

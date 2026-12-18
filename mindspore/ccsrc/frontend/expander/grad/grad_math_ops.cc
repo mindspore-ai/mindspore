@@ -3418,7 +3418,7 @@ REG_BPROP_BUILDER("Inv").SetUnusedInputs({i0}).SetBody(BODYFUNC(ib) {
 });
 
 REG_BPROP_BUILDER("LinSpace").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(ReturnZeros);
-REG_BPROP_BUILDER("LinSpaceExt").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(ReturnZeros);
+REG_BPROP_BUILDER("LinSpaceExt").SetUnusedInputs({i0, i1, i2, i3, i4, i5, i6}).SetBody(ReturnZeros);
 
 REG_BPROP_BUILDER("DynamicQuantExt").SetUnusedInputs({i0, i1, i2, i3}).SetBody(ReturnZeros);
 
@@ -5020,9 +5020,7 @@ REG_BPROP_BUILDER("InplaceForeachLerpScalar").SetUnusedInputs({i0, i3}).SetBody(
   return {ib->MakeTuple(dself_list), ib->MakeTuple(dtensors1_list), ib->OutZeros(weight)};
 });
 
-REG_BPROP_BUILDER("InplaceForeachLerpList")
-  .CloneInplaceInput()
-  .SetBody(BODYFUNC(ib) {
+REG_BPROP_BUILDER("InplaceForeachLerpList").CloneInplaceInput().SetBody(BODYFUNC(ib) {
   const auto &self = ib->GetInput(i0);
   const auto &tensors1 = ib->GetInput(i1);
   const auto &weight = ib->GetInput(i2);

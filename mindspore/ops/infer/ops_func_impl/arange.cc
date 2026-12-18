@@ -17,6 +17,8 @@
 #include <memory>
 #include <vector>
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include "abstract/dshape.h"
 #include "mindspore/ops/ops_utils/op_utils.h"
 #include "ops/ops_func_impl/simple_infer.h"
@@ -29,19 +31,17 @@
 namespace mindspore::ops {
 #define IsNoneOrAnyValue(value_ptr) ((value_ptr->isa<None>()) || (value_ptr->ContainsValueAny()))
 
-bool CheckDtypeValidAndIsInteger(const PrimitivePtr &primitive, const ValuePtr &dtype_value) {
+TypePtr GetArangeOutputType(const PrimitivePtr &primitive, const TypePtr &start_type, const ValuePtr &dtype_value) {
+  MS_EXCEPTION_IF_NULL(start_type);
   if (dtype_value == mindspore::kNone) {
-    return false;
+    return *start_type == *kBool ? kInt64 : start_type;
   }
   auto dtype_opt = GetScalarValue<int64_t>(dtype_value);
   MS_CHECK_VALUE(dtype_opt.has_value(), primitive->name() + " error: the dtype argument has no valid value.");
   auto dtype_id = static_cast<TypeId>(dtype_opt.value());
   if (dtype_id == kNumberTypeFloat16 || dtype_id == kNumberTypeFloat32 || dtype_id == kNumberTypeFloat64 ||
-      dtype_id == kNumberTypeBFloat16) {
-    return false;
-  }
-  if (dtype_id == kNumberTypeInt32 || dtype_id == kNumberTypeInt64) {
-    return true;
+      dtype_id == kNumberTypeBFloat16 || dtype_id == kNumberTypeInt32 || dtype_id == kNumberTypeInt64) {
+    return TypeIdToType(dtype_id);
   }
   MS_EXCEPTION(ValueError) << "For Arange, the dtype argument must be: "
                            << "int32, int64, float16, float32, float64, or bfloat16, but got "
@@ -49,7 +49,7 @@ bool CheckDtypeValidAndIsInteger(const PrimitivePtr &primitive, const ValuePtr &
 }
 
 template <typename T>
-int64_t ComputeShapeSize(const ValuePtrList &input_values, bool result_type_is_int) {
+int64_t ComputeShapeSize(const ValuePtrList &input_values, bool is_integer_output, bool is_int64_output) {
   auto start_opt = GetScalarValue<T>(input_values[kIndex0]);
   auto end_opt = GetScalarValue<T>(input_values[kIndex1]);
   auto step_opt = GetScalarValue<T>(input_values[kIndex2]);
@@ -61,52 +61,65 @@ int64_t ComputeShapeSize(const ValuePtrList &input_values, bool result_type_is_i
   auto start = start_opt.value();
   auto end = end_opt.value();
   auto step = step_opt.value();
+  auto dstart = static_cast<double>(start);
+  auto dend = static_cast<double>(end);
+  auto dstep = static_cast<double>(step);
 
-  bool step_not_zero = static_cast<bool>(step);
-  bool step_positive;
-  if constexpr (std::is_same<T, bool>::value) {
-    step_positive = step_not_zero;
-  } else {
-    step_positive = step > 0;
+  if (!std::isfinite(dstart) || !std::isfinite(dend)) {
+    MS_EXCEPTION(ValueError) << "For Arange, unsupported range: " << dstart << " -> " << dend << ".";
   }
-  bool step_negative = !step_positive && step_not_zero;
-
-  if (!step_not_zero) {
+  bool step_positive = dstep > 0;
+  bool step_negative = dstep < 0;
+  if (!step_positive && !step_negative) {
     MS_EXCEPTION(ValueError) << "For Arange, step must not be zero.";
   }
-  if (step_positive && start > end) {
+  if (step_positive && dend < dstart) {
     MS_EXCEPTION(ValueError) << "For Arange, step cannot be positive when end < start.";
   }
-  if (step_negative && start < end) {
+  if (step_negative && dend > dstart) {
     MS_EXCEPTION(ValueError) << "For Arange, step cannot be negative when end > start.";
+  }
+  if (is_integer_output && static_cast<int64_t>(step) == 0) {
+    MS_EXCEPTION(ValueError) << "For Arange, step must not be zero after converting to the output dtype.";
   }
 
   double shape_size = 0;
-  if (!result_type_is_int) {
-    shape_size = std::ceil((end - start) / static_cast<double>(step));
+  if (is_int64_output) {
+    auto xstart = static_cast<int64_t>(start);
+    auto xend = static_cast<int64_t>(end);
+    auto xstep = static_cast<int64_t>(step);
+    int64_t sgn = (xstep > 0) - (xstep < 0);
+    int64_t numerator = (xend - xstart) + xstep - sgn;
+    shape_size = static_cast<double>(numerator / xstep);
   } else {
-    shape_size = std::ceil(static_cast<double>(static_cast<int64_t>(end) - static_cast<int64_t>(start)) /
-                           static_cast<int64_t>(step));
+    shape_size = std::ceil((dend - dstart) / dstep);
   }
 
+  if (shape_size < 0 || shape_size > static_cast<double>(std::numeric_limits<int64_t>::max())) {
+    MS_EXCEPTION(ValueError) << "For Arange, invalid size, possible overflow.";
+  }
   return static_cast<int64_t>(shape_size);
 }
 
-int64_t GetShapeSize(const TypePtr dtype, const ValuePtrList &input_values, bool result_type_is_int) {
+int64_t GetShapeSize(const TypePtr &input_type, const TypePtr &output_type, const ValuePtrList &input_values) {
+  MS_EXCEPTION_IF_NULL(input_type);
+  MS_EXCEPTION_IF_NULL(output_type);
+  bool is_int64_output = *output_type == *kInt64;
+  bool is_integer_output = is_int64_output || *output_type == *kInt || *output_type == *kInt32;
   int64_t shape_size = 0;
-  if (*dtype == *kBool) {
-    shape_size = ComputeShapeSize<bool>(input_values, result_type_is_int);
-  } else if ((*dtype == *kInt) || (*dtype == *kInt32)) {
-    shape_size = ComputeShapeSize<int32_t>(input_values, result_type_is_int);
-  } else if (*dtype == *kInt64) {
-    shape_size = ComputeShapeSize<int64_t>(input_values, result_type_is_int);
-  } else if ((*dtype == *kFloat) || (*dtype == *kFloat32)) {
-    shape_size = ComputeShapeSize<float>(input_values, result_type_is_int);
-  } else if (*dtype == *kFloat64) {
-    shape_size = ComputeShapeSize<double>(input_values, result_type_is_int);
+  if (*input_type == *kBool) {
+    shape_size = ComputeShapeSize<bool>(input_values, is_integer_output, is_int64_output);
+  } else if ((*input_type == *kInt) || (*input_type == *kInt32)) {
+    shape_size = ComputeShapeSize<int32_t>(input_values, is_integer_output, is_int64_output);
+  } else if (*input_type == *kInt64) {
+    shape_size = ComputeShapeSize<int64_t>(input_values, is_integer_output, is_int64_output);
+  } else if ((*input_type == *kFloat) || (*input_type == *kFloat32)) {
+    shape_size = ComputeShapeSize<float>(input_values, is_integer_output, is_int64_output);
+  } else if (*input_type == *kFloat64) {
+    shape_size = ComputeShapeSize<double>(input_values, is_integer_output, is_int64_output);
   } else {
     MS_EXCEPTION(TypeError) << "For Arange, the type of input must be int32, int64, float32, float64 or bool, but got "
-                            << TypeIdToString(dtype->type_id()) << ".";
+                            << TypeIdToString(input_type->type_id()) << ".";
   }
   return shape_size;
 }
@@ -127,8 +140,8 @@ BaseShapePtr ArangeFuncImpl::InferShape(const PrimitivePtr &primitive,
 
   ValuePtrList input_values = {start_value, end_value, step_value, dtype_value};
   auto input_type = input_args[kInputIndex0]->GetType();
-  auto result_type_is_int = CheckDtypeValidAndIsInteger(primitive, dtype_value);
-  auto shape_size = GetShapeSize(input_type, input_values, result_type_is_int);
+  auto output_type = GetArangeOutputType(primitive, input_type, dtype_value);
+  auto shape_size = GetShapeSize(input_type, output_type, input_values);
   if (shape_size < 0) {
     (void)out_shape.emplace_back(abstract::Shape::kShapeDimAny);
     return std::make_shared<abstract::Shape>(out_shape);
@@ -168,9 +181,9 @@ TypePtrList ArangeFuncImpl::InferType(const PrimitivePtr &primitive, const Value
 ShapeArray ArangeFuncImpl::InferShape(const PrimitivePtr &primitive, const ValuePtrList &input_values) const {
   const auto &start_value = input_values[kInputIndex0];
   const auto &dtype_value = input_values[kInputIndex3];
-
-  auto result_type_is_int = CheckDtypeValidAndIsInteger(primitive, dtype_value);
-  auto shape_size = GetShapeSize(start_value->type(), input_values, result_type_is_int);
+  auto start_type = start_value->type();
+  auto output_type = GetArangeOutputType(primitive, start_type, dtype_value);
+  auto shape_size = GetShapeSize(start_type, output_type, input_values);
   ShapeVector output_shape{shape_size};
   return {output_shape};
 }

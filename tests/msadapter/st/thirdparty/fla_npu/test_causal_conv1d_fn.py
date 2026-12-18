@@ -136,7 +136,7 @@ def _cpu_golden(x, weight, bias, query_start_loc, activation, conv_states=None,
 
 
 def _tensor(values, dtype, torch):
-    return torch.tensor(np.asarray(values, dtype=np.float32), dtype=dtype)
+    return torch.tensor(np.asarray(values, dtype=np.float32), dtype=dtype).npu()
 
 
 def _float(tensor, ms):
@@ -166,7 +166,7 @@ def test_causal_conv1d_fn_contract(dut):
     assert str(inspect.signature(operator)) == EXPECTED_SIGNATURE
     x = torch.zeros((8, 16), dtype=torch.bfloat16)
     weight = torch.zeros((4, 16), dtype=torch.bfloat16)
-    qsl = torch.tensor([0, 8], dtype=torch.int32)
+    qsl = torch.tensor([0, 8], dtype=torch.int32).npu()
     for activation in ("relu", "SiLU", 1):
         with pytest.raises(ValueError, match="activation must be"):
             operator(x, weight, None, activation=activation)
@@ -209,7 +209,7 @@ def test_causal_conv1d_fn_varlen_zero_history(dut):
     x_t, w_t = _tensor(x, torch.bfloat16, torch), _tensor(weight, torch.bfloat16, torch)
     expected, _ = _cpu_golden(_float(x_t, ms), _float(w_t, ms), None, qsl, None)
     out = operator(x_t, w_t, None, activation=None,
-                   query_start_loc=torch.tensor(qsl, dtype=torch.int32))
+                   query_start_loc=torch.tensor(qsl, dtype=torch.int32).npu())
     _proof(out)
     np.testing.assert_allclose(_float(out, ms), expected, rtol=RTOL, atol=ATOL)
 
@@ -266,9 +266,9 @@ def test_causal_conv1d_fn_varlen_head_num_reshape(dut):
     expected, _ = _cpu_golden(_float(x_t, ms), _float(w_t, ms), None, qsl, None,
                               _float(state_t, ms), indices, initial)
     out = operator(x_t, w_t, None, state_t, activation=None,
-                   query_start_loc=torch.tensor(qsl, dtype=torch.int32),
-                   cache_indices=torch.tensor(indices, dtype=torch.int32),
-                   has_initial_state=torch.tensor(initial, dtype=torch.bool),
+                   query_start_loc=torch.tensor(qsl, dtype=torch.int32).npu(),
+                   cache_indices=torch.tensor(indices, dtype=torch.int32).npu(),
+                   has_initial_state=torch.tensor(initial, dtype=torch.bool).npu(),
                    # Cache row 0 is a real state row here, so the null-block filter
                    # (default 0) would skip it; the upstream tests disable it.
                    null_block_id=None,
@@ -289,8 +289,9 @@ def _strided_bf16_tensor(values, torch):
     the doubled row stride.
     """
     rows = np.asarray(values, dtype=np.float32)
-    base = torch.tensor(np.ascontiguousarray(np.concatenate([rows, rows], axis=0)), dtype=torch.bfloat16)
-    return base[0::2]
+    base = torch.tensor(np.ascontiguousarray(np.concatenate([rows, rows], axis=0)),
+                        dtype=torch.bfloat16)
+    return base.npu()[0::2]
 
 
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0',
@@ -313,7 +314,7 @@ def test_causal_conv1d_fn_view_and_stream(dut):
         raise AssertionError(f"expected a doubled-row-stride view, got stride {tuple(x_t.stride())}")
     w_t = _tensor(weight, torch.bfloat16, torch)
     expected, _ = _cpu_golden(_float(x_t, ms), _float(w_t, ms), None, qsl, None)
-    qsl_t = torch.tensor(qsl, dtype=torch.int32)
+    qsl_t = torch.tensor(qsl, dtype=torch.int32).npu()
     ms.runtime.synchronize()
     stream = ms.runtime.Stream()
     with ms.runtime.StreamCtx(stream):
@@ -351,9 +352,10 @@ def test_causal_conv1d_fn_host_metadata_matches_device(dut):
     host = operator(x_t, w_t, b_t, host_state, query_start_loc_cpu=qsl,
                     cache_indices_cpu=indices, has_initial_state_cpu=initial, activation="silu")
     device = operator(x_t, w_t, b_t, device_state,
-                      query_start_loc=torch.tensor(qsl, dtype=torch.int32),
-                      cache_indices=torch.tensor(indices, dtype=torch.int32),
-                      has_initial_state=torch.tensor(initial, dtype=torch.bool), activation="silu")
+                      query_start_loc=torch.tensor(qsl, dtype=torch.int32).npu(),
+                      cache_indices=torch.tensor(indices, dtype=torch.int32).npu(),
+                      has_initial_state=torch.tensor(initial, dtype=torch.bool).npu(),
+                      activation="silu")
     _proof(host, device, host_state, device_state)
     np.testing.assert_allclose(_float(host, ms), _float(device, ms), rtol=RTOL, atol=ATOL)
     np.testing.assert_allclose(_float(host_state, ms), _float(device_state, ms), rtol=RTOL, atol=ATOL)
@@ -383,9 +385,9 @@ def test_causal_conv1d_fn_rolls_state_tail(dut):
     _, expected_states = _cpu_golden(_float(x_t, ms), _float(w_t, ms), None, np.array(qsl),
                                      None, before, indices, initial)
     out = operator(x_t, w_t, None, state_t, activation=None,
-                   query_start_loc=torch.tensor(qsl, dtype=torch.int32),
-                   cache_indices=torch.tensor(indices, dtype=torch.int32),
-                   has_initial_state=torch.tensor(initial, dtype=torch.bool),
+                   query_start_loc=torch.tensor(qsl, dtype=torch.int32).npu(),
+                   cache_indices=torch.tensor(indices, dtype=torch.int32).npu(),
+                   has_initial_state=torch.tensor(initial, dtype=torch.bool).npu(),
                    null_block_id=None)
     _proof(out, state_t)
     np.testing.assert_allclose(_float(state_t, ms), expected_states, rtol=RTOL, atol=ATOL)

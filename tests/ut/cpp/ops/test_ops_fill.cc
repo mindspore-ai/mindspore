@@ -49,15 +49,17 @@ TEST_P(TestFillScalar, fill_scalar_dyn_shape) {
   }
   auto fill_abs = param.fill_value->ToAbstract();
   auto dtype_abs = param.dtype_value->ToAbstract();
+  auto device_abs = std::make_shared<abstract::AbstractNone>();
   auto expect_shape = std::make_shared<abstract::Shape>(param.output_shape);
   auto expect_type = std::make_shared<TensorType>(param.output_dtype);
 
   DoFuncImplInferAndCompare<FillScalarFuncImpl>(
-      kNameFillScalar, {in_shape, fill_abs, dtype_abs}, expect_shape, expect_type);
+      kNameFillScalar, {in_shape, fill_abs, dtype_abs, device_abs}, expect_shape, expect_type);
   // skip the dynamic sequence input input case
   if (shape_dim != 0) {
     DoFuncImplSimpleInferAndCompare<FillScalarFuncImpl>(
-        kNameFillScalar, {param.shape_value, param.fill_value, param.dtype_value}, {param.output_shape}, {param.output_dtype});
+        kNameFillScalar, {param.shape_value, param.fill_value, param.dtype_value, mindspore::kNone},
+        {param.output_shape}, {param.output_dtype});
   }
 }
 

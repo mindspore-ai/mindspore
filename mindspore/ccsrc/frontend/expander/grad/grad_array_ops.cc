@@ -1286,11 +1286,12 @@ REG_BPROP_BUILDER("StridedSliceGrad").SetUnusedInputs({i0, i1, i5}).SetBody(BODY
     ib->OutZeros(shapex), ib->OutZeros(begin), ib->OutZeros(end), ib->OutZeros(strides)};
 });
 
-REG_BPROP_BUILDER("Eye").SetUnusedInputs({i0, i1, i3, i4}).SetBody(BODYFUNC(ib) {
+REG_BPROP_BUILDER("Eye").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(BODYFUNC(ib) {
   const auto &n = ib->GetInput(i0);
   const auto &m = ib->GetInput(i1);
   const auto &t = ib->GetInput(i2);
-  return {ib->OutZeros(n), ib->OutZeros(m), ib->OutZeros(t)};
+  const auto &device = ib->GetInput(i3);
+  return {ib->OutZeros(n), ib->OutZeros(m), ib->OutZeros(t), ib->OutZeros(device)};
 });
 
 REG_BPROP_BUILDER("Select").SetUnusedInputs({i1, i2, i3}).SetBody(BODYFUNC(ib) {
@@ -1310,15 +1311,15 @@ REG_BPROP_BUILDER("Empty").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(ReturnZ
 
 REG_BPROP_BUILDER("NewEmpty").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(ReturnZeros);
 
-REG_BPROP_BUILDER("FullLike").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(ReturnZeros);
+REG_BPROP_BUILDER("FullLike").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(ReturnZeros);
 
 REG_BPROP_BUILDER("OnesLike").SetUnusedInputs({i0, i1, i2}).SetBody(ReturnZeros);
 
 REG_BPROP_BUILDER("ZerosLike").SetUnusedInputs({i0, i1, i2}).SetBody(ReturnZeros);
 
-REG_BPROP_BUILDER("OnesLikeExt").SetUnusedInputs({i0, i1, i2, i3}).SetBody(ReturnZeros);
+REG_BPROP_BUILDER("OnesLikeExt").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(ReturnZeros);
 
-REG_BPROP_BUILDER("ZerosLikeExt").SetUnusedInputs({i0, i1, i2, i3}).SetBody(ReturnZeros);
+REG_BPROP_BUILDER("ZerosLikeExt").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(ReturnZeros);
 
 REG_BPROP_BUILDER("NewOnes").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(ReturnZeros);
 
@@ -3482,16 +3483,18 @@ REG_BPROP_BUILDER("CountNonZero").SetUnusedInputs({i0, i1, i2}).SetBody(ReturnZe
 
 REG_BPROP_BUILDER("ParameterizedTruncatedNormal").SetUnusedInputs({i0, i1, i2, i3, i4, i5, i6}).SetBody(ReturnZeros);
 
-REG_BPROP_BUILDER("Ones").SetUnusedInputs({i0, i1, i2, i3}).SetBody(BODYFUNC(ib) {
+REG_BPROP_BUILDER("Ones").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(BODYFUNC(ib) {
   const auto &dims = ib->GetInput(i0);
   const auto &type = ib->GetInput(i1);
-  return {ib->OutZeros(dims), ib->OutZeros(type)};
+  const auto &device = ib->GetInput(i2);
+  return {ib->OutZeros(dims), ib->OutZeros(type), ib->OutZeros(device)};
 });
 
-REG_BPROP_BUILDER("Zeros").SetUnusedInputs({i0, i1, i2, i3}).SetBody(BODYFUNC(ib) {
+REG_BPROP_BUILDER("Zeros").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(BODYFUNC(ib) {
   const auto &dims = ib->GetInput(i0);
   const auto &type = ib->GetInput(i1);
-  return {ib->OutZeros(dims), ib->OutZeros(type)};
+  const auto &device = ib->GetInput(i2);
+  return {ib->OutZeros(dims), ib->OutZeros(type), ib->OutZeros(device)};
 });
 
 REG_BPROP_BUILDER("Im2Col").SetUnusedInputs({i1}).SetBody(BODYFUNC(ib) {

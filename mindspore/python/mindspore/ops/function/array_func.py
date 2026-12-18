@@ -17,7 +17,6 @@
 from __future__ import absolute_import
 
 import builtins
-import math
 import operator
 
 import numbers
@@ -60,8 +59,7 @@ from mindspore.ops.operations.array_ops import (
 from mindspore.common import Tensor
 from mindspore.ops._primitive_cache import _get_cache_prim
 from mindspore import _checkparam as validator
-from mindspore.ops._utils.utils import ms_arrange, create_meta_tensor, create_meta_tensor_like, \
-    creation_dtype_from_scalar, is_meta_creation
+from mindspore.ops._utils.utils import ms_arrange
 from mindspore.ops.auto_generate import cat, range, scatter_nd, deepcopy, masked_fill, diagonal, expand_dims, \
     flip, transpose, triu, unsorted_segment_sum, diag, gather, gather_d, gather_nd, reshape, masked_select, \
     broadcast_to, strided_slice, ones, zeros, max_, min_, select, zero_, view_as, \
@@ -244,48 +242,6 @@ def arange(start=0, end=None, step=1, *, dtype=None):
     return data
 
 
-def _arange_meta_dtype(start, end, step, dtype):
-    """Return the output dtype of `arange` when its dtype is not specified.
-
-    `start`, `end` and `step` are cast to a common type before inference, so a single
-    floating-point argument makes the whole range floating-point.
-    """
-    if dtype is not None:
-        return dtype
-    if any(isinstance(value, (float, np.floating)) for value in (start, end, step)):
-        return mstype.float32
-    return mstype.int64
-
-
-def _arange_meta_size(start, end, step, dtype):
-    """Return the output length of `arange`, matching ArangeFuncImpl.
-
-    The operator promotes `start`/`end`/`step` to a common type first. For integer inputs the
-    subtraction is done on integers before the ceiling division, so the endpoints must not be
-    converted to float separately: that would lose precision for large integers.
-    """
-    is_integral = all(isinstance(value, (bool, np.bool_, numbers.Integral)) for value in (start, end, step))
-    if dtype in (mstype.int32, mstype.int64) or is_integral:
-        start, end, step = int(start), int(end), int(step)
-        if step == 0:
-            raise ValueError("For 'arange', the 'step' must not be zero.")
-        if step > 0 and start > end:
-            raise ValueError("For 'arange', the 'step' cannot be positive when 'end' < 'start'.")
-        if step < 0 and start < end:
-            raise ValueError("For 'arange', the 'step' cannot be negative when 'end' > 'start'.")
-        return -((start - end) // step)
-    # Python floats are converted to float32 by the pybind argument conversion, keep the same
-    # precision here.
-    start, end, step = np.float32(start), np.float32(end), np.float32(step)
-    if step == 0:
-        raise ValueError("For 'arange', the 'step' must not be zero.")
-    if step > 0 and start > end:
-        raise ValueError("For 'arange', the 'step' cannot be positive when 'end' < 'start'.")
-    if step < 0 and start < end:
-        raise ValueError("For 'arange', the 'step' cannot be negative when 'end' > 'start'.")
-    return int(math.ceil(float(end - start) / float(step)))
-
-
 def arange_ext(start=0, end=None, step=1, *, dtype=None, device=None):
     r"""
     Creates a sequence of numbers that begins at `start` and extends by increments of
@@ -343,10 +299,7 @@ def arange_ext(start=0, end=None, step=1, *, dtype=None, device=None):
     """
     if end is None:
         start, end = 0, start
-    if is_meta_creation("arange", device):
-        size = _arange_meta_size(start, end, step, dtype)
-        return create_meta_tensor((size,), _arange_meta_dtype(start, end, step, dtype))
-    return arange_(start, end, step, dtype)
+    return arange_(start, end, step, dtype, device)
 
 
 def concat(tensors, axis=0):
@@ -400,9 +353,7 @@ def eye(n, m=None, dtype=None, device=None):
         m = n
     if dtype is None:
         dtype = ms.float32
-    if is_meta_creation("eye", device):
-        return create_meta_tensor((int(n), int(m)), dtype)
-    return eye_(n, m, dtype)
+    return eye_(n, m, dtype, device)
 
 
 def hamming_window(window_length, periodic=True, alpha=0.54, beta=0.46, *, dtype=None):
@@ -830,9 +781,7 @@ def full_ext(size, fill_value, *, dtype=None, device=None):  # pylint: disable=r
     # FillScalar has no tensor input to select Ascend when the default device is CPU.
     if isinstance(device, str) and device in ("Ascend", "npu") and ms.get_current_device().device_target == "CPU":
         return fill_scalar_ascend_(size, fill_value, dtype)
-    if is_meta_creation("full", device):
-        return create_meta_tensor(size, dtype if dtype is not None else creation_dtype_from_scalar(fill_value))
-    return fill_scalar_(size, fill_value, dtype)
+    return fill_scalar_(size, fill_value, dtype, device)
 
 
 def full_like(input, fill_value, *, dtype=None):
@@ -908,9 +857,7 @@ def full_like_ext(input, fill_value, *, dtype=None, device=None):
     """
     if dtype is None:
         dtype = input.dtype
-    if is_meta_creation("full_like", device, input):
-        return create_meta_tensor_like(input, dtype)
-    return full_like_op(input, fill_value, dtype)
+    return full_like_op(input, fill_value, dtype, device)
 
 
 def chunk(input, chunks, axis=0):
@@ -1172,9 +1119,7 @@ def ones_like_ext(input, *, dtype=None, device=None):
         [[1 1]
          [1 1]]
     """
-    if is_meta_creation("ones_like", device, input):
-        return create_meta_tensor_like(input, dtype)
-    return ones_like_ext_(input, dtype)
+    return ones_like_ext_(input, dtype, device)
 
 
 def zeros_like_ext(input, *, dtype=None, device=None):
@@ -1209,9 +1154,7 @@ def zeros_like_ext(input, *, dtype=None, device=None):
         [[0. 0.]
          [0. 0.]]
     """
-    if is_meta_creation("zeros_like", device, input):
-        return create_meta_tensor_like(input, dtype)
-    return zeros_like_ext_(input, dtype)
+    return zeros_like_ext_(input, dtype, device)
 
 
 def new_ones(input, size, *, dtype=None):

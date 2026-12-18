@@ -75,7 +75,6 @@ def load_inputs(directory, metadata, backend, torch, device):
                     tensor = tensor.view(torch.bfloat16)
                 elif tensor.dtype != getattr(torch, dtype):
                     raise TypeError(f"Input dtype differs: {name}")
-                tensor = tensor.to(f"npu:{device}")
             else:
                 if dtype == "bfloat16":
                     if array.dtype != np.uint16:
@@ -85,7 +84,7 @@ def load_inputs(directory, metadata, backend, torch, device):
                     if array.dtype != np.dtype(dtype):
                         raise TypeError(f"Input dtype differs: {name}")
                     tensor = torch.tensor(array, dtype=getattr(torch, dtype))
-            result[name] = tensor
+            result[name] = tensor.to(f"npu:{device}")
     return result
 
 

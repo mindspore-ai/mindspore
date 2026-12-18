@@ -71,7 +71,8 @@ SpeedFusionAttentionGradResult SpeedFusionAttentionGradAscendCustomize(
     int64_t align_length = (numels_value + kAlignBitNum - 1) / kAlignBitNum * kAlignBitNum / kBitOfByte;
     auto shape = std::make_shared<ValueTuple>(std::vector<ValuePtr>{MakeValue(align_length)});
     auto zeros_op = CREATE_PYBOOST_OP(Zeros, device::DeviceType::kAscend);
-    dropout_mask.emplace(zeros_op->Call(shape, std::make_shared<Int64Imm>(static_cast<int64_t>(kNumberTypeUInt8))));
+    dropout_mask.emplace(
+      zeros_op->Call(shape, std::make_shared<Int64Imm>(static_cast<int64_t>(kNumberTypeUInt8)), std::nullopt));
   }
 
   auto head_num_value = GetValue<int64_t>(head_num);

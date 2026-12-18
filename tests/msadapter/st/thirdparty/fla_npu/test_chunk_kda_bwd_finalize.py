@@ -36,11 +36,13 @@ def _runtime_provenance(request):
     device = None
     device_type = None
     try:
+        import msadapter as torch
         from fla_npu.ops.ascendc import chunk_kda_bwd_finalize
 
         api_file = Path(inspect.getsourcefile(chunk_kda_bwd_finalize)).resolve()
     except Exception:  # pylint: disable=broad-except
         api_file = None
+        torch = None
     yield
     try:
         import mindspore as ms
@@ -55,8 +57,6 @@ def _runtime_provenance(request):
     except Exception:  # pylint: disable=broad-except
         extension = None
     try:
-        import msadapter as torch
-
         probe = torch.zeros((2, 2), dtype=torch.float32).to("Ascend")
         device = int(os.environ.get("DEVICE_ID", "0"))
         device_type = "npu" if str(probe.device).startswith("Ascend") or "npu" in str(probe.device) else None
@@ -95,10 +95,10 @@ def _inputs(torch, layout, tokens=64, batch=2, heads=2, varlen=False, beta_dtype
     # dense and packed states both carry one state chunk per token chunk
     state_shape = (chunks, heads_, 128, 128) if rank3 else (batch_, chunks, heads_, 128, 128)
     def bf(shape, seed):
-        return torch.tensor(_bf16(shape, seed), dtype=torch.bfloat16)
+        return torch.tensor(_bf16(shape, seed), dtype=torch.bfloat16).npu()
 
     def fp(shape, seed):
-        return torch.tensor(_bf16(shape, seed), dtype=torch.float32)
+        return torch.tensor(_bf16(shape, seed), dtype=torch.float32).npu()
     tensors = {
         "q": bf(q_shape, 1), "k": bf(q_shape, 2), "v": bf(q_shape, 3),
         "gk": fp(q_shape, 4),
@@ -354,7 +354,7 @@ def test_packed_matches_dense_single_sequence(backend):
     for name, value in dense.items():
         array = value.astype(ms.float32).asnumpy()
         target = list(value.shape) if name in ("a_log", "dt_bias") else list(value.shape)[1:]
-        packed[name] = ms.Tensor(np.ascontiguousarray(array.reshape(target)), value.dtype)
+        packed[name] = ms.Tensor(np.ascontiguousarray(array.reshape(target)), value.dtype).npu()
     cu = [0, tokens]
     indices = [entry for seq, (begin, end) in enumerate(zip(cu, cu[1:]))
                for chunk in range((end - begin + 63) // 64) for entry in (seq, chunk)]

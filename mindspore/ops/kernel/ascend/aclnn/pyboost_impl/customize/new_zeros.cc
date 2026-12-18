@@ -33,7 +33,7 @@ tensor::TensorPtr NewZerosAscendCustomize(const TensorPtr &input_tensor, const V
   }
 
   auto zeros_op = CREATE_PYBOOST_OP(Zeros, device::DeviceType::kAscend);
-  auto zeros_out = zeros_op->Call(size, use_dtype);
+  auto zeros_out = zeros_op->Call(size, use_dtype, std::nullopt);
 
   MS_LOG(DEBUG) << "NewZeros Call end";
   return zeros_out;

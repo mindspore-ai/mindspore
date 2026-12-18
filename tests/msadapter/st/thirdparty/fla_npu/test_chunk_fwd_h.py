@@ -164,7 +164,7 @@ def _device_proof(torch, *values):
 
 def _tensor(torch, array, dtype_name):
     """Wrap a NumPy array in the active backend's tensor type."""
-    return torch.tensor(np.array(array, copy=True), dtype=getattr(torch, _DTYPES[dtype_name]))
+    return torch.tensor(np.array(array, copy=True), dtype=getattr(torch, _DTYPES[dtype_name])).npu()
 
 
 def _call(torch, arrays, attrs, output_final_state):
