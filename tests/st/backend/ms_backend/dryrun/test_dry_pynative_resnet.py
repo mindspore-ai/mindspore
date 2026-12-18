@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""Compare peak memory usage in real and simulated eight-device PyNative ResNet50 runs."""
+
 import os
 import re
 import shutil
@@ -22,14 +24,15 @@ from tests.st.common.msrun_utils import get_free_port
 
 
 def check_has_vmm_log(log_file_path):
-    with open(log_file_path, 'r') as file:
+    with open(log_file_path, 'r', encoding='utf-8') as file:
         for line in file:
             if 'VMM is enabled' in line:
                 return
     assert False, f"No VMM log found in log file: {log_file_path}"
 
+
 def check_log_for_error(log_file_path):
-    with open(log_file_path, 'r') as file:
+    with open(log_file_path, 'r', encoding='utf-8') as file:
         for line in file:
             if '[ERROR]' in line:
                 assert False, f"Error found in log file: {log_file_path}"
@@ -38,7 +41,7 @@ def check_log_for_error(log_file_path):
 
 def get_used_max_memory(log_file_path):
     used_peak = 0
-    with open(log_file_path, 'r') as file:
+    with open(log_file_path, 'r', encoding='utf-8') as file:
         for line in file:
             print(f"log debug: {log_file_path}, {line}", flush=True)
             if "Used peak memory" in line:
@@ -67,7 +70,7 @@ def run_resnet(run_dir, dry_run=False):
     else:
         command.append(f"--master_port={get_free_port()}")
     script = Path(__file__).resolve().with_name("test_pynative_resnet.py")
-    with (run_dir / "stdout.log").open("w") as log:
+    with (run_dir / "stdout.log").open("w", encoding="utf-8") as log:
         subprocess.run([*command, "python", str(script)], cwd=run_dir, env=env, check=True,
                        stdout=log, stderr=subprocess.STDOUT)
 
