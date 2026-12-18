@@ -4221,6 +4221,70 @@ REG_BPROP_BUILDER("NpuMoeTokenUnpermute").FreeUselessValues(FreeTensorsOfNpuMoeT
   return {dpermuted_tokens, ib->OutZeros(sorted_indices), dprobs, ib->OutZeros(padded_mode_val),
           ib->OutZeros(restore_shape)};
 });
+REG_BPROP_BUILDER("NpuSparseFlashAttention").SetBody((BODYFUNC(ib) {
+  auto query = ib->GetInput(i0);
+  auto key = ib->GetInput(i1);
+  auto value = ib->GetInput(i2);
+  auto sparse_indices = ib->GetInput(i3);
+  auto scale_value = ib->GetInput(i4);
+  auto block_table = ib->GetInput(i5);
+  auto actual_seq_lengths_query = ib->GetInput(i6);
+  auto actual_seq_lengths_kv = ib->GetInput(i7);
+  auto query_rope = ib->GetInput(i8);
+  auto key_rope = ib->GetInput(i9);
+  auto sparse_block_size = ib->GetInput(i10);
+  auto layout_query = ib->GetInput(i11);
+  auto layout_kv = ib->GetInput(i12);
+  auto sparse_mode = ib->GetInput(i13);
+  auto pre_tokens = ib->GetInput(i14);
+  auto next_tokens = ib->GetInput(i15);
+  auto attention_mode = ib->GetInput(i16);
+  auto return_softmax_lse = ib->GetInput(i17);
+  auto sinks = ib->GetInput(i18);
+  if (!sinks->abstract()->BuildType()->isa<TypeNone>()) {
+    MS_LOG(EXCEPTION) << "For 'NpuSparseFlashAttention', backward with non-None sinks is not supported; "
+                         "sinks does not contribute to gradients. Set sinks=None when training. "
+                         "This aligns with the upstream PTA derivative limitation.";
+  }
+  auto out = ib->GetInput(i19);
+  auto dout = ib->GetInput(i20);
+
+  auto attention_out = ib->TupleGetItem(out, i0);
+  auto softmax_max = ib->TupleGetItem(out, i1);
+  auto softmax_sum = ib->TupleGetItem(out, i2);
+  auto dy = ib->TupleGetItem(dout, i0);
+
+  auto ret = ib->Emit("NpuSparseFlashAttentionGrad",
+                      {query, key, value, sparse_indices, dy, attention_out, softmax_max, softmax_sum, scale_value,
+                       sparse_block_size, query_rope, key_rope, actual_seq_lengths_query, actual_seq_lengths_kv,
+                       layout_query, sparse_mode, pre_tokens, next_tokens, attention_mode});
+
+  auto d_query = query->need_compute_grad_out() ? ib->TupleGetItem(ret, i0) : ib->OutZeros(query);
+  auto d_key = key->need_compute_grad_out() ? ib->TupleGetItem(ret, i1) : ib->OutZeros(key);
+  auto d_value = value->need_compute_grad_out() ? ib->TupleGetItem(ret, i2) : ib->OutZeros(value);
+  auto d_query_rope = query_rope->need_compute_grad_out() ? ib->TupleGetItem(ret, i3) : ib->OutZeros(query_rope);
+  auto d_key_rope = key_rope->need_compute_grad_out() ? ib->TupleGetItem(ret, i4) : ib->OutZeros(key_rope);
+
+  return {d_query,
+          d_key,
+          d_value,
+          ib->OutZeros(sparse_indices),
+          ib->OutZeros(scale_value),
+          ib->OutZeros(block_table),
+          ib->OutZeros(actual_seq_lengths_query),
+          ib->OutZeros(actual_seq_lengths_kv),
+          d_query_rope,
+          d_key_rope,
+          ib->OutZeros(sparse_block_size),
+          ib->OutZeros(layout_query),
+          ib->OutZeros(layout_kv),
+          ib->OutZeros(sparse_mode),
+          ib->OutZeros(pre_tokens),
+          ib->OutZeros(next_tokens),
+          ib->OutZeros(attention_mode),
+          ib->OutZeros(return_softmax_lse),
+          ib->OutZeros(sinks)};
+}));
 
 REG_BPROP_BUILDERS_END
 }  // namespace mindspore::expander::bprop
