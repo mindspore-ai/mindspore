@@ -17,6 +17,10 @@
 import contextlib
 import ctypes
 import os
+import tempfile
+import threading
+from mindspore._c_expression import (_start_memory_tracker, _stop_memory_tracker,
+                                    _is_memory_tracker_enabled, _memory_tracker_rank)
 from mindspore._c_expression import RuntimeConf, DeviceManagerConf, _memory_stats, \
     _reset_max_mem_reserved, _reset_max_mem_allocated, DeviceContextManager, _empty_cache, _memory_replay
 try:
@@ -31,6 +35,77 @@ import mindspore as ms
 _MEMORY_PATTERN = r'[1-9][0-9]*(\.)?[0-9]*GB|0\.[0-9]*GB'
 _RESERVE_PATTERN = r'[0-9][0-9]*(\.)?[0-9]*GB|0\.[0-9]*GB'
 _device_context_mgr = DeviceContextManager.get_instance()
+_tracker_lock = threading.Lock()
+_tracker_dir = None
+
+
+def is_memory_tracker_enabled():
+    """Return whether this process records memory events, including MS_ALLOC_CONF tracking."""
+    return _is_memory_tracker_enabled()
+
+
+def start_memory_tracker(output_dir="./memory_tracker"):
+    """Start an Ascend memory trace after draining outstanding work on the current device.
+
+    Args:
+        output_dir (str, PathLike): Root for per-rank, per-session reports.
+
+    Raises:
+        RuntimeError: Tracking is already active or the device is unsupported.
+    """
+    global _tracker_dir
+    path = os.fspath(output_dir)
+    if not isinstance(path, str):
+        raise TypeError("output_dir must be a string or a text path")
+    if not path.strip() or "\x00" in path:
+        raise ValueError("Invalid MemoryTracker output_dir")
+    if not _tracker_lock.acquire(blocking=False):
+        raise RuntimeError("MemoryTracker is switching state")
+    try:
+        if is_memory_tracker_enabled():
+            raise RuntimeError("MemoryTracker already active. Check MS_ALLOC_CONF memory_tracker and memory_tracker_path")
+        root = os.path.join(os.path.abspath(path), f"rank_{_memory_tracker_rank()}")
+        os.makedirs(root, exist_ok=True)
+        directory = tempfile.mkdtemp(prefix=".session_", dir=root)
+        try:
+            _start_memory_tracker(directory)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.rmdir(directory)
+            raise
+        _tracker_dir = directory
+    finally:
+        _tracker_lock.release()
+
+
+def stop_memory_tracker(*, dump=True):
+    """Stop the active dynamic trace. Return its report directory, or None if inactive or discarded.
+
+    Args:
+        dump (bool): Synchronize and export when True. False discards the window without waiting for device work.
+    """
+    global _tracker_dir
+    if not isinstance(dump, bool):
+        raise TypeError("dump must be a bool")
+    if not _tracker_lock.acquire(blocking=False):
+        raise RuntimeError("MemoryTracker is switching state")
+    try:
+        directory = _tracker_dir
+        if directory is None:
+            if is_memory_tracker_enabled():
+                raise RuntimeError("MemoryTracker is controlled by MS_ALLOC_CONF")
+            return None
+        _tracker_dir = None
+        _stop_memory_tracker(dump)
+        if not dump:
+            os.rmdir(directory)
+            return None
+        root, name = os.path.split(directory)
+        final = os.path.join(root, name[1:])
+        os.rename(directory, final)
+        return final
+    finally:
+        _tracker_lock.release()
 
 
 @args_type_check(

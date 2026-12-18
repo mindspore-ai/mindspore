@@ -73,7 +73,7 @@ bool AscendEvent::IsReady() const { return event_ != nullptr; }
 void AscendEvent::RecordEvent() {
   MS_EXCEPTION_IF_NULL(event_);
   MS_EXCEPTION_IF_NULL(record_stream_);
-  if (tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+  if (tracker::MemTrackerManager::IsEnabled()) {
     tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddTask, "Event", "RecordEvent", "");
     tracker::CALL_MEMORY_TRACKER(
       UpdateTask, "Event",
@@ -92,7 +92,7 @@ void AscendEvent::RecordEvent(uint32_t stream_id) {
   MS_EXCEPTION_IF_NULL(event_);
   record_stream_ = AscendStreamMng::GetInstance().GetStream(stream_id);
   MS_EXCEPTION_IF_NULL(record_stream_);
-  if (tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+  if (tracker::MemTrackerManager::IsEnabled()) {
     tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddTask, "Event", "RecordEvent", "");
     tracker::CALL_MEMORY_TRACKER(
       UpdateTask, "Event",
@@ -108,7 +108,7 @@ void AscendEvent::RecordEvent(uint32_t stream_id) {
 void AscendEvent::WaitEvent() {
   MS_EXCEPTION_IF_NULL(event_);
   MS_EXCEPTION_IF_NULL(wait_stream_);
-  if (tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+  if (tracker::MemTrackerManager::IsEnabled()) {
     tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddTask, "Event", "WaitEvent", "");
     tracker::CALL_MEMORY_TRACKER(
       UpdateTask, "Event",
@@ -134,7 +134,7 @@ void AscendEvent::WaitEvent() {
 bool AscendEvent::WaitEvent(uint32_t stream_id) {
   MS_LOG(DEBUG) << "Ascend wait event on stream id : " << stream_id << ".";
   wait_stream_ = AscendStreamMng::GetInstance().GetStream(stream_id);
-  if (tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+  if (tracker::MemTrackerManager::IsEnabled()) {
     tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddTask, "Event", "WaitEvent", "");
     tracker::CALL_MEMORY_TRACKER(
       UpdateTask, "Event",
@@ -158,7 +158,7 @@ bool AscendEvent::WaitEvent(uint32_t stream_id) {
 void AscendEvent::WaitEventWithoutReset() {
   MS_EXCEPTION_IF_NULL(event_);
   MS_EXCEPTION_IF_NULL(wait_stream_);
-  if (tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+  if (tracker::MemTrackerManager::IsEnabled()) {
     tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddTask, "Event", "WaitEvent", "");
     tracker::CALL_MEMORY_TRACKER(
       UpdateTask, "Event",
@@ -181,7 +181,7 @@ void AscendEvent::WaitEventWithoutReset(uint32_t stream_id) {
 void AscendEvent::ResetEvent() {
   MS_EXCEPTION_IF_NULL(event_);
   MS_EXCEPTION_IF_NULL(wait_stream_);
-  if (tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+  if (tracker::MemTrackerManager::IsEnabled()) {
     tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddTask, "Event", "ResetEvent", "");
     tracker::CALL_MEMORY_TRACKER(
       UpdateTask, "Event",

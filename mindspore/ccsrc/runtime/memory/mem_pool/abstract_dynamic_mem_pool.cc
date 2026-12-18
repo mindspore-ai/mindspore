@@ -26,6 +26,7 @@
 #include <numeric>
 
 #include "include/runtime/memory/mem_pool/mem_pool_util.h"
+#include "include/runtime/memory/mem_pool/mem_tracker.h"
 #include "include/utils/utils.h"
 
 namespace mindspore {
@@ -475,9 +476,32 @@ void AbstractDynamicMemPool::ReleaseDeviceRes() {
  *    4 do eager free and find from current allocator again, if failed transfer to 5
  *    5 expand block
  */
+bool AbstractDynamicMemPool::SnapshotAllocations(const VisitAllocation &visit, const std::function<void()> &publish) {
+  LockGuard lock(lock_);
+  for (const auto &[addr, entry] : addr_mem_buf_allocators_) {
+    visit(addr, entry.first->size_, entry.first->stream_id_, entry.second->is_persistent(), entry.second->is_small());
+  }
+  publish();
+  return true;
+}
+
+void AbstractDynamicMemPool::RecordAllocation(MemBuf *buf, MemBufAllocator *allocator) {
+  tracker::CALL_MEMORY_TRACKER(AllocMemBlock, buf->addr_, buf->size_, GetMemoryPoolType(), ActualPeakStatistics(),
+                               TotalUsedMemStatistics(), buf->stream_id_, allocator->is_persistent(), allocator->is_small());
+}
+
 DeviceMemPtr AbstractDynamicMemPool::AllocTensorMem(size_t size, bool from_persistent_mem, bool, uint32_t stream_id) {
   size_t align_size = AlignMemorySize(size);
   LockGuard lock(lock_);
+  auto addr = AllocateLocked(align_size, from_persistent_mem, stream_id);
+  if (MS_UNLIKELY(addr && tracker::MemTrackerManager::IsDynamic())) {
+    const auto &entry = addr_mem_buf_allocators_.at(addr);
+    RecordAllocation(entry.first, entry.second);
+  }
+  return addr;
+}
+
+DeviceMemPtr AbstractDynamicMemPool::AllocateLocked(size_t align_size, bool from_persistent_mem, uint32_t stream_id) {
   auto &&mem_buf_allocator = AllocMemBuf(align_size, from_persistent_mem, stream_id);
   if (MS_UNLIKELY(mem_buf_allocator.first == nullptr)) {
     // Dump mem pool state info when alloc tensor failed.
@@ -554,18 +578,22 @@ std::vector<DeviceMemPtr> AbstractDynamicMemPool::AllocContinuousTensorMem(const
   std::vector<DeviceMemPtr> device_addr_list;
   size_t total_size = std::accumulate(size_list.begin(), size_list.end(), static_cast<size_t>(0));
   // Pre-alloc the one whole piece memory.
-  auto device_addr = AbstractDynamicMemPool::AllocTensorMem(total_size, false, false, stream_id);
+  LockGuard lock(lock_);
+  auto device_addr = AllocateLocked(AlignMemorySize(total_size), false, stream_id);
   if (device_addr == nullptr) {
     return device_addr_list;
   }
 
   (void)device_addr_list.emplace_back(device_addr);
   if (size_list.size() == 1) {
+    if (MS_UNLIKELY(tracker::MemTrackerManager::IsDynamic())) {
+      const auto &entry = addr_mem_buf_allocators_.at(device_addr);
+      RecordAllocation(entry.first, entry.second);
+    }
     return device_addr_list;
   }
 
   // Try to split mem bufs.
-  LockGuard lock(lock_);
   auto &&it = addr_mem_buf_allocators_.find(device_addr);
   if (it != addr_mem_buf_allocators_.end()) {
     auto mem_buf = it->second.first;
@@ -599,6 +627,12 @@ std::vector<DeviceMemPtr> AbstractDynamicMemPool::AllocContinuousTensorMem(const
     MS_LOG(INTERNAL_EXCEPTION) << "Find addr : " << device_addr << " failed.";
   }
 
+  if (MS_UNLIKELY(tracker::MemTrackerManager::IsDynamic())) {
+    for (auto addr : device_addr_list) {
+      const auto &entry = addr_mem_buf_allocators_.at(addr);
+      RecordAllocation(entry.first, entry.second);
+    }
+  }
   return device_addr_list;
 }
 
@@ -619,6 +653,10 @@ bool AbstractDynamicMemPool::IsNotEventUsedTensorMem(const DeviceMemPtr &device_
 
 // The main program entry of memory free.
 bool AbstractDynamicMemPool::DoFreeTensorMem(const DeviceMemPtr &device_addr) {
+  return FreeLocked(device_addr, true);
+}
+
+bool AbstractDynamicMemPool::FreeLocked(const DeviceMemPtr &device_addr, bool record) {
   void *addr = device_addr;
   auto &&it = addr_mem_buf_allocators_.find(device_addr);
   if (MS_LIKELY(it != addr_mem_buf_allocators_.end())) {
@@ -628,6 +666,9 @@ bool AbstractDynamicMemPool::DoFreeTensorMem(const DeviceMemPtr &device_addr) {
     if (MS_LIKELY(allocator->Free(mem_buf))) {
       mem_stat_ptr_->used_size_ -= free_size;
       (void)addr_mem_buf_allocators_.erase(it);
+      if (MS_UNLIKELY(record && tracker::MemTrackerManager::IsDynamic())) {
+        tracker::CALL_MEMORY_TRACKER(FreeMemBlock, addr, TotalUsedMemStatistics(), TotalMemStatistics());
+      }
       return true;
     }
   } else {
@@ -691,6 +732,11 @@ std::vector<MemBuf *> AbstractDynamicMemPool::DoFreePartTensorMems(const std::ve
   }
 
   std::set<std::uintptr_t> processed_keep_addrs;
+  if (MS_UNLIKELY(tracker::MemTrackerManager::IsDynamic())) {
+    for (const auto &entry : candidates) {
+      tracker::CALL_MEMORY_TRACKER(FreeMemBlock, entry.first, TotalUsedMemStatistics(), TotalMemStatistics());
+    }
+  }
   for (size_t i = 0; i < keep_addrs.size(); i++) {
     auto keep_addr = keep_addrs[i];
     std::uintptr_t keep_addr_to_size = reinterpret_cast<std::uintptr_t>(keep_addr);
@@ -752,9 +798,14 @@ std::vector<MemBuf *> AbstractDynamicMemPool::DoFreePartTensorMems(const std::ve
   }
   for (const auto &candidate : candidates) {
     auto mem_buf = candidate.second.first;
-    if (!AbstractDynamicMemPool::DoFreeTensorMem(mem_buf->addr_)) {
+    if (!FreeLocked(mem_buf->addr_, false)) {
       DumpDynamicMemPoolStateInfo();
       MS_LOG(ERROR) << "Free device address failed : " << mem_buf->addr_ << ", mem_buf : " << mem_buf->ToJson() << ".";
+    }
+  }
+  if (MS_UNLIKELY(tracker::MemTrackerManager::IsDynamic())) {
+    for (auto buf : mem_bufs) {
+      RecordAllocation(buf, addr_mem_buf_allocators_.at(buf->addr_).second);
     }
   }
   return mem_bufs;

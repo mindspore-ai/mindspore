@@ -107,7 +107,7 @@ void CreateDeviceAddressForTensor(const FrontendOpRunInfoPtr &op_run_info, const
 
   device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddTask, "PyNative", op_run_info->base_op_run_info.op_name, "");
   kernel::pyboost::PyBoostUtils::MallocForInput(device_context, tensor);
-  static bool enable_tracker = device::tracker::MemTrackerManager::GetInstance().IsEnabled();
+  const bool enable_tracker = device::tracker::MemTrackerManager::IsEnabled();
   if (MS_UNLIKELY(enable_tracker)) {
     auto device_address = tensor->device_address();
     MS_EXCEPTION_IF_NULL(device_address);

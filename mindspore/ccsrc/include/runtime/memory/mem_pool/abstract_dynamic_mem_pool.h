@@ -589,6 +589,10 @@ class BACKEND_EXPORT AbstractDynamicMemPool : virtual public DynamicMemPool {
   const MemStatPtr &mem_stat_ptr() const { return mem_stat_ptr_; }
 
   Lock &lock() { return lock_; }
+  DeviceMemPtr AllocateLocked(size_t align_size, bool persistent, uint32_t stream_id);
+  bool FreeLocked(const DeviceMemPtr &device_addr, bool record);
+  void RecordAllocation(MemBuf *buf, MemBufAllocator *allocator);
+  bool SnapshotAllocations(const VisitAllocation &visit, const std::function<void()> &publish) override;
 
   /// @brief Check whether to use a small memory pool.
   ///

@@ -934,9 +934,13 @@ std::vector<tensor::TensorPtr> PyBoostUtils::CastTensor(const std::vector<tensor
 }
 
 bool ProfileTracker::ProfileTrackerTask(const PrimitivePtr &primitive) {
-  static bool enable_trace_mem = device::tracker::MemTrackerManager::GetInstance().IsEnabled();
-  if (MS_UNLIKELY(enable_trace_mem || device::tracker::MemTrackerManager::GetInstance().enable_memory_debug_info())) {
-    PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([primitive]() {
+  const bool enable_trace_mem = device::tracker::MemTrackerManager::IsEnabled();
+  if (MS_UNLIKELY(enable_trace_mem || device::tracker::MemTrackerManager::Acquire()->enable_memory_debug_info())) {
+    const auto generation = device::tracker::MemTrackerManager::Generation();
+    PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([primitive, generation]() {
+      if (generation != device::tracker::MemTrackerManager::Generation()) {
+        return;
+      }
       // wait for event
       runtime::Pipeline::Get().launch_stage()->Wait();
       device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddNestedTask, "PyNative", primitive->name(), "");
@@ -947,7 +951,11 @@ bool ProfileTracker::ProfileTrackerTask(const PrimitivePtr &primitive) {
 }
 
 void ProfileTracker::TrackerInputTensors(const PrimitivePtr &primitive, const std::vector<tensor::TensorPtr> &tensors) {
-  PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([primitive, tensors]() {
+  const auto generation = device::tracker::MemTrackerManager::Generation();
+  PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([primitive, tensors, generation]() {
+    if (generation != device::tracker::MemTrackerManager::Generation()) {
+      return;
+    }
     for (const auto &tensor : tensors) {
       MS_EXCEPTION_IF_NULL(tensor);
       const auto &device_sync = tensor->device_address();
@@ -970,7 +978,11 @@ void ProfileTracker::TrackerInputTensors(const PrimitivePtr &primitive, const st
 
 void ProfileTracker::TrackerOutputTensors(const PrimitivePtr &primitive,
                                           const std::vector<tensor::TensorPtr> &tensors) {
-  PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([primitive, tensors]() {
+  const auto generation = device::tracker::MemTrackerManager::Generation();
+  PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([primitive, tensors, generation]() {
+    if (generation != device::tracker::MemTrackerManager::Generation()) {
+      return;
+    }
     for (const auto &tensor : tensors) {
       MS_EXCEPTION_IF_NULL(tensor);
       const auto &device_sync = tensor->device_address();

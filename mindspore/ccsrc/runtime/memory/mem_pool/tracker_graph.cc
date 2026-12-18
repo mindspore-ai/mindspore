@@ -188,9 +188,11 @@ void TrackerGraph::RaceCheck() {
   MS_LOG(WARNING) << "End race check";
 }
 
-void TrackerGraph::Dump(const std::string &graph_path) {
+void TrackerGraph::Dump(const std::string &graph_path, bool window) {
   std::lock_guard<std::mutex> lock(mutex_);
-  RaceCheck();
+  if (!window) {
+    RaceCheck();
+  }
 
   static bool is_simple_tracker = memory::mem_pool::IsEnableAllocConfig(memory::mem_pool::kAllocSimpleTracker);
   if (is_simple_tracker) {
@@ -208,11 +210,14 @@ void TrackerGraph::Dump(const std::string &graph_path) {
     graph_file << op->ToString() << std::endl;
     // print log
     if (i > log_threshold) {
-      MS_LOG(WARNING) << "TrackerGraph Dump progress: " << (i + 1) * kLogPersentage / operators_.size() << "%";
+      MS_LOG(WARNING) << "TrackerGraph Dump progress: " << i * kLogPersentage / operators_.size() << "%";
       log_threshold += operators_.size() / kLogThreshold;
     }
   }
   graph_file.close();
+  if (window && !graph_file) {
+    MS_LOG(EXCEPTION) << "Cannot write tracker graph " << graph_path;
+  }
 }
 
 bool TrackerGraph::NeedDump() {

@@ -243,7 +243,7 @@ DeviceMemPtr DynamicMemPoolBestFit::AllocTensorMem(size_t size, bool from_persis
                     << ", from persistent mem: " << from_persistent_mem << ", need recycle: " << need_recycle;
   }
   if (device_addr != nullptr) {
-    if (device::tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+    if (device::tracker::MemTrackerManager::IsEnabled()) {
       device::tracker::CALL_MEMORY_TRACKER(AllocMemBlock, device_addr, align_size, GetMemoryPoolType(),
                                            ActualPeakStatistics(), TotalUsedMemStatistics(), stream_id, false, false);
     }
@@ -318,7 +318,7 @@ std::vector<DeviceMemPtr> DynamicMemPoolBestFit::AllocContinuousTensorMem(const 
     mem_block->update_border_addr(mem_buf->device_addr_, AddressOffset(mem_buf->device_addr_, mem_buf->size_));
     device_addr_list.emplace_back(buf_addr);
     buf_addr = AddressOffset(buf_addr, i);
-    if (device::tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+    if (device::tracker::MemTrackerManager::IsEnabled()) {
       if (continuous_mem_buf->device_addr_ != device_addr)
         device::tracker::CALL_MEMORY_TRACKER(AllocMemBlock, continuous_mem_buf->device_addr_, i, GetMemoryPoolType(),
                                              ActualPeakStatistics(), TotalUsedMemStatistics(), stream_id, false, false);
@@ -784,6 +784,28 @@ DynamicMemBlockPtr DynamicMemPoolBestFit::FindMemBlock(const DeviceMemPtr &devic
   return nullptr;
 }
 
+bool DynamicMemPoolBestFit::SnapshotAllocations(const VisitAllocation &visit, const std::function<void()> &publish) {
+#ifdef __APPLE__
+  std::lock_guard<SpinLock> lock(spin_lock_);
+#else
+  std::lock_guard<std::mutex> lock(mutex_);
+#endif
+  for (const auto &pool : {persistent_mem_, common_mem_}) {
+    if (!pool) {
+      continue;
+    }
+    for (const auto &block : pool->mem_block_list_) {
+      for (const auto &[addr, buf] : block->block_all_mem_buf_map_) {
+        if (buf->status_ == DynamicMemBufStatus::kMemBufUsed || buf->status_ == DynamicMemBufStatus::kMemBufUsedByEvent) {
+          visit(addr, buf->size_, buf->stream_id_, pool == persistent_mem_, false);
+        }
+      }
+    }
+  }
+  publish();
+  return true;
+}
+
 void DynamicMemPoolBestFit::FreeTensorMem(const DeviceMemPtr &device_addr) {
   MS_EXCEPTION_IF_NULL(device_addr);
 #ifdef __APPLE__
@@ -868,7 +890,7 @@ void DynamicMemPoolBestFit::CombineMemBuf(const DynamicMemBlockPtr &mem_block,
                     << ", used by event mem: " << TotalUsedByEventMemStatistics()
                     << ", device address addr: " << mem_buf->device_addr_ << ", size: " << mem_buf->size_;
   }
-  if (device::tracker::MemTrackerManager::GetInstance().IsEnabled() &&
+  if (device::tracker::MemTrackerManager::IsEnabled() &&
       target_status == DynamicMemBufStatus::kMemBufIdle) {
     device::tracker::CALL_MEMORY_TRACKER(FreeMemBlock, mem_buf->device_addr_, TotalUsedMemStatistics(),
                                          TotalMemStatistics());
@@ -1007,7 +1029,7 @@ void DynamicMemPoolBestFit::KeepTensorMemByAddr(const DeviceMemPtr &device_addr,
   MS_EXCEPTION_IF_NULL(mem_block);
   MS_EXCEPTION_IF_NULL(mem_buf);
   MS_EXCEPTION_IF_NULL(mem_mng);
-  if (device::tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+  if (device::tracker::MemTrackerManager::IsEnabled()) {
     device::tracker::CALL_MEMORY_TRACKER(AllocMemBlock, device_addr, size, GetMemoryPoolType(), ActualPeakStatistics(),
                                          TotalUsedMemStatistics(), mem_block->stream_id_, false, false);
   }
