@@ -18,6 +18,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "kernel/ascend/aclnn/pyboost_impl/customize/fill_uninitialized.h"
 #include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
 #include "include/pynative/utils/pyboost/tensor_memory.h"
 #include "include/pynative/utils/pyboost/op_register.h"
@@ -87,8 +88,15 @@ tensor::TensorPtr EmptyLikeAscendCustomize(const tensor::TensorPtr &input_tensor
       device_address->set_allocator(pin_memory_allocator);
     }
   }
-  PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>(
-    [outputs, device_ctx]() { PyBoostUtils::MallocOpOutputs(device_ctx, outputs); }));
+  if (ShouldFillUninitializedMemory()) {
+    // Filling requires the allocated memory, so this rare deterministic path
+    // allocates synchronously instead of deferring the malloc.
+    PyBoostUtils::MallocOpOutputs(device_ctx, outputs);
+    FillUninitializedAscendOutputs(outputs);
+  } else {
+    PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>(
+      [outputs, device_ctx]() { PyBoostUtils::MallocOpOutputs(device_ctx, outputs); }));
+  }
   return outputs[0];
 }
 }  // namespace pyboost

@@ -26,6 +26,7 @@
 namespace mindspore {
 const char kDeterministic[] = "deterministic";
 const char kDeviceTargetType[] = "device_target";
+const char kFillUninitializedMemory[] = "fill_uninitialized_memory";
 
 class MS_CORE_API DeviceManagerConf {
  public:
@@ -57,6 +58,16 @@ class MS_CORE_API DeviceManagerConf {
   const std::string &deterministic() { return deterministic_; }
   bool IsDeterministicConfigured() { return conf_status_.count(kDeterministic); }
 
+  /// \brief Set whether uninitialized memory returned by empty-like factories
+  ///        is filled when deterministic computing is enabled.
+  void set_fill_uninitialized_memory(bool fill_uninitialized_memory) {
+    fill_uninitialized_memory_ = fill_uninitialized_memory;
+    conf_status_[kFillUninitializedMemory] = true;
+  }
+  /// \brief Whether the user-facing fill_uninitialized_memory switch is on.
+  bool fill_uninitialized_memory() const { return fill_uninitialized_memory_; }
+  bool IsFillUninitializedMemoryConfigured() const { return conf_status_.count(kFillUninitializedMemory); }
+
   device::DeviceType device_type() const { return device_type_; }
   void SetDeviceType(const std::string &device_target) {
     auto iter = device::device_name_to_type_map.find(device_target);
@@ -73,6 +84,7 @@ class MS_CORE_API DeviceManagerConf {
   bool is_default_device_id_{true};
 
   std::string deterministic_{"OFF"};
+  bool fill_uninitialized_memory_{true};
 
   std::map<std::string, bool> conf_status_;
 };
