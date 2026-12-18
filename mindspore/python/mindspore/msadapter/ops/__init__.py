@@ -1,4 +1,6 @@
 """core ops like torch funcional api"""
+import importlib
+
 from mindspore.ops.auto_generate import sigmoid_grad_op
 
 from . import optim, array, blas, comparison, pointwise, creation, random, reduction, other, \
@@ -14,6 +16,13 @@ from .other import *
 from .tensor import *
 from .spectral import *
 from ._inner import *
+
+
+def __getattr__(name):
+    """Load functional collective namespaces on demand to avoid import cycles."""
+    if name == "_c10d_functional":
+        return importlib.import_module(f"{__name__}.{name}")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 from .comm_func import *
 
 
