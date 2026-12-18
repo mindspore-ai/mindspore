@@ -43,6 +43,7 @@ from .ops._inner import get_item, standardize_device
 from .ops.pointwise import real as _real, imag as _imag
 from .types import device as adapter_device
 from .overrides import DisableTorchFunction
+from ._ms_dispatch_bridge import install_torch_subclass_bridges
 
 
 MS_PT_DTYPE_MAP = {
@@ -1001,3 +1002,17 @@ def _tensor_torch_function(cls, func, types, args=(), kwargs=None):
 
 Tensor.__torch_function__ = classmethod(_tensor_torch_function)
 StubTensor.__torch_function__ = classmethod(_tensor_torch_function)
+
+_ORIGINAL_MAKE_SUBCLASS = Tensor._make_subclass
+_UNSET_REQUIRE_GRAD = object()
+
+
+def _make_subclass_with_fallback(cls, data, require_grad=_UNSET_REQUIRE_GRAD):
+    """Create a Tensor subclass and install protocol bridges when needed."""
+    install_torch_subclass_bridges(cls)
+    if require_grad is _UNSET_REQUIRE_GRAD:
+        return _ORIGINAL_MAKE_SUBCLASS(cls, data)
+    return _ORIGINAL_MAKE_SUBCLASS(cls, data, require_grad)
+
+
+Tensor._make_subclass = staticmethod(_make_subclass_with_fallback)

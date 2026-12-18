@@ -205,13 +205,15 @@ def drop_and_mask(keep_prob, seed=None):
 dense_ = ops.Dense()
 def linear(input, weight, bias=None):
     """Apply a linear transformation with optional bias."""
-    args = (input, weight, bias)
-    has_function, has_dispatch = get_dispatch_flags(args)
-    if has_function:
-        return handle_torch_function(linear, args, *args)
-    if has_dispatch:
-        return handle_torch_dispatch(linear, args, *args)
+    # The pyboost Dense path is dispatched by MindSpore core __fallback__ /
+    # __ms_dispatch__; only the orange-pi composite path needs Python guards.
     if on_orange_pi():
+        args = (input, weight, bias)
+        has_function, has_dispatch = get_dispatch_flags(args)
+        if has_function:
+            return handle_torch_function(linear, args, *args)
+        if has_dispatch:
+            return handle_torch_dispatch(linear, args, *args)
         input = input.to(mindspore.float16)
         weight = weight.to(mindspore.float16)
         if bias is not None:
@@ -742,6 +744,19 @@ def repeat_kv(hidden_states, n_rep: int):
 def scaled_dot_product_attention(query, key, value, attn_mask=None, dropout_p=0.0,
                                  is_causal=False, scale=None, enable_gqa=False):
     """Apply scaled dot-product attention."""
+    args = (query, key, value, attn_mask, dropout_p, is_causal, scale, enable_gqa)
+    has_function, has_dispatch = get_dispatch_flags(args)
+    if has_function:
+        return handle_torch_function(
+            scaled_dot_product_attention, args, query, key, value,
+            attn_mask=attn_mask, dropout_p=dropout_p, is_causal=is_causal,
+            scale=scale, enable_gqa=enable_gqa)
+    if has_dispatch:
+        return handle_torch_dispatch(
+            scaled_dot_product_attention, args, query, key, value,
+            attn_mask=attn_mask, dropout_p=dropout_p, is_causal=is_causal,
+            scale=scale, enable_gqa=enable_gqa)
+
     from ..configs import soc_version
     from ..ops.other import finfo
 
