@@ -37,13 +37,14 @@ def broadcast_tensors(*tensors):
     return broadcasted_tensors
 
 def manual_expand(tensor, shape):
+    """Expand singleton dimensions by tiling, keeping dimensions marked with -1."""
     assert len(shape) >= tensor.dim(), "Target shape must have equal or more dimensions than the tensor."
 
     for _ in range(len(shape) - tensor.dim()):
         tensor = tensor.unsqueeze(0)
 
     repeats = []
-    for i, (tensor_dim, target_dim) in enumerate(zip(tensor.shape, shape)):
+    for tensor_dim, target_dim in zip(tensor.shape, shape):
         if target_dim == -1:
             repeats.append(1)
         else:
@@ -63,6 +64,7 @@ def broadcast_to(input, shape):
 
 # broadcast_shapes
 def broadcast_shapes(*shapes):
+    """Return the common broadcast shape or raise ValueError for incompatible dimensions."""
     reversed_shapes = [list(reversed(shape)) for shape in shapes]
 
     max_dim = max(len(shape) for shape in reversed_shapes)
@@ -86,6 +88,7 @@ def broadcast_shapes(*shapes):
 
 # bucketize
 def bucketize(input, boundaries, *, out_int32=False, right=False, out=None):
+    """Return the bucket index of each input value in the sorted boundaries."""
     if hasattr(mint, 'bucketize') and (HAS_OP_PLUGIN or use_mint_pynative()):
         native_cpu = mindspore.get_context('device_target') == 'CPU' and not HAS_OP_PLUGIN
         result = mint.bucketize(input, boundaries, out_int32=out_int32 and not native_cpu, right=right)
@@ -126,8 +129,14 @@ def cdist(x1, x2, p=2.0, compute_mode='use_mm_for_euclid_dist_if_necessary'):
 # clone
 has_clone = hasattr(mindspore.mint, 'clone')
 def clone(input):
+    return msadapter._tensor._clone_with_dispatch(input, clone, _clone_input)  # pylint: disable=protected-access
+
+
+def _clone_input(input):
     if use_pyboost() and has_clone:
         return mindspore.mint.clone(input)
+    if input.requires_grad:
+        return input.copy()
     return copy.deepcopy(input)
 
 # combinations
@@ -242,7 +251,7 @@ def dim_list_to_bitset(opt_dims, ndims):
         ndims (int): The total number of dimensions.
 
     Returns:
-        List[bool]: A list representing the bitset, where True indicates the presence of the dimension and False indicates its absence.
+        List[bool]: A bitset indicating which dimensions are present.
 
     Raises:
         None
@@ -377,7 +386,7 @@ def einsum(equation, *operands):
     Raises:
         AssertionError: If the function is called without providing at least one operand.
         AssertionError: If an invalid subscript is given in the equation string.
-        AssertionError: If the number of subscripts in the equation does not match the number of dimensions for an operand.
+        AssertionError: If the subscript count does not match the number of dimensions for an operand.
         AssertionError: If fewer operands are provided than specified in the equation.
         AssertionError: If more operands are provided than specified in the equation.
         RuntimeError: If operands do not broadcast with remapped shapes [original->remapped].
@@ -404,7 +413,9 @@ def einsum(equation, *operands):
                 ell_skip -= 1
                 continue
             assert not found_ell, f"einsum(): found {curr_op} for operand for which an ellipsis was already found"
-            assert i + 2 < len(lhs) and lhs[i + 1] == '.', f"einsum(): found {curr_op} for operand that is not part of any ellipsis"
+            assert i + 2 < len(lhs) and lhs[i + 1] == '.', (
+                f"einsum(): found {curr_op} for operand that is not part of any ellipsis"
+            )
             ell_skip = 2
             op_labels[curr_op].append(ELLIPSIS)
             found_ell = True
@@ -413,7 +424,9 @@ def einsum(equation, *operands):
             assert curr_op < num_ops, "einsum(): fewer operands were provided than specified in the equation"
             found_ell = False
         else:
-            assert str.isalpha(label), f"einsum(): invalid subscript given at index {i} in the equation string, subscripts must be in [a-zA-Z]"
+            assert str.isalpha(label), (
+                f"einsum(): invalid subscript given at index {i} in the equation string, subscripts must be in [a-zA-Z]"
+            )
             op_labels[curr_op].append(einsum_label_to_index(label))
 
     assert curr_op == num_ops - 1, "einsum(): more operands were provided than specified in the equation"
@@ -477,7 +490,9 @@ def einsum(equation, *operands):
                     ell_skip -= 1
                     continue
                 assert not found_ell, "einsum(): found \'.\' for output but an ellipsis (...) was already found"
-                assert i + 2 < len(rhs) and rhs[i + 1] == '.', "einsum(): found \'.\' for output that is not part of any ellipsis (...)"
+                assert i + 2 < len(rhs) and rhs[i + 1] == '.', (
+                    "einsum(): found '.' for output that is not part of any ellipsis (...)"
+                )
                 ell_skip = 2
                 ell_index = perm_index
                 perm_index += ell_num_dim
@@ -691,6 +706,7 @@ def repeat_interleave(*args, **kwargs):
 DEVICE_TARGET = mindspore.get_context('device_target')
 has_roll = hasattr(mindspore.mint, 'roll')
 def roll(input, shifts, dims=None):
+    """Roll elements along the specified dimensions or over the flattened input."""
     if mindspore.get_context('device_target') == 'CPU' and not HAS_OP_PLUGIN:
         original_shape = input.shape
         if dims is None:
@@ -720,7 +736,8 @@ def roll(input, shifts, dims=None):
 has_searchsorted = hasattr(mindspore.mint, 'searchsorted')
 def searchsorted(sorted_sequence, values, *, out_int32=False, right=False, side=None, out=None, sorter=None):
     if use_pyboost() and has_searchsorted:
-        return call_ms_func(mindspore.mint.searchsorted, sorted_sequence, values, out_int32=out_int32, right=right, side=side, out=out, sorter=sorter)
+        return call_ms_func(mindspore.mint.searchsorted, sorted_sequence, values, out_int32=out_int32,
+                            right=right, side=side, out=out, sorter=sorter)
     return call_ms_func(ops.searchsorted, sorted_sequence, values, out_int32=out_int32, right=right, out=out)
 
 # tensordot
@@ -778,7 +795,7 @@ def view_as_real(input):
     else:
         out_dtype = msadapter.float64
     out = msadapter.empty(input.shape + (2,), dtype=out_dtype)
-    out.set_device_address(input._data_ptr(), out.shape, out.dtype)
+    out.set_device_address(input.data_ptr(), out.shape, out.dtype)
     return out
 
 
@@ -812,7 +829,7 @@ def masked_fill(input, mask, value):
     masked_fill_ = _get_cache_prim(ops.MaskedFill)()
     return masked_fill_(input, mask, mindspore.tensor(value, dtype=input.dtype))
 
-class finfo:
+class _FloatInfo:
     def __init__(self, bits, min, max, eps, tiny, smallest_normal, resolution, dtype):
         self.bits = bits
         self.min = min
@@ -824,7 +841,8 @@ class finfo:
         self.dtype = dtype
 
 finfo_dtype = {
-    mindspore.bfloat16: finfo(bits=16, resolution=0.01, min=-3.38953e+38, max=3.38953e+38, eps=0.0078125, smallest_normal=1.17549e-38, tiny=1.17549e-38, dtype="bfloat16"),
+    mindspore.bfloat16: _FloatInfo(bits=16, resolution=0.01, min=-3.38953e+38, max=3.38953e+38,
+                                   eps=0.0078125, smallest_normal=1.17549e-38, tiny=1.17549e-38, dtype="bfloat16"),
     mindspore.float16: np.finfo(np.float16),
     mindspore.float32: np.finfo(np.float32),
     mindspore.float64: np.finfo(np.float64),
@@ -834,7 +852,8 @@ def finfo(dtype):
     return finfo_dtype[dtype]
 
 def iinfo(dtype):
-    return np.iinfo(msadapter._utils.dtype_to_nptype(dtype))
+    from .._utils import dtype_to_nptype
+    return np.iinfo(dtype_to_nptype(dtype))
 
 def contains(self, key):
     r"""
@@ -873,7 +892,7 @@ def initialize(self, init_method):
         None.
 
     Note:
-        This function sets the data of the object using the specified `init_method` and the object's shape and data type.
+        The initializer uses the object's shape and data type.
     """
     with msadapter.no_grad():
         value = initializer(init_method, self.shape, self.dtype)
@@ -895,26 +914,31 @@ def _get_unfold_indices(input_shape, dimension, size, step):
 
     return indices, dimension
 
-# Save the original method before msadapter._tensor registers its wrapper.
-_mindspore_tensor_unfold = getattr(mindspore.Tensor, 'unfold', None)
-_has_tensor_unfold_overload = hasattr(ops.auto_generate, 'tensor_unfold')
-
-def unfold(input, dimension, size, step):
-    if (_has_tensor_unfold_overload and _mindspore_tensor_unfold is not None
-            and HAS_OP_PLUGIN
-            and mindspore.get_context('device_target') == 'CPU'
-            and mindspore.get_context('mode') == mindspore.PYNATIVE_MODE):
-        return _mindspore_tensor_unfold(input, dimension=dimension, size=size, step=step)
-    _indices, _dimension = _get_unfold_indices(input.shape, dimension, size, step)
+def _unfold_fallback(tensor, dimension, size, step):
+    _indices, _dimension = _get_unfold_indices(tensor.shape, dimension, size, step)
     indices = mindspore.Tensor(_indices).astype(mindspore.int32)
-    output = ops.gather(input, indices, axis=_dimension)
+    output = ops.gather(tensor, indices, axis=_dimension)
     output = ops.moveaxis(output, _dimension + 1, -1)
 
     return output
 
 
-__all__ = ['bincount', 'broadcast_shapes', 'broadcast_tensors', 'broadcast_to', 'bucketize', 'cdist', 'clone', 'contains', 'cumsum',
-           'diag', 'dim_list_to_bitset', 'einsum', 'einsum_label_to_index', 'flatten', 'flip', 'initialize',
-           'manual_expand', 'masked_fill', 'maybe_wrap_dim', 'meshgrid', 'repeat_interleave', 'roll', 'searchsorted',
-           'stop_gradient', 'sumproduct_pair', 'tril', 'triu', 'unflatten', 'unfold', "histc", 'finfo', 'iinfo',
-           'view_as_real', 'cartesian_prod', 'dropout', 'cumprod']
+# Save the original method before msadapter._tensor registers its wrapper.
+_mindspore_tensor_unfold = getattr(mindspore.Tensor, 'unfold', _unfold_fallback)
+_has_tensor_unfold_overload = hasattr(ops.auto_generate, 'tensor_unfold')
+
+def unfold(input, dimension, size, step):
+    """Extract sliding windows of the given size and step along a dimension."""
+    if (_has_tensor_unfold_overload and callable(_mindspore_tensor_unfold)
+            and HAS_OP_PLUGIN
+            and mindspore.get_context('device_target') == 'CPU'
+            and mindspore.get_context('mode') == mindspore.PYNATIVE_MODE):
+        return _mindspore_tensor_unfold(input, dimension=dimension, size=size, step=step)
+    return _unfold_fallback(input, dimension, size, step)
+
+
+__all__ = ['bincount', 'broadcast_shapes', 'broadcast_tensors', 'broadcast_to', 'bucketize', 'cdist', 'clone',
+           'contains', 'cumsum', 'diag', 'dim_list_to_bitset', 'einsum', 'einsum_label_to_index', 'flatten', 'flip',
+           'initialize', 'manual_expand', 'masked_fill', 'maybe_wrap_dim', 'meshgrid', 'repeat_interleave', 'roll',
+           'searchsorted', 'stop_gradient', 'sumproduct_pair', 'tril', 'triu', 'unflatten', 'unfold', 'histc',
+           'finfo', 'iinfo', 'view_as_real', 'cartesian_prod', 'dropout', 'cumprod']
