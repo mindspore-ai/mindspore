@@ -16,6 +16,7 @@
 
 #include "include/runtime/memory/mem_pool/mem_tracker.h"
 
+#include <atomic>
 #include <cstdint>
 #include <fstream>
 #include <memory>
@@ -43,6 +44,8 @@ namespace {
 constexpr int64_t kUserTaskNumThreshold = 1e6;
 constexpr size_t kLogThreshold = 10;
 constexpr size_t kLogPersentage = 100;
+// Keep one flag in the memory pool library across tracker sessions and backend DLLs.
+std::atomic<bool> memory_debug_info_enabled{false};
 std::atomic<uint64_t> generation{0};
 std::shared_mutex session_lock;
 std::shared_ptr<MemTracker> session;
@@ -53,7 +56,11 @@ bool LegacyEnabled() {
 }
 }  // namespace
 
-std::atomic<bool> MemTracker::enable_memory_debug_info_{false};
+void MemTracker::SetEnableMemoryDebugInfo(bool enable_memory_debug_info) {
+  memory_debug_info_enabled.store(enable_memory_debug_info);
+}
+
+bool MemTracker::enable_memory_debug_info() { return memory_debug_info_enabled.load(); }
 
 MemoryTrackerEnabled::MemoryTrackerEnabled(const std::string &directory)
     : directory_(directory), graph_(std::make_shared<graph::TrackerGraph>()) {
@@ -314,7 +321,7 @@ void MemoryTrackerEnabled::AddMemInfo(const std::string &task_name, MemType type
 
   auto mem_info = NewMemInfo(task_name, type, size, nullptr, file_name, line_num);
   device_address_mem_map[device_address] = mem_info;
-  if (MS_UNLIKELY(enable_memory_debug_info_)) {
+  if (MS_UNLIKELY(enable_memory_debug_info())) {
     auto &&iter = task_map_.find(task_name);
     if (iter != task_map_.end()) {
       device::DynamicMemAllocatorDebugInfo::SetDebugInfo(iter->second->node_name, type);
@@ -748,7 +755,7 @@ void MemoryTrackerDisabled::AddTask(const std::string &task_name, const std::str
 void MemoryTrackerDisabled::AddTask(const std::string &task_name, const std::string &node_name,
                                     const std::string &graph_name, const bool to_graph, const std::string &file_name,
                                     size_t line_num) {
-  if (MS_UNLIKELY(enable_memory_debug_info_)) {
+  if (MS_UNLIKELY(enable_memory_debug_info())) {
     LockGuard lock(lock_);
     task_map_[task_name] = node_name;
   }
@@ -763,7 +770,7 @@ void MemoryTrackerDisabled::AddNestedTask(const std::string &task_name, const st
 void MemoryTrackerDisabled::AddMemInfo(const std::string &task_name, MemType type, size_t size,
                                        DeviceAddress *device_address, const std::string &file_name,
                                        const size_t line_num) {
-  if (MS_UNLIKELY(enable_memory_debug_info_)) {
+  if (MS_UNLIKELY(enable_memory_debug_info())) {
     LockGuard lock(lock_);
     auto &&iter = task_map_.find(task_name);
     if (iter == task_map_.end()) {

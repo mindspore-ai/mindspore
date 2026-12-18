@@ -16,7 +16,6 @@
 
 #ifndef MINDSPORE_CCSRC_INCLUDE_RUNTIME_MEMORY_MEM_POOL_MEM_TRACKER_H_
 #define MINDSPORE_CCSRC_INCLUDE_RUNTIME_MEMORY_MEM_POOL_MEM_TRACKER_H_
-#include <atomic>
 #include <shared_mutex>
 #include <mutex>
 #include <unordered_map>
@@ -158,13 +157,8 @@ class BACKEND_EXPORT MemTracker {
   virtual bool IsEnabled() = 0;
   virtual ~MemTracker() = default;
 
-  virtual void SetEnableMemoryDebugInfo(bool enable_memory_debug_info) {
-    enable_memory_debug_info_ = enable_memory_debug_info;
-  }
-  bool enable_memory_debug_info() { return enable_memory_debug_info_; }
-
- protected:
-  static std::atomic<bool> enable_memory_debug_info_;
+  virtual void SetEnableMemoryDebugInfo(bool enable_memory_debug_info);
+  bool enable_memory_debug_info();
 };
 
 class BACKEND_EXPORT MemoryTrackerEnabled : public MemTracker {
