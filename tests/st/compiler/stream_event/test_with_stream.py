@@ -46,6 +46,16 @@ a = Tensor(np.ones([3, 3]), ms.float32)
 b = Tensor(np.ones([3, 3]), ms.float32)
 
 
+def check_stream_ops(content, *expected):
+    """Check the compute ops on each user stream, excluding synchronization nodes."""
+    # Tensor constants can span lines. The next IR comment ends the node.
+    pattern = r' = PrimFunc_(\w+)\([^#]*?cnode_attrs: \{[^}]*stream_id: I64\((\d+)\)'
+    streams = {}
+    for op, stream_id in re.findall(pattern, content):
+        streams.setdefault(stream_id, []).append(op)
+    assert sorted(streams.values()) == sorted(expected)
+
+
 def clean_all_ir_files(folder_path):
     if os.path.exists(folder_path):
         for file_name in os.listdir(folder_path):
@@ -83,6 +93,10 @@ def test_my_ms_jit_stream_ctx():
             y = x * 2
             with MyMsJitStreamCtx(s1):
                 z = a + b + x
+                done = ops.depend(ms.runtime.Event(), z)
+                done.record()
+            done.wait()
+            z = ops.depend(z, done)
             return z - y
 
     save_path = "./test_my_ms_jit_stream_ctx"
@@ -94,12 +108,11 @@ def test_my_ms_jit_stream_ctx():
     os.unsetenv('MS_DEV_DUMP_IR_PASSES')
     assert (out.asnumpy() == x.asnumpy()).all()
     content = read_file(save_path)
-    stream_id_num = re.findall('stream_id', content)
     try:
         shutil.rmtree(save_path)
     except FileNotFoundError:
         pass
-    assert len(stream_id_num) == 1
+    check_stream_ops(content, ['Add'])
 
     ms.set_context(save_graphs=False)
     ms.set_context(mode=ms.context.PYNATIVE_MODE)
@@ -123,6 +136,10 @@ def test_my_ms_jit_stream_ctx_runtime():
             y = x * 2
             with ms.runtime.StreamCtx(s1):
                 z = a + b + x
+                done = ops.depend(ms.runtime.Event(), z)
+                done.record()
+            done.wait()
+            z = ops.depend(z, done)
             return z - y
 
     save_path = "./test_my_ms_jit_stream_ctx_runtime"
@@ -134,12 +151,11 @@ def test_my_ms_jit_stream_ctx_runtime():
     os.unsetenv('MS_DEV_DUMP_IR_PASSES')
     assert (out.asnumpy() == x.asnumpy()).all()
     content = read_file(save_path)
-    stream_id_num = re.findall('stream_id', content)
     try:
         shutil.rmtree(save_path)
     except FileNotFoundError:
         pass
-    assert len(stream_id_num) == 1
+    check_stream_ops(content, ['Add'])
     ms.set_context(save_graphs=False)
     ms.set_context(mode=ms.context.PYNATIVE_MODE)
     pynative_grad_out = grad(net)(x)
@@ -159,12 +175,30 @@ def test_my_ms_jit_stream_ctx_multi():
     s2 = Stream()
 
     class MyMsJitStreamCtxMutliNet(nn.Cell):
+        def __init__(self):
+            super().__init__()
+            self.ready = ms.runtime.Event()
+            self.z_done = ms.runtime.Event()
+            self.y_done = ms.runtime.Event()
+
         def construct(self, x):
             y = x * 2
+            ready = ops.depend(self.ready, y)
+            ready.record()
             with MyMsJitStreamCtx(s1):
                 z = a + b + x
+                z_done = ops.depend(self.z_done, z)
+                z_done.record()
             with MyMsJitStreamCtx(s2):
+                ready.wait()
+                y = ops.depend(y, ready)
                 y = a - y
+                y_done = ops.depend(self.y_done, y)
+                y_done.record()
+            z_done.wait()
+            z = ops.depend(z, z_done)
+            y_done.wait()
+            y = ops.depend(y, y_done)
             return y + z
 
     save_path = "./test_my_ms_jit_stream_ctx_multi"
@@ -176,12 +210,11 @@ def test_my_ms_jit_stream_ctx_multi():
     os.unsetenv('MS_DEV_DUMP_IR_PASSES')
     assert (out.asnumpy() == (x * 2).asnumpy()).all()
     content = read_file(save_path)
-    stream_id_num = re.findall('stream_id', content)
     try:
         shutil.rmtree(save_path)
     except FileNotFoundError:
         pass
-    assert len(stream_id_num) == 2
+    check_stream_ops(content, ['Add'], ['Sub'])
     ms.set_context(save_graphs=False)
     ms.set_context(mode=ms.context.PYNATIVE_MODE)
     pynative_grad_out = grad(net)(x)
@@ -226,13 +259,26 @@ def test_basic_stream_block_annotation_1():
     s1 = Stream()
 
     class MsJitStreamNet(nn.Cell):
+        def __init__(self):
+            super().__init__()
+            self.ready = ms.runtime.Event()
+            self.done = ms.runtime.Event()
+
         def construct(self, x, con):
             y = x * 2
+            ready = ops.depend(self.ready, y)
+            ready.record()
             with MsJitStreamCtx(s1):
+                ready.wait()
+                y = ops.depend(y, ready)
                 z = a + x
                 if con < 5:
                     z = z + 5
                 y = y + z
+                done = ops.depend(self.done, y)
+                done.record()
+            done.wait()
+            y = ops.depend(y, done)
             y = y + z
             return y + z
 
@@ -246,12 +292,11 @@ def test_basic_stream_block_annotation_1():
     os.unsetenv('MS_DEV_DUMP_IR_PASSES')
     assert np.allclose(result, Tensor(np.ones([3, 3], dtype=np.float32)) * 23)
     content = read_file(save_path)
-    stream_id_num = re.findall('stream_id', content)
     try:
         shutil.rmtree(save_path)
     except FileNotFoundError:
         pass
-    assert len(stream_id_num) == 3
+    check_stream_ops(content, ['Add', 'Add', 'Add'])
     ms.set_context(save_graphs=False)
     ms.set_context(mode=ms.context.PYNATIVE_MODE)
     pynative_grad_out = grad(net)(x, con)
@@ -271,14 +316,37 @@ def test_basic_stream_block_annotation_2():
     s2 = Stream()
 
     class SimpleStreamNet(nn.Cell):
+        def __init__(self):
+            super().__init__()
+            self.first_ready = ms.runtime.Event()
+            self.first_done = ms.runtime.Event()
+            self.second_ready = ms.runtime.Event()
+            self.second_done = ms.runtime.Event()
+
         def construct(self, x):
             x = ops.abs(x)
+            first_ready = ops.depend(self.first_ready, x)
+            first_ready.record()
             with MsJitStreamCtx(s1):
+                first_ready.wait()
+                x = ops.depend(x, first_ready)
                 x = x + Tensor(np.ones([2, 2], dtype=np.float32))
                 x = ops.relu(x)
+                first_done = ops.depend(self.first_done, x)
+                first_done.record()
+            first_done.wait()
+            x = ops.depend(x, first_done)
             x = ops.abs(x)
+            second_ready = ops.depend(self.second_ready, x)
+            second_ready.record()
             with MsJitStreamCtx(s2):
+                second_ready.wait()
+                x = ops.depend(x, second_ready)
                 x = x + Tensor(np.ones([2, 2], dtype=np.float32))
+                second_done = ops.depend(self.second_done, x)
+                second_done.record()
+            second_done.wait()
+            x = ops.depend(x, second_done)
             x = ops.abs(x)
             return x
 
@@ -291,12 +359,11 @@ def test_basic_stream_block_annotation_2():
     os.unsetenv('MS_DEV_DUMP_IR_PASSES')
     assert np.allclose(result, Tensor(np.ones([2, 2], dtype=np.float32)) * 3)
     content = read_file(save_path)
-    stream_id_num = re.findall('stream_id', content)
     try:
         shutil.rmtree(save_path)
     except FileNotFoundError:
         pass
-    assert len(stream_id_num) == 3
+    check_stream_ops(content, ['Add', 'ReLU'], ['Add'])
     ms.set_context(save_graphs=False)
     ms.set_context(mode=ms.context.PYNATIVE_MODE)
     pynative_grad_out = grad(net)(x)
@@ -373,18 +440,32 @@ def test_multiple_independent_streams():
     s2 = Stream()
 
     class MutliStreamsNet(nn.Cell):
+        def __init__(self):
+            super().__init__()
+            self.x_done = ms.runtime.Event()
+            self.y_done = ms.runtime.Event()
+
         def construct(self, x, y):
             with MsJitStreamCtx(s1):
                 x1 = x + Tensor(np.ones([2, 2], dtype=np.float32))
-                x_relu = ops.relu(x1)
+                x_relu = ops.ReLU()(x1)
+                x_done = ops.depend(self.x_done, x_relu)
+                x_done.record()
 
             intermediate = x + y
 
             with MsJitStreamCtx(s2):
                 y1 = y + Tensor(np.ones([2, 2], dtype=np.float32))
-                y_relu = ops.relu(y1)
+                y_relu = ops.ReLU()(y1)
+                y_done = ops.depend(self.y_done, y_relu)
+                y_done.record()
 
-            result = x_relu + y_relu
+            x_done.wait()
+            x_relu = ops.depend(x_relu, x_done)
+            y_done.wait()
+            y_relu = ops.depend(y_relu, y_done)
+            # The sum is nonnegative. Keep both waits on the gradient path as well.
+            result = ops.abs(x_relu + y_relu)
             result = result + intermediate
             return result
 
@@ -397,14 +478,13 @@ def test_multiple_independent_streams():
     result = net(x, y)
     os.unsetenv('MS_DEV_DUMP_IR_PASSES')
     content = read_file(save_path)
-    stream_id_num = re.findall('stream_id', content)
     no_inline_num = re.findall('no_inline', content)
     try:
         shutil.rmtree(save_path)
     except FileNotFoundError:
         pass
     assert np.allclose(result, Tensor(np.ones([2, 2], dtype=np.float32)) * 6)
-    assert len(stream_id_num) == 4
+    check_stream_ops(content, ['Add', 'ReLU'], ['Add', 'ReLU'])
     assert len(no_inline_num) == 0
     ms.set_context(save_graphs=False)
     ms.set_context(mode=ms.context.PYNATIVE_MODE)
@@ -573,19 +653,33 @@ def test_stream_with_return_statement():
     s1 = Stream()
     s2 = Stream()
 
+    start = ms.runtime.Event()
+    first_done = ms.runtime.Event()
+    second_done = ms.runtime.Event()
+
     class StreamWithReturnNet(nn.Cell):
         def construct(self, x, early_return):
             x = ops.abs(x)
+            ready = ops.depend(start, x)
+            ready.record()
             t = Tensor(np.ones([2, 2], dtype=np.float32))
             with MsJitStreamCtx(s1):
-                x1 = x + t
+                ready.wait()
+                x1 = ops.Add()(ops.depend(x, ready), t)
                 if early_return:
                     return x1
-                relu1 = ops.relu(x1)
+                relu1 = ops.ReLU()(x1)
+                done1 = ops.depend(first_done, relu1)
+                done1.record()
             with MsJitStreamCtx(s2):
-                x2 = relu1 + t
-                result = ops.relu(x2)
-            return result
+                done1.wait()
+                x2 = ops.Add()(ops.depend(relu1, done1), t)
+                result = ops.ReLU()(x2)
+                done2 = ops.depend(second_done, result)
+                done2.record()
+            done2.wait()
+            # Abs preserves the ReLU output and keeps the wait in the gradient graph.
+            return ops.abs(ops.depend(result, done2))
 
     x = Tensor(np.ones([2, 2], dtype=np.float32))
     net = StreamWithReturnNet()
@@ -612,6 +706,9 @@ def test_multiple_returns_in_different_streams():
     s1 = Stream()
     s2 = Stream()
     s3 = Stream()
+    first_done = ms.runtime.Event()
+    second_done = ms.runtime.Event()
+
     class StreamWithReturnNet(nn.Cell):
         def construct(self, x, condition):
             t = Tensor(np.ones([2, 2], dtype=np.float32))
@@ -619,12 +716,18 @@ def test_multiple_returns_in_different_streams():
                 x1 = x + t
                 if condition == 1:
                     return x1
+                done1 = ops.depend(first_done, x1)
+                done1.record()
             with MsJitStreamCtx(s2):
                 x2 = x + t * 2
                 if condition == 2:
                     return x2
+                done2 = ops.depend(second_done, x2)
+                done2.record()
             with MsJitStreamCtx(s3):
-                x3 = x1 + x2
+                done1.wait()
+                done2.wait()
+                x3 = ops.depend(x1, done1) + ops.depend(x2, done2)
                 return x3
 
     x = Tensor(np.ones([2, 2], dtype=np.float32))
@@ -661,10 +764,19 @@ def test_with_stream_with_morph():
         return args
 
     def mul_by(*args):
+        input_ready = ms.runtime.Event()
+        output_ready = ms.runtime.Event()
+
         def inner(x):
+            ready = ops.depend(input_ready, x)
+            ready.record()
             with ms.runtime.StreamCtx(s1):
-                y = args[0] * x
-            return y - 1
+                ready.wait()
+                y = args[0] * ops.depend(x, ready)
+                done = ops.depend(output_ready, y)
+                done.record()
+            done.wait()
+            return ops.depend(y, done) - 1
 
         return inner
 
@@ -695,12 +807,11 @@ def test_with_stream_with_morph():
     os.unsetenv('MS_DEV_DUMP_IR_PASSES')
     ms.set_context(save_graphs=False)
     content = read_file(save_path)
-    stream_id_num = re.findall('stream_id', content)
     try:
         shutil.rmtree(save_path)
     except FileNotFoundError:
         pass
-    assert len(stream_id_num) == 1
+    check_stream_ops(content, ['Muls'])
 
 
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=6.00)
@@ -738,7 +849,10 @@ def test_with_stream_with_morph_2():
             with ms.runtime.StreamCtx(s1):
                 input_a = x * self.weight0
                 input_b = self.mul_by_100(input_a)
-            out = input_b * self.weight1
+                done = ops.depend(ms.runtime.Event(), input_b)
+                done.record()
+            done.wait()
+            out = ops.depend(input_b, done) * self.weight1
             return out
 
     save_path = "./test_with_stream_with_morph_2"
@@ -752,12 +866,11 @@ def test_with_stream_with_morph_2():
     os.unsetenv('MS_DEV_DUMP_IR_PASSES')
     ms.set_context(save_graphs=False)
     content = read_file(save_path)
-    stream_id_num = re.findall('stream_id', content)
     try:
         shutil.rmtree(save_path)
     except FileNotFoundError:
         pass
-    assert len(stream_id_num) == 6
+    check_stream_ops(content, ['Mul', 'Muls', 'Sub'])
 
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=6.00)
 def test_my_ms_jit_stream_ctx_self():
@@ -776,6 +889,10 @@ def test_my_ms_jit_stream_ctx_self():
             y = x * 2
             with MyMsJitStreamCtx(self.s5):
                 z = a + b + x
+                done = ops.depend(ms.runtime.Event(), z)
+                done.record()
+            done.wait()
+            z = ops.depend(z, done)
             return z - y
 
     save_path = "./test_my_ms_jit_stream_ctx_self"
@@ -787,12 +904,11 @@ def test_my_ms_jit_stream_ctx_self():
     os.unsetenv('MS_DEV_DUMP_IR_PASSES')
     assert (out.asnumpy() == x.asnumpy()).all()
     content = read_file(save_path)
-    stream_id_num = re.findall('stream_id', content)
     try:
         shutil.rmtree(save_path)
     except FileNotFoundError:
         pass
-    assert len(stream_id_num) == 1
+    check_stream_ops(content, ['Add'])
 
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=6.00)
 def test_my_ms_jit_stream_ctx_list():
@@ -809,6 +925,10 @@ def test_my_ms_jit_stream_ctx_list():
             y = x * 2
             with MyMsJitStreamCtx(stream_list[0]):
                 z = a + b + x
+                done = ops.depend(ms.runtime.Event(), z)
+                done.record()
+            done.wait()
+            z = ops.depend(z, done)
             return z - y
 
     save_path = "./test_my_ms_jit_stream_ctx_list"
@@ -819,13 +939,12 @@ def test_my_ms_jit_stream_ctx_list():
     out = net(x)
     os.unsetenv('MS_DEV_DUMP_IR_PASSES')
     content = read_file(save_path)
-    stream_id_num = re.findall('stream_id', content)
     try:
         shutil.rmtree(save_path)
     except FileNotFoundError:
         pass
     assert (out.asnumpy() == x.asnumpy()).all()
-    assert len(stream_id_num) == 1
+    check_stream_ops(content, ['Add'])
 
 
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=2352.00)
@@ -919,6 +1038,8 @@ def test_with_stream_with_morph_for_loop():
     stream_list_2 = []
     for _ in range(loop_size):
         stream_list_2.append(Stream())
+    events = [ms.runtime.Event() for _ in range(loop_size + 1)]
+
     def infer_dtype(args):
         return args
 
@@ -927,10 +1048,17 @@ def test_with_stream_with_morph_for_loop():
 
     def mul_by(*args):
         def inner(input_x):
-            for step_id in stream_list_2:
-                with ms.runtime.StreamCtx(step_id):
+            ready = ops.depend(events[0], input_x)
+            ready.record()
+            for step_id, stream in enumerate(stream_list_2):
+                with ms.runtime.StreamCtx(stream):
+                    ready.wait()
+                    input_x = ops.depend(input_x, ready)
                     input_x = ops.matmul(input_x, input_x)
-            return input_x
+                    ready = ops.depend(events[step_id + 1], input_x)
+                    ready.record()
+            ready.wait()
+            return ops.depend(input_x, ready)
 
         return inner
 
@@ -951,12 +1079,11 @@ def test_with_stream_with_morph_for_loop():
     net(input_x)
     os.unsetenv('MS_DEV_DUMP_IR_PASSES')
     content = read_file(save_path)
-    stream_id_num = re.findall('stream_id: I64', content)
     try:
         shutil.rmtree(save_path)
     except FileNotFoundError:
         pass
-    assert len(stream_id_num) == 2
+    check_stream_ops(content, ['MatMulExt'], ['MatMulExt'])
 
 
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=814.00)
@@ -970,14 +1097,23 @@ def test_with_stream_while_loop():
     stream_list_2 = []
     for _ in range(loop_size):
         stream_list_2.append(Stream())
+    events = [ms.runtime.Event() for _ in range(loop_size + 1)]
+
     class StreamWhileNet(nn.Cell):
         def construct(self, x):
             step_id = 0
+            ready = ops.depend(events[0], x)
+            ready.record()
             while step_id < len(stream_list_2):
                 with ms.runtime.StreamCtx(stream_list_2[step_id]):
+                    ready.wait()
+                    x = ops.depend(x, ready)
                     x = ops.matmul(x, x)
+                    ready = ops.depend(events[step_id + 1], x)
+                    ready.record()
                 step_id = step_id + 1
-            return x
+            ready.wait()
+            return ops.depend(x, ready)
 
     save_path = "./test_with_stream_while_loop"
     os.environ['MS_DEV_DUMP_IR_PASSES'] = 'validate'
@@ -987,9 +1123,8 @@ def test_with_stream_while_loop():
     net(input_x)
     os.unsetenv('MS_DEV_DUMP_IR_PASSES')
     content = read_file(save_path)
-    stream_id_num = re.findall('stream_id: I64', content)
     try:
         shutil.rmtree(save_path)
     except FileNotFoundError:
         pass
-    assert len(stream_id_num) == 2
+    check_stream_ops(content, ['MatMulExt'], ['MatMulExt'])

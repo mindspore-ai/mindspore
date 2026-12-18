@@ -95,7 +95,7 @@ def test_with_stream_event():
                 z = a + b + x
                 event = self.depend(event, z)
                 event.record()
-                event.wait()
+            event.wait()
             z = self.depend(z, event)
             return y + z
 
@@ -112,7 +112,7 @@ def test_with_stream_event():
     except FileNotFoundError:
         pass
     assert (out.asnumpy() == (x * 5).asnumpy()).all()
-    assert len(stream_id_num) == 6
+    assert len(stream_id_num) == 5
     assert len(event_id_num) == 3
 
 
@@ -136,7 +136,7 @@ def test_with_stream_event_grad():
                 z = a + b + x
                 event = self.depend(event, z)
                 event.record()
-                event.wait()
+            event.wait()
             z = self.depend(z, event)
             return y + z
 
@@ -160,10 +160,12 @@ def test_event_multi_with_streams():
         def __init__(self):
             super(WithEventNet, self).__init__()
             self.depend = ops.Depend()
+            self.first_done = ms.runtime.Event()
+            self.second_done = ms.runtime.Event()
 
         def construct(self, x):
             y = x * 2
-            event = ms.runtime.Event()
+            event = self.first_done
             with MyMsJitStreamCtx(s1):
                 z = a + b + x
                 event = self.depend(event, z)
@@ -174,7 +176,10 @@ def test_event_multi_with_streams():
                 event.wait()
                 z = self.depend(z, event)
                 z = z + z1
-            y = self.depend(y, z)
+                done = self.depend(self.second_done, z)
+                done.record()
+            done.wait()
+            z = self.depend(z, done)
             return y + z
 
     save_path = "./test_event_multi_with_streams"
@@ -195,8 +200,8 @@ def test_event_multi_with_streams():
     except FileNotFoundError:
         pass
     assert (out.asnumpy() == (x * 8).asnumpy()).all()
-    assert len(stream_id_num) == 11
-    assert len(event_id_num) == 4
+    assert len(stream_id_num) == 13
+    assert len(event_id_num) == 7
     assert len(add_num) == 4
 
 
@@ -213,19 +218,19 @@ def test_with_stream_multi_events():
         def __init__(self):
             super(WithEventNet, self).__init__()
             self.depend = ops.Depend()
+            self.ready = ms.runtime.Event()
+            self.done = ms.runtime.Event()
 
         def construct(self, x):
             y = x * 2
-            event1 = ms.runtime.Event()
-            event2 = ms.runtime.Event()
+            event1 = self.depend(self.ready, y)
+            event1.record()
             with MyMsJitStreamCtx(s1):
-                event1.record()
                 event1.wait()
                 y = self.depend(y, event1)
                 output = y + x
-                event2 = self.depend(event2, output)
+                event2 = self.depend(self.done, output)
                 event2.record()
-            event2 = self.depend(event2, y)
             event2.wait()
             output = self.depend(output, event2)
             output = x - y * (output / 2)
@@ -248,7 +253,7 @@ def test_with_stream_multi_events():
         pass
     assert (out.asnumpy() == (-2 * x).asnumpy()).all()
     assert len(event_id_num) == 6
-    assert len(stream_id_num) == 8
+    assert len(stream_id_num) == 6
 
 
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=6.00)
@@ -267,14 +272,19 @@ def test_with_stream_event_with_morph():
         return args
 
     def mul_by(*args):
+        input_ready = ms.runtime.Event()
+        output_ready = ms.runtime.Event()
+
         def inner(x):
-            event = ms.runtime.Event()
+            ready = ops.depend(input_ready, x)
+            ready.record()
             with ms.runtime.StreamCtx(s1):
-                y = args[0] * x
-                event = ops.Depend()(event, y)
+                ready.wait()
+                y = args[0] * ops.depend(x, ready)
+                event = ops.depend(output_ready, y)
                 event.record()
-                event.wait()
-            y = ops.Depend()(y, event)
+            event.wait()
+            y = ops.depend(y, event)
             return y - 1
 
         return inner
@@ -311,7 +321,7 @@ def test_with_stream_event_with_morph():
         shutil.rmtree(save_path)
     except FileNotFoundError:
         pass
-    assert len(event_id_num) == 3
+    assert len(event_id_num) == 6
 
 
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=6.00)
@@ -324,16 +334,17 @@ def test_with_stream_event_list():
     s1 = Stream()
 
     class WithEventNet2(nn.Cell):
-        def __init__(self):
+        def __init__(self, rank_num):
             super().__init__()
             self.depend = ops.Depend()
+            # Keep distinct event objects alive throughout graph compilation.
+            self.events = [ms.runtime.Event() for _ in range(rank_num)]
 
-        def construct(self, x, rank_num):
+        def construct(self, x):
             y = x * 2
             event_list = []
             z = x + 1
-            for _ in range(rank_num):
-                event = ms.runtime.Event()
+            for event in self.events:
                 with MyMsJitStreamCtx(s1):
                     z = a + b + x
                     event = self.depend(event, z)
@@ -350,8 +361,8 @@ def test_with_stream_event_list():
     os.environ['MS_DEV_DUMP_IR_PASSES'] = 'validate'
     ms.set_context(jit_config={"jit_level": "O0"}, save_graphs=True, save_graphs_path=save_path)
     x = Tensor(np.ones([3, 3]), ms.float32)
-    net = WithEventNet2()
-    out = net(x, 2)
+    net = WithEventNet2(2)
+    out = net(x)
     os.unsetenv('MS_DEV_DUMP_IR_PASSES')
     ms.set_context(save_graphs=False)
     content = read_file(save_path)
