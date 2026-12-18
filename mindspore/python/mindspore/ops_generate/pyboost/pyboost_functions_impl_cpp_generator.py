@@ -183,6 +183,10 @@ class PyboostFunctionsImplGenerator(BaseGenerator):
                                                                     call_args=call_args_str,
                                                                     same_type=same_type,
                                                                     class_name=op_proto.op_class.name)
+            scalar_args = op_proto.op_dispatch.cpu_scalar_args
+            if scalar_args:
+                args = [cast_args_str[op_args_str.index(name)] for name in scalar_args]
+                implicit_cast_str += f"PlaceCpuScalars({', '.join(args)});\n"
         return pyboost_core_body_tpl.replace(func_name=op_pyboost_func_name,
                                              op_def_name=op_def_name_str,
                                              input_args=op_input_args_str,

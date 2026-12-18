@@ -513,6 +513,8 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
         return out
 
     def __ge__(self, other):
+        if isinstance(other, (int, float)):
+            return self.greater_equal(other)
         out = tensor_operator_registry.get('__ge__')(self, other)
         return out
 

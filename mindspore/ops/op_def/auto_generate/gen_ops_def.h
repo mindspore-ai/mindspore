@@ -384,6 +384,7 @@ OPS_API extern OpDef gLeakyReLUGradExt;
 OPS_API extern OpDef gLerp;
 OPS_API extern OpDef gLerpScalar;
 OPS_API extern OpDef gLessEqual;
+OPS_API extern OpDef gLessEqualScalar;
 OPS_API extern OpDef gLess;
 OPS_API extern OpDef gLinalgQr;
 OPS_API extern OpDef gLinalgVectorNorm;

@@ -61,7 +61,7 @@ REG_BPROP_BUILDER("ClampTensor").SetUnusedInputs({i3}).SetBody(BODYFUNC(ib) {
   auto min = ib->GetInput(i1);
   auto max = ib->GetInput(i2);
   const auto &dout = ib->GetInput(i4);
-  auto zero = ib->Tensor(0, ib->GetDtype(dout));
+  auto zero = ib->ZerosLike(dout);
   bool min_type_none = ib->GetDtype(min)->isa<TypeNone>();
   bool max_type_none = ib->GetDtype(max)->isa<TypeNone>();
 
@@ -104,55 +104,38 @@ REG_BPROP_BUILDER("ClampMin").SetUnusedInputs({i2}).SetBody(BODYFUNC(ib) {
   auto min = ib->GetInput(i1);
   auto dout = ib->GetInput(i3);
 
-  min = ib->ScalarToTensor(min, ib->GetDtype(x));
-  auto is_positive = ib->GreaterEqual(x, min);
-  auto zero = ib->Tensor(0., ib->GetDtype(dout));
+  auto is_positive = ib->GreaterEqualScalar(x, min);
+  auto zero = ib->ZerosLike(dout);
   auto dx = ib->Select(is_positive, dout, zero);
   return {dx, ib->OutZeros(min)};
 });
 
-REG_BPROP_BUILDER("ClampScalar").SetUnusedInputs({i3}).SetBody(BODYFUNC(ib) {
+static NodePtrList ClampScalarBprop(BpropBuilder *ib) {
   const auto &x = ib->GetInput(i0);
-  auto min = ib->GetInput(i1);
-  auto max = ib->GetInput(i2);
+  const auto &min = ib->GetInput(i1);
+  const auto &max = ib->GetInput(i2);
   const auto &dout = ib->GetInput(i4);
-  auto zero = ib->Tensor(0, ib->GetDtype(dout));
-  bool min_type_none = ib->GetDtype(min)->isa<TypeNone>();
-  bool max_type_none = ib->GetDtype(max)->isa<TypeNone>();
+  NodePtr mask;
+  if (!ib->GetDtype(min)->isa<TypeNone>()) {
+    mask = ib->GreaterEqualScalar(x, min);
+  }
+  if (!ib->GetDtype(max)->isa<TypeNone>()) {
+    auto below_max = ib->LessEqualScalar(x, max);
+    mask = mask == nullptr ? below_max : ib->LogicalAnd(mask, below_max);
+  }
+  auto dx = mask == nullptr ? dout : ib->Select(mask, dout, ib->ZerosLike(dout));
+  return {dx, ib->OutZeros(min), ib->OutZeros(max)};
+}
 
-  if (!min_type_none) {
-    min = ib->ScalarToTensor(min, ib->GetDtype(min));
-    if (ib->GetDtype(x)->type_id() != ib->GetDtype(min)->type_id()) {
-      min = ib->Cast(min, ib->GetDtype(x)->type_id());
-    }
-  }
-  if (!max_type_none) {
-    max = ib->ScalarToTensor(max, ib->GetDtype(min));
-    if (ib->GetDtype(x)->type_id() != ib->GetDtype(max)->type_id()) {
-      max = ib->Cast(max, ib->GetDtype(x)->type_id());
-    }
-  }
-
-  if (!min_type_none && !max_type_none) {
-    auto is_in_Interval = ib->LogicalAnd(ib->GreaterEqual(x, min), ib->LessEqual(x, max));
-    return {ib->Select(is_in_Interval, dout, zero), ib->OutZeros(min), ib->OutZeros(max)};
-  }
-  if (!min_type_none) {
-    return {ib->Select(ib->GreaterEqual(x, min), dout, zero), ib->OutZeros(min), ib->OutZeros(max)};
-  }
-  if (!max_type_none) {
-    return {ib->Select(ib->LessEqual(x, max), dout, zero), ib->OutZeros(min), ib->OutZeros(max)};
-  }
-
-  return {dout, ib->OutZeros(min), ib->OutZeros(max)};
-});
+REG_BPROP_BUILDER("ClampScalar").SetUnusedInputs({i3}).SetBody(ClampScalarBprop);
+REG_BPROP_BUILDER("InplaceClampScalar").SetUnusedInputs({i3}).CloneInplaceInput().SetBody(ClampScalarBprop);
 
 REG_BPROP_BUILDER("InplaceClampTensor").SetUnusedInputs({i3}).CloneInplaceInput().SetBody(BODYFUNC(ib) {
   const auto &x = ib->GetInput(i0);
   const auto &min = ib->GetInput(i1);
   const auto &max = ib->GetInput(i2);
   const auto &dout = ib->GetInput(i4);
-  auto zero = ib->Tensor(0, ib->GetDtype(dout));
+  auto zero = ib->ZerosLike(dout);
   bool min_type_none = ib->GetDtype(min)->isa<TypeNone>();
   bool max_type_none = ib->GetDtype(max)->isa<TypeNone>();
 
@@ -174,40 +157,5 @@ REG_BPROP_BUILDER("InplaceClampTensor").SetUnusedInputs({i3}).CloneInplaceInput(
   return {dout, ib->OutZeros(min), ib->OutZeros(max)};
 });
 
-REG_BPROP_BUILDER("InplaceClampScalar").SetUnusedInputs({i3}).CloneInplaceInput().SetBody(BODYFUNC(ib) {
-  const auto &x = ib->GetInput(i0);
-  auto min = ib->GetInput(i1);
-  auto max = ib->GetInput(i2);
-  const auto &dout = ib->GetInput(i4);
-  auto zero = ib->Tensor(0, ib->GetDtype(dout));
-  bool min_type_none = ib->GetDtype(min)->isa<TypeNone>();
-  bool max_type_none = ib->GetDtype(max)->isa<TypeNone>();
-
-  if (!min_type_none) {
-    min = ib->ScalarToTensor(min, ib->GetDtype(min));
-    if (ib->GetDtype(x)->type_id() != ib->GetDtype(min)->type_id()) {
-      min = ib->Cast(min, ib->GetDtype(x)->type_id());
-    }
-  }
-  if (!max_type_none) {
-    max = ib->ScalarToTensor(max, ib->GetDtype(min));
-    if (ib->GetDtype(x)->type_id() != ib->GetDtype(max)->type_id()) {
-      max = ib->Cast(max, ib->GetDtype(x)->type_id());
-    }
-  }
-
-  if (!min_type_none && !max_type_none) {
-    auto is_in_Interval = ib->LogicalAnd(ib->GreaterEqual(x, min), ib->LessEqual(x, max));
-    return {ib->Select(is_in_Interval, dout, zero), ib->OutZeros(min), ib->OutZeros(max)};
-  }
-  if (!min_type_none) {
-    return {ib->Select(ib->GreaterEqual(x, min), dout, zero), ib->OutZeros(min), ib->OutZeros(max)};
-  }
-  if (!max_type_none) {
-    return {ib->Select(ib->LessEqual(x, max), dout, zero), ib->OutZeros(min), ib->OutZeros(max)};
-  }
-
-  return {dout, ib->OutZeros(min), ib->OutZeros(max)};
-});
 REG_BPROP_BUILDERS_END
 }  // namespace mindspore::expander::bprop
