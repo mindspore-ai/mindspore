@@ -37,7 +37,8 @@
       ".claude",
       ".agents",
       "CLAUDE.md",
-      "tests/msadapter"
+      "tests/msadapter",
+      "tests/models"
     ],
     "ENVIRONMENT": "BASE"
   },
