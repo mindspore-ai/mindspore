@@ -1,0 +1,113 @@
+/**
+ * Copyright 2023 Huawei Technologies Co., Ltd
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#include "infer/tile_size.h"
+
+#include <algorithm>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "ops_utils/op_constants.h"
+#include "mindapi/helper.h"
+#include "primitive/structure_ops.h"
+#include "mindspore/ops/ops_utils/op_utils.h"
+#include "utils/check_convert_utils.h"
+#include "primitive/auto_generate/gen_ops_primitive_t.h"
+
+namespace mindspore {
+namespace ops {
+namespace {
+AbstractBasePtr MakeTuple(int64_t num) {
+  abstract::AbstractBasePtrList elems;
+  for (int64_t i = 0; i < num; i++) {
+    (void)elems.emplace_back(std::make_shared<abstract::AbstractScalar>(kValueAny, kInt64));
+  }
+
+  return std::make_shared<abstract::AbstractTuple>(elems);
+}
+}  // namespace
+MIND_API_OPERATOR_IMPL(TileSize, BaseOperator);
+class TileSizeInfer : public abstract::OpInferBase {
+ public:
+  BaseShapePtr InferShape(const PrimitivePtr &, const std::vector<AbstractBasePtr> &input_args) const override {
+    auto ndim_value = input_args[kIndex2]->GetValue();
+    if (IsValueKnown(ndim_value)) {
+      auto ndim = GetValue<int64_t>(ndim_value);
+      auto abs = MakeTuple(ndim);
+      return abs->GetShape();
+    }
+
+    return nullptr;
+  }
+
+  TypePtr InferType(const PrimitivePtr &, const std::vector<AbstractBasePtr> &input_args) const override {
+    auto ndim_value = input_args[kIndex2]->GetValue();
+    if (IsValueKnown(ndim_value)) {
+      auto ndim = GetValue<int64_t>(ndim_value);
+      auto abs = MakeTuple(ndim);
+      return abs->GetType();
+    }
+
+    return nullptr;
+  }
+
+  AbstractBasePtr InferShapeAndType(const abstract::AnalysisEnginePtr &, const PrimitivePtr &,
+                                    const std::vector<AbstractBasePtr> &input_args) const override {
+    auto ndim_value = input_args[kIndex2]->GetValue();
+    if (IsValueKnown(ndim_value)) {
+      auto ndim = GetValue<int64_t>(ndim_value);
+      auto out_abs = MakeTuple(ndim);
+      return out_abs;
+    }
+
+    return nullptr;
+  }
+
+  ValuePtr InferValue(const PrimitivePtr &, const std::vector<AbstractBasePtr> &input_args) const override {
+    if (input_args.empty()) {
+      return nullptr;
+    }
+
+    auto shape_value = input_args[0]->GetValue();
+    auto out_shape_value = input_args[1]->GetValue();
+    auto ndim_value = input_args[kIndex2]->GetValue();
+    if (!IsValueKnown(shape_value) || !IsValueKnown(out_shape_value) || !IsValueKnown(ndim_value)) {
+      return nullptr;
+    }
+    auto shape = GetValue<ShapeVector>(shape_value);
+    auto out_shape = GetValue<ShapeVector>(out_shape_value);
+    auto ndim = GetValue<int64_t>(ndim_value);
+
+    ShapeVector out(ndim, 1);
+    abstract::AbstractBasePtrList elems;
+    auto size = std::min(shape.size(), out_shape.size());
+    for (size_t i = 0; i < size; i++) {
+      if (shape[i] != out_shape[i]) {
+        out[i] = out_shape[i];
+      }
+    }
+    for (size_t i = 0; i < out.size(); i++) {
+      auto scalar = std::make_shared<abstract::AbstractScalar>(out[i]);
+      (void)elems.emplace_back(scalar);
+    }
+
+    return std::make_shared<abstract::AbstractTuple>(elems)->GetValue();
+  }
+};
+REGISTER_PRIMITIVE_OP_INFER_IMPL(TileSize, prim::kPrimTileSize, TileSizeInfer, true);
+}  // namespace ops
+}  // namespace mindspore

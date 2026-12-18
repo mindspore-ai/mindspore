@@ -1,0 +1,13 @@
+#operator abs
+abs:
+    args:
+        input:
+            dtype: tensor
+    returns:
+        output: 
+            dtype: tensor
+    class:
+        name: Abs
+    dispatch:
+        enable: True
+        Ascend: AbsAscend

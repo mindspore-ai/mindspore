@@ -1,0 +1,29 @@
+[submodule "metadef"]
+	path = metadef
+	url = https://gitee.com/ascend/metadef.git
+	shallow = true
+[submodule "mindspore/lite/src/litert/kernel/cpu/bolt/bolt"]
+	path = mindspore/lite/src/litert/kernel/cpu/bolt/bolt
+	url = https://gitee.com/mindspore/bolt.git
+	shallow = true
+[submodule "tests/st/networks/mindformers"]
+	path = tests/st/networks/mindformers
+	url = https://gitee.com/mindspore/mindformers.git
+	shallow = true
+[submodule "tests/st/networks/golden-stick"]
+	path = tests/st/networks/golden-stick
+	url = https://gitee.com/mindspore/golden-stick.git
+	shallow = true
+[submodule "tests/st/networks/msadapter"]
+	path = tests/st/networks/msadapter
+	url = https://gitee.com/mindspore/msadapter.git
+[submodule "tests/st/networks/MindSpeed-Core-MS"]
+	path = tests/st/networks/MindSpeed-Core-MS
+	url = https://gitee.com/ascend/MindSpeed-Core-MS.git
+[submodule "dvm"]
+	path = dvm
+	url = https://gitcode.com/mindspore/dvm.git
+	branch = r2.9
+[submodule "third_party/torch_npu"]
+	path = third_party/torch_npu
+	url = https://gitcode.com/Ascend/pytorch.git

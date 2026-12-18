@@ -1,0 +1,15 @@
+#operator eq_scalar
+eq_scalar:
+  args:
+    input:
+        dtype: tensor
+    other:
+        dtype: number
+        disable_tensor_to_scalar: true
+  returns:
+    output:
+        dtype: tensor
+  dispatch:
+    enable: True
+    CPU: EqScalarCPU
+    GPU: EqScalarGPU

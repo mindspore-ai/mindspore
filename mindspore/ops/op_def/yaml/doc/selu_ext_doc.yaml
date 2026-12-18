@@ -1,0 +1,46 @@
+selu_ext:
+  description: |
+      Activation function SELU (Scaled exponential Linear Unit).
+
+      The activation function is defined as:
+
+      .. math::
+          E_{i} =
+          scale *
+          \begin{cases}
+          x_{i}, &\text{if } x_{i} \geq 0; \cr
+          \text{alpha} * (\exp(x_i) - 1), &\text{otherwise.}
+          \end{cases}
+
+      where :math:`alpha` and :math:`scale` are pre-defined constants(:math:`alpha=1.67326324`
+      and :math:`scale=1.05070098`).
+
+      See more details in `Self-Normalizing Neural Networks <https://arxiv.org/abs/1706.02515>`_.
+
+      SELU Activation Function Graph:
+
+      .. image:: ../images/SeLU.png
+          :align: center
+
+      Args:
+          input (Tensor): Tensor of any dimension.
+              The data type can be float16, float32, or bfloat16.
+
+      Returns:
+          Tensor, with the same type and shape as the `input`.
+
+      Raises:
+          TypeError: If dtype of `input` is not float16, float32, or bfloat16.
+
+      Supported Platforms:
+          ``Ascend``
+
+      Examples:
+          >>> import mindspore
+          >>> from mindspore import Tensor, ops
+          >>> import numpy as np
+          >>> input = Tensor(np.array([[-1.0, 4.0, -8.0], [2.0, -5.0, 9.0]]), mindspore.float32)
+          >>> output = ops.auto_generate.selu_ext(input)
+          >>> print(output)
+          [[-1.1113307 4.202804 -1.7575096]
+           [ 2.101402 -1.7462534 9.456309 ]]

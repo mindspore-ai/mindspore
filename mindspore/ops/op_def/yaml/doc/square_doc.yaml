@@ -1,0 +1,23 @@
+square:
+    description: |
+        Return square of a tensor element-wise.
+
+        .. math::
+
+            y_i = input_i ^ 2
+
+        Args:
+            input (Tensor): The input tensor.
+
+        Returns:
+            Tensor
+
+        Supported Platforms:
+            ``Ascend`` ``GPU`` ``CPU``
+
+        Examples:
+            >>> import mindspore
+            >>> input = mindspore.tensor([1.0, 2.0, 3.0], mindspore.float32)
+            >>> output = mindspore.ops.square(input)
+            >>> print(output)
+            [1. 4. 9.]

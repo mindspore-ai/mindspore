@@ -1,0 +1,28 @@
+transpose_ext_view:
+    description: |
+        Interchange two axes of a tensor.
+
+        Args:
+            input (Tensor): Input tensor.
+            dim0 (int): First axis.
+            dim1 (int): Second axis.
+
+        Returns:
+            Transposed tensor, has the same data type as `input`.
+
+        Raises:
+            TypeError: If argument `input` is not a Tensor.
+            TypeError: If `dim0` or `dim1` is not an integer.
+            ValueError: If `dim0` or `dim1` is not in the range of :math:`[-ndim, ndim-1]`.
+
+        Supported Platforms:
+            ``Ascend``
+
+        Examples:
+            >>> import numpy as np
+            >>> from mindspore import Tensor, ops
+            >>> input = Tensor(np.ones((2, 3, 4), dtype=np.float32))
+            >>> output = ops.auto_generate.transpose_ext_view(input, 0, 2)
+            >>> print(output.shape)
+            (4, 3, 2)
+        

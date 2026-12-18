@@ -1,0 +1,287 @@
+/**
+ * Copyright 2025 Huawei Technologies Co., Ltd
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#include "frontend/optimizer/irpass/merge_addn.h"
+
+#include <vector>
+#include <algorithm>
+#include <memory>
+
+#include "primitive/sequence_ops.h"
+#include "primitive/array_ops.h"
+#include "primitive/framework_ops.h"
+#include "include/frontend/optimizer/optimizer.h"
+#include "frontend/optimizer/anf_visitor.h"
+#include "frontend/operator/ops.h"
+#include "frontend/optimizer/irpass.h"
+#include "frontend/jit/ps/static_analysis/auto_monad.h"
+#include "utils/anf_utils.h"
+#include "primitive/auto_generate/gen_ops_primitive_a.h"
+#include "primitive/auto_generate/gen_ops_primitive_r.h"
+#include "primitive/auto_generate/gen_ops_primitive_z.h"
+
+namespace mindspore {
+namespace opt {
+namespace irpass {
+// {PrimAddN, {prim::kPrimMakeTuple, {PrimAddN, {prim::kPrimMakeTuple, Xs}}, Ys}} ->
+// {{PrimAddNClass}, {prim::kPrimMakeTuple, Xs, Ys}}
+// {PrimAddN, {prim::kPrimMakeTuple, Ys, {PrimAddN, {prim::kPrimMakeTuple, Xs}}}} ->
+// {{PrimAddNClass}, {prim::kPrimMakeTuple, Ys, Xs}}
+
+AnfNodePtr MergeAddN::operator()(const OptimizerPtr &optimizer, const AnfNodePtr &node) {
+  Reset();
+  mng_ = optimizer->manager();
+  is_outer_ = true;
+  AnfVisitor::Match(prim::kPrimAddN, {IsCNode})(node);
+  // do not hold this manager
+  mng_ = nullptr;
+  if (!is_match_ || node->func_graph() == nullptr) {
+    return nullptr;
+  }
+  addn_nodes_.push_back(node);
+
+  auto cnode = node->cast<CNodePtr>();
+  auto addn = NewValueNode(GetValueNode(cnode->input(0)));
+
+  // {prim::kPrimMakeTuple, Xs, Ys}, {prim::kPrimMakeTuple, Ys, Xs}
+  (void)args_.insert(args_.cbegin(), NewValueNode(prim::kPrimMakeTuple));
+  auto fg = node->func_graph();
+  auto make_node = fg->NewCNode(args_);
+
+  auto new_node = fg->NewCNode({addn, make_node});
+  UpdateDumpFlag(new_node);
+  new_node->AddFusedDebugInfoList(addn_nodes_);
+  return new_node;
+}
+
+void MergeAddN::Visit(const CNodePtr &cnode) {
+  if (!IsPrimitiveCNode(cnode, prim::kPrimMakeTuple)) {
+    return;
+  }
+
+  auto &inputs = cnode->inputs();
+
+  if (is_outer_) {
+    (void)std::copy(inputs.begin() + 1, inputs.end(), std::back_inserter(Ys_));
+
+    is_outer_ = false;
+    is_inner_ = true;
+
+    // {prim::kPrimMakeTuple, {PrimAddN, {prim::kPrimMakeTuple, Xs}}, Ys}
+    const auto &first_input = inputs.at(1);
+    AnfVisitor::Match(prim::kPrimAddN, {IsCNode})(first_input);
+    if (is_match_) {
+      if (!is_unique(first_input)) {
+        is_match_ = false;
+        return;
+      }
+
+      if (!IsStateEquivalent(cnode, first_input)) {
+        is_match_ = false;
+        return;
+      }
+
+      addn_nodes_.push_back(first_input);
+      (void)Ys_.erase(Ys_.cbegin());
+      (void)std::copy(Xs_.cbegin(), Xs_.cend(), std::back_inserter(args_));
+      (void)std::copy(Ys_.cbegin(), Ys_.cend(), std::back_inserter(args_));
+      return;
+    }
+
+    // {prim::kPrimMakeTuple, Ys, {PrimAddN, {prim::kPrimMakeTuple, Xs}}}
+    const auto &last_input = inputs.back();
+    AnfVisitor::Match(prim::kPrimAddN, {IsCNode})(last_input);
+    if (is_match_) {
+      if (!is_unique(last_input)) {
+        is_match_ = false;
+        return;
+      }
+
+      if (!IsStateEquivalent(cnode, last_input)) {
+        is_match_ = false;
+        return;
+      }
+
+      addn_nodes_.push_back(last_input);
+      Ys_.pop_back();
+      (void)std::copy(Ys_.begin(), Ys_.end(), std::back_inserter(args_));
+      (void)std::copy(Xs_.begin(), Xs_.end(), std::back_inserter(args_));
+      return;
+    }
+
+    return;
+  }
+
+  if (is_inner_) {
+    is_match_ = true;
+    (void)std::copy(inputs.begin() + 1, inputs.end(), std::back_inserter(Xs_));
+  }
+}
+
+bool MergeAddN::is_unique(const AnfNodePtr &node) {
+  auto &node_users = mng_->node_users();
+  if (node_users.find(node) == node_users.end()) {
+    return false;
+  }
+
+  size_t n_use = node_users[node].size();
+  return n_use == 1;
+}
+
+void MergeAddN::Reset() {
+  Xs_.clear();
+  Ys_.clear();
+  args_.clear();
+  addn_nodes_.clear();
+  is_inner_ = false;
+  is_outer_ = false;
+  is_match_ = false;
+}
+
+void MergeAddN::UpdateDumpFlag(const AnfNodePtr &node) {
+  if (node == nullptr) {
+    return;
+  }
+  for (const auto &addn : addn_nodes_) {
+    if (AnfUtils::GetDumpFlag(addn)) {
+      AnfUtils::SetDumpFlag(node);
+      return;
+    }
+  }
+}
+
+AnfNodePtr AddNZeroFilter::operator()(const OptimizerPtr &, const AnfNodePtr &node) {
+  Reset();
+  AnfVisitor::Match(prim::kPrimAddN, {IsCNode})(node);
+
+  if (filtered_Xs_.empty() || node->func_graph() == nullptr) {
+    return nullptr;
+  }
+
+  // if only two node in filtered_nodes, {make_tuple, x}. return x.
+  constexpr auto input_size = 2;
+  if (filtered_Xs_.size() == input_size) {
+    return filtered_Xs_[1];
+  }
+
+  // if only one node in filtered_nodes, all node is zerolike, return one of the input.
+  if (filtered_Xs_.size() == 1 && Xs_.size() > 0) {
+    return Xs_[0];
+  }
+
+  if (!has_zero_like_) {
+    return nullptr;
+  }
+
+  auto cnode = node->cast<CNodePtr>();
+  auto addn = NewValueNode(GetValueNode(cnode->input(0)));
+  auto fg = node->func_graph();
+  auto make_tuple = fg->NewCNode(filtered_Xs_);
+  return fg->NewCNode({addn, make_tuple});
+}
+
+bool AddNZeroFilter::IsReshapeZeros(const AnfNodePtr &node) {
+  if (IsPrimitiveCNode(node, prim::kPrimReshape)) {
+    auto cnode = node->cast<CNodePtr>();
+    if (IsPrimitiveCNode(cnode->input(1), prim::kPrimZerosLike)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void AddNZeroFilter::Visit(const CNodePtr &cnode) {
+  if (!IsPrimitiveCNode(cnode, prim::kPrimMakeTuple)) {
+    return;
+  }
+
+  auto &inputs = cnode->inputs();
+  (void)std::copy(inputs.begin() + 1, inputs.end(), std::back_inserter(Xs_));
+
+  // {kPrimMakeTuple, X1, X2, ...}
+  filtered_Xs_.push_back(NewValueNode(prim::kPrimMakeTuple));
+  AnfNodePtr dynamic_zero_likes_node = nullptr;
+  for (auto &x : Xs_) {
+    if (!IsPrimitiveCNode(x, prim::kPrimZerosLike) && !IsReshapeZeros(x)) {
+      filtered_Xs_.push_back(x);
+    } else {
+      has_zero_like_ = true;
+      if (common::AnfAlgo::IsDynamicRankNode(x)) {
+        dynamic_zero_likes_node = x;
+      }
+    }
+  }
+
+  if (dynamic_zero_likes_node != nullptr) {
+    filtered_Xs_.push_back(dynamic_zero_likes_node);
+  }
+
+  // If filtered_Xs's size same as inputs, no exclude element, no need generate new node
+  if (filtered_Xs_.size() == inputs.size()) {
+    has_zero_like_ = false;
+  }
+}
+
+void AddNZeroFilter::Reset() {
+  Xs_.clear();
+  filtered_Xs_.clear();
+  has_zero_like_ = false;
+}
+
+AnfNodePtr AddNCheckDump::operator()(const OptimizerPtr &, const AnfNodePtr &node) {
+  Reset();
+  AnfVisitor::Match(prim::kPrimAddN, {IsCNode})(node);
+
+  // Only handle gradient addn.
+  if (node->scope()->name().find("Gradients/") != 0) {
+    return nullptr;
+  }
+
+  if (set_dump_) {
+    AnfUtils::SetDumpFlag(node);
+  }
+
+  return nullptr;
+}
+
+void AddNCheckDump::Visit(const CNodePtr &cnode) {
+  if (!IsPrimitiveCNode(cnode, prim::kPrimMakeTuple)) {
+    return;
+  }
+  if (cnode->size() < kSizeThree) {
+    return;
+  }
+
+  // When all of inputs has dump flag, we need set dump flag for AddN.
+  set_dump_ = true;
+  for (size_t i = 1; i < cnode->size(); ++i) {
+    auto input = cnode->input(i);
+    MS_EXCEPTION_IF_NULL(input);
+    if (IsPrimitiveCNode(input, prim::kPrimTupleGetItem) || IsPrimitiveCNode(input, prim::kPrimDepend)) {
+      input = input->cast<CNodePtr>()->input(kIndexOne);
+    }
+    if (!input->isa<CNode>() || !AnfUtils::GetDumpFlag(input)) {
+      set_dump_ = false;
+      break;
+    }
+  }
+}
+
+void AddNCheckDump::Reset() { set_dump_ = false; }
+
+}  // namespace irpass
+}  // namespace opt
+}  // namespace mindspore

@@ -1,0 +1,22 @@
+gather_d:
+  description: |
+    Gathers elements along an axis specified by dim.
+
+    .. warning::
+        After version 2.9.0, this interface will be aligned with `mindspore.ops.gather` semantics.
+        The parameter `x` will be renamed to `input`, and the public entry name will be unified.
+
+    Refer to :func:`mindspore.ops.gather_elements` for more details.
+
+    Supported Platforms:
+        ``Ascend`` ``GPU`` ``CPU``
+
+    Examples:
+        >>> import mindspore
+        >>> x = mindspore.tensor([[1, 2], [3, 4]], mindspore.int32)
+        >>> index = mindspore.tensor([[0, 0], [1, 0]], mindspore.int32)
+        >>> dim = 1
+        >>> output = mindspore.ops.gather_d(x, dim, index)
+        >>> print(output)
+        [[1 1]
+         [4 3]]

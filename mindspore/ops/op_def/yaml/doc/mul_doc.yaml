@@ -1,0 +1,39 @@
+mul:
+    description: |
+        Multiplies two tensors element-wise.
+
+        .. math::
+        
+            out_{i} = input_{i} * other_{i}
+    
+        Note:
+            - When the two inputs have different shapes,
+              they must be able to broadcast to a common shape.
+            - The two inputs can not be bool type at the same time,
+              [True, Tensor(True), Tensor(np.array([True]))] are all considered bool type.
+            - Support implicit type conversion and type promotion.
+    
+        Args:
+            input (Union[Tensor, number.Number, bool]): The first input.
+            other (Union[Tensor, number.Number, bool]): The second input.
+    
+        Returns:
+            Tensor
+    
+        Supported Platforms:
+            ``Ascend`` ``GPU`` ``CPU``
+    
+        Examples:
+            >>> # case 1: The shapes of two inputs are different
+            >>> import mindspore
+            >>> x = mindspore.tensor([1.0, 2.0, 3.0], mindspore.float32)
+            >>> output = mindspore.ops.mul(x, 100)
+            >>> print(output)
+            [100. 200. 300.]
+            >>> # case 2: The shapes of two inputs are the same
+            >>> import mindspore
+            >>> x = mindspore.tensor([1.0, 2.0, 3.0], mindspore.float32)
+            >>> y = mindspore.tensor([4.0, 5.0, 6.0], mindspore.float32)
+            >>> output = mindspore.ops.mul(x, y)
+            >>> print(output)
+            [ 4. 10. 18.]

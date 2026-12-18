@@ -1,0 +1,94 @@
+index_select:
+  description: |
+    index_select(axis, index) -> Tensor
+
+    Generates a new Tensor that accesses the values of `self` along the specified `axis` dimension
+    using the indices specified in `index`. The new Tensor has the same number of dimensions as `self`,
+    with the size of the `axis` dimension being equal to the length of `index`, and the size of all other
+    dimensions will be unchanged from the original `self` Tensor.
+
+    .. warning::
+        Non-backward-compatible change after version 2.9.0: overload `index_select(axis, index)`
+        will be removed, and only `index_select(dim, index)` will be supported.
+
+    .. note::
+        The value of `index` must be in the range `[0, self.shape[axis])`.
+        Negative or out-of-range values will lead to undefined behavior.
+
+    Args:
+        axis (int): The dimension to be indexed.
+        index (Tensor): A 1-D Tensor with the indices to access in `self` along the specified axis,
+            whose dtype must be int32 or int64.
+
+    Returns:
+        Tensor, has the same dtype as `self` Tensor.
+
+    Raises:
+        TypeError: If `index` is not a Tensor.
+        TypeError: If `axis` is not an integer.
+        ValueError: If the value of `axis` is out of the range of `[-self.ndim, self.ndim - 1]`.
+        ValueError: If the dimension of `index` is not equal to 1.
+
+    Supported Platforms:
+        ``Ascend`` ``GPU`` ``CPU``
+
+    Examples:
+        >>> import mindspore
+        >>> from mindspore import Tensor
+        >>> import numpy as np
+        >>> input = Tensor(np.arange(16).astype(np.float32).reshape(2, 2, 4))
+        >>> print(input)
+        [[[ 0.  1.  2.  3.]
+          [ 4.  5.  6.  7.]]
+         [[ 8.  9. 10. 11.]
+          [12. 13. 14. 15.]]]
+        >>> index = Tensor([0,], mindspore.int32)
+        >>> y = input.index_select(1, index)
+        >>> print(y)
+        [[[ 0.  1.  2.  3.]]
+         [[ 8.  9. 10. 11.]]]
+
+    .. method:: Tensor.index_select(dim, index) -> Tensor
+        :noindex:
+
+    Generates a new Tensor that accesses the values of `self` along the specified `dim` dimension
+    using the indices specified in `index`. The new Tensor has the same number of dimensions as `self`,
+    with the size of the `dim` dimension being equal to the length of `index`, and the size of all other
+    dimensions will be unchanged from the original `self` Tensor.
+
+    .. note::
+        The value of `index` must be in the range `[0, self.shape[dim])`.
+        Negative or out-of-range values will lead to undefined behavior.
+
+    Args:
+        dim (int): The dimension to be indexed.
+        index (Tensor): A 1-D Tensor with the indices to access in `self` along the specified dim,
+            whose dtype must be int32 or int64.
+
+    Returns:
+        Tensor, has the same dtype as `self` Tensor.
+
+    Raises:
+        TypeError: If `index` is not a Tensor.
+        TypeError: If `dim` is not an integer.
+        ValueError: If the value of `dim` is out of the range of `[-self.ndim, self.ndim - 1]`.
+        ValueError: If the dimension of `index` is not equal to 1.
+
+    Supported Platforms:
+        ``Ascend`` ``GPU`` ``CPU``
+
+    Examples:
+        >>> import mindspore
+        >>> from mindspore import Tensor
+        >>> import numpy as np
+        >>> input = Tensor(np.arange(16).astype(np.float32).reshape(2, 2, 4))
+        >>> print(input)
+        [[[ 0.  1.  2.  3.]
+          [ 4.  5.  6.  7.]]
+         [[ 8.  9. 10. 11.]
+          [12. 13. 14. 15.]]]
+        >>> index = Tensor([0,], mindspore.int32)
+        >>> y = input.index_select(1, index)
+        >>> print(y)
+        [[[ 0.  1.  2.  3.]]
+         [[ 8.  9. 10. 11.]]]

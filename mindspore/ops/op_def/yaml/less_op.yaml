@@ -1,0 +1,13 @@
+#operator less
+less:
+  args:
+    input:
+      dtype: tensor
+    other:
+      dtype: tensor
+      type_cast: number, bool
+  returns:
+    output:
+      dtype: tensor
+  dispatch:
+    enable: True

@@ -1,0 +1,30 @@
+min:
+  - op_yaml: min_op.yaml
+    py_method: tensor_min # callback to python function "def tensor_min"
+    Ascend: pyboost
+    CPU: pyboost
+    GPU: pyboost
+    interface: tensor, function
+
+  - op_yaml: min_dim_op.yaml
+    py_method: tensor_mindim
+    Ascend: pyboost
+    CPU: pyboost
+    GPU: pyboost
+    disable_scalar_tensor: dim
+    interface: tensor, function
+
+  - op_yaml: minimum_op.yaml
+    py_method: tensor_minimum
+    Ascend: pyboost
+    CPU: pyboost
+    GPU: pyboost
+    interface: function
+
+  - op_yaml: deprecated/min_method.yaml
+    py_method: deprecated_tensor_min # callback to python function "def deprecated_tensor_min"
+    kwonlyargs: initial, where, return_indices
+    Ascend: py_method
+    CPU: py_method
+    GPU: py_method
+    interface: tensor

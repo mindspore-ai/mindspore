@@ -1,0 +1,320 @@
+# Copyright 2020-2022 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ==============================================================================
+"""Test Eager Support for Vision ops in Dataset"""
+import cv2
+import numpy as np
+from PIL import Image
+import pytest
+
+from mindspore import log as logger
+from mindspore import Tensor
+from mindspore.dataset import vision
+
+
+def test_eager_decode_c():
+    """
+    Feature: Decode op
+    Description: Test eager support for Decode Cpp implementation
+    Expectation: Output image size from op is correct
+    """
+    img = np.fromfile("../data/dataset/apple.jpg", dtype=np.uint8)
+    logger.info("Image.type: {}, Image.shape: {}".format(type(img), img.shape))
+
+    img = vision.Decode()(img)
+    logger.info("Image.type: {}, Image.shape: {}".format(type(img), img.shape))
+    assert img.shape == (2268, 4032, 3)
+
+    with open("../data/dataset/apple.jpg", "rb") as fp:
+        img2 = fp.read()
+
+    img2 = vision.Decode()(img2)
+    logger.info("Image.type: {}, Image.shape: {}".format(
+        type(img2), img2.shape))
+    assert img2.shape == (2268, 4032, 3)
+
+
+def test_eager_decode_py():
+    """
+    Feature: Decode op
+    Description: Test eager support for Decode Python implementation
+    Expectation: Output image size from op is correct
+    """
+    img = np.fromfile("../data/dataset/apple.jpg", dtype=np.uint8)
+    logger.info("Image.type: {}, Image.shape: {}".format(type(img), img.size))
+
+    img = vision.Decode(to_pil=True)(img)
+    logger.info("Image.type: {}, Image.shape: {}".format(type(img), img.size))
+    assert img.size == (4032, 2268)
+
+    with open("../data/dataset/apple.jpg", "rb") as fp:
+        img2 = fp.read()
+
+    img2 = vision.Decode(to_pil=True)(img2)
+    logger.info("Image.type: {}, Image.shape: {}".format(
+        type(img2), img2.size))
+    assert img2.size == (4032, 2268)
+
+
+def test_eager_resize_c():
+    """
+    Feature: Resize op
+    Description: Test eager support for Resize C++ implementation
+    Expectation: Output image size from op is correct
+    """
+    img = cv2.imread("../data/dataset/apple.jpg")
+    logger.info("Image.type: {}, Image.shape: {}".format(type(img), img.shape))
+
+    img = vision.Resize(size=(64, 32))(img)
+    logger.info("Image.type: {}, Image.shape: {}".format(type(img), img.shape))
+
+    assert img.shape == (64, 32, 3)
+
+
+def test_eager_resize_py():
+    """
+    Feature: Resize op
+    Description: Test eager support for Resize Python implementation
+    Expectation: Output image info from op is correct
+    """
+    img = Image.open("../data/dataset/apple.jpg").convert("RGB")
+    logger.info("Image.type: {}, Image.shape: {}".format(type(img), img.size))
+
+    img = vision.Resize(size=(96, 64))(img)
+    logger.info("Image.type: {}, Image.shape: {}".format(type(img), img.size))
+
+    assert img.size == (64, 96)
+
+
+def test_eager_rescale():
+    """
+    Feature: Rescale op
+    Description: Test eager support for Rescale op
+    Expectation: Output image info from op is correct
+    """
+    img = cv2.imread("../data/dataset/apple.jpg")
+    logger.info("Image.type: {}, Image.shape: {}".format(type(img), img.shape))
+    pixel = img[0][0][0]
+
+    rescale_factor = 0.5
+    img = vision.Rescale(rescale=rescale_factor, shift=0)(img)
+    logger.info("Image.type: {}, Image.shape: {}".format(type(img), img.shape))
+    pixel_rescaled = img[0][0][0]
+
+    assert pixel * rescale_factor == pixel_rescaled
+
+
+def test_eager_normalize_hwc():
+    """
+    Feature: Normalize op
+    Description: Test eager support for Normalize with HWC shape
+    Expectation: Output image info from op is correct
+    """
+    img = Image.open("../data/dataset/apple.jpg").convert("RGB")
+    logger.info("Image.type: {}, Image.shape: {}".format(type(img), img.size))
+    pixel = img.getpixel((0, 0))[0]
+
+    mean_vec = [100, 100, 100]
+    std_vec = [2, 2, 2]
+    img = vision.Normalize(mean=mean_vec, std=std_vec, is_hwc=True)(img)
+    logger.info("Image.type: {}, Image.shape: {}".format(type(img), img.shape))
+    pixel_normalized = img[0][0][0]
+
+    assert (pixel - mean_vec[0]) / std_vec[0] == pixel_normalized
+
+
+def test_eager_normalize_chw():
+    """
+    Feature: Normalize op
+    Description: Test eager support for Normalize with CHW shape
+    Expectation: Output image info from op is correct
+    """
+    img = Image.open("../data/dataset/apple.jpg").convert("RGB")
+    logger.info("Image.type: {}, Image.shape: {}".format(type(img), img.size))
+    pixel = img.getpixel((0, 0))[0]
+
+    img = vision.ToTensor()(img)
+
+    mean_vec = [.100, .100, .100]
+    std_vec = [.2, .2, .2]
+    img = vision.Normalize(mean=mean_vec, std=std_vec, is_hwc=False)(img)
+    pixel_normalized = img[0][0][0]
+
+    assert (pixel / 255 - mean_vec[0]) / \
+           std_vec[0] == pytest.approx(pixel_normalized, 0.0001)
+
+
+def test_eager_resize_totensor_normalize_py():
+    """
+    Feature: Eager Support
+    Description: Test eager support for this sequence of Python ops: Resize, ToTensor and Normalize
+    Expectation: Output image info from op is correct
+    """
+    img = Image.open("../data/dataset/apple.jpg").convert("RGB")
+    logger.info("Image.type: {}, Image.shape: {}".format(type(img), img.size))
+
+    img = vision.Resize(size=(96, 64))(img)
+    logger.info("Image.type: {}, Image.shape: {}".format(type(img), img.size))
+
+    assert img.size == (64, 96)
+
+    pixel = img.getpixel((0, 0))[0]
+
+    img = vision.ToTensor()(img)
+
+    mean_vec = [.100, .100, .100]
+    std_vec = [.2, .2, .2]
+    img = vision.Normalize(mean=mean_vec, std=std_vec, is_hwc=False)(img)
+    pixel_normalized = img[0][0][0]
+
+    assert img.size == 64 * 96 * 3
+
+    assert (pixel / 255 - mean_vec[0]) / std_vec[0] == pytest.approx(pixel_normalized, 0.0001)
+
+
+
+
+def test_eager_hwc2chw():
+    """
+    Feature: HWC2CHW op
+    Description: Test eager support for HWC2CHW op
+    Expectation: Output image size from op is correct
+    """
+    img = cv2.imread("../data/dataset/apple.jpg")
+    logger.info("Image.type: {}, Image.shape: {}".format(type(img), img.shape))
+    channel = img.shape
+
+    img = vision.HWC2CHW()(img)
+    logger.info("Image.type: {}, Image.shape: {}".format(type(img), img.shape))
+    channel_swapped = img.shape
+
+    assert channel == (channel_swapped[1],
+                       channel_swapped[2], channel_swapped[0])
+
+
+
+
+
+
+
+
+
+
+
+
+def test_eager_exceptions_decode():
+    """
+    Feature: Decode op
+    Description: Exception eager support test for Decode
+    Expectation: Error input image is detected
+    """
+    with pytest.raises(TypeError) as error_info:
+        img = "../data/dataset/apple.jpg"
+        _ = vision.Decode()(img)
+    assert "The type of the encoded image should be <class 'numpy.ndarray'>" in str(error_info.value)
+
+    with pytest.raises(TypeError) as error_info:
+        img = np.array(["a", "b", "c"])
+        _ = vision.Decode()(img)
+    assert "The data type of the encoded image can not be <class 'numpy.str_'>" in str(error_info.value)
+
+
+def test_eager_exceptions_resize():
+    """
+    Feature: Resize op
+    Description: Exception eager support test for Resize Python implementation
+    Expectation: Error input image is detected
+    """
+    try:
+        img = cv2.imread("../data/dataset/apple.jpg")
+        _ = vision.Resize(size=(-32, 32))(img)
+        assert False
+    except ValueError as e:
+        assert "not within the required interval" in str(e)
+
+
+def test_eager_exceptions_normalize():
+    """
+    Feature: Normalize op
+    Description: Exception eager support test for Normalize Python implementation
+    Expectation: Error input image is detected
+    """
+    try:
+        img = Image.open("../data/dataset/apple.jpg").convert("RGB")
+        mean_vec = [.100, .100, .100]
+        std_vec = [.2, .2, .2]
+        _ = vision.Normalize(mean=mean_vec, std=std_vec, is_hwc=False)(img)
+        assert False
+    except RuntimeError as e:
+        assert "Normalize: number of channels does not match the size of mean and std vectors" in str(
+            e)
+
+
+
+
+
+
+def test_eager_invalid_image_hwc2chw():
+    """
+    Feature: HWC2CHW op
+    Description: Exception eager support test for HWC2CHW op with invalid image input type
+    Expectation: Error input image is detected
+    """
+
+    def test_config(my_input, error_type, error_msg):
+        with pytest.raises(error_type) as error_info:
+            _ = vision.HWC2CHW()(my_input)
+        assert error_msg in str(error_info.value)
+
+    my_input = np.random.randn(64, 32, 3).astype(np.int32).tolist()
+    test_config(my_input, TypeError, "Input should be NumPy or PIL image, got <class 'list'>.")
+    test_config(Tensor(my_input), TypeError,
+                "Input should be NumPy or PIL image, got <class 'mindspore.common.tensor.Tensor'>.")
+
+
+
+
+
+
+def test_eager_invalid_image_randomcrop():
+    """
+    Feature: RandomCrop op
+    Description: Exception eager support test for RandomCrop op with invalid image input type
+    Expectation: Error input image is detected
+    """
+
+    def test_config(my_input, error_type, error_msg):
+        with pytest.raises(error_type) as error_info:
+            _ = vision.RandomCrop(size=200)(my_input)
+        assert error_msg in str(error_info.value)
+
+    my_input = np.random.randint(0, 255, (987, 654, 3)).astype(np.uint8).tolist()
+    test_config(my_input, TypeError, "Input should be NumPy or PIL image, got <class 'list'>.")
+
+
+def test_eager_invalid_image_randomhorizontalflip():
+    """
+    Feature: RandomHorizontalFlip op
+    Description: Exception eager support test for RandomHorizontalFlip op with invalid image input type
+    Expectation: Error input image is detected
+    """
+
+    def test_config(my_input, error_type, error_msg):
+        with pytest.raises(error_type) as error_info:
+            _ = vision.RandomHorizontalFlip(prob=1)(my_input)
+        assert error_msg in str(error_info.value)
+
+    img = cv2.imread("../data/dataset/apple.jpg")
+    my_input = img.tolist()
+    test_config(my_input, TypeError, "Input should be NumPy or PIL image, got <class 'list'>.")

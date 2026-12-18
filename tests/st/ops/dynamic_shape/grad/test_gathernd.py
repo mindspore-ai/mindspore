@@ -1,0 +1,61 @@
+# Copyright 2022 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
+"""Test gathernd."""
+from tests.mark_utils import arg_mark
+
+import numpy as np
+
+from mindspore import ops, nn, context, Tensor
+from .test_grad_of_dynamic import TestDynamicGrad
+
+
+class GatherNdNet(nn.Cell):
+    def __init__(self):
+        super().__init__()
+        self.gathernd = ops.operations._inner_ops.GatherNd()
+
+    def construct(self, x, indices):
+        return self.gathernd(x, indices)
+
+
+def gathernd_test(is_dyn_rank):
+    x = Tensor(np.random.randn(3, 2).astype(np.float32))
+    indices = Tensor(np.array([[1, 1], [0, 1]]).astype(np.int32))
+    tester = TestDynamicGrad(GatherNdNet(), skip_convert_out_ids=[0])
+    tester.test_dynamic_grad_net([x, indices], is_dyn_rank)
+
+
+@arg_mark(plat_marks=['platform_ascend', 'platform_gpu', 'cpu_linux', 'cpu_windows', 'cpu_macos'], level_mark='level2',
+          card_mark='onecard')
+def test_gathernd_dyn_shape():
+    """
+    Feature: GatherND Grad DynamicShape.
+    Description: Test case of dynamic shape for GatherND grad operator.
+    Expectation: success.
+    """
+    context.set_context(mode=context.PYNATIVE_MODE)
+    gathernd_test(False)
+
+
+@arg_mark(plat_marks=['platform_ascend', 'platform_gpu', 'cpu_linux', 'cpu_windows', 'cpu_macos'], level_mark='level2',
+          card_mark='onecard')
+def test_gathernd_dyn_rank():
+    """
+    Feature: GatherND Grad DynamicShape.
+    Description: Test case of dynamic rank for GatherND grad operator.
+    Expectation: success.
+    """
+    context.set_context(mode=context.PYNATIVE_MODE)
+    gathernd_test(True)

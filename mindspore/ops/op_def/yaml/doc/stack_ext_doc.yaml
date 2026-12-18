@@ -1,0 +1,34 @@
+stack_ext:
+    description: |
+        Stacks a list of tensors along the specified dim.
+
+        Stacks the list of input tensors with the same rank `R`, output is a tensor of rank `(R+1)`.
+
+        Given input tensors of shape :math:`(x_1, x_2, ..., x_R)`. Set the number of input tensors as `N`.
+        If :math:`dim \ge 0`, the shape of the output tensor is
+        :math:`(x_1, x_2, ..., x_{dim}, N, x_{dim+1}, ..., x_R)`.
+
+        Args:
+            tensors (Union[tuple, list]): A Tuple or list of Tensor objects with the same shape.
+            dim (int, optional): Dimension to stack. The range is [-(R+1), R+1). Default: ``0`` .
+
+        Returns:
+            A stacked Tensor.
+
+        Raises:
+            ValueError: If `dim` is out of the range [-(R+1), R+1);
+                        or if the shapes of elements in `tensors` are not the same.
+
+        Supported Platforms:
+            ``Ascend``
+
+        Examples:
+            >>> import mindspore
+            >>> from mindspore import Tensor, ops
+            >>> import numpy as np
+            >>> data1 = Tensor(np.array([0, 1]).astype(np.float32))
+            >>> data2 = Tensor(np.array([2, 3]).astype(np.float32))
+            >>> output = ops.auto_generate.stack_ext([data1, data2], 0)
+            >>> print(output)
+            [[0. 1.]
+             [2. 3.]]

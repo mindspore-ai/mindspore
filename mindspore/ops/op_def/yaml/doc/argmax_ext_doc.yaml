@@ -1,0 +1,50 @@
+argmax_ext:
+    description: |
+        argmax(input) -> Tensor
+
+        Return the indices of the maximum values of a tensor.
+
+        Args:
+            input (Tensor): The input tensor.
+
+        Returns:
+            Tensor.
+
+        Supported Platforms:
+            ``Ascend``
+
+        Examples:
+            >>> import numpy as np
+            >>> import mindspore
+            >>> x = mindspore.tensor(np.array([[1, 20, 5], [67, 8, 9], [130, 24, 15]]).astype(np.float32))
+            >>> output = mindspore.ops.auto_generate.argmax_ext(x)
+            >>> print(output)
+            6
+
+        .. function:: argmax(input, dim, keepdim=False) -> Tensor
+            :noindex:
+
+        Return the indices of the maximum values of a tensor across a dimension.
+
+        Args:
+            input (Tensor): The input tensor.
+            dim (int): The dimension to reduce. 
+            keepdim (bool, optional): Whether the output tensor retains the specified
+                dimension. Default ``False`` .
+
+        Returns:
+            Tensor, indices of the maximum values across a dimension.
+
+        Raises:
+            ValueError: If `dim` is out of range.
+
+        Supported Platforms:
+            ``Ascend``
+
+        Examples:
+            >>> import numpy as np
+            >>> import mindspore
+            >>> x = mindspore.tensor(np.array([[1, 20, 5], [67, 8, 9], [130, 24, 15]]).astype(np.float32))
+            >>> output = mindspore.ops.auto_generate.argmax_ext(x, dim=-1)
+            >>> print(output)
+            [1 0 0]

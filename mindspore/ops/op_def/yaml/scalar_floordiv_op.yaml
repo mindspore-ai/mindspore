@@ -1,0 +1,16 @@
+#operator scalar_floor_div
+scalar_floor_div:
+    args:
+        x:
+            dtype: number
+            disable_tensor_to_scalar: true
+        y:
+            dtype: number
+            disable_tensor_to_scalar: true
+    returns:
+        output:
+            dtype: number
+    class:
+        disable: true
+    function:
+        disable: true

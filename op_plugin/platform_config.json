@@ -1,0 +1,79 @@
+{
+  "version": "1.0",
+  "libtorch_version": "2.7.1",
+  "libtorch_headers": {
+    "archive_path": "third_party/libtorch/include.tar.gz",
+    "lfs_path": "third_party/libtorch/include.tar.gz",
+    "marker_file": "torch/csrc/api/include/torch/torch.h"
+  },
+  "platforms": {
+    "linux_x86_64": {
+      "os": "linux",
+      "arch": "x86_64",
+      "runtime_dir": "lib/linux/x86_64",
+      "lfs_path": "third_party/libtorch/lib/linux/x86_64/**",
+      "runtime_files": [
+        "libc10.so",
+        "libgomp-98b21ff3.so.1",
+        "libtorch_cpu.so"
+      ],
+      "wheel_tag": "manylinux2014_x86_64"
+    },
+    "linux_aarch64": {
+      "os": "linux",
+      "arch": "aarch64",
+      "runtime_dir": "lib/linux/aarch64",
+      "lfs_path": "third_party/libtorch/lib/linux/aarch64/**",
+      "runtime_files": [
+        "libarm_compute-8191e2aa.so",
+        "libarm_compute_graph-17c2200a.so",
+        "libc10.so",
+        "libgfortran-0b50f350.so.5.0.0",
+        "libgomp-58a43326.so.1.0.0",
+        "libopenblasp-r0-1a7698bc.3.29.so",
+        "libtorch_cpu.so"
+      ],
+      "wheel_tag": "manylinux2014_aarch64"
+    },
+    "darwin_arm64": {
+      "os": "darwin",
+      "arch": "arm64",
+      "runtime_dir": "lib/darwin/arm64",
+      "lfs_path": "third_party/libtorch/lib/darwin/arm64/**",
+      "runtime_files": [
+        "libc10.dylib",
+        "libomp.dylib",
+        "libtorch_cpu.dylib"
+      ],
+      "wheel_tag": "macosx_11_0_arm64"
+    },
+    "win_x86_64": {
+      "os": "win",
+      "arch": "x86_64",
+      "runtime_dir": "lib/win/x86_64",
+      "lfs_path": "third_party/libtorch/lib/win/x86_64/**",
+      "runtime_files": [
+        "asmjit.dll",
+        "c10.dll",
+        "fbgemm.dll",
+        "libiomp5md.dll",
+        "torch_cpu.dll",
+        "uv.dll"
+      ],
+      "wheel_tag": "win_amd64"
+    },
+    "win_arm64": {
+      "os": "win",
+      "arch": "arm64",
+      "runtime_dir": "lib/win/arm64",
+      "lfs_path": "third_party/libtorch/lib/win/arm64/**",
+      "runtime_files": [
+        "armpl_lp64.dll",
+        "c10.dll",
+        "torch_cpu.dll",
+        "uv.dll"
+      ],
+      "wheel_tag": "win_arm64"
+    }
+  }
+}

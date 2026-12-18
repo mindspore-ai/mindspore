@@ -1,0 +1,23 @@
+identity:
+    description: |
+        Return a deepcopy of input tensor.
+
+        .. warning::
+            This interface is deprecated and will be removed after version 2.9.0.
+
+        Args:
+            input_x (Tensor): The input tensor.
+
+        Returns:
+            Tensor
+
+        Supported Platforms:
+            ``Ascend`` ``GPU`` ``CPU``
+
+        Examples:
+            >>> import mindspore
+            >>> input = mindspore.tensor([[0, 1], [2, 1]], dtype=mindspore.int32)
+            >>> output = mindspore.ops.deepcopy(input)
+            >>> print(output)
+            [[0 1]
+            [2 1]]

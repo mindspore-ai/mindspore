@@ -1,0 +1,18 @@
+#operator masked_fill_scalar
+masked_fill_scalar:
+    args:
+        input:
+            dtype: tensor
+        mask:
+            dtype: tensor
+        value:
+            dtype: number
+            disable_tensor_to_scalar: True
+    returns:
+        output:
+            dtype: tensor
+    function:
+        disable: True
+    dispatch:
+        enable: True
+        Ascend: MaskedFillScalarAscend

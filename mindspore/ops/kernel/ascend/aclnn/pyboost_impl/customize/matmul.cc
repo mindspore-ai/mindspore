@@ -1,0 +1,72 @@
+/**
+ * Copyright 2024 Huawei Technologies Co., Ltd
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#include "kernel/ascend/aclnn/pyboost_impl/customize/matmul.h"
+#include "plugin/ascend/res_manager/stream_manager/ascend_stream_manager.h"
+#include "mindspore/ccsrc/include/pynative/utils/pyboost/functions/auto_generate/functions.h"
+#include "include/pynative/utils/pyboost/functions/auto_grad_guard.h"
+#include "include/pynative/utils/pyboost/tensor_memory.h"
+#include "include/pynative/utils/pyboost/infer_output.h"
+#include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
+#include "primitive/auto_generate/gen_ops_primitive_m.h"
+
+namespace mindspore {
+namespace kernel {
+namespace pyboost {
+namespace {
+std::vector<int64_t> MatmulGetTransposePerm(const TensorPtr &weight_tensor) {
+  const auto &shape = weight_tensor->shape();
+  size_t size = shape.size();
+  std::vector<int64_t> perm(size);
+  if (size < kDim2) {
+    perm[0] = 0;
+    return perm;
+  }
+  perm[size - kDim1] = static_cast<int64_t>(size - kDim2);
+  perm[size - kDim2] = static_cast<int64_t>(size - kDim1);
+  for (size_t i = 0; i < size - kDim2; ++i) {
+    perm[i] = static_cast<int64_t>(i);
+  }
+  return perm;
+}
+}  // namespace
+tensor::TensorPtr MatMulAscendCustomize(const TensorPtr &input_tensor, const TensorPtr &mat2_tensor,
+                                        const BoolImmPtr &transpose_a, const BoolImmPtr &transpose_b) {
+  auto output = InferOutput<1>(prim::kPrimMatMul, input_tensor, mat2_tensor, transpose_a, transpose_b);
+  auto transpose_a_imm = GetValue<bool>(transpose_a);
+  auto transpose_b_imm = GetValue<bool>(transpose_b);
+
+  // No need to convert input
+  TensorToDevice(input_tensor, mat2_tensor);
+  TensorMalloc(output);
+
+  TensorPtr input_tensor_ = input_tensor;
+  kernel::pyboost::RequireGradGuard require_grad_guard(false);
+  if (transpose_a_imm) {
+    input_tensor_ = transpose(input_tensor, MatmulGetTransposePerm(input_tensor));
+  }
+
+  TensorPtr mat2_tensor_ = mat2_tensor;
+  if (transpose_b_imm) {
+    mat2_tensor_ = transpose(mat2_tensor, MatmulGetTransposePerm(mat2_tensor));
+  }
+  auto cube_math_type = GetCubeMathType(IsAllowMatmulHF32());
+  DISPATCH_ACLNN(aclnnMm, input_tensor_, mat2_tensor_, output, cube_math_type);
+  return output;
+}
+}  // namespace pyboost
+}  // namespace kernel
+}  // namespace mindspore

@@ -1,0 +1,8 @@
+build/
+dist/
+ms_op_plugin.egg-info/
+output/
+generated_reg.h
+third_party/libtorch/include/
+
+*__pycache__*
