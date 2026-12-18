@@ -42,6 +42,7 @@ from mindspore.ops.auto_generate import abs
 from mindspore.ops.auto_generate import clone
 from mindspore.ops.auto_generate import hann_window
 from mindspore.ops.functional_overload import hstack
+from mindspore.ops.functional_overload import _foreach_lerp
 from mindspore.ops.auto_generate import pad_sequence
 from mindspore.ops.auto_generate import vstack
 from mindspore.ops.function.array_func import full_like_ext as full_like
@@ -685,6 +686,28 @@ def concat(tensors, dim=0):
         ``Ascend`` ``GPU`` ``CPU``
     """
     return cat(tensors, dim)
+
+
+def _foreach_lerp_(input, tensors1, weight):
+    r"""
+    In-place version of :func:`mindspore.mint._foreach_lerp`.
+
+    Args:
+        input (tuple[Tensor]): The tensor list updated in place, holding the starting points.
+        tensors1 (tuple[Tensor]): The tensor list holding the ending points.
+        weight (Union[float, tuple[Tensor]]): The interpolation weight.
+
+    Returns:
+        list[Tensor] or tuple[Tensor], the original ``input`` sequence, with every
+        element updated in place.
+    """
+    if isinstance(weight, (bool, int, float)):
+        from mindspore.ops.auto_generate import inplace_foreach_lerp_scalar
+        inplace_foreach_lerp_scalar(input, tensors1, weight)
+    else:
+        from mindspore.ops.auto_generate import inplace_foreach_lerp_list
+        inplace_foreach_lerp_list(input, tensors1, weight)
+    return input
 
 
 def cummax(input, dim):
@@ -2037,6 +2060,8 @@ __all__ = [
     'hstack',
     'pad_sequence',
     'vstack',
+    '_foreach_lerp',
+    '_foreach_lerp_',
 
     # 826
     'floor_divide',
