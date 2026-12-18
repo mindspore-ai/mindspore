@@ -16,8 +16,10 @@
 
 import numpy as np
 
+import mindspore
 from mindspore import mint, msadapter as msa
 from msadapter import configs
+from msadapter.nn.functional import _can_use_npu_fusion_attention  # pylint: disable=protected-access
 from msadapter._ms_dispatch_bridge import (  # pylint: disable=wrong-import-order
     _TorchOpProxy,
     get_torch_op_name,
@@ -25,6 +27,28 @@ from msadapter._ms_dispatch_bridge import (  # pylint: disable=wrong-import-orde
 
 # The helpers and assertions intentionally reach into dispatcher internals.
 # pylint: disable=protected-access
+
+
+def _print_torch_func(protocol, func):
+    """Print the received Torch-facing operator and its dispatch name."""
+    func_name = getattr(func, "__name__", None)
+    print(f"{protocol}: func={func!r}, __name__={func_name!r}, name={getattr(func, 'name', None)!r}")
+    return func_name
+
+
+def _assert_torch_function_name(func, name):
+    """Check the public operator name matches the native Torch API name."""
+    print(f"native Torch __torch_function__ name={name!r}; received func={func!r}")
+    assert func.__name__ == name
+
+
+def _assert_torch_dispatch_name(func, name, overload):
+    """Compare native overload identity with the proxy's HyperParallel operator family."""
+    native_name = f"{name}.{overload}"
+    print(f"native Torch __torch_dispatch__ func={native_name!r}; received func={func!r}")
+    assert native_name.startswith(f"{func.__name__}.")
+    assert func.__name__ == name
+    assert func.name == f"aten::{name}"
 
 
 def _unwrap_subclass(value, cls):
@@ -71,6 +95,7 @@ class _TorchFunctionTensor(_BridgeBase):
 
     @classmethod
     def __torch_function__(cls, func, types, args=(), kwargs=None):
+        _print_torch_func("__torch_function__", func)
         cls.calls.append((func, types, args, kwargs or {}))
         local_args = _unwrap_subclass(args, cls)
         local_kwargs = {key: _unwrap_subclass(value, cls) for key, value in (kwargs or {}).items()}
@@ -80,6 +105,8 @@ class _TorchFunctionTensor(_BridgeBase):
 class _AutogradTensor(_BridgeBase):
     """HP-style subclass with local autograd and delegated backward."""
 
+    calls = []
+
     def __new__(cls, local_tensor):
         tensor = msa.Tensor._make_subclass(cls, local_tensor, bool(local_tensor.requires_grad))
         tensor._local_tensor = local_tensor
@@ -87,6 +114,8 @@ class _AutogradTensor(_BridgeBase):
 
     @classmethod
     def __torch_function__(cls, func, types, args=(), kwargs=None):  # pylint: disable=unused-argument
+        _print_torch_func("__torch_function__", func)
+        cls.calls.append(func)
         local_args = _unwrap_subclass(args, cls)
         local_kwargs = {key: _unwrap_subclass(value, cls) for key, value in (kwargs or {}).items()}
         return _wrap_subclass(func(*local_args, **local_kwargs), cls)
@@ -103,6 +132,7 @@ class _TorchDispatchTensor(_BridgeBase):
 
     @classmethod
     def __torch_dispatch__(cls, func, types, args=(), kwargs=None):
+        _print_torch_func("__torch_dispatch__", func)
         cls.calls.append((func, types, args, kwargs or {}))
         local_args = _unwrap_subclass(args, cls)
         local_kwargs = {key: _unwrap_subclass(value, cls) for key, value in (kwargs or {}).items()}
@@ -120,7 +150,7 @@ class _SuperFunctionTensor(_BridgeBase):
 
     @classmethod
     def __torch_function__(cls, func, types, args=(), kwargs=None):
-        cls.calls.append(func.__name__)
+        cls.calls.append(_print_torch_func("__torch_function__", func))
         return super().__torch_function__(func, types, args, kwargs)
 
 
@@ -128,15 +158,20 @@ class _SuperDelegateTensor(_BridgeBase):
     """Both-hooks subclass whose function hook delegates to the default hook."""
 
     calls = []
+    funcs = []
 
     @classmethod
     def __torch_function__(cls, func, types, args=(), kwargs=None):
+        _print_torch_func("__torch_function__", func)
         cls.calls.append("function")
+        cls.funcs.append(("function", func))
         return super().__torch_function__(func, types, args, kwargs)
 
     @classmethod
     def __torch_dispatch__(cls, func, types, args=(), kwargs=None):  # pylint: disable=unused-argument
+        _print_torch_func("__torch_dispatch__", func)
         cls.calls.append("dispatch")
+        cls.funcs.append(("dispatch", func))
         local_args = _unwrap_subclass(args, cls)
         local_kwargs = {key: _unwrap_subclass(value, cls) for key, value in (kwargs or {}).items()}
         return _wrap_subclass(func(*local_args, **local_kwargs), cls)
@@ -149,7 +184,7 @@ class _SortHPLikeTensor(_BridgeBase):
 
     @classmethod
     def __torch_function__(cls, func, types, args=(), kwargs=None):  # pylint: disable=unused-argument
-        cls.calls.append(func.__name__)
+        cls.calls.append(_print_torch_func("__torch_function__", func))
         kwargs = kwargs or {}
         input_tensor = args[0]
         dim = args[1] if len(args) > 1 else kwargs.get("dim", -1)
@@ -218,8 +253,7 @@ def test_torch_function_subclass_dispatches_via_fallback():
     np.testing.assert_allclose(output._local_tensor.asnumpy(), [4.0, 6.0])
     assert len(_TorchFunctionTensor.calls) == 1
     func, types, _, _ = _TorchFunctionTensor.calls[0]
-    print(f"__torch_function__ received func={func!r}, name={func.__name__}")
-    assert func.__name__ == "add"
+    _assert_torch_function_name(func, "add")
     assert types == (_TorchFunctionTensor,)
 
 
@@ -250,7 +284,8 @@ def test_torch_function_fallback_preserves_kwargs():
 
     assert isinstance(output, _TorchFunctionTensor)
     np.testing.assert_allclose(output._local_tensor.asnumpy(), [7.0, 10.0])
-    _, _, _, kwargs = _TorchFunctionTensor.calls[0]
+    func, _, _, kwargs = _TorchFunctionTensor.calls[0]
+    _assert_torch_function_name(func, "add")
     assert kwargs.get("alpha") == 2
 
 
@@ -261,6 +296,7 @@ def test_torch_function_fallback_backward_builds_local_graph():
     Expectation: Backward delegates to the local tensor and produces the expected local grad.
     """
     local_x = msa.tensor([2.0, 3.0], requires_grad=True)
+    _AutogradTensor.calls.clear()
     x = _AutogradTensor(local_x)
 
     squared = msa.mul(x, x)
@@ -273,6 +309,7 @@ def test_torch_function_fallback_backward_builds_local_graph():
 
     loss.backward()
 
+    assert [func.__name__ for func in _AutogradTensor.calls] == ["mul", "sum"]
     assert local_x.grad is not None
     assert not isinstance(local_x.grad, _AutogradTensor)
     np.testing.assert_allclose(local_x.grad.asnumpy(), [4.0, 6.0])
@@ -294,8 +331,7 @@ def test_torch_dispatch_subclass_dispatches_via_ms_dispatch():
     np.testing.assert_allclose(output._local_tensor.asnumpy(), [4.0, 6.0])
     assert len(_TorchDispatchTensor.calls) == 1
     func, types, _, _ = _TorchDispatchTensor.calls[0]
-    print(f"__torch_dispatch__ received func={func!r}, name={func.__name__}")
-    assert func.__name__ == "add"
+    _assert_torch_dispatch_name(func, "add", "Tensor")
     assert types == (_TorchDispatchTensor,)
 
 
@@ -329,7 +365,8 @@ def test_max_multi_output_keeps_subclass():
     assert isinstance(indices, _TorchFunctionTensor)
     np.testing.assert_allclose(values._local_tensor.asnumpy(), [3.0, 4.0])
     np.testing.assert_array_equal(indices._local_tensor.asnumpy(), [1, 0])
-    assert _TorchFunctionTensor.calls[0][0].__name__ == "max"
+    func = _TorchFunctionTensor.calls[0][0]
+    _assert_torch_function_name(func, "max")
 
 
 def test_sort_kwargs_are_preserved_by_fallback():
@@ -358,12 +395,17 @@ def test_fallback_super_delegation_continues_into_dispatch():
     Expectation: The default hook wraps the call and __torch_dispatch__ handles it.
     """
     _SuperDelegateTensor.calls.clear()
+    _SuperDelegateTensor.funcs.clear()
     x = _SuperDelegateTensor(msa.tensor([1.0, 2.0]))
     y = _SuperDelegateTensor(msa.tensor([3.0, 4.0]))
 
     output = msa.add(x, y)
 
     assert _SuperDelegateTensor.calls == ["function", "dispatch"]
+    assert [(protocol, func.__name__) for protocol, func in _SuperDelegateTensor.funcs] == [
+        ("function", "add"), ("dispatch", "add")]
+    _assert_torch_function_name(_SuperDelegateTensor.funcs[0][1], "add")
+    _assert_torch_dispatch_name(_SuperDelegateTensor.funcs[1][1], "add", "Tensor")
     assert isinstance(output, _SuperDelegateTensor)
     np.testing.assert_allclose(output._local_tensor.asnumpy(), [4.0, 6.0])
 
@@ -399,6 +441,10 @@ def test_sdpa_uses_mapped_npu_fusion_attention_on_ascend950(monkeypatch):
         shape = (1, 2, 3, 4)
         dtype = msa.float32
 
+        @property
+        def ndim(self):
+            return len(self.shape)
+
         def size(self, dim):
             return self.shape[dim]
 
@@ -411,6 +457,7 @@ def test_sdpa_uses_mapped_npu_fusion_attention_on_ascend950(monkeypatch):
 
     monkeypatch.setattr(mint.npu, "npu_fusion_attention", fake_npu_fusion_attention)
     monkeypatch.setattr(configs, "soc_version", lambda: "ascend950")
+    monkeypatch.setattr(mindspore, "get_context", lambda attr: mindspore.PYNATIVE_MODE)
     assert configs.soc_version() == "ascend950"
     query, key, value = _NpuTensor(), _NpuTensor(), _NpuTensor()
 
@@ -425,6 +472,51 @@ def test_sdpa_uses_mapped_npu_fusion_attention_on_ascend950(monkeypatch):
     assert kwargs["scale"] == 0.5
     assert kwargs["keep_prob"] == 0.75
     assert kwargs["sparse_mode"] == 0
+
+
+def test_npu_fusion_attention_is_limited_to_sdpa_compatible_inputs(monkeypatch):
+    """
+    Feature: Preserve SDPA semantics outside the fused NPU operator contract.
+    Description: Check additive masks, non-square causal shapes, rank-3 inputs and p=1.
+    Expectation: Those cases use the composite implementation.
+    """
+    class _NpuDevice:
+        type = "npu"
+
+    class _NpuTensor:
+        device = _NpuDevice()
+        dtype = msa.float32
+
+        def __init__(self, shape):
+            self.shape = shape
+            self.ndim = len(shape)
+
+    monkeypatch.setattr(mindspore, "get_context", lambda attr: mindspore.PYNATIVE_MODE)
+    query = _NpuTensor((1, 2, 3, 4))
+    key = _NpuTensor((1, 2, 3, 4))
+    value = _NpuTensor((1, 2, 3, 4))
+    assert _can_use_npu_fusion_attention(query, key, value, None, 0.25, False, 3, 3)
+
+    float_mask = type("FloatMask", (), {"dtype": msa.float32})()
+    assert not _can_use_npu_fusion_attention(query, key, value, float_mask, 0.25, False, 3, 3)
+    bool_mask = type("BoolMask", (), {"dtype": msa.bool, "shape": (1, 1, 3, 3)})()
+    assert _can_use_npu_fusion_attention(query, key, value, bool_mask, 0.25, False, 3, 3)
+    unsupported_mask = type("UnsupportedMask", (), {"dtype": msa.bool, "shape": (1, 3, 3)})()
+    assert not _can_use_npu_fusion_attention(query, key, value, unsupported_mask, 0.25, False, 3, 3)
+    assert not _can_use_npu_fusion_attention(query, key, value, None, 0.25, True, 3, 4)
+    assert not _can_use_npu_fusion_attention(query, key, value, None, 1.0, False, 3, 3)
+
+    query_fp64 = _NpuTensor((1, 2, 3, 4))
+    query_fp64.dtype = msa.float64
+    assert not _can_use_npu_fusion_attention(query_fp64, query_fp64, query_fp64, None, 0.0, False, 3, 3)
+
+    query_3d = _NpuTensor((2, 3, 4))
+    key_3d = _NpuTensor((2, 3, 4))
+    value_3d = _NpuTensor((2, 3, 4))
+    assert not _can_use_npu_fusion_attention(query_3d, key_3d, value_3d, None, 0.0, False, 3, 3)
+
+    monkeypatch.setattr(mindspore, "get_context", lambda attr: mindspore.GRAPH_MODE)
+    assert not _can_use_npu_fusion_attention(query, key, value, None, 0.0, False, 3, 3)
 
 
 def test_unmapped_ms_op_passes_through():

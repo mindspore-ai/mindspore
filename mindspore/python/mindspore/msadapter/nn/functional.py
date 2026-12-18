@@ -729,6 +729,26 @@ def repeat_kv(hidden_states, n_rep: int):
     hidden_states = hidden_states.unsqueeze(2).expand(batch, num_key_value_heads, n_rep, slen, head_dim)
     return hidden_states.reshape(batch, num_key_value_heads * n_rep, slen, head_dim)
 
+def _can_use_npu_fusion_attention(query, key, value, attn_mask, dropout_p, is_causal, query_length, key_length):
+    """Check whether SDPA arguments fit the NPU fusion operator contract."""
+    is_npu = query.device.type in ('npu', 'Ascend')
+    is_bnsd = query.ndim == key.ndim == value.ndim == 4
+    has_supported_dtype = query.dtype in (mindspore.float16, mindspore.bfloat16, mindspore.float32)
+    has_supported_mask = attn_mask is None
+    if attn_mask is not None and attn_mask.dtype == mindspore.dtype.bool and is_bnsd:
+        batch_size, head_num = query.shape[:2]
+        mask_shape = tuple(attn_mask.shape)
+        has_supported_mask = (mask_shape == (query_length, key_length) or
+                              (len(mask_shape) == 4 and
+                               mask_shape[0] in (1, batch_size) and
+                               mask_shape[1] in (1, head_num) and
+                               mask_shape[2:] == (query_length, key_length)))
+    has_supported_causal_shape = not is_causal or query_length == key_length
+    has_supported_dropout = dropout_p < 1.0
+    is_pynative = mindspore.get_context('mode') == mindspore.PYNATIVE_MODE
+    return (is_npu and is_bnsd and has_supported_dtype and has_supported_mask and has_supported_causal_shape
+            and has_supported_dropout and is_pynative)
+
 def scaled_dot_product_attention(query, key, value, attn_mask=None, dropout_p=0.0,
                                  is_causal=False, scale=None, enable_gqa=False):
     """Apply scaled dot-product attention."""
@@ -741,11 +761,10 @@ def scaled_dot_product_attention(query, key, value, attn_mask=None, dropout_p=0.
         key = repeat_kv(key, query.size(-3) // key.size(-3)).contiguous()
         value = repeat_kv(value, query.size(-3) // value.size(-3)).contiguous()
 
-    # All Ascend SoCs, including Ascend 950/A5, use the fused NPU primitive.
-    if query.device.type in ('npu', 'Ascend'):
+    # Ascend fusion supports the common BNSD contract, including Ascend 950/A5.
+    # Keep other valid SDPA forms on the composite path below to preserve their semantics.
+    if _can_use_npu_fusion_attention(query, key, value, attn_mask, dropout_p, is_causal, L, S):
         if attn_mask is not None:
-            if attn_mask.dtype != mindspore.dtype.bool:
-                attn_mask = attn_mask >= 0
             attn_mask = ~attn_mask
 
         sparse_mode = 0
@@ -785,7 +804,10 @@ def scaled_dot_product_attention(query, key, value, attn_mask=None, dropout_p=0.
     attn_weight = query @ key.transpose(-2, -1) * scale_factor
     attn_weight += attn_bias
     attn_weight = softmax(attn_weight, dim=-1).to(query.dtype)
-    attn_weight = dropout(attn_weight, dropout_p, training=True)
+    if dropout_p == 1.0:
+        attn_weight = ops.zeros_like(attn_weight)
+    else:
+        attn_weight = dropout(attn_weight, dropout_p, training=True)
     return attn_weight @ value
 
 def _mha_shape_check(query, key, value, key_padding_mask, attn_mask, num_heads):
