@@ -764,8 +764,12 @@ void Softplus(ArithmeticSelfCpuKernelFunc<T, S> *content, const T *in, S *out, s
       (void)::Softplus(in + start, SizeToInt(end - start), out + start);
       return;
     }
+    // The generic path (e.g. float64) must stay numerically safe: std::exp() overflows to
+    // infinity above ~709.78, where softplus(x) degenerates to the linear function anyway.
+    // This mirrors the log_max cutoff used by the NNACL float32 path.
+    constexpr T kLogMaxSoftplus = static_cast<T>(709);
     for (size_t i = start; i < end; i++) {
-      out[i] = std::log1p(std::exp(in[i]));
+      out[i] = in[i] > kLogMaxSoftplus ? in[i] : static_cast<S>(std::log1p(std::exp(in[i])));
     }
   };
   ParallelLaunchAutoSearch(task, size, content, &content->parallel_search_info_);
@@ -1476,10 +1480,14 @@ static std::map<std::string, std::vector<std::pair<KernelAttr, ArithFuncCreator>
    {{KernelAttr().AddInputAttr(kNumberTypeFloat32).AddOutputAttr(kNumberTypeFloat32),
      &CreateArithSelfFuncCommon<float, float>}}},
   {kSoftplus,
-   {{KernelAttr().AddInputAttr(kNumberTypeFloat32).AddOutputAttr(kNumberTypeFloat32),
+   {{KernelAttr().AddInputAttr(kNumberTypeFloat64).AddOutputAttr(kNumberTypeFloat64),
+     &CreateArithSelfFuncCommon<double, double>},
+    {KernelAttr().AddInputAttr(kNumberTypeFloat32).AddOutputAttr(kNumberTypeFloat32),
      &CreateArithSelfFuncCommon<float, float>}}},
   {kMish,
-   {{KernelAttr().AddInputAttr(kNumberTypeFloat32).AddOutputAttr(kNumberTypeFloat32),
+   {{KernelAttr().AddInputAttr(kNumberTypeFloat64).AddOutputAttr(kNumberTypeFloat64),
+     &CreateArithSelfFuncCommon<double, double>},
+    {KernelAttr().AddInputAttr(kNumberTypeFloat32).AddOutputAttr(kNumberTypeFloat32),
      &CreateArithSelfFuncCommon<float, float>}}},
   {kSigmoid,
    {{KernelAttr().AddInputAttr(kNumberTypeFloat64).AddOutputAttr(kNumberTypeFloat64),

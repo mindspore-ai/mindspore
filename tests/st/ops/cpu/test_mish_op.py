@@ -81,6 +81,28 @@ def test_mish(data_shape, data_type):
 
 
 @arg_mark(plat_marks=['cpu_linux', 'cpu_windows', 'cpu_macos'], level_mark='level1', card_mark='onecard')
+@pytest.mark.parametrize("data_shape", [(4,), (3, 4), (4, 5, 7)])
+def test_mish_fp64(data_shape):
+    """
+    Feature: Test Mish.
+    Description: The fp64 output match to np benchmark with fp64 precision.
+    Expectation: match to np benchmark.
+    """
+    data_type = np.float64
+    x = np.random.random(data_shape).astype(data_type)
+    benchmark_output = mish_np_bencmark(x)
+    mish = MishNet()
+    context.set_context(mode=context.GRAPH_MODE)
+    output = mish(Tensor(x))
+    assert output.asnumpy().dtype == data_type
+    np.testing.assert_allclose(output.asnumpy(), benchmark_output, rtol=1e-12, atol=1e-15)
+    context.set_context(mode=context.PYNATIVE_MODE)
+    output = mish(Tensor(x))
+    assert output.asnumpy().dtype == data_type
+    np.testing.assert_allclose(output.asnumpy(), benchmark_output, rtol=1e-12, atol=1e-15)
+
+
+@arg_mark(plat_marks=['cpu_linux', 'cpu_windows', 'cpu_macos'], level_mark='level1', card_mark='onecard')
 def test_mish_vmap():
     """
     Feature: Test Mish Vmap on CPU.
