@@ -8,6 +8,7 @@ from mindspore.common.initializer import initializer
 from mindspore.ops._primitive_cache import _get_cache_prim
 
 from ..configs import use_pyboost, on_orange_pi, HAS_OP_PLUGIN, use_native_view, use_mint_pynative
+from ..overrides import handle_torch_function, has_torch_function
 from .reduction import any
 from .comparison import eq
 from ._inner import call_ms_func, _copy_out
@@ -37,13 +38,14 @@ def broadcast_tensors(*tensors):
     return broadcasted_tensors
 
 def manual_expand(tensor, shape):
+    """Expand a tensor to ``shape`` with NumPy-style broadcast semantics."""
     assert len(shape) >= tensor.dim(), "Target shape must have equal or more dimensions than the tensor."
 
     for _ in range(len(shape) - tensor.dim()):
         tensor = tensor.unsqueeze(0)
 
     repeats = []
-    for i, (tensor_dim, target_dim) in enumerate(zip(tensor.shape, shape)):
+    for tensor_dim, target_dim in zip(tensor.shape, shape):
         if target_dim == -1:
             repeats.append(1)
         else:
@@ -63,6 +65,7 @@ def broadcast_to(input, shape):
 
 # broadcast_shapes
 def broadcast_shapes(*shapes):
+    """Compute the broadcast shape of the given shapes."""
     reversed_shapes = [list(reversed(shape)) for shape in shapes]
 
     max_dim = max(len(shape) for shape in reversed_shapes)
@@ -86,6 +89,7 @@ def broadcast_shapes(*shapes):
 
 # bucketize
 def bucketize(input, boundaries, *, out_int32=False, right=False, out=None):
+    """Return the indices of the buckets to which each value belongs."""
     if hasattr(mint, 'bucketize') and (HAS_OP_PLUGIN or use_mint_pynative()):
         native_cpu = mindspore.get_context('device_target') == 'CPU' and not HAS_OP_PLUGIN
         result = mint.bucketize(input, boundaries, out_int32=out_int32 and not native_cpu, right=right)
@@ -180,6 +184,46 @@ def diag(input, diagonal=0):
 # diagonal
 
 # diff
+def _diff_impl(func, input, n=1, dim=-1, prepend=None, append=None, out=None):
+    """Dispatch function hook and compute ``diff`` for the entrypoint ``func``.
+
+    Like Torch's CompositeImplicitAutograd ``aten::diff``, only the Python API
+    level ``__torch_function__`` hook sees the whole ``diff`` call. Dispatch
+    hooks observe the decomposed MindSpore core operations.
+    """
+    relevant_args = (input, n, dim, prepend, append)
+    hook_kwargs = {"n": n, "dim": dim, "prepend": prepend, "append": append}
+    if out is not None:
+        relevant_args = relevant_args + (out,)
+        hook_kwargs["out"] = out
+    if has_torch_function(relevant_args):
+        return handle_torch_function(func, relevant_args, input, **hook_kwargs)
+
+    if out is not None and not isinstance(out, mindspore.Tensor):
+        raise TypeError(f"diff(): argument 'out' must be Tensor, not {type(out).__name__}")
+
+    result = mint.diff(input, n=n, dim=dim, prepend=prepend, append=append)
+    if out is None:
+        return result
+    if out.dtype != result.dtype:
+        raise RuntimeError(
+            f"result type {result.dtype} can't be cast to the desired output type {out.dtype}")
+    if out.shape != result.shape:
+        # Torch's out variants resize a mismatched output before copying.
+        out.data = out.new_empty(result.shape)
+    return _copy_out(out, result)
+
+
+def diff(input, n=1, dim=-1, prepend=None, append=None, *, out=None):
+    """Compute the n-th forward difference along ``dim``.
+
+    Torch-compatible implementation of ``torch.diff``. ``__torch_function__``
+    subclasses are dispatched at the Python API entry; ``__torch_dispatch__``
+    subclasses observe the decomposed core operations like Torch's CIA diff.
+    The module-level API supports ``out`` like Torch, while ``Tensor.diff``
+    keeps Torch's method signature without ``out``.
+    """
+    return _diff_impl(diff, input, n, dim, prepend, append, out=out)
 
 
 # einsum
@@ -242,7 +286,8 @@ def dim_list_to_bitset(opt_dims, ndims):
         ndims (int): The total number of dimensions.
 
     Returns:
-        List[bool]: A list representing the bitset, where True indicates the presence of the dimension and False indicates its absence.
+        List[bool]: A list representing the bitset, where True indicates the presence of the
+        dimension and False indicates its absence.
 
     Raises:
         None
@@ -377,7 +422,8 @@ def einsum(equation, *operands):
     Raises:
         AssertionError: If the function is called without providing at least one operand.
         AssertionError: If an invalid subscript is given in the equation string.
-        AssertionError: If the number of subscripts in the equation does not match the number of dimensions for an operand.
+        AssertionError: If the number of subscripts in the equation does not match the number of
+            dimensions for an operand.
         AssertionError: If fewer operands are provided than specified in the equation.
         AssertionError: If more operands are provided than specified in the equation.
         RuntimeError: If operands do not broadcast with remapped shapes [original->remapped].
@@ -403,8 +449,10 @@ def einsum(equation, *operands):
             if ell_skip != 0:
                 ell_skip -= 1
                 continue
-            assert not found_ell, f"einsum(): found {curr_op} for operand for which an ellipsis was already found"
-            assert i + 2 < len(lhs) and lhs[i + 1] == '.', f"einsum(): found {curr_op} for operand that is not part of any ellipsis"
+            assert not found_ell, f"einsum(): found {curr_op} for operand for which an ellipsis " \
+                                  f"was already found"
+            assert i + 2 < len(lhs) and lhs[i + 1] == '.', \
+                f"einsum(): found {curr_op} for operand that is not part of any ellipsis"
             ell_skip = 2
             op_labels[curr_op].append(ELLIPSIS)
             found_ell = True
@@ -413,7 +461,9 @@ def einsum(equation, *operands):
             assert curr_op < num_ops, "einsum(): fewer operands were provided than specified in the equation"
             found_ell = False
         else:
-            assert str.isalpha(label), f"einsum(): invalid subscript given at index {i} in the equation string, subscripts must be in [a-zA-Z]"
+            assert str.isalpha(label), \
+                f"einsum(): invalid subscript given at index {i} in the equation string, " \
+                f"subscripts must be in [a-zA-Z]"
             op_labels[curr_op].append(einsum_label_to_index(label))
 
     assert curr_op == num_ops - 1, "einsum(): more operands were provided than specified in the equation"
@@ -476,8 +526,10 @@ def einsum(equation, *operands):
                 if ell_skip != 0:
                     ell_skip -= 1
                     continue
-                assert not found_ell, "einsum(): found \'.\' for output but an ellipsis (...) was already found"
-                assert i + 2 < len(rhs) and rhs[i + 1] == '.', "einsum(): found \'.\' for output that is not part of any ellipsis (...)"
+                assert not found_ell, "einsum(): found \'.\' for output but an ellipsis (...) " \
+                                      "was already found"
+                assert i + 2 < len(rhs) and rhs[i + 1] == '.', \
+                    "einsum(): found \'.\' for output that is not part of any ellipsis (...)"
                 ell_skip = 2
                 ell_index = perm_index
                 perm_index += ell_num_dim
@@ -691,6 +743,7 @@ def repeat_interleave(*args, **kwargs):
 DEVICE_TARGET = mindspore.get_context('device_target')
 has_roll = hasattr(mindspore.mint, 'roll')
 def roll(input, shifts, dims=None):
+    """Roll the elements of a tensor along the given dimensions."""
     if mindspore.get_context('device_target') == 'CPU' and not HAS_OP_PLUGIN:
         original_shape = input.shape
         if dims is None:
@@ -720,7 +773,8 @@ def roll(input, shifts, dims=None):
 has_searchsorted = hasattr(mindspore.mint, 'searchsorted')
 def searchsorted(sorted_sequence, values, *, out_int32=False, right=False, side=None, out=None, sorter=None):
     if use_pyboost() and has_searchsorted:
-        return call_ms_func(mindspore.mint.searchsorted, sorted_sequence, values, out_int32=out_int32, right=right, side=side, out=out, sorter=sorter)
+        return call_ms_func(mindspore.mint.searchsorted, sorted_sequence, values,
+                            out_int32=out_int32, right=right, side=side, out=out, sorter=sorter)
     return call_ms_func(ops.searchsorted, sorted_sequence, values, out_int32=out_int32, right=right, out=out)
 
 # tensordot
@@ -778,7 +832,7 @@ def view_as_real(input):
     else:
         out_dtype = msadapter.float64
     out = msadapter.empty(input.shape + (2,), dtype=out_dtype)
-    out.set_device_address(input._data_ptr(), out.shape, out.dtype)
+    out.set_device_address(input._data_ptr(), out.shape, out.dtype)  # pylint: disable=protected-access
     return out
 
 
@@ -812,7 +866,7 @@ def masked_fill(input, mask, value):
     masked_fill_ = _get_cache_prim(ops.MaskedFill)()
     return masked_fill_(input, mask, mindspore.tensor(value, dtype=input.dtype))
 
-class finfo:
+class _Finfo:
     def __init__(self, bits, min, max, eps, tiny, smallest_normal, resolution, dtype):
         self.bits = bits
         self.min = min
@@ -824,7 +878,9 @@ class finfo:
         self.dtype = dtype
 
 finfo_dtype = {
-    mindspore.bfloat16: finfo(bits=16, resolution=0.01, min=-3.38953e+38, max=3.38953e+38, eps=0.0078125, smallest_normal=1.17549e-38, tiny=1.17549e-38, dtype="bfloat16"),
+    mindspore.bfloat16: _Finfo(bits=16, resolution=0.01, min=-3.38953e+38, max=3.38953e+38,
+                               eps=0.0078125, smallest_normal=1.17549e-38,
+                               tiny=1.17549e-38, dtype="bfloat16"),
     mindspore.float16: np.finfo(np.float16),
     mindspore.float32: np.finfo(np.float32),
     mindspore.float64: np.finfo(np.float64),
@@ -834,7 +890,7 @@ def finfo(dtype):
     return finfo_dtype[dtype]
 
 def iinfo(dtype):
-    return np.iinfo(msadapter._utils.dtype_to_nptype(dtype))
+    return np.iinfo(msadapter._utils.dtype_to_nptype(dtype))  # pylint: disable=protected-access
 
 def contains(self, key):
     r"""
@@ -873,7 +929,8 @@ def initialize(self, init_method):
         None.
 
     Note:
-        This function sets the data of the object using the specified `init_method` and the object's shape and data type.
+        This function sets the data of the object using the specified `init_method` and the
+        object's shape and data type.
     """
     with msadapter.no_grad():
         value = initializer(init_method, self.shape, self.dtype)
@@ -900,11 +957,13 @@ _mindspore_tensor_unfold = getattr(mindspore.Tensor, 'unfold', None)
 _has_tensor_unfold_overload = hasattr(ops.auto_generate, 'tensor_unfold')
 
 def unfold(input, dimension, size, step):
+    """Extract sliding local blocks from a batched tensor along ``dimension``."""
     if (_has_tensor_unfold_overload and _mindspore_tensor_unfold is not None
             and HAS_OP_PLUGIN
             and mindspore.get_context('device_target') == 'CPU'
             and mindspore.get_context('mode') == mindspore.PYNATIVE_MODE):
-        return _mindspore_tensor_unfold(input, dimension=dimension, size=size, step=step)
+        return _mindspore_tensor_unfold(  # pylint: disable=not-callable
+            input, dimension=dimension, size=size, step=step)
     _indices, _dimension = _get_unfold_indices(input.shape, dimension, size, step)
     indices = mindspore.Tensor(_indices).astype(mindspore.int32)
     output = ops.gather(input, indices, axis=_dimension)
@@ -913,8 +972,9 @@ def unfold(input, dimension, size, step):
     return output
 
 
-__all__ = ['bincount', 'broadcast_shapes', 'broadcast_tensors', 'broadcast_to', 'bucketize', 'cdist', 'clone', 'contains', 'cumsum',
-           'diag', 'dim_list_to_bitset', 'einsum', 'einsum_label_to_index', 'flatten', 'flip', 'initialize',
+__all__ = ['bincount', 'broadcast_shapes', 'broadcast_tensors', 'broadcast_to', 'bucketize',
+           'cdist', 'clone', 'contains', 'cumsum',
+           'diag', 'diff', 'dim_list_to_bitset', 'einsum', 'einsum_label_to_index', 'flatten', 'flip', 'initialize',
            'manual_expand', 'masked_fill', 'maybe_wrap_dim', 'meshgrid', 'repeat_interleave', 'roll', 'searchsorted',
            'stop_gradient', 'sumproduct_pair', 'tril', 'triu', 'unflatten', 'unfold', "histc", 'finfo', 'iinfo',
            'view_as_real', 'cartesian_prod', 'dropout', 'cumprod']

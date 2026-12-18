@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""Tests for mint.diff."""
 import pytest
 from tests.st.ops.test_tools.ops_binary_cases import ops_binary_cases, OpsBinaryCase
 from tests.mark_utils import arg_mark
@@ -20,6 +21,7 @@ from tests.st.utils import test_utils
 import numpy as np
 import mindspore as ms
 from mindspore import Tensor, mint
+from mindspore.ops.function.math_func import _diff_promote_dtype
 
 def generate_random_input(shape, dtype):
     return np.random.randn(*shape).astype(dtype)
@@ -85,3 +87,69 @@ def test_ops_normalize_dynamic_shape():
     TEST_OP(diff_forward_dyn_func, [[Tensor(input_x), 2, -1, Tensor(input_x1), Tensor(input_x2)],
                                     [Tensor(input_y), 3, 2, Tensor(input_y1), Tensor(input_y2)]],
             disable_mode=['GRAPH_MODE_GE'], disable_case=['EmptyTensor', 'ScalarTensor'])
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1',
+          card_mark='onecard', mem_peak=4.0)
+@pytest.mark.parametrize('context_mode', [ms.PYNATIVE_MODE, ms.GRAPH_MODE])
+def test_diff_torch_aligned_semantics(context_mode):
+    """
+    Feature: mint.diff Torch-aligned semantics.
+    Description: Verify n == 0, empty/over-length inputs, bool xor, dtype promotion and errors.
+    Expectation: Results and exception types match torch.diff.
+    """
+    ms.context.set_context(mode=context_mode)
+    x = Tensor([1, 3, 2])
+
+    # n == 0 returns a copy of the input instead of the input itself.
+    n0 = mint.diff(x, n=0)
+    assert np.array_equal(n0.asnumpy(), x.asnumpy())
+
+    # n beyond the dimension length and empty inputs produce empty results.
+    assert mint.diff(x, n=5).shape == (0,)
+    assert mint.diff(Tensor([], ms.int64)).shape == (0,)
+
+    # bool inputs use logical xor.
+    assert np.array_equal(mint.diff(Tensor([True, False, True])).asnumpy(), [True, True])
+
+    # prepend/append participate in Torch dtype promotion.
+    promoted = mint.diff(Tensor([1, 2]), prepend=Tensor([0.5], ms.float32))
+    assert promoted.dtype == ms.float32
+    assert np.allclose(promoted.asnumpy(), [0.5, 1.0])
+
+    with pytest.raises(RuntimeError):
+        mint.diff(x, n=-1)
+    with pytest.raises(IndexError):
+        mint.diff(x, dim=5)
+    assert np.array_equal(mint.diff(x, n=0, dim=5).asnumpy(), x.asnumpy())
+    with pytest.raises(IndexError):
+        mint.diff(Tensor([[1, 2], [3, 4]]), n=0, dim=5, prepend=Tensor([[0, 0]]))
+    with pytest.raises(RuntimeError):
+        mint.diff(Tensor([[1, 2], [3, 4]]), prepend=Tensor([0]))
+    assert np.array_equal(mint.diff(x, n=Tensor(2), dim=Tensor(0)).asnumpy(), [-3])
+    with pytest.raises(TypeError):
+        mint.diff(x, n=True)
+    with pytest.raises(TypeError):
+        mint.diff(x, 1, True)
+    with pytest.raises(TypeError):
+        mint.diff(x, n=Tensor(True))
+
+
+def test_diff_torch_dtype_promotion_edges():
+    """
+    Feature: mint.diff Torch-aligned dtype promotion edges.
+    Description: Verify mixed precision, unsigned, wide unsigned and Float8 rules.
+    Expectation: Promotion results and unsupported combinations match PyTorch.
+    """
+    assert _diff_promote_dtype(ms.float16, ms.bfloat16) == ms.float32
+    assert _diff_promote_dtype(ms.int32, ms.float16) == ms.float16
+    assert _diff_promote_dtype(ms.uint8, ms.int8) == ms.int16
+    assert _diff_promote_dtype(ms.uint8, ms.int32) == ms.int32
+    assert _diff_promote_dtype(ms.uint16, ms.float32) == ms.float32
+    assert _diff_promote_dtype(ms.float8_e4m3fn, ms.float8_e4m3fn) == ms.float8_e4m3fn
+    with pytest.raises(RuntimeError):
+        _diff_promote_dtype(ms.uint16, ms.int16)
+    with pytest.raises(RuntimeError):
+        _diff_promote_dtype(ms.bool_, ms.uint16)
+    with pytest.raises(RuntimeError):
+        _diff_promote_dtype(ms.float8_e4m3fn, ms.float16)
