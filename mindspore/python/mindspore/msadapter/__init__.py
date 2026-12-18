@@ -179,6 +179,12 @@ from msadapter import compiler
 # pylint: enable=wrong-import-position,wrong-import-order
 _disable_dynamo = _dynamo.disable
 
+# Clipping must use the native batched reduction and scaling together.
+if hasattr(mindspore.mint, "_foreach_norm"):
+    _foreach_norm = mindspore.mint._foreach_norm
+if hasattr(mindspore.mint, "_foreach_mul_"):
+    _foreach_mul_ = mindspore.mint._foreach_mul_
+
 long = int64
 int = int32
 float = float32
