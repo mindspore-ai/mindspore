@@ -145,7 +145,6 @@ def test_bytecode_async_function_call():
         def construct(self, x):
             y = x * x * self.scale
             move_func(x, y)
-            return None
 
     base_input = Tensor(np.array([1, 2], np.int32))
     pynative_result, jit_result = _run_cell(AsyncNet, base_input)
@@ -344,7 +343,7 @@ def test_bytecode_build_str():
     base_input = Tensor(np.array([1, 2], np.int32))
     pynative_result, jit_result = _run_cell(BuildStrNet, base_input)
     match_array(pynative_result[0], jit_result[0])
-    assert pynative_result[1] == jit_result[1] == "(2,),Int32"
+    assert pynative_result[1] == jit_result[1] == "(2,),mindspore.int32"
 
 
 @arg_mark(plat_marks=['cpu_linux'], level_mark='level1', card_mark='onecard')
@@ -491,7 +490,7 @@ def test_bytecode_try_in_try_raise_outer():
                 try:
                     raise ValueError
                 except ValueError:
-                    raise TypeError
+                    raise TypeError  # pylint: disable=raise-missing-from
             except TypeError:
                 out = x * out
             return out
@@ -586,7 +585,7 @@ def test_bytecode_try_with_graph_break():
                 out = Tensor(numpy_out)
             finally:
                 pass
-            return out
+            return out  # pylint: disable=used-before-assignment
 
     base_input = Tensor(np.arange(6, dtype=np.float32).reshape(2, 3))
     pynative_net = TrySplitGraphNet()
@@ -628,7 +627,7 @@ def test_bytecode_with_context_manager_try():
                 raise ValueError
             except ValueError:
                 out = x + x
-            out = out + x
+            out = out + x  # pylint: disable=used-before-assignment
         return out
 
     base_input = Tensor(np.arange(12, dtype=np.float32).reshape(2, 2, 3))

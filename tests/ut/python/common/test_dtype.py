@@ -29,6 +29,17 @@ def test_dtype_equal():
     b = ms.Tensor(1, dtype=ms.float32)
     assert b.dtype is ms.float32
 
+@pytest.mark.parametrize("dtype, name", [(ms.float32, "float32"), (ms.bfloat16, "bfloat16"), (ms.uint8, "uint8")])
+def test_numeric_dtype_name_for_safetensors(dtype, name):
+    """
+    Feature: Numeric dtype names in the safetensors Torch writer.
+    Description: Extract the final component of the dtype name as the writer does.
+    Expectation: The suffix is the canonical dtype name.
+    """
+    assert str(dtype) == repr(dtype) == "mindspore." + name
+    assert str(dtype).rsplit(".", 1)[-1] == name
+
+
 def test_dtype_methods():
     """
     Feature: Tensor dtype methods.

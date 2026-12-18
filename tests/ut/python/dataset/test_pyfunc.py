@@ -494,21 +494,21 @@ def test_pyfunc_returned_types_basic():
         assert num_itr == 2
 
     # Test integer type
-    pipeline_testing(1, 'Int64')
-    pipeline_testing((1), 'Int64')
-    pipeline_testing([-1, 0, 2], 'Int64')
+    pipeline_testing(1, 'mindspore.int64')
+    pipeline_testing((1), 'mindspore.int64')
+    pipeline_testing([-1, 0, 2], 'mindspore.int64')
 
     # Test float type
-    pipeline_testing(1.5, 'Float64')
-    pipeline_testing(0.0, 'Float64')
-    pipeline_testing((9.9), 'Float64')
-    pipeline_testing([-1.5, 3.14], 'Float64')
+    pipeline_testing(1.5, 'mindspore.float64')
+    pipeline_testing(0.0, 'mindspore.float64')
+    pipeline_testing((9.9), 'mindspore.float64')
+    pipeline_testing([-1.5, 3.14], 'mindspore.float64')
 
     # Test boolean type
-    pipeline_testing(True, 'Bool')
-    pipeline_testing(False, 'Bool')
-    pipeline_testing((False), 'Bool')
-    pipeline_testing([False, True, False], 'Bool')
+    pipeline_testing(True, 'mindspore.bool')
+    pipeline_testing(False, 'mindspore.bool')
+    pipeline_testing((False), 'mindspore.bool')
+    pipeline_testing([False, True, False], 'mindspore.bool')
 
     # Test bytes type - expect String type returned
     pipeline_testing(b'123', 'String')
@@ -576,11 +576,11 @@ def test_pyfunc_returned_list_types_mixed(python_multiproc):
             _set_enable_shared_mem(mem_original)
 
     # Test mixed types in list
-    test_config_mixed([1, True], 'Int64', python_multiproc)
-    test_config_mixed([False, 0], 'Int64', python_multiproc)
-    test_config_mixed([1, 2.0], 'Float64', python_multiproc)
-    test_config_mixed([-3.0, 4], 'Float64', python_multiproc, num_workers=4)
-    test_config_mixed([True, 20, 30.0], 'Float64', python_multiproc, num_workers=1)
+    test_config_mixed([1, True], 'mindspore.int64', python_multiproc)
+    test_config_mixed([False, 0], 'mindspore.int64', python_multiproc)
+    test_config_mixed([1, 2.0], 'mindspore.float64', python_multiproc)
+    test_config_mixed([-3.0, 4], 'mindspore.float64', python_multiproc, num_workers=4)
+    test_config_mixed([True, 20, 30.0], 'mindspore.float64', python_multiproc, num_workers=1)
     test_config_mixed([5, "five"], 'String', python_multiproc)
     test_config_mixed(["five", 5], 'String', python_multiproc)
     test_config_mixed([-10.0, 20, True, "four"], 'String', python_multiproc)

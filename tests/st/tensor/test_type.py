@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""Tests for the Tensor.type API."""
 import numpy as np
 import pytest
 from tests.mark_utils import arg_mark
@@ -22,7 +23,7 @@ from mindspore import Tensor
 
 class Net(nn.Cell):
     def __init__(self, dtype=None):
-        super(Net, self).__init__()
+        super().__init__()
         self.dtype = dtype
 
     def construct(self, x):
@@ -45,7 +46,7 @@ def test_tensor_type(mode):
     x = Tensor([[-1.1, 0.3, 3.6], [10.4, 3.5, -3.2]], dtype=ms.float32)
     net = Net()
     output = net(x)
-    expect_output1 = "Float32"
+    expect_output1 = "mindspore.float32"
     assert output == expect_output1
     net = Net(dtype=ms.int32)
     output = net(x)

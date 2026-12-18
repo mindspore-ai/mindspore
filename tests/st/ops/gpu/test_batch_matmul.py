@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""BatchMatMul tests on GPU."""
 from tests.mark_utils import arg_mark
 
 import os
@@ -30,7 +31,7 @@ from mindspore.ops import functional as F
 
 class BatchMatMulNet(nn.Cell):
     def __init__(self, transpose_a=False, transpose_b=False):
-        super(BatchMatMulNet, self).__init__()
+        super().__init__()
         self.batch_matmul = P.BatchMatMul(transpose_a, transpose_b)
 
     def construct(self, x, y):
@@ -39,7 +40,7 @@ class BatchMatMulNet(nn.Cell):
 
 class BatchMatMulDynamicRank(nn.Cell):
     def __init__(self, transpose_a=False, transpose_b=False):
-        super(BatchMatMulDynamicRank, self).__init__()
+        super().__init__()
         self.op = P.BatchMatMul(transpose_a, transpose_b)
         self.reduce_sum = P.ReduceSum(keep_dims=False)
 
@@ -199,7 +200,7 @@ def test_4d_fp_16():
 
 class BatchMatMulDynamic(nn.Cell):
     def __init__(self, transpose_a=False, transpose_b=False):
-        super(BatchMatMulDynamic, self).__init__()
+        super().__init__()
         self.batch_matmul = P.BatchMatMul(transpose_a, transpose_b)
         self.test_dynamic = inner.GpuConvertToDynamicShape()
 
@@ -324,7 +325,7 @@ def test_batchmatmul_type_float16():
                        [[3., 3., 3., 3.]],
                        [[3., 3., 3., 3.]]], np.float16)
     assert (float16_out.asnumpy() == expect).all()
-    assert str(float16_out.dtype) == "Float16"
+    assert float16_out.dtype == ms.float16
 
 
 @arg_mark(plat_marks=['platform_gpu'], level_mark='level1', card_mark='onecard')
@@ -347,7 +348,7 @@ def test_batchmatmul_type_float32():
                        [[3., 3., 3., 3.]],
                        [[3., 3., 3., 3.]]], np.float32)
     assert (float32_out.asnumpy() == expect).all()
-    assert str(float32_out.dtype) == "Float32"
+    assert float32_out.dtype == ms.float32
 
 
 @arg_mark(plat_marks=['platform_gpu'], level_mark='level1', card_mark='onecard')
@@ -370,7 +371,7 @@ def test_batchmatmul_type_float64():
                        [[3., 3., 3., 3.]],
                        [[3., 3., 3., 3.]]], np.float64)
     assert (float64_out.asnumpy() == expect).all()
-    assert str(float64_out.dtype) == "Float64"
+    assert float64_out.dtype == ms.float64
 
 
 @arg_mark(plat_marks=['platform_gpu'], level_mark='level0', card_mark='onecard')
@@ -394,7 +395,7 @@ def test_batchmatmul_type_int8():
                            [[4, 4, 4, 4]],
                            [[4, 4, 4, 4]]], np.int32)
         assert (out.asnumpy() == expect).all()
-        assert str(out.dtype) == "Int8"
+        assert out.dtype == ms.int8
 
 
 @arg_mark(plat_marks=['platform_gpu'], level_mark='level1', card_mark='onecard')
@@ -436,7 +437,7 @@ def test_batchmatmul_type_complex64():
                            [[8 + 0j, 8 + 0j, 8 + 0j, 8 + 0j]],
                            [[8 + 0j, 8 + 0j, 8 + 0j, 8 + 0j]]], np.complex64)
         assert (out.asnumpy() == expect).all()
-        assert str(out.dtype) == "Complex64"
+        assert out.dtype == ms.complex64
 
 
 @arg_mark(plat_marks=['platform_gpu'], level_mark='level1', card_mark='onecard')
@@ -478,4 +479,4 @@ def test_batchmatmul_type_complex128():
                            [[8 + 0j, 8 + 0j, 8 + 0j, 8 + 0j]],
                            [[8 + 0j, 8 + 0j, 8 + 0j, 8 + 0j]]], np.complex128)
         assert (out.asnumpy() == expect).all()
-        assert str(out.dtype) == "Complex128"
+        assert out.dtype == ms.complex128
