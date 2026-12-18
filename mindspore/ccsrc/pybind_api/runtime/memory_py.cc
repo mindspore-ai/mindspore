@@ -18,6 +18,10 @@
 #include <vector>
 #include <map>
 #include "include/runtime/pipeline/pipeline.h"
+#include "include/runtime/hardware_abstract/stream/multi_stream_controller.h"
+#include "include/runtime/memory/mem_pool/mem_tracker.h"
+#include "utils/distributed_meta.h"
+#include "utils/ms_exception.h"
 #include "device_address/device_address.h"
 #include "include/runtime/hardware_abstract/device_context/device_context.h"
 #include "include/runtime/hardware_abstract/device_context/device_context_manager.h"
@@ -40,6 +44,46 @@ device::DeviceResManager *GetResManager() {
   MS_EXCEPTION_IF_NULL(res_manager);
   res_manager->Initialize();
   return res_manager;
+}
+
+using Tracker = device::tracker::MemTrackerManager;
+
+void DrainTrackerWork() {
+  runtime::Pipeline::Get().WaitAll();
+  MsException::Instance().CheckException();
+  auto &controller = device::DeviceContextManager::GetInstance().GetMultiStreamController(device::DeviceType::kAscend);
+  controller->Refresh();
+  if (!controller->SyncAllStreams()) {
+    MS_LOG(EXCEPTION) << "Failed to synchronize Ascend streams for MemoryTracker.";
+  }
+}
+
+void StartMemoryTracker(const std::string &directory) {
+  if (MsContext::GetInstance()->get_param<std::string>(MS_CTX_DEVICE_TARGET) != "Ascend") {
+    MS_LOG(EXCEPTION) << "Dynamic MemoryTracker requires Ascend.";
+  }
+  auto pool = GetResManager()->GetMemoryPool();
+  DrainTrackerWork();
+  Tracker::Start(pool, directory);
+}
+
+void StopMemoryTracker(bool dump) {
+  if (!Tracker::IsDynamic()) {
+    if (Tracker::IsEnabled()) {
+      MS_LOG(EXCEPTION) << "MemoryTracker is controlled by MS_ALLOC_CONF.";
+    }
+    return;
+  }
+  if (dump) {
+    try {
+      DrainTrackerWork();
+    } catch (...) {
+      Tracker::Stop(false);
+      throw;
+    }
+  }
+  py::gil_scoped_release release;
+  Tracker::Stop(dump);
 }
 
 py::dict CreateEmptyMemoryStats() {
@@ -281,6 +325,13 @@ void MemoryReplay(const std::string &file_path) {
 }
 
 void RegMemory(py::module *m) {
+  (void)m->def("_start_memory_tracker", &mindspore::hal::StartMemoryTracker);
+  (void)m->def("_stop_memory_tracker", &mindspore::hal::StopMemoryTracker);
+  (void)m->def("_is_memory_tracker_enabled", &mindspore::device::tracker::MemTrackerManager::IsEnabled);
+  (void)m->def("_memory_tracker_rank", []() {
+    const auto &meta = mindspore::DistributedMeta::GetInstance();
+    return meta->initialized() ? meta->global_rank_id() : 0;
+  });
   (void)m->def("_memory_stats", &mindspore::hal::MemoryStats, "Get memory pool's statistics.");
   (void)m->def("_reset_max_mem_reserved", &mindspore::hal::ResetMaxMemoryReserved,
                "Reset the maximum recorded memory reserved.");
