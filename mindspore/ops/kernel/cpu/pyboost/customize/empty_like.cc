@@ -18,6 +18,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "include/pynative/utils/pyboost/fill_uninitialized_outputs.h"
 #include "include/pynative/utils/pyboost/op_register.h"
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
 #include "include/pynative/utils/runtime/op_runner.h"
@@ -86,13 +87,20 @@ tensor::TensorPtr EmptyLikeCPUCustomize(const std::shared_ptr<OpRunner> &op, con
   }
   op->set_outputs(outputs);
 
-  // Async
-  PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([op, device_ctx]() {
-    const auto &outputs = op->outputs();
-    // Malloc for output tensors
+  if (ShouldFillUninitializedMemory()) {
+    // Filling requires the allocated memory, so this rare deterministic path
+    // allocates synchronously instead of deferring the malloc.
     PyBoostUtils::MallocOpOutputs(device_ctx, outputs);
-    MS_LOG(DEBUG) << "Run device task EmptyLike end";
-  }));
+    FillUninitializedOutputs(outputs);
+  } else {
+    // Async
+    PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([op, device_ctx]() {
+      const auto &outputs = op->outputs();
+      // Malloc for output tensors
+      PyBoostUtils::MallocOpOutputs(device_ctx, outputs);
+      MS_LOG(DEBUG) << "Run device task EmptyLike end";
+    }));
+  }
   return op->output(0);
 }
 }  // namespace pyboost
