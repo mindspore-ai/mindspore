@@ -43,6 +43,7 @@ def npu_scalar(value, reference):
 
 
 def _promote_integral(dtype1, dtype2):
+    """Return the common dtype for two integral or boolean operands."""
     if dtype1 == mindspore.bool_:
         return dtype2
     if dtype2 == mindspore.bool_:

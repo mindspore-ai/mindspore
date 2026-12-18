@@ -1,8 +1,9 @@
-import os
-import time
+"""Check how Tensor.as_strided maps sizes and strides to elements."""
+
+import argparse
+
 import numpy as np
 import torch
-import argparse
 
 
 def test_api_completeness():

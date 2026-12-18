@@ -1,3 +1,5 @@
+"""Check random sampling with a reproducible seed."""
+
 import os
 import time
 import random
@@ -21,6 +23,7 @@ def seed_all(seed=1234):
 
 
 class TestMultinomial(TestCase):
+    """Check sampling indices from weighted categories."""
 
     def test_api_completeness(self):
         """
@@ -44,6 +47,7 @@ class TestMultinomial(TestCase):
 
 
 class TestNormal(TestCase):
+    """Check normal sampling with scalar and tensor parameters."""
 
     def test_api_completeness(self):
         """
@@ -68,6 +72,7 @@ class TestNormal(TestCase):
 
 
 class TestRandlike(TestCase):
+    """Check uniform sampling with the shape of an input tensor."""
 
     def test_api_completeness(self):
         """
@@ -86,6 +91,7 @@ class TestRandlike(TestCase):
 
 
 class TestRandn(TestCase):
+    """Check standard normal sampling for a requested shape."""
 
     def test_api_completeness(self):
         """
@@ -126,7 +132,7 @@ class TestRandn(TestCase):
         if backend == "torch":
             if not os.path.exists(".tmp"):
                 os.mkdir(".tmp")
-            torch.save(cost_time, f".tmp/cost_time.pt")
+            torch.save(cost_time, ".tmp/cost_time.pt")
 
         elif backend == "mindspore":
             pt_cost_time = 0.15727

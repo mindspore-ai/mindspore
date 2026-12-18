@@ -1,3 +1,5 @@
+"""Check MSAdapter indexing, reshaping and joining functions."""
+
 import os
 import argparse
 import torch
@@ -8,6 +10,7 @@ from torch.testing._internal.common_utils import seed_all
 
 
 class TestCat(TestCase):
+    """Check concatenation along a selected dimension."""
 
     def test_api_completeness(self):
         """
@@ -31,6 +34,7 @@ class TestCat(TestCase):
 
 
 class TestChunk(TestCase):
+    """Check splitting a tensor into chunks along a dimension."""
 
     def test_api_completeness(self):
         """
@@ -50,6 +54,7 @@ class TestChunk(TestCase):
 
 
 class TestGather(TestCase):
+    """Check element selection with a tensor of indices."""
 
     def test_api_completeness(self):
         """
@@ -73,6 +78,7 @@ class TestGather(TestCase):
 
 
 class TestNonzero(TestCase):
+    """Check the indices of nonzero elements."""
 
     def test_api_completeness(self):
         """
@@ -105,6 +111,7 @@ class TestNonzero(TestCase):
 
 
 class TestScatter(TestCase):
+    """Check writes to positions selected by an index tensor."""
 
     def test_api_completeness(self):
         """
@@ -135,6 +142,7 @@ class TestScatter(TestCase):
 
 
 class TestSplit(TestCase):
+    """Check splits specified by chunk size or section lengths."""
 
     def test_api_completeness(self):
         """
@@ -153,6 +161,7 @@ class TestSplit(TestCase):
 
 
 class TestStack(TestCase):
+    """Check joining tensors along a new dimension."""
 
     def test_api_completeness(self):
         """
@@ -171,6 +180,7 @@ class TestStack(TestCase):
 
 
 class TestWhere(TestCase):
+    """Check conditional selection with tensor and scalar operands."""
 
     def test_api_completeness(self):
         """
@@ -196,6 +206,7 @@ class TestWhere(TestCase):
 
 
 class TestConcat(TestCase):
+    """Check joining tensors through the concat alias."""
 
     def test_api_completeness(self):
         """
@@ -215,6 +226,7 @@ class TestConcat(TestCase):
 
 
 class TestUnbind(TestCase):
+    """Check the slices returned when removing a dimension."""
 
     def test_api_completeness(self):
         """
@@ -244,6 +256,7 @@ class TestUnbind(TestCase):
 
 
 class TestUnsqueeze(TestCase):
+    """Check insertion of a singleton dimension."""
 
     def test_api_completeness(self):
         """

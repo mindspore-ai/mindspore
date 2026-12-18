@@ -1,3 +1,5 @@
+"""Exercise tensor initialization, copies and expansion."""
+
 import os
 import time
 import random
@@ -31,6 +33,8 @@ def seed_all(seed=1234):
     torch_npu.npu.manual_seed(seed)
 
 class TestUniform_(unittest.TestCase):
+    """Check in-place sampling from a uniform distribution."""
+
     ops_name = "uniform"
     def test_api_completeness(self):
         """
@@ -49,7 +53,7 @@ class TestUniform_(unittest.TestCase):
 
 
     def test_api_outlier(self, backend):
-
+        """Check uniform_ on empty tensors."""
         pt_output = {
             'empty': torch.tensor([]),
         }
@@ -154,6 +158,8 @@ class TestUniform_(unittest.TestCase):
 
 
 class TestZero_(unittest.TestCase):
+    """Check filling a tensor with zeros in place."""
+
     ops_name = "zero"
     def test_api_completeness(self):
         """
@@ -166,7 +172,7 @@ class TestZero_(unittest.TestCase):
         self.assertTrue((x == 0.).all())
 
     def test_api_outlier(self, backend):
-
+        """Check zero_ on empty tensors."""
         pt_output = {
             'empty': torch.tensor([]),
         }
@@ -270,6 +276,8 @@ class TestZero_(unittest.TestCase):
 
 
 class TestCopy_(unittest.TestCase):
+    """Check copying values into an existing tensor."""
+
     ops_name = "copy"
     def test_api_completeness(self):
         """
@@ -285,7 +293,7 @@ class TestCopy_(unittest.TestCase):
 
 
     def test_api_outlier(self, backend):
-
+        """Check copy_ on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
         }
@@ -415,6 +423,8 @@ class TestCopy_(unittest.TestCase):
 
 
 class TestExponential_(unittest.TestCase):
+    """Check in-place sampling from an exponential distribution."""
+
     ops_name = "exponential"
     def test_api_completeness(self):
         """
@@ -432,7 +442,7 @@ class TestExponential_(unittest.TestCase):
         x.exponential_(lambd=2, generator=None)
 
     def test_api_outlier(self, backend):
-
+        """Check exponential_ on empty tensors."""
         pt_output = {
             'empty': torch.tensor([]),
         }
@@ -537,6 +547,8 @@ class TestExponential_(unittest.TestCase):
 
 
 class TestExpandAs(unittest.TestCase):
+    """Check expansion to match another tensor's shape."""
+
     ops_name = "expand_as"
 
     def test_api_completeness(self):
@@ -556,7 +568,7 @@ class TestExpandAs(unittest.TestCase):
         self.assertTrue(x.shape == torch.Size([3, 4]))
 
     def test_api_outlier(self, backend):
-
+        """Check expand_as on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'inf': torch.full((2, 3), float('inf')),
             'nan': torch.full((2, 3), float('nan'))
@@ -707,6 +719,7 @@ class TestExpandAs(unittest.TestCase):
 
 
     def test_precision_pt(self, dtype=torch.bfloat16):
+        """Save the PyTorch expand_as output and input gradient for the precision check."""
         x_grad = []
         def x_hook(grad):
             x_grad.append(grad)
@@ -733,7 +746,7 @@ class TestExpandAs(unittest.TestCase):
 
 
     def test_precision_ms(self, dtype=torch.bfloat16):
-
+        """Compare the expand_as output and input gradient with the saved PyTorch reference."""
         # load from saved data
         pt_data_path = os.path.join(pt_input_output_path, f"input_output_{self.ops_name}_{dtype_str_dict[dtype]}.pt")
         pt_data = torch.load(pt_data_path, map_location="cpu")
@@ -763,7 +776,8 @@ class TestExpandAs(unittest.TestCase):
         assert np.allclose(weight_grad[0].to(torch.float32), x_grad_pt.to(torch.float32), 0.0, 0.0)
 
 
-if __name__ == "__main__":
+def main():
+    """Run the selected test mode for each tensor operation."""
     print(f"PYTHONPATH is:\n{os.getenv('PYTHONPATH')}")
     seed_all(1921)
 
@@ -774,21 +788,20 @@ if __name__ == "__main__":
                         help="backend")
     args, _ = parser.parse_known_args()
 
-    test_shape = [(10, 10), (100, 100), (1000, 100), (1000, 1000)]
+    test_shapes = [(10, 10), (100, 100), (1000, 100), (1000, 1000)]
     repeat_times = [50, 50, 50, 50]
-    TestList = [TestUniform_, TestZero_, TestCopy_, TestExponential_, TestExpandAs]
-    # TestList = [TestExpandAs]
+    test_classes = [TestUniform_, TestZero_, TestCopy_, TestExponential_, TestExpandAs]
     test_precision_dtype = [torch.bfloat16, torch.float16]
 
-    for TestCase in TestList:
-        print(f"running test {TestCase.__name__} {args.test_mode}")
-        test_case = TestCase()
+    for case_class in test_classes:
+        print(f"running test {case_class.__name__} {args.test_mode}")
+        test_case = case_class()
         if args.test_mode == 'completeness':
             test_case.test_api_completeness()
         elif args.test_mode == 'performance':
-            for i, shape in enumerate(test_shape):
+            for shape, repeats in zip(test_shapes, repeat_times):
                 print(f"running test shape {shape}")
-                test_case.test_performance(args.backend, repeat_times[i], test_shape[i])
+                test_case.test_performance(args.backend, repeats, shape)
                 print(f"test shape {shape} success")
         elif args.test_mode == 'precision':
             for dtype in test_precision_dtype:
@@ -800,3 +813,7 @@ if __name__ == "__main__":
                 print(f"{args.backend} test dtype {dtype} success")
         elif args.test_mode == 'outlier':
             test_case.test_api_outlier(args.backend)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,3 +1,5 @@
+"""Check MSAdapter matrix and vector products."""
+
 import os
 import argparse
 import torch
@@ -9,6 +11,7 @@ from torch.testing._internal.common_utils import seed_all
 
 
 class TestBaddbmm(TestCase):
+    """Check scaled addition of batched matrix products."""
 
     def test_api_completeness(self):
         """
@@ -40,6 +43,7 @@ class TestBaddbmm(TestCase):
 
 
 class TestOuter(TestCase):
+    """Check pairwise products of two vectors."""
 
     def test_api_completeness(self):
         """
@@ -71,6 +75,7 @@ class TestOuter(TestCase):
 
 
 class TestBmm(TestCase):
+    """Check batched matrix multiplication."""
 
     def test_api_completeness(self):
         """
@@ -105,6 +110,7 @@ class TestBmm(TestCase):
 
 
 class TestMatmul(TestCase):
+    """Check matrix products and their output shapes."""
 
     def test_api_completeness(self):
         """

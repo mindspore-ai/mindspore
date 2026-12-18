@@ -1,3 +1,5 @@
+"""Check cumulative sums, triangular matrices and histograms."""
+
 import os
 import argparse
 
@@ -9,6 +11,7 @@ from torch.testing._internal.common_utils import seed_all
 
 
 class TestCumsum(TestCase):
+    """Check cumulative sums along a dimension."""
 
     def test_api_completeness(self):
         """
@@ -34,6 +37,7 @@ class TestCumsum(TestCase):
 
 
 class TestTril(TestCase):
+    """Check extraction of the lower triangle."""
 
     def test_api_completeness(self):
         """
@@ -56,6 +60,7 @@ class TestTril(TestCase):
 
 
 class TestHistc(TestCase):
+    """Check histogram counts for a specified bin range."""
 
     def test_api_completeness(self):
         """
@@ -73,6 +78,7 @@ class TestHistc(TestCase):
 
 
 class TestTriu(TestCase):
+    """Check extraction of the upper triangle."""
 
     def test_api_completeness(self):
         """

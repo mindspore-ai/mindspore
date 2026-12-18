@@ -1,3 +1,5 @@
+"""Check MSAdapter comparisons, sorting and value selection."""
+
 import os
 import argparse
 import torch
@@ -8,6 +10,7 @@ from torch.testing._internal.common_utils import seed_all
 
 
 class TestGt(TestCase):
+    """Check elementwise greater-than comparisons."""
 
     def test_api_completeness(self):
         """
@@ -37,6 +40,7 @@ class TestGt(TestCase):
 
 
 class TestIsclose(TestCase):
+    """Check elementwise closeness with relative and absolute tolerances."""
 
     def test_api_completeness(self):
         """
@@ -60,6 +64,7 @@ class TestIsclose(TestCase):
 
 
 class TestSort(TestCase):
+    """Check the values and indices returned by sorting."""
 
     def test_api_completeness(self):
         """
@@ -82,6 +87,7 @@ class TestSort(TestCase):
 
 
 class TestTopk(TestCase):
+    """Check selection of the largest or smallest values along a dimension."""
 
     def test_api_completeness(self):
         """
@@ -106,6 +112,7 @@ class TestTopk(TestCase):
 
 
 class TestEqual(TestCase):
+    """Check tensor equality across element types."""
 
     def test_api_completeness(self):
         """
@@ -117,10 +124,11 @@ class TestEqual(TestCase):
         x2 = torch.tensor([1, 2], dtype=torch.float16)
         y = torch.equal(x1, x2)
         print("equal: ", y)
-        assert y == True
+        assert y
 
 
 class TestAllclose(TestCase):
+    """Check approximate equality with configurable tolerances."""
 
     def test_api_completeness(self):
         """
@@ -140,7 +148,7 @@ class TestAllclose(TestCase):
         equal_nan = False
         y = torch.allclose(x1, x2, rtol=rtol, atol=atol, equal_nan=equal_nan)
         print("allclose: ", y)
-        assert y == False
+        assert not y
 
 
 if __name__ == "__main__":
