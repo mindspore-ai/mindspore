@@ -12,6 +12,7 @@ import os
 import pickle
 import subprocess
 import sys
+import threading
 import time
 import warnings
 from collections import namedtuple
@@ -34,10 +35,6 @@ from mindspore.mint.distributed import batch_isend_irecv
 # from msadapter._C import _DistStoreError as DistStoreError
 from .c10d import (
     # _DistributedBackendOptions,
-    # _register_process_group,
-    # _resolve_process_group,
-    # _unregister_all_process_groups,
-    # _unregister_process_group,
     AllgatherOptions,
     AllreduceCoalescedOptions,
     AllreduceOptions,
@@ -665,6 +662,50 @@ class _World:
 
 
 _world = _World()
+
+_process_groups_by_name: Dict[str, ProcessGroup] = {}
+_process_groups_by_name_lock = threading.RLock()
+
+
+def _register_process_group(group_name: str, group: ProcessGroup) -> None:
+    """Register a process group under its stable distributed name."""
+    if not isinstance(group_name, str):
+        raise TypeError(f"group_name must be str, but got {type(group_name).__name__}")
+    if not isinstance(group, ProcessGroup):
+        raise TypeError(f"group must be ProcessGroup, but got {type(group).__name__}")
+    with _process_groups_by_name_lock:
+        if group_name in _process_groups_by_name:
+            raise RuntimeError(
+                f"A process group is already registered under the name {group_name}"
+            )
+        _process_groups_by_name[group_name] = group
+
+
+def _resolve_process_group(group_name: str) -> ProcessGroup:
+    """Resolve a process group by the name used in a traced collective."""
+    if not isinstance(group_name, str):
+        raise TypeError(f"group_name must be str, but got {type(group_name).__name__}")
+    with _process_groups_by_name_lock:
+        group = _process_groups_by_name.get(group_name)
+        if group is not None:
+            return group
+    raise RuntimeError(
+        f"Could not resolve the process group registered under the name {group_name}"
+    )
+
+
+def _unregister_process_group(group_name: str) -> None:
+    """Remove a process-group name if it is registered."""
+    if not isinstance(group_name, str):
+        raise TypeError(f"group_name must be str, but got {type(group_name).__name__}")
+    with _process_groups_by_name_lock:
+        _process_groups_by_name.pop(group_name, None)
+
+
+def _unregister_all_process_groups() -> None:
+    """Remove all registered process-group names."""
+    with _process_groups_by_name_lock:
+        _process_groups_by_name.clear()
 """Holds the singleton instance of ``_World`` used by c10. Experimental extension point to override it"""
 
 
@@ -1832,6 +1873,7 @@ def _new_process_group_helper(
     # update global state
     _world.pg_map[pg] = (backend, prefix_store)
     _world.pg_names[pg] = group_name
+    _register_process_group(group_name, pg)
     if not is_default_group:
         create_group(group_name, global_ranks_in_group)
 
@@ -4964,5 +5006,3 @@ def _get_process_group_name(pg: ProcessGroup) -> str:
 
 def _get_process_group_store(pg: ProcessGroup) -> Store:
     return _world.pg_map[pg][1]
-
-def _unregister_process_group(group_name: str) -> None: ...
