@@ -15,20 +15,24 @@
 import os
 import re
 import shutil
+import subprocess
+from pathlib import Path
 from tests.mark_utils import arg_mark
+from tests.st.common.msrun_utils import get_free_port
+
 
 def check_has_vmm_log(log_file_path):
     with open(log_file_path, 'r') as file:
         for line in file:
             if 'VMM is enabled' in line:
                 return
-    assert False, "No VMM log found in log file: " + log_file_path
+    assert False, f"No VMM log found in log file: {log_file_path}"
 
 def check_log_for_error(log_file_path):
     with open(log_file_path, 'r') as file:
         for line in file:
             if '[ERROR]' in line:
-                assert False, "Error found in log file: " + log_file_path
+                assert False, f"Error found in log file: {log_file_path}"
     print("No error found in log file: ", log_file_path)
 
 
@@ -52,47 +56,45 @@ def check_file_exists_and_not_empty(file_path):
     print(f"File '{file_path}' exists and is not empty.")
 
 
+def run_resnet(run_dir, dry_run=False):
+    """Keep each launch's worker logs and memory trackers together."""
+    run_dir.mkdir()
+    env = dict(os.environ, GLOG_v="1", MS_ALLOC_CONF="acl_allocator:False,memory_tracker:True")
+    command = ["msrun", "--worker_num=8", "--local_worker_num=8", "--master_addr=127.0.0.1", "--join=True"]
+    if dry_run:
+        env["MS_SIMULATION_LEVEL"] = "1"
+        command.append("--sim_level=1")
+    else:
+        command.append(f"--master_port={get_free_port()}")
+    script = Path(__file__).resolve().with_name("test_pynative_resnet.py")
+    with (run_dir / "stdout.log").open("w") as log:
+        subprocess.run([*command, "python", str(script)], cwd=run_dir, env=env, check=True,
+                       stdout=log, stderr=subprocess.STDOUT)
+
+
 @arg_mark(plat_marks=['platform_ascend910b'],
           level_mark='level0',
           card_mark='allcards')
-def test_dry_pynative_resnet50_ascend_8p():
+def test_dry_pynative_resnet50_ascend_8p(tmp_path):
     """
     Feature: PyNative ResNet50 8P
-    Description: test PyNative ResNet50 8p with mpirun
+    Description: test PyNative ResNet50 8p with msrun
     Expectation: success, return_code==0
     """
-    if os.path.exists("real_run"):
-        shutil.rmtree("real_run")
-    if os.path.exists("dry_run"):
-        shutil.rmtree("dry_run")
-    # real run
-    os.system("GLOG_v=1 MS_ALLOC_CONF=\"acl_allocator:False,memory_tracker:True\" "\
-              "msrun --worker_num=8 --local_worker_num=8 "\
-              "--master_addr=127.0.0.1  --master_port=10969 --join=True "\
-              "python test_pynative_resnet.py >stdout.log 2>&1")
-    os.system("mkdir real_run")
-    os.system("mv rank* real_run")
-    os.system("mv *.log real_run")
-    # dryrun
-    os.system("GLOG_v=1 MS_ALLOC_CONF=\"acl_allocator:False,memory_tracker:True\"  MS_SIMULATION_LEVEL=1 "\
-              "msrun --worker_num=8 --local_worker_num=8 --sim_level=1 "\
-              "--master_addr=127.0.0.1  --master_port=10969 --join=True "\
-              "python test_pynative_resnet.py >stdout.log 2>&1")
-    os.system("mkdir dry_run")
-    os.system("mv rank* dry_run")
-    os.system("mv *.log dry_run")
+    real_run = tmp_path / "real_run"
+    dry_run = tmp_path / "dry_run"
+    run_resnet(real_run)
+    run_resnet(dry_run, dry_run=True)
     # compare
-    check_log_for_error("real_run/worker_0.log")
-    check_log_for_error("dry_run/worker_0.log")
-    check_has_vmm_log("real_run/worker_0.log")
-    dry_run_memory = get_used_max_memory("dry_run/worker_0.log")
-    real_run_memory = get_used_max_memory("real_run/worker_0.log")
-    check_file_exists_and_not_empty("dry_run/rank_0/tracker_graph.ir")
-    check_file_exists_and_not_empty("real_run/rank_0/tracker_graph.ir")
+    check_log_for_error(real_run / "worker_0.log")
+    check_log_for_error(dry_run / "worker_0.log")
+    check_has_vmm_log(real_run / "worker_0.log")
+    dry_run_memory = get_used_max_memory(dry_run / "worker_0.log")
+    real_run_memory = get_used_max_memory(real_run / "worker_0.log")
+    check_file_exists_and_not_empty(dry_run / "rank_0/tracker_graph.ir")
+    check_file_exists_and_not_empty(real_run / "rank_0/tracker_graph.ir")
     print("dry_run_memory: ", dry_run_memory)
     print("real_run_memory: ", real_run_memory)
     assert dry_run_memory == real_run_memory
-    if os.path.exists("real_run"):
-        shutil.rmtree("real_run")
-    if os.path.exists("dry_run"):
-        shutil.rmtree("dry_run")
+    shutil.rmtree(real_run)
+    shutil.rmtree(dry_run)

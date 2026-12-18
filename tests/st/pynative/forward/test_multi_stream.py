@@ -15,11 +15,13 @@
 
 """Test PyNative mutli-stream"""
 
-import os
+import subprocess
+from pathlib import Path
 import numpy as np
 import mindspore as ms
 from mindspore import context
 from tests.mark_utils import arg_mark
+from tests.st.common.msrun_utils import get_free_port
 
 
 @arg_mark(plat_marks=['platform_ascend'],
@@ -94,8 +96,7 @@ def test_pynative_communication_multi_stream_memory():
     Description: Test PyNative communication memory with multi-stream.
     Expectation: Run success.
     '''
-    return_code = os.system(
-        "msrun --worker_num=8 --local_worker_num=8 --master_addr=127.0.0.1 --master_port=10969 --join=True " \
-        "pytest -s test_comm_op_memory.py::test_communication_op_with_stream"
-    )
-    assert return_code == 0
+    script = Path(__file__).resolve().with_name("test_comm_op_memory.py")
+    subprocess.run(["msrun", "--worker_num=8", "--local_worker_num=8", "--master_addr=127.0.0.1",
+                    f"--master_port={get_free_port()}", "--join=True", "pytest", "-s",
+                    f"{script}::test_communication_op_with_stream"], check=True)

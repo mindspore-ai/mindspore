@@ -15,6 +15,7 @@
 '''
 Check host memory increment
 '''
+import gc
 import os
 import psutil
 import numpy as np
@@ -93,7 +94,7 @@ class ContextModel(nn.Cell):
 def test_host_memory_with_cyclic_multiple_model():
     """
     Feature: host memory
-    Description: test pass host memory increment with cyclic multiple model 
+    Description: Measure host memory growth after repeated model creation and execution.
     Expectation: host memory increment less than 700M
     """
     ms.set_context(mode=ms.GRAPH_MODE)
@@ -106,8 +107,11 @@ def test_host_memory_with_cyclic_multiple_model():
         ctx_data_input = Tensor(np.random.rand(12220, 16, 2), dtype=ms.float64)
         query_input = Tensor(np.random.rand(12220, 1, 2), dtype=ms.float64)
         initial_input = Tensor(np.random.rand(12220, 2), dtype=ms.float64)
-        _ = model(ctx_type_input, ctx_data_input, query_input, initial_input)
-        model = None
+        output = model(ctx_type_input, ctx_data_input, query_input, initial_input)
+        del output, model
+        del ctx_type_input, ctx_data_input, query_input, initial_input
+    # Measure retained memory after collecting cycles from the last model.
+    gc.collect()
     memory_bytes_end = process.memory_info().rss
     memory_bytes_increment = memory_bytes_end - memory_bytes_start
     print(f"Start memory bytes: {memory_bytes_start}B, End memory bytes: {memory_bytes_end}B, \
