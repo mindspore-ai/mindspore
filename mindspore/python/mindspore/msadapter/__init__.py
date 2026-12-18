@@ -161,6 +161,7 @@ from msadapter.ops import *
 from msadapter.ops.tensor import create_tensor_on_device
 from msadapter._C.typed_tensor import *
 from msadapter._C import is_grad_enabled
+from msadapter.storage import UntypedStorage
 from msadapter.serialization import load, save
 from msadapter.amp import autocast, GradScaler
 from msadapter import amp, random, serialization,  utils, jit
