@@ -20,7 +20,7 @@ from ...utils import hooks
 from ...utils.hooks import RemovableHandle
 
 
-_grad_t = Union[Tuple[Tensor, ...], Tensor]
+_GradType = Union[Tuple[Tensor, ...], Tensor]
 T = TypeVar('T', bound='Module')
 
 class _IncompatibleKeys(namedtuple('IncompatibleKeys', ['missing_keys', 'unexpected_keys'])):
@@ -31,13 +31,13 @@ class _IncompatibleKeys(namedtuple('IncompatibleKeys', ['missing_keys', 'unexpec
 
     __str__ = __repr__
 
-def _addindent(s_, numSpaces):
+def _addindent(s_, num_spaces):
     s = s_.split('\n')
     # don't do anything for single-line stuff
     if len(s) == 1:
         return s_
     first = s.pop(0)
-    s = [(numSpaces * ' ') + line for line in s]
+    s = [(num_spaces * ' ') + line for line in s]
     s = '\n'.join(s)
     s = first + '\n' + s
     return s
@@ -248,7 +248,7 @@ def register_module_forward_hook(
     return handle
 
 def register_module_backward_hook(
-    hook: Callable[["Module", _grad_t, _grad_t], Union[None, _grad_t]],
+    hook: Callable[["Module", _GradType, _GradType], Union[None, _GradType]],
 ) -> RemovableHandle:
     r"""Register a backward hook common to all the modules.
 
@@ -276,7 +276,7 @@ def register_module_backward_hook(
     return handle
 
 def register_module_full_backward_pre_hook(
-    hook: Callable[["Module", _grad_t], Union[None, _grad_t]],
+    hook: Callable[["Module", _GradType], Union[None, _GradType]],
 ) -> RemovableHandle:
     r"""Register a backward pre-hook common to all the modules.
 
@@ -302,7 +302,7 @@ def register_module_full_backward_pre_hook(
     return handle
 
 def register_module_full_backward_hook(
-    hook: Callable[["Module", _grad_t, _grad_t], Union[None, _grad_t]],
+    hook: Callable[["Module", _GradType, _GradType], Union[None, _GradType]],
 ) -> RemovableHandle:
     r"""Register a backward hook common to all the modules.
 
@@ -340,7 +340,7 @@ def register_module_full_backward_hook(
 # Trick mypy into not applying contravariance rules to inputs by defining
 # forward as a value, rather than a function.  See also
 # <https://github.com/python/mypy/issues/8795>
-def _forward_unimplemented(self, *input: Any) -> None:
+def _forward_unimplemented(self, *inputs: Any) -> None:
     r"""Define the computation performed at every call.
 
     Should be overridden by all subclasses.
@@ -426,7 +426,7 @@ class Module:
     call_super_init: bool = False
     _compiled_call_impl : Optional[Callable] = None
 
-    def __init__(self, *args, **kwargs) -> None:
+    def __init__(self, *_args, **_kwargs) -> None:
         """
         Calls super().__setattr__('a', a) instead of the typical self.a = a
         to avoid Module.__setattr__ overhead. Module's __setattr__ has special
@@ -451,7 +451,7 @@ class Module:
         super().__setattr__('_load_state_dict_post_hooks', OrderedDict())
         super().__setattr__('_modules', OrderedDict())
 
-    def forward(self, *input, **kwargs):
+    def forward(self, *inputs, **kwargs):
         """Defines the computation performed at every call.
 
         Should be overridden by all subclasses.
@@ -570,11 +570,11 @@ class Module:
             parameter (Module): child module to be added to the module.
         """
         if not isinstance(module, Module) and module is not None:
-            raise TypeError("{} is not a Module subclass".format(type(module)))
+            raise TypeError(f"{type(module)} is not a Module subclass")
         if not isinstance(name, str):
             raise TypeError(f'module name should be a string, Got{type(name)}')
         if hasattr(self, name) and name not in self._modules:
-            raise KeyError("attribute '{}' already exists".format(name))
+            raise KeyError(f"attribute '{name}' already exists")
         if '.' in name:
             raise KeyError(f'module name can\'t contain ".", got: {name}')
         if name == '':
@@ -892,13 +892,13 @@ class Module:
 
     def __getattr__(self, name):
         if '_parameters' in self.__dict__:
-            _parameters = self.__dict__['_parameters']
-            if name in _parameters:
-                return _parameters[name]
+            parameters = self.__dict__['_parameters']
+            if name in parameters:
+                return parameters[name]
         if '_buffers' in self.__dict__:
-            _buffers = self.__dict__['_buffers']
-            if name in _buffers:
-                return _buffers[name]
+            buffers = self.__dict__['_buffers']
+            if name in buffers:
+                return buffers[name]
         if '_modules' in self.__dict__:
             modules = self.__dict__['_modules']
             if name in modules:
@@ -1027,7 +1027,8 @@ class Module:
 
         return sorted(keys)
 
-    def cuda(self, device=None):
+    def cuda(self, device=None):  # pylint: disable=unused-argument
+        """Use the current NPU, retaining the device keyword for compatibility."""
         # return self._apply(lambda t: t.move_to('GPU'))
         return self.npu()
 
@@ -1223,13 +1224,11 @@ class Module:
 
         if strict:
             if len(unexpected_keys) > 0:
-                error_msgs.insert(
-                    0, 'Unexpected key(s) in state_dict: {}. '.format(
-                        ', '.join(f'"{k}"' for k in unexpected_keys)))
+                names = ', '.join(f'"{k}"' for k in unexpected_keys)
+                error_msgs.insert(0, f'Unexpected key(s) in state_dict: {names}. ')
             if len(missing_keys) > 0:
-                error_msgs.insert(
-                    0, 'Missing key(s) in state_dict: {}. '.format(
-                        ', '.join(f'"{k}"' for k in missing_keys)))
+                names = ', '.join(f'"{k}"' for k in missing_keys)
+                error_msgs.insert(0, f'Missing key(s) in state_dict: {names}. ')
 
         if len(error_msgs) > 0:
             raise RuntimeError('Error(s) in loading state_dict for {}:\n\t{}'.format(
@@ -1784,6 +1783,12 @@ class Module:
         return self._apply(lambda t: t.double() if t.is_floating_point() else t)
 
 
+    def _register_state_dict_hook(self, hook: Callable) -> RemovableHandle:
+        """Register a hook that may modify or replace the exported state dictionary."""
+        handle = RemovableHandle(self._state_dict_hooks)
+        self._state_dict_hooks[handle.id] = hook
+        return handle
+
     def _save_to_state_dict(self, destination, prefix, keep_vars):
         r"""Save module state to the `destination` dictionary.
 
@@ -1813,7 +1818,8 @@ class Module:
 
     # The user can pass an optional arbitrary mappable object to `state_dict`, in which case `state_dict` returns
     # back that same object. But if they pass nothing, an `OrderedDict` is created and returned.
-    T_destination = TypeVar('T_destination', bound=Dict[str, Any])
+    # Keep the existing class-scoped type variable for the state_dict overload.
+    T_destination = TypeVar('T_destination', bound=Dict[str, Any])  # pylint: disable=invalid-name
 
     @overload
     def state_dict(self, *, destination: T_destination, prefix: str = ..., keep_vars: bool = ...) -> T_destination:
@@ -2093,7 +2099,8 @@ class Module:
             self._forward_hooks.move_to_end(handle.id, last=False)  # type: ignore[attr-defined]
         return handle
 
-    def zero_grad(self, set_to_none: bool = True) -> None:
+    # Keep the PyTorch keyword even though the backend handles gradient reset.
+    def zero_grad(self, set_to_none: bool = True) -> None:  # pylint: disable=unused-argument
         r"""Reset gradients of all model parameters.
 
         See similar function under :class:`msadapter.optim.Optimizer` for more context.
