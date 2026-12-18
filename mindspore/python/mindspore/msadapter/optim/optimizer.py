@@ -5,6 +5,7 @@ import functools
 import math
 import warnings
 from collections import defaultdict, OrderedDict
+from collections.abc import Hashable
 from copy import deepcopy
 from itertools import chain
 from typing import (
@@ -13,7 +14,6 @@ from typing import (
     cast,
     DefaultDict,
     Dict,
-    Hashable,
     Iterable,
     List,
     Optional,
@@ -24,9 +24,10 @@ from typing import (
 )
 from typing_extensions import ParamSpec, Self, TypeAlias
 
-import mindspore
 from msadapter.nn import Parameter
-from .. import ops
+
+import mindspore
+from .. import ops, profiler
 from ..utils import hooks
 from ..utils.hooks import RemovableHandle
 from .._bind import get_default_dtype
@@ -78,6 +79,7 @@ def _dispatch_sqrt(
 
 
 def _disable_dynamo_if_unsupported(single_tensor_fn=None):
+    """Keep the optimizer decorator API while running the original function eagerly."""
     # workaround for torchscript BC
     # it requires all called functions to be in the
     # global environment at the site at which the
@@ -86,20 +88,6 @@ def _disable_dynamo_if_unsupported(single_tensor_fn=None):
         globals()[single_tensor_fn.__name__] = single_tensor_fn
 
     def wrapper(func):
-        import inspect
-
-        ps = inspect.signature(func).parameters
-        has_state_steps = True
-        try:
-            state_steps_ind = list(ps.keys()).index("state_steps")
-        except ValueError:
-            has_state_steps = False
-
-        # Today, there are cases where we stack state steps
-        # and pass them as the value arg of foreach ops.
-        # Having state steps on cuda as the value arg is not supported in eager,
-        # but this only occurs in the rare case that the user explicitly deletes
-        # the capturable flag. If capturable=True, this is not a problem.
         @functools.wraps(func)
         def maybe_fallback(*args, **kwargs):
             return func(*args, **kwargs)
@@ -189,8 +177,11 @@ class Optimizer:
             options (used when a parameter group doesn't specify them).
     """
 
+    # Keep the PyTorch names for these class-scoped type aliases.
+    # pylint: disable=invalid-name
     OptimizerPreHook: TypeAlias = Callable[[Self, Args, Kwargs], Optional[Tuple[Args, Kwargs]]]  # type: ignore[misc]
     OptimizerPostHook: TypeAlias = Callable[[Self, Args, Kwargs], None]  # type: ignore[misc]
+    # pylint: enable=invalid-name
 
     _optimizer_step_pre_hooks: Dict[int, OptimizerPreHook]
     _optimizer_step_post_hooks: Dict[int, OptimizerPostHook]
@@ -201,6 +192,7 @@ class Optimizer:
 
     def __init__(self, params: ParamsT, defaults: Dict[str, Any]) -> None:  # noqa: D107
         self.defaults = defaults
+        self._patch_step_function()
         self._optimizer_step_pre_hooks = OrderedDict()
         self._optimizer_step_post_hooks = OrderedDict()
         self._optimizer_state_dict_pre_hooks = OrderedDict()
@@ -253,6 +245,7 @@ class Optimizer:
         if "_optimizer_load_state_dict_post_hooks" not in self.__dict__:
             self._optimizer_load_state_dict_post_hooks = OrderedDict()
         self.defaults.setdefault("differentiable", False)
+        self._patch_step_function()
 
     def __repr__(self) -> str:  # noqa: D105
         format_string = self.__class__.__name__ + " ("
@@ -264,6 +257,39 @@ class Optimizer:
                     format_string += f"    {key}: {group[key]}\n"
         format_string += ")"
         return format_string
+
+    @staticmethod
+    def profile_hook_step(func: Callable[_P, R]) -> Callable[_P, R]:
+        """Wrap an optimizer step with the profiler context and step hooks."""
+        @functools.wraps(func)
+        def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> R:
+            # The class-level wrapper accesses the calling optimizer's own hooks and step marker.
+            # pylint: disable=protected-access
+            self = cast(Optimizer, args[0])
+            profile_name = f"Optimizer.step#{self.__class__.__name__}.step"
+            with profiler.record_function(profile_name):
+                for pre_hook in chain(_global_optimizer_pre_hooks.values(), self._optimizer_step_pre_hooks.values()):
+                    result = pre_hook(self, args, kwargs)
+                    if result is not None:
+                        if not isinstance(result, tuple) or len(result) != 2:
+                            raise RuntimeError("Optimizer step pre-hook must return None or a tuple of (args, kwargs)")
+                        args, kwargs = result
+
+                out = func(*args, **kwargs)
+                self._optimizer_step_code()
+                for post_hook in chain(self._optimizer_step_post_hooks.values(), _global_optimizer_post_hooks.values()):
+                    post_hook(self, args, kwargs)
+                return out
+
+        return wrapper
+
+    def _patch_step_function(self) -> None:
+        """Install step hooks once per optimizer class, including after unpickling."""
+        cls = type(self)
+        self._zero_grad_profile_name = f"Optimizer.zero_grad#{cls.__name__}.zero_grad"
+        if not getattr(cls.step, "hooked", None):
+            cls.step = self.profile_hook_step(cls.step)
+            cls.step.hooked = True
 
     def _optimizer_step_code(self) -> None:
         """Entry point for `msadapter.profile.profiler`.
@@ -483,6 +509,7 @@ class Optimizer:
         param_groups: List[Dict[Any, Any]],
         key: Hashable = None,
     ) -> mindspore.Tensor:
+        """Match a loaded state tensor to its parameter while preserving the step counter policy."""
         # Floating-point types are a bit special here. They are the only ones
         # that are assumed to always match the type of params.
         # Make sure state['step'] is not casted https://github.com/pytorch/pytorch/issues/74424
@@ -498,13 +525,10 @@ class Optimizer:
         if key == "step":
             if capturable or fused:
                 return value.to(dtype=mindspore.float32)
-            else:
-                return value
-        else:
-            if param.is_floating_point():
-                return value.to(dtype=param.dtype)
-            else:
-                return value
+            return value
+        if param.is_floating_point():
+            return value.to(dtype=param.dtype)
+        return value
 
     def register_load_state_dict_pre_hook(
         self,
@@ -626,17 +650,18 @@ class Optimizer:
                 return Optimizer._process_value_according_to_param_policy(
                     param, value, param_id, param_groups, key
                 )
-            elif isinstance(value, dict):
+            if isinstance(value, dict):
                 return {
                     k: _cast(
                         param, v, param_id=param_id, param_groups=param_groups, key=k
                     )
                     for k, v in value.items()
                 }
-            elif isinstance(value, Iterable):
-                return type(value)(_cast(param, v, param_id=param_id, param_groups=param_groups) for v in value)  # type: ignore[call-arg]
-            else:
-                return value
+            if isinstance(value, Iterable):
+                return type(value)(  # type: ignore[call-arg]
+                    _cast(param, v, param_id=param_id, param_groups=param_groups) for v in value
+                )
+            return value
 
         # Copy state assigned to params (and cast tensors to appropriate types).
         # State that is not assigned to params is copied as is (needed for
@@ -713,8 +738,7 @@ class Optimizer:
                 raise ValueError(
                     f"parameter group didn't specify a value of required optimization parameter {name}"
                 )
-            else:
-                param_group.setdefault(name, default)
+            param_group.setdefault(name, default)
 
         params = param_group["params"]
         if len(params) != len(set(params)):
