@@ -17,6 +17,7 @@
 import numpy as np
 
 from mindspore import mint, msadapter as msa
+from msadapter import configs
 from msadapter._ms_dispatch_bridge import (  # pylint: disable=wrong-import-order
     _TorchOpProxy,
     get_torch_op_name,
@@ -112,17 +113,6 @@ class _PlainSubclass(_BridgeBase):
     """Subclass without any Torch protocol hook."""
 
 
-class _RecordingTensor(_BridgeBase):
-    """Subclass that records the dispatched entrypoint without running the op."""
-
-    calls = []
-
-    @classmethod
-    def __torch_function__(cls, func, types, args=(), kwargs=None):  # pylint: disable=unused-argument
-        cls.calls.append((func.__name__, kwargs or {}))
-        return "dispatched"
-
-
 class _SuperFunctionTensor(_BridgeBase):
     """Function-only subclass delegating through the default hook."""
 
@@ -195,6 +185,7 @@ def test_ms_op_name_mapping():
     assert get_torch_op_name("MatMulExt") == "matmul"
     assert get_torch_op_name("SplitTensor") == "split"
     assert get_torch_op_name("SumExt") == "sum"
+    assert get_torch_op_name("NpuFusionAttention") == "npu_fusion_attention"
     assert get_torch_op_name("InplaceAddExt") == "InplaceAddExt"
     assert get_torch_op_name("AcosExt") is None
 
@@ -227,6 +218,7 @@ def test_torch_function_subclass_dispatches_via_fallback():
     np.testing.assert_allclose(output._local_tensor.asnumpy(), [4.0, 6.0])
     assert len(_TorchFunctionTensor.calls) == 1
     func, types, _, _ = _TorchFunctionTensor.calls[0]
+    print(f"__torch_function__ received func={func!r}, name={func.__name__}")
     assert func.__name__ == "add"
     assert types == (_TorchFunctionTensor,)
 
@@ -302,6 +294,7 @@ def test_torch_dispatch_subclass_dispatches_via_ms_dispatch():
     np.testing.assert_allclose(output._local_tensor.asnumpy(), [4.0, 6.0])
     assert len(_TorchDispatchTensor.calls) == 1
     func, types, _, _ = _TorchDispatchTensor.calls[0]
+    print(f"__torch_dispatch__ received func={func!r}, name={func.__name__}")
     assert func.__name__ == "add"
     assert types == (_TorchDispatchTensor,)
 
@@ -392,25 +385,46 @@ def test_fallback_super_delegation_without_dispatch_hook():
     np.testing.assert_allclose(output.asnumpy(), [4.0, 6.0])
 
 
-def test_sdpa_entrypoint_dispatches_tensor_subclass():
+def test_sdpa_uses_mapped_npu_fusion_attention_on_ascend950(monkeypatch):
     """
-    Feature: Python-level guard for scaled_dot_product_attention.
-    Description: Call scaled_dot_product_attention with a subclass that records the hook.
-    Expectation: The hook receives the entrypoint name and keyword options.
+    Feature: Ascend 950 scaled-dot-product attention uses the Core-dispatchable fused op.
+    Description: Simulate the A5 SoC and adapter-visible NPU tensor with a fused-op stub.
+    Expectation: NpuFusionAttention receives Torch-compatible arguments and its output is returned.
     """
-    _RecordingTensor.calls.clear()
-    query = _RecordingTensor(msa.tensor([[[[1.0, 2.0]]]]))
-    key = _RecordingTensor(msa.tensor([[[[1.0, 2.0]]]]))
-    value = _RecordingTensor(msa.tensor([[[[1.0, 2.0]]]]))
+    class _NpuDevice:
+        type = "npu"
+
+    class _NpuTensor:
+        device = _NpuDevice()
+        shape = (1, 2, 3, 4)
+        dtype = msa.float32
+
+        def size(self, dim):
+            return self.shape[dim]
+
+    calls = []
+    expected_output = object()
+
+    def fake_npu_fusion_attention(*args, **kwargs):
+        calls.append((args, kwargs))
+        return (expected_output,)
+
+    monkeypatch.setattr(mint.npu, "npu_fusion_attention", fake_npu_fusion_attention)
+    monkeypatch.setattr(configs, "soc_version", lambda: "ascend950")
+    assert configs.soc_version() == "ascend950"
+    query, key, value = _NpuTensor(), _NpuTensor(), _NpuTensor()
 
     result = msa.nn.functional.scaled_dot_product_attention(
-        query, key, value, is_causal=True, scale=0.5)
+        query, key, value, dropout_p=0.25, scale=0.5)
 
-    assert result == "dispatched"
-    name, kwargs = _RecordingTensor.calls[0]
-    assert name == "scaled_dot_product_attention"
-    assert kwargs["is_causal"] is True
+    assert result is expected_output
+    args, kwargs = calls[0]
+    assert args == (query, key, value)
+    assert kwargs["head_num"] == 2
+    assert kwargs["input_layout"] == "BNSD"
     assert kwargs["scale"] == 0.5
+    assert kwargs["keep_prob"] == 0.75
+    assert kwargs["sparse_mode"] == 0
 
 
 def test_unmapped_ms_op_passes_through():

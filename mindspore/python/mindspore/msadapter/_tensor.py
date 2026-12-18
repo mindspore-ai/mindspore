@@ -1007,7 +1007,7 @@ _ORIGINAL_MAKE_SUBCLASS = Tensor._make_subclass
 _UNSET_REQUIRE_GRAD = object()
 
 
-def _make_subclass_with_fallback(cls, data, require_grad=_UNSET_REQUIRE_GRAD):
+def _make_subclass_with_torch_protocol_bridges(cls, data, require_grad=_UNSET_REQUIRE_GRAD):
     """Create a Tensor subclass and install protocol bridges when needed."""
     install_torch_subclass_bridges(cls)
     if require_grad is _UNSET_REQUIRE_GRAD:
@@ -1015,4 +1015,4 @@ def _make_subclass_with_fallback(cls, data, require_grad=_UNSET_REQUIRE_GRAD):
     return _ORIGINAL_MAKE_SUBCLASS(cls, data, require_grad)
 
 
-Tensor._make_subclass = staticmethod(_make_subclass_with_fallback)
+Tensor._make_subclass = staticmethod(_make_subclass_with_torch_protocol_bridges)
