@@ -4222,5 +4222,21 @@ REG_BPROP_BUILDER("NpuMoeTokenUnpermute").FreeUselessValues(FreeTensorsOfNpuMoeT
           ib->OutZeros(restore_shape)};
 });
 
+REG_BPROP_BUILDER("NpuMoeTokenPermute").FreeUselessValues_IO({i0, i1, i2}, {i0}).SetBody(BODYFUNC(ib) {
+  const auto &tokens = ib->GetInput(i0);
+  const auto &indices = ib->GetInput(i1);
+  const auto &num_out_tokens = ib->GetInput(i2);
+  const auto &padded_mode = ib->GetInput(i3);
+  const auto &out = ib->GetInput(i4);
+  const auto &dout = ib->GetInput(i5);
+  const auto sorted_indices = ib->TupleGetItem(out, i1);
+  const auto d_permuted_tokens = ib->TupleGetItem(dout, i0);
+  const auto padded_mode_type = padded_mode->abstract()->BuildType();
+  const auto padded_mode_value = padded_mode_type->isa<TypeNone>() ? ib->Value<bool>(false) : padded_mode;
+  const auto grad_tokens =
+    ib->Emit("NpuMoeTokenPermuteGrad", {tokens, d_permuted_tokens, indices, sorted_indices, padded_mode_value});
+  return {grad_tokens, ib->OutZeros(indices), ib->OutZeros(num_out_tokens), ib->OutZeros(padded_mode_value)};
+});
+
 REG_BPROP_BUILDERS_END
 }  // namespace mindspore::expander::bprop
