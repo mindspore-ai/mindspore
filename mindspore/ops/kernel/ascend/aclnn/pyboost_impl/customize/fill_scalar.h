@@ -25,7 +25,8 @@ namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr FillScalarAscendCustomize(const ValueTuplePtr &size, const ScalarPtr &fill_value,
-                                            const std::optional<Int64ImmPtr> &dtype);
+                                            const std::optional<Int64ImmPtr> &dtype,
+                                            const std::optional<Int64ImmPtr> &device);
 }  // namespace pyboost
 }  // namespace kernel
 }  // namespace mindspore

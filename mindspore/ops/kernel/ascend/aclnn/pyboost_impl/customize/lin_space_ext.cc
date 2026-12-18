@@ -25,8 +25,9 @@ namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr LinSpaceExtAscendCustomize(const ScalarPtr &start, const ScalarPtr &end, const Int64ImmPtr &steps,
-                                             const std::optional<Int64ImmPtr> &dtype) {
-  auto output = InferOutput<1>(prim::kPrimLinSpaceExt, start, end, steps, dtype);
+                                             const std::optional<Int64ImmPtr> &dtype,
+                                             const std::optional<Int64ImmPtr> &device) {
+  auto output = InferOutput<1>(prim::kPrimLinSpaceExt, start, end, steps, dtype, device);
   auto steps_value = GetValue<int64_t>(steps);
   TensorMalloc(output);
 

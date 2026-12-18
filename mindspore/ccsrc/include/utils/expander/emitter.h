@@ -346,7 +346,9 @@ class COMMON_EXPORT Emitter {
   /// of the body function should match init_list.
   virtual NodePtr While(const NodePtr &cond, const BlockFunc &body, const NodePtrList &init_list);
 
-  virtual NodePtr Ones(const NodePtr &shape, const NodePtr &dtype) { return Emit("Ones", {shape, dtype}); }
+  virtual NodePtr Ones(const NodePtr &shape, const NodePtr &dtype) {
+    return Emit("Ones", {shape, dtype, EmitValue(kNone)});
+  }
   virtual NodePtr LerpScalar(const NodePtr &input, const NodePtr &end, const NodePtr &weight) {
     return Emit("LerpScalar", {input, end, weight});
   }
@@ -383,7 +385,7 @@ class COMMON_EXPORT Emitter {
     return Emit("KLDiv", {input, target, reduction, log_target});
   }
   virtual NodePtr OnesLikeExt(const NodePtr &input, const NodePtr &dtype) {
-    return Emit("OnesLikeExt", {input, dtype});
+    return Emit("OnesLikeExt", {input, dtype, EmitValue(kNone)});
   }
   virtual NodePtr Embedding(const NodePtr &input, const NodePtr &weight, const NodePtr &padding_idx,
                             const NodePtr &max_norm, const NodePtr &norm_type, const NodePtr &scale_grad_by_freq) {
@@ -569,7 +571,7 @@ class COMMON_EXPORT Emitter {
     return Emit("DiagonalView", {input, offset, dim1, dim2});
   }
   virtual NodePtr FillScalar(const NodePtr &size, const NodePtr &fill_value, const NodePtr &dtype) {
-    return Emit("FillScalar", {size, fill_value, dtype});
+    return Emit("FillScalar", {size, fill_value, dtype, EmitValue(kNone)});
   }
   virtual NodePtr AdaptiveMaxPool1D(const NodePtr &input, const NodePtr &output_size) {
     return Emit("AdaptiveMaxPool1D", {input, output_size});
@@ -646,7 +648,7 @@ class COMMON_EXPORT Emitter {
     return Emit("Addbmm", {input, batch1, batch2, beta, alpha});
   }
   virtual NodePtr Arange(const NodePtr &start, const NodePtr &end, const NodePtr &step, const NodePtr &dtype) {
-    return Emit("Arange", {start, end, step, dtype});
+    return Emit("Arange", {start, end, step, dtype, EmitValue(kNone)});
   }
   virtual NodePtr InplaceIndexFillTensor(const NodePtr &input, const NodePtr &dim, const NodePtr &index,
                                          const NodePtr &value) {
@@ -855,7 +857,7 @@ class COMMON_EXPORT Emitter {
   }
   virtual NodePtr Generator(const NodePtr &cmd, const NodePtr &inputs) { return Emit("Generator", {cmd, inputs}); }
   virtual NodePtr LinSpaceExt(const NodePtr &start, const NodePtr &end, const NodePtr &steps, const NodePtr &dtype) {
-    return Emit("LinSpaceExt", {start, end, steps, dtype});
+    return Emit("LinSpaceExt", {start, end, steps, dtype, EmitValue(kNone)});
   }
   virtual NodePtr InnerUnique(const NodePtr &input, const NodePtr &sorted, const NodePtr &return_inverse) {
     return Emit("InnerUnique", {input, sorted, return_inverse});
@@ -1128,7 +1130,7 @@ class COMMON_EXPORT Emitter {
     return Emit("TransposeExtView", {input, dim0, dim1});
   }
   virtual NodePtr ZerosLikeExt(const NodePtr &input, const NodePtr &dtype) {
-    return Emit("ZerosLikeExt", {input, dtype});
+    return Emit("ZerosLikeExt", {input, dtype, EmitValue(kNone)});
   }
   virtual NodePtr NewZeros(const NodePtr &input, const NodePtr &size, const NodePtr &dtype) {
     return Emit("NewZeros", {input, size, dtype});
@@ -1172,7 +1174,7 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr AtanExt(const NodePtr &input) { return Emit("AtanExt", {input}); }
   virtual NodePtr Log2(const NodePtr &input) { return Emit("Log2", {input}); }
   virtual NodePtr RandpermExt(const NodePtr &n, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype) {
-    return Emit("RandpermExt", {n, seed, offset, dtype});
+    return Emit("RandpermExt", {n, seed, offset, dtype, EmitValue(kNone)});
   }
   virtual NodePtr LogAddExp(const NodePtr &input, const NodePtr &other) { return Emit("LogAddExp", {input, other}); }
   virtual NodePtr LogSigmoid(const NodePtr &input) { return Emit("LogSigmoid", {input}); }
@@ -1439,7 +1441,9 @@ class COMMON_EXPORT Emitter {
     return Emit("InplaceScatterValueReduce", {input, dim, index, value, reduce});
   }
   virtual NodePtr Gcd(const NodePtr &input, const NodePtr &other) { return Emit("Gcd", {input, other}); }
-  virtual NodePtr Eye(const NodePtr &n, const NodePtr &m, const NodePtr &dtype) { return Emit("Eye", {n, m, dtype}); }
+  virtual NodePtr Eye(const NodePtr &n, const NodePtr &m, const NodePtr &dtype) {
+    return Emit("Eye", {n, m, dtype, EmitValue(kNone)});
+  }
   virtual NodePtr NanToNum(const NodePtr &input, const NodePtr &nan, const NodePtr &posinf, const NodePtr &neginf) {
     return Emit("NanToNum", {input, nan, posinf, neginf});
   }
@@ -1455,7 +1459,9 @@ class COMMON_EXPORT Emitter {
     return Emit("InplaceSubScalar", {input, other, alpha});
   }
   virtual NodePtr Copy(const NodePtr &input) { return Emit("Copy", {input}); }
-  virtual NodePtr Zeros(const NodePtr &size, const NodePtr &dtype) { return Emit("Zeros", {size, dtype}); }
+  virtual NodePtr Zeros(const NodePtr &size, const NodePtr &dtype) {
+    return Emit("Zeros", {size, dtype, EmitValue(kNone)});
+  }
   virtual NodePtr Muls(const NodePtr &input, const NodePtr &other) { return Emit("Muls", {input, other}); }
   virtual NodePtr NLLLossGrad(const NodePtr &logits, const NodePtr &loss_grad, const NodePtr &labels,
                               const NodePtr &weight, const NodePtr &total_weight, const NodePtr &reduction,
@@ -1642,7 +1648,7 @@ class COMMON_EXPORT Emitter {
     return Emit("FloorDivScalar", {input, other});
   }
   virtual NodePtr FullLike(const NodePtr &input, const NodePtr &fill_value, const NodePtr &dtype) {
-    return Emit("FullLike", {input, fill_value, dtype});
+    return Emit("FullLike", {input, fill_value, dtype, EmitValue(kNone)});
   }
   virtual NodePtr Empty(const NodePtr &size, const NodePtr &dtype, const NodePtr &device, const NodePtr &pin_memory) {
     return Emit("Empty", {size, dtype, device, pin_memory});

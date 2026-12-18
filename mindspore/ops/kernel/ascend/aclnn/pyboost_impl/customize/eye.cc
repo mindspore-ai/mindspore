@@ -24,8 +24,9 @@
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
-tensor::TensorPtr EyeAscendCustomize(const Int64ImmPtr &n, const Int64ImmPtr &m, const Int64ImmPtr &dtype) {
-  auto output = InferOutput<1>(prim::kPrimEye, n, m, dtype);
+tensor::TensorPtr EyeAscendCustomize(const Int64ImmPtr &n, const Int64ImmPtr &m, const Int64ImmPtr &dtype,
+                                     const std::optional<Int64ImmPtr> &device) {
+  auto output = InferOutput<1>(prim::kPrimEye, n, m, dtype, device);
 
   auto n_imm = GetValue<int64_t>(n);
   auto m_imm = GetValue<int64_t>(m);

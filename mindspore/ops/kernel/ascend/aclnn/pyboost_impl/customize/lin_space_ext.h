@@ -24,7 +24,8 @@ namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr LinSpaceExtAscendCustomize(const ScalarPtr &start, const ScalarPtr &end, const Int64ImmPtr &steps,
-                                             const std::optional<Int64ImmPtr> &dtype);
+                                             const std::optional<Int64ImmPtr> &dtype,
+                                             const std::optional<Int64ImmPtr> &device);
 }  // namespace pyboost
 }  // namespace kernel
 }  // namespace mindspore

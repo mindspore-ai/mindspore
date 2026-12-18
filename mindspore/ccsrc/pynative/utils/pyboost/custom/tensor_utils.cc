@@ -45,10 +45,10 @@ Tensor tensor(const std::vector<double> &value, TypeId dtype) {
 }
 
 Tensor ones(const ShapeVector &shape, TypeId dtype) {
-  return Tensor(mindspore::kernel::pyboost::ones(MakeI64Tuple(shape), MakeI64Value(dtype)));
+  return Tensor(mindspore::kernel::pyboost::ones(MakeI64Tuple(shape), MakeI64Value(dtype), std::nullopt));
 }
 
 Tensor zeros(const ShapeVector &shape, TypeId dtype) {
-  return Tensor(mindspore::kernel::pyboost::zeros(MakeI64Tuple(shape), MakeI64Value(dtype)));
+  return Tensor(mindspore::kernel::pyboost::zeros(MakeI64Tuple(shape), MakeI64Value(dtype), std::nullopt));
 }
 }  // namespace ms

@@ -24,8 +24,9 @@
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
-tensor::TensorPtr OnesAscendCustomize(const ValueTuplePtr &size, const std::optional<Int64ImmPtr> &dtype) {
-  auto output = InferOutput<1>(prim::kPrimOnes, size, dtype);
+tensor::TensorPtr OnesAscendCustomize(const ValueTuplePtr &size, const std::optional<Int64ImmPtr> &dtype,
+                                      const std::optional<Int64ImmPtr> &device) {
+  auto output = InferOutput<1>(prim::kPrimOnes, size, dtype, device);
   TensorMalloc(output);
   DISPATCH_ACLNN(aclnnInplaceOne, output);
   return output;

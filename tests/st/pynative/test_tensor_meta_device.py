@@ -759,8 +759,7 @@ def test_creation_device_boundary(mode):
     assert mint.zeros((2,)).device != 'meta'
     assert mint.ones((2,)).device != 'meta'
 
-    # The meta device is implemented at the Python entry through the native `empty` operator,
-    # so it is available on every backend.
+    # Creation ops forward the requested device to the native Meta backend.
     for out in (mint.zeros((2,), device='meta'), mint.ones((2,), device='meta'),
                 mint.full((2,), 1.0, device='meta')):
         assert out.device == 'meta'
@@ -777,8 +776,7 @@ def test_creation_device_boundary(mode):
     with pytest.raises(ValueError):
         mint.zeros((2,), device='GPU')
 
-    # The native primitive interface keeps its original inputs, so the C++ graph builders
-    # that construct Zeros/Ones directly do not need a trailing device input.
+    # The optional device argument preserves the existing default for primitive callers.
     assert ops.auto_generate.Zeros()((2,), None).shape == (2,)
     assert ops.auto_generate.Ones()((2,), None).shape == (2,)
 
@@ -805,6 +803,7 @@ def test_msadapter_creation_device_passthrough(mode):
 
     npu = torch.empty(2)
     meta_tensors = [
+        npu.new_empty((2,), device='meta'),
         torch.zeros(2, device='meta'),
         torch.ones(2, device='meta'),
         torch.full((2,), 3.0, device='meta'),

@@ -187,20 +187,20 @@ FuncGraphPtr GenerateBpropForVirtualViewGrad(size_t inputs_num) {
   const auto &ori_view_op = fg_params[kIndex2];
   // 1. Calculate dout for view_input
   // Firstly, init a dout_mask whose values are all One
-  auto ori_mask =
-    func_graph->NewCNodeInOrder({NewValueNode(prim::kPrimOnesLikeExt), dout, NewValueNode(int64_t(kBool->type_id()))});
+  auto ori_mask = func_graph->NewCNodeInOrder(
+    {NewValueNode(prim::kPrimOnesLikeExt), dout, NewValueNode(int64_t(kBool->type_id())), NewValueNode(kNone)});
   // Secondly, use original view op to get view_out area
   std::vector<AnfNodePtr> mask_view_op_inputs = {ori_view_op, ori_mask};
   mask_view_op_inputs.insert(mask_view_op_inputs.end(), ori_view_inputs.begin(), ori_view_inputs.end());
   auto mask_viewed = func_graph->NewCNodeInOrder(mask_view_op_inputs);
   // Finally, inplace change mask_viewed to Zero
   auto mask_viewed_zero = func_graph->NewCNodeInOrder(
-    {NewValueNode(prim::kPrimZerosLikeExt), mask_viewed, NewValueNode(int64_t(kBool->type_id()))});
+    {NewValueNode(prim::kPrimZerosLikeExt), mask_viewed, NewValueNode(int64_t(kBool->type_id())), NewValueNode(kNone)});
   auto mask_viewed_changed = func_graph->NewCNodeInOrder(
     {NewValueNode(prim::kPrimInplaceCopy), mask_viewed, mask_viewed_zero, NewValueNode(MakeValue<bool>(false))});
   ori_mask = func_graph->NewCNodeInOrder({NewValueNode(prim::kPrimDepend), ori_mask, mask_viewed_changed});
-  auto all_zeros_tensor =
-    func_graph->NewCNodeInOrder({NewValueNode(prim::kPrimZerosLikeExt), dout, NewValueNode(int64_t(kBool->type_id()))});
+  auto all_zeros_tensor = func_graph->NewCNodeInOrder(
+    {NewValueNode(prim::kPrimZerosLikeExt), dout, NewValueNode(int64_t(kBool->type_id())), NewValueNode(kNone)});
   auto din_for_view_input =
     func_graph->NewCNodeInOrder({NewValueNode(prim::kPrimSelect), ori_mask, dout, all_zeros_tensor});
   (void)outputs.emplace_back(din_for_view_input);

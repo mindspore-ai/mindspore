@@ -1418,7 +1418,7 @@ def _infer_value_for_Reduce(input_x, axis, keep_dims, prim_name):
     return value
 
 
-def infer_value_for_Arange(start, end, step, dtype=None):
+def infer_value_for_Arange(start, end, step, dtype=None, device=None):
     """Infer value for Arange op."""
     if start is None or end is None or step is None:
         return None
