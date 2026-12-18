@@ -22,6 +22,7 @@
 #include "include/pynative/utils/pyboost/op_runner.h"
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
 #include "kernel/cpu/op_plugin/op_plugin_utils.h"
+#include "ops_utils/op_utils.h"
 #include "include/runtime/pipeline/pipeline.h"
 
 // Helper to check if a type is optional
@@ -182,9 +183,11 @@ std::enable_if_t<!has_int_or_vector_int_v<Args...>, std::vector<tensor::TensorPt
       constexpr bool is_inplace_lambda = sizeof...(InplaceIndices) > 0;
       RunOpPluginDeviceTask<is_inplace_lambda>(op, op_name, outputs, output_buffers, output_layout, args...);
     }));
-  // Publish computed shapes only after the existing device task has finished.
   if (output_layout) {
     runtime::Pipeline::Get().WaitForward();
+  } else if (ops::IsOpPluginComputeDependOp(op_name)) {
+    // Older plugins report shapes without layouts. Finish the update before dispatch copies the tensor.
+    runtime::Pipeline::Get().WaitBackend();
   }
   op->ProfileTrackerInput(args...);
   op->ProfileTrackerOutput(outputs);
