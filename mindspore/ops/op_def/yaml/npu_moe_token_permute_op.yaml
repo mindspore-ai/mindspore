@@ -1,0 +1,25 @@
+# operator npu_moe_token_permute
+npu_moe_token_permute:
+  args:
+    tokens:
+      dtype: tensor
+    indices:
+      dtype: tensor
+    num_out_tokens:
+      dtype: int
+      default: None
+    padded_mode:
+      dtype: bool
+      default: False
+  returns:
+    permuted_tokens:
+      dtype: tensor
+    sorted_indices:
+      dtype: tensor
+  function:
+    disable: True
+  dispatch:
+    enable: True
+    Ascend: NpuMoeTokenPermuteAscend
+    CPU: None
+    GPU: None
