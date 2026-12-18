@@ -39,6 +39,17 @@ _tracker_lock = threading.Lock()
 _tracker_dir = None
 
 
+@contextlib.contextmanager
+def _tracker_switch_guard():
+    """Reject concurrent tracker switches without waiting for the current one."""
+    if not _tracker_lock.acquire(blocking=False):
+        raise RuntimeError("MemoryTracker is switching state")
+    try:
+        yield
+    finally:
+        _tracker_lock.release()
+
+
 def is_memory_tracker_enabled():
     """Return whether this process records memory events, including MS_ALLOC_CONF tracking."""
     return _is_memory_tracker_enabled()
@@ -59,11 +70,11 @@ def start_memory_tracker(output_dir="./memory_tracker"):
         raise TypeError("output_dir must be a string or a text path")
     if not path.strip() or "\x00" in path:
         raise ValueError("Invalid MemoryTracker output_dir")
-    if not _tracker_lock.acquire(blocking=False):
-        raise RuntimeError("MemoryTracker is switching state")
-    try:
+    with _tracker_switch_guard():
         if is_memory_tracker_enabled():
-            raise RuntimeError("MemoryTracker already active. Check MS_ALLOC_CONF memory_tracker and memory_tracker_path")
+            raise RuntimeError(
+                "MemoryTracker already active. Check MS_ALLOC_CONF memory_tracker and memory_tracker_path"
+            )
         root = os.path.join(os.path.abspath(path), f"rank_{_memory_tracker_rank()}")
         os.makedirs(root, exist_ok=True)
         directory = tempfile.mkdtemp(prefix=".session_", dir=root)
@@ -74,8 +85,6 @@ def start_memory_tracker(output_dir="./memory_tracker"):
                 os.rmdir(directory)
             raise
         _tracker_dir = directory
-    finally:
-        _tracker_lock.release()
 
 
 def stop_memory_tracker(*, dump=True):
@@ -87,9 +96,7 @@ def stop_memory_tracker(*, dump=True):
     global _tracker_dir
     if not isinstance(dump, bool):
         raise TypeError("dump must be a bool")
-    if not _tracker_lock.acquire(blocking=False):
-        raise RuntimeError("MemoryTracker is switching state")
-    try:
+    with _tracker_switch_guard():
         directory = _tracker_dir
         if directory is None:
             if is_memory_tracker_enabled():
@@ -104,8 +111,6 @@ def stop_memory_tracker(*, dump=True):
         final = os.path.join(root, name[1:])
         os.rename(directory, final)
         return final
-    finally:
-        _tracker_lock.release()
 
 
 @args_type_check(

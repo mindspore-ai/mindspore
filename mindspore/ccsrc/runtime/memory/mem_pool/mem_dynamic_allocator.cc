@@ -796,7 +796,8 @@ bool DynamicMemPoolBestFit::SnapshotAllocations(const VisitAllocation &visit, co
     }
     for (const auto &block : pool->mem_block_list_) {
       for (const auto &[addr, buf] : block->block_all_mem_buf_map_) {
-        if (buf->status_ == DynamicMemBufStatus::kMemBufUsed || buf->status_ == DynamicMemBufStatus::kMemBufUsedByEvent) {
+        if (buf->status_ == DynamicMemBufStatus::kMemBufUsed ||
+            buf->status_ == DynamicMemBufStatus::kMemBufUsedByEvent) {
           visit(addr, buf->size_, buf->stream_id_, pool == persistent_mem_, false);
         }
       }
@@ -890,8 +891,7 @@ void DynamicMemPoolBestFit::CombineMemBuf(const DynamicMemBlockPtr &mem_block,
                     << ", used by event mem: " << TotalUsedByEventMemStatistics()
                     << ", device address addr: " << mem_buf->device_addr_ << ", size: " << mem_buf->size_;
   }
-  if (device::tracker::MemTrackerManager::IsEnabled() &&
-      target_status == DynamicMemBufStatus::kMemBufIdle) {
+  if (device::tracker::MemTrackerManager::IsEnabled() && target_status == DynamicMemBufStatus::kMemBufIdle) {
     device::tracker::CALL_MEMORY_TRACKER(FreeMemBlock, mem_buf->device_addr_, TotalUsedMemStatistics(),
                                          TotalMemStatistics());
   }

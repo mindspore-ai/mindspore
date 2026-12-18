@@ -264,8 +264,7 @@ void MemoryTrackerEnabled::MarkTensorAsOutput(const std::string &task_name, cons
   auto mem_block = mem_block_iter->second;
   // PyBoost can allocate outputs before queuing AddNestedTask. Resolve the producer
   // from the actual output address, leaving views and pre-window inputs untouched.
-  if (!directory_.empty() && mem_block->start_time_stamp > 0 &&
-      mem_block->start_time_stamp <= task_info->time_stamp) {
+  if (!directory_.empty() && mem_block->start_time_stamp > 0 && mem_block->start_time_stamp <= task_info->time_stamp) {
     auto info = mem_block->mem_info.lock();
     if (info && info->type == MemType::kPyNativeOutput && info->user_tasks.empty() &&
         (!info->producer_task || info->producer_task->time_stamp < mem_block->start_time_stamp)) {
@@ -588,7 +587,8 @@ const std::vector<std::pair<std::string, std::function<void(const TaskInfoPtr &,
 }  // namespace
 
 std::string MemoryTrackerEnabled::OutputPath(size_t rank, const std::string &name, const std::string &suffix) const {
-  return directory_.empty() ? memory::mem_pool::GeneratePath(rank, name, suffix) : directory_ + "/" + name + "." + suffix;
+  return directory_.empty() ? memory::mem_pool::GeneratePath(rank, name, suffix)
+                            : directory_ + "/" + name + "." + suffix;
 }
 
 void MemoryTrackerEnabled::DumpLiveBlocks() const {
@@ -687,8 +687,7 @@ void MemoryTrackerEnabled::DumpMemoryBlock(size_t rank_id) {
     block_file << "\n";
     // print log
     if (i > log_threshold) {
-      MS_LOG(WARNING) << "MemoryTracker MemBlock Dump progress: " << i * kLogPersentage / mem_block_list_.size()
-                      << "%";
+      MS_LOG(WARNING) << "MemoryTracker MemBlock Dump progress: " << i * kLogPersentage / mem_block_list_.size() << "%";
       log_threshold += mem_block_list_.size() / kLogThreshold;
     }
   }

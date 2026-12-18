@@ -51,8 +51,7 @@ using Tracker = device::tracker::MemTrackerManager;
 void DrainTrackerWork() {
   runtime::Pipeline::Get().WaitAll();
   MsException::Instance().CheckException();
-  auto &controller =
-    device::DeviceContextManager::GetInstance().GetMultiStreamController(device::DeviceType::kAscend);
+  auto &controller = device::DeviceContextManager::GetInstance().GetMultiStreamController(device::DeviceType::kAscend);
   controller->Refresh();
   if (!controller->SyncAllStreams()) {
     MS_LOG(EXCEPTION) << "Failed to synchronize Ascend streams for MemoryTracker.";

@@ -487,7 +487,8 @@ bool AbstractDynamicMemPool::SnapshotAllocations(const VisitAllocation &visit, c
 
 void AbstractDynamicMemPool::RecordAllocation(MemBuf *buf, MemBufAllocator *allocator) {
   tracker::CALL_MEMORY_TRACKER(AllocMemBlock, buf->addr_, buf->size_, GetMemoryPoolType(), ActualPeakStatistics(),
-                               TotalUsedMemStatistics(), buf->stream_id_, allocator->is_persistent(), allocator->is_small());
+                               TotalUsedMemStatistics(), buf->stream_id_, allocator->is_persistent(),
+                               allocator->is_small());
 }
 
 DeviceMemPtr AbstractDynamicMemPool::AllocTensorMem(size_t size, bool from_persistent_mem, bool, uint32_t stream_id) {
@@ -652,9 +653,7 @@ bool AbstractDynamicMemPool::IsNotEventUsedTensorMem(const DeviceMemPtr &device_
 }
 
 // The main program entry of memory free.
-bool AbstractDynamicMemPool::DoFreeTensorMem(const DeviceMemPtr &device_addr) {
-  return FreeLocked(device_addr, true);
-}
+bool AbstractDynamicMemPool::DoFreeTensorMem(const DeviceMemPtr &device_addr) { return FreeLocked(device_addr, true); }
 
 bool AbstractDynamicMemPool::FreeLocked(const DeviceMemPtr &device_addr, bool record) {
   void *addr = device_addr;
