@@ -2159,3 +2159,21 @@ def _tensor_sparse_flash_attention(query, key, value, sparse_indices, scale_valu
 def functional_hstack(tensors):
     """Keep the existing horizontal-stack implementation for Python dispatch."""
     return F.hstack(tensors)
+
+
+def tensor_npu_grouped_matmul(x, weight, *, bias=None, scale=None, offset=None, antiquant_scale=None,
+                              antiquant_offset=None, per_token_scale=None, group_list=None, activation_input=None,
+                              activation_quant_scale=None, activation_quant_offset=None, split_item=0,
+                              group_type=None, group_list_type=0, act_type=0, tuning_config=None,
+                              output_dtype=None, x_dtype=None, weight_dtype=None, scale_dtype=None,
+                              per_token_scale_dtype=None):
+    """Non-Ascend placeholder for the generated Tensor grouped matmul overload."""
+    raise NotImplementedError("npu_grouped_matmul only supports Ascend.")
+
+
+def tensor_npu_grouped_matmul_list(x, weight, *, bias=None, scale=None, offset=None, antiquant_scale=None,
+                                   antiquant_offset=None, per_token_scale=None, group_list=None, activation_input=None,
+                                   activation_quant_scale=None, activation_quant_offset=None, split_item=0,
+                                   group_type=None, group_list_type=0, act_type=0, output_dtype=None):
+    """Non-Ascend placeholder for the generated integer-list grouped matmul overload."""
+    raise NotImplementedError("npu_grouped_matmul only supports Ascend.")
