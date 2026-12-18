@@ -17,6 +17,7 @@
 # pylint: disable=C0413
 # pylint: disable=W1309
 from mindspore import _checkparam as validator
+from mindspore.device_manager import get_current_device
 from mindspore import log as logger
 from mindspore import ops
 from mindspore.ops import operations as P
@@ -480,8 +481,36 @@ def tensor_abs(input):
 # 4 __abs__
 
 # 5 add
+def _copy_inplace_result(input, value):
+    """Write a functional fallback result into the original Tensor."""
+    if get_current_device().device_target == "GPU":
+        return value
+    if input.dtype != value.dtype:
+        raise RuntimeError(
+            f"result type {value.dtype} can't be cast to the desired output type {input.dtype}")
+    if getattr(input, "requires_grad", getattr(input, "_requires_grad", False)):
+        # In-place write-back is not tracked by pynative autograd, so mutating a
+        # tensor that participates in autograd would bump its version and break
+        # saved-tensor checks in backward; keep the legacy functional behavior.
+        return value
+    try:
+        input.copy_(value)
+    except ValueError as exc:
+        # In ENABLE_TEST (UT) builds Tensor.copy_ routes to the Python stub
+        # tensor_copy_, which does not implement the copy; use assign instead.
+        if "should not come here for copy_ method" not in str(exc):
+            raise
+        ops.assign(input, value)
+    return input
+
+
 def tensor_add_ext(input, other, *, alpha=1):
     return add_ext(input, other, alpha=alpha)
+
+
+def tensor_inplace_add_ext(input, other, *, alpha=1):
+    """Run the functional add fallback and write its result into input."""
+    return _copy_inplace_result(input, add_ext(input, other, alpha=alpha))
 
 
 def deprecated_tensor_add(input, other):
@@ -632,7 +661,7 @@ def tensor_div_deal_sequence(input, other, *, rounding_mode=None):
         input = sequence_to_tensor(input, F.dtype(other))
     if isinstance(other, (tuple, list)):
         other = sequence_to_tensor(other, F.dtype(input))
-    return div(input, other, rounding_mode=rounding_mode)
+    return _copy_inplace_result(input, div(input, other, rounding_mode=rounding_mode))
 
 # 28 divide
 
@@ -649,6 +678,11 @@ def tensor_erf(input):
 # 31 exp
 def tensor_exp(input):
     return exp(input)
+
+
+def tensor_inplace_exp(input):
+    """Run the functional exp fallback and write its result into input."""
+    return _copy_inplace_result(input, exp(input))
 
 
 # 32 expand
@@ -1140,12 +1174,14 @@ def deprecated_tensor_sub(input, y):
 
 def deprecated_tensor_sub_(input, y):
     if isinstance(y, COOTensor):
-        return F.tensor_scatter_sub(input, y.indices, y.values)
-    if isinstance(input, (tuple, list)):
-        input = sequence_to_tensor(input, F.dtype(y))
-    if isinstance(y, (tuple, list)):
-        y = sequence_to_tensor(y, F.dtype(input))
-    return sub(input, y)
+        value = F.tensor_scatter_sub(input, y.indices, y.values)
+    else:
+        if isinstance(input, (tuple, list)):
+            input = sequence_to_tensor(input, F.dtype(y))
+        if isinstance(y, (tuple, list)):
+            y = sequence_to_tensor(y, F.dtype(input))
+        value = sub(input, y)
+    return _copy_inplace_result(input, value)
 
 
 # 104 sum
@@ -1355,7 +1391,7 @@ def tensor_inplace_masked_fill_tensor_empty(input, masked, value):
 
 # 127 mul_
 def tensor_inplace_mul(input, other):
-    return F.mul(input, other)
+    return _copy_inplace_result(input, F.mul(input, other))
 
 # 128 normal_
 
@@ -1894,8 +1930,10 @@ def tensor_sub_empty_(input, other, alpha=1):
 
 def tensor_inplace_sub(input, other, *, alpha=1):
     if alpha == 1:
-        return sub(input, other)
-    return sub_ext(input, other, alpha=alpha)
+        value = sub(input, other)
+    else:
+        value = sub_ext(input, other, alpha=alpha)
+    return _copy_inplace_result(input, value)
 
 
 def tensor_new_full(input, size, fill_value, *, dtype=None):
@@ -1942,11 +1980,11 @@ def conv3d(input, weight, bias=None, stride=1, padding=0, dilation=1, groups=1):
 
 
 def tensor_remainder_(input, other):
-    return _tensor_mod(input, other)
+    return _copy_inplace_result(input, _tensor_mod(input, other))
 
 
 def tensor_floor_divide_(input, other):
-    return _tensor_floordiv(input, other)
+    return _copy_inplace_result(input, _tensor_floordiv(input, other))
 
 
 def matmul_reduce_scatter(
