@@ -17,43 +17,39 @@
 #ifndef MINDSPORE_MINDSPORE_CCSRC_PYNATIVE_UTILS_PYBOOST_FUNCTIONS_COMPOSITE_TO_BASE_H_
 #define MINDSPORE_MINDSPORE_CCSRC_PYNATIVE_UTILS_PYBOOST_FUNCTIONS_COMPOSITE_TO_BASE_H_
 #include <utility>
-#include <map>
+#include "ir/tensor.h"
+#include "ir/value.h"
 #include "mindapi/base/types.h"
-#include "include/pynative/utils/pyboost/functions/composite/empty_like.h"
-#include "include/pynative/utils/pyboost/functions/auto_generate/functions.h"
 
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
-device::DeviceType GetDeviceType(Device device);
 Int64ImmPtr GetDeviceByDeviceType(device::DeviceType device_type);
 void CheckTensorInitialized(const tensor::TensorPtr &tensor);
 device::DeviceType GetDeviceTypeChecked(const tensor::TensorPtr &tensor);
 
 class ToProcessor {
  public:
-  ToProcessor(TensorPtr tensor, device::DeviceType device_type, TypeId dtype, bool non_blocking, bool copy)
-      : tensor_(std::move(tensor)), device_type_(device_type), dtype_(dtype), non_blocking_(non_blocking), copy_(copy) {
-    origin_ = tensor_.get();
-  }
+  ToProcessor(tensor::TensorPtr tensor, device::DeviceType device_type, TypeId dtype, bool non_blocking, bool copy)
+      : tensor_(std::move(tensor)),
+        device_type_(device_type),
+        dtype_(dtype),
+        non_blocking_(non_blocking),
+        copy_(copy) {}
 
-  ToProcessor &Contiguous();
-
-  ToProcessor &Cast();
-
-  ToProcessor &Device();
-
-  ToProcessor &Copy();
-
-  const TensorPtr &Get() { return tensor_; }
+  tensor::TensorPtr Run() const;
 
  private:
+  void ValidateDeviceConversion() const;
+  bool CanReuseInput() const;
+  tensor::TensorPtr ToCopy() const;
+  tensor::TensorPtr CreateCopyTarget() const;
+
   tensor::TensorPtr tensor_;
   device::DeviceType device_type_;
   TypeId dtype_;
   bool non_blocking_;
   bool copy_;
-  void *origin_;
 };
 }  // namespace pyboost
 }  // namespace kernel

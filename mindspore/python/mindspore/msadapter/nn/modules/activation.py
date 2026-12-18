@@ -279,7 +279,8 @@ class Softshrink(Module):
         Examples:
             >>> import msadapter
             >>> import numpy as np
-            >>> x = msadapter.tensor(np.array([[ 0.5297,  0.7871,  1.1754], [ 0.7836,  0.6218, -1.1542]]), msadapter.float32)
+            >>> x = msadapter.tensor(np.array([[ 0.5297,  0.7871,  1.1754], [ 0.7836,  0.6218, -1.1542]]),
+            ...                      dtype=msadapter.float32)
             >>> output = msadapter.nn.Softshrink()(x)
             >>> print(output)
             [[ 0.02979  0.287    0.676  ]

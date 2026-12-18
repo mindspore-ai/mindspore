@@ -29,18 +29,13 @@ tensor::TensorPtr to_other(const mindspore::tensor::TensorPtr &self, const minds
   bool non_blocking_value = GetValue<bool>(non_blocking);
   bool copy_value = GetValue<bool>(copy);
 
-  MS_LOG(DEBUG) << "Start ToOther, input is " << self->ToString()
+  MS_LOG(DEBUG) << "Start ToOther, input is " << self->GetShapeAndDataTypeInfo()
                 << " device:" << device::GetDeviceNameByType(device_value)
                 << " dtype:" << TypeIdToType(dtype_value)->ToString() << " non_blocking:" << non_blocking_value
                 << " copy:" << copy_value;
 
-  auto output = ToProcessor(self, device_value, dtype_value, non_blocking_value, copy_value)
-                  .Contiguous()
-                  .Cast()
-                  .Device()
-                  .Copy()
-                  .Get();
-  MS_LOG(DEBUG) << "End ToDevice";
+  auto output = ToProcessor(self, device_value, dtype_value, non_blocking_value, copy_value).Run();
+  MS_LOG(DEBUG) << "End ToOther";
   return output;
 }
 }  // namespace pyboost

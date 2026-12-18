@@ -257,20 +257,17 @@ class PyboostFunctionsImplGenerator(BaseGenerator):
             str: The generated conversion stub code as a string.
         """
         convert_stub_str = ''
-        need_contiguous = 'true'
-        is_inplace = 'false'
-        convert_to_tensor_template = self.convert_to_tensor_template
-        convert_to_tensor_list_template = self.convert_to_tensor_list_template
-        if op_proto.op_view:
-            # View/ACLNN op does not need to convert to contiguous tensor.
-            need_contiguous = 'false'
-            convert_to_tensor_template = self.convert_to_tensor_view_template
-            convert_to_tensor_list_template = self.convert_to_tensor_list_view_template
+        is_inplace = 'true' if op_proto.op_inplace else 'false'
+        need_contiguous = 'true' if not op_proto.op_view and op_proto.need_contiguous else 'false'
         if op_proto.op_inplace:
-            # Cpu inplace need contiguous tensor
-            is_inplace = 'true'
             convert_to_tensor_template = self.convert_to_tensor_inplace_template
             convert_to_tensor_list_template = self.convert_to_tensor_list_inplace_template
+        elif op_proto.op_view:
+            convert_to_tensor_template = self.convert_to_tensor_view_template
+            convert_to_tensor_list_template = self.convert_to_tensor_list_view_template
+        else:
+            convert_to_tensor_template = self.convert_to_tensor_template
+            convert_to_tensor_list_template = self.convert_to_tensor_list_template
         for op_arg in op_proto.op_args:
             if pyboost_utils.is_tensor(op_arg):
                 convert_stub_output_name = op_arg.arg_name + '_optional' if is_optional_param(op_arg) \

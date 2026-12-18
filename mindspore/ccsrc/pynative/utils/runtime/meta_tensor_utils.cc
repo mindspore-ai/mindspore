@@ -68,9 +68,15 @@ void AppendMetaOutputTensors(const AbstractBasePtr &abstract, std::vector<tensor
 }  // namespace
 
 tensor::TensorPtr CreateMetaOutputTensor(const TypeId &type_id, const ShapeVector &shape_vector) {
+  return CreateMetaOutputTensor(type_id, shape_vector, nullptr);
+}
+
+tensor::TensorPtr CreateMetaOutputTensor(const TypeId &type_id, const ShapeVector &shape_vector,
+                                         const TensorStorageInfoPtr &storage_info) {
   auto data_size = SizeOf(shape_vector) * abstract::TypeIdSize(type_id);
   auto device_address = std::make_shared<device::DeviceAddress>(nullptr, data_size, device::DeviceType::kMeta, 0);
   auto output_tensor = std::make_shared<tensor::Tensor>(type_id, shape_vector, device_address);
+  output_tensor->set_storage_info(storage_info);
   output_tensor->set_need_pipeline_sync(true);
   MS_LOG(DEBUG) << "Create meta output tensor " << output_tensor->ToString();
   return output_tensor;

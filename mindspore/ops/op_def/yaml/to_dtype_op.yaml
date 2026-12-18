@@ -19,6 +19,7 @@ to_dtype:
   function:
     disable: True
   composite: True
+  need_contiguous: False
   bprop_expander: False
   dispatch:
     enable: True

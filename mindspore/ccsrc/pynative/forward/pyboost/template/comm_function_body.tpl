@@ -51,7 +51,7 @@ ${return_type_with_handle} ${op_name}(${input_args_with_type}) {
     device_target = device::DeviceType::kCPU;
   } else {
     if (EnableDispatch()) {
-      device_target = get_device(${input_args});
+      device_target = ${device_selector}(${input_args});
     } else {
       device_target = GetDeviceTarget();
     }

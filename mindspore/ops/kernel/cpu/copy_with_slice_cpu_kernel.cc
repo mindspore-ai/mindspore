@@ -17,6 +17,7 @@
 #include <complex>
 #include "kernel/cpu/copy_with_slice_cpu_kernel.h"
 
+#include "base/bfloat16.h"
 #include "utils/log_adapter.h"
 #include "include/runtime/hardware_abstract/kernel_base/kernel.h"
 
@@ -26,6 +27,7 @@ using complex64 = std::complex<float>;
 using complex128 = std::complex<double>;
 std::unordered_map<TypeId, CopyWithSliceCpuKernel::CopyWithSliceFunc> CopyWithSliceCpuKernel::func_list_ = {
   {kNumberTypeFloat16, &CopyWithSliceCpuKernel::LaunchCopyWithSliceImpl<float16>},
+  {kNumberTypeBFloat16, &CopyWithSliceCpuKernel::LaunchCopyWithSliceImpl<bfloat16>},
   {kNumberTypeFloat32, &CopyWithSliceCpuKernel::LaunchCopyWithSliceImpl<float>},
   {kNumberTypeFloat64, &CopyWithSliceCpuKernel::LaunchCopyWithSliceImpl<double>},
   {kNumberTypeInt8, &CopyWithSliceCpuKernel::LaunchCopyWithSliceImpl<int8_t>},
