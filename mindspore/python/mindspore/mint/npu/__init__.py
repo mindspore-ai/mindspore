@@ -23,8 +23,10 @@ from mindspore.ops.auto_generate.gen_ops_prim import NpuSwigluBackward as _NpuSw
 from mindspore.ops.auto_generate.gen_ops_prim import NpuGatherBackward as _NpuGatherBackward
 from mindspore.ops.auto_generate.gen_ops_prim import NpuMoeTokenUnpermute as _NpuMoeTokenUnpermute
 from mindspore.ops.auto_generate.gen_ops_prim import NpuMoeTokenUnpermuteGrad as _NpuMoeTokenUnpermuteGrad
+from mindspore.ops.auto_generate.gen_ops_prim import NpuMoeTokenPermute as _NpuMoeTokenPermute
+from mindspore.ops.auto_generate.gen_ops_prim import NpuMoeTokenPermuteGrad as _NpuMoeTokenPermuteGrad
 
-__all__ = ['npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu', 'npu_moe_token_unpermute']
+__all__ = ['npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu', 'npu_moe_token_unpermute', 'npu_moe_token_permute']
 
 _npu_rms_norm = _NpuRmsNorm()
 _npu_fusion_attention = _NpuFusionAttention()
@@ -33,6 +35,8 @@ _npu_swiglu_backward = _NpuSwigluBackward()
 _npu_gather_backward = _NpuGatherBackward()
 _npu_moe_token_unpermute = _NpuMoeTokenUnpermute()
 _npu_moe_token_unpermute_grad = _NpuMoeTokenUnpermuteGrad()
+_npu_moe_token_permute = _NpuMoeTokenPermute()
+_npu_moe_token_permute_grad = _NpuMoeTokenPermuteGrad()
 
 # The default Philox generator is advanced by ten before a dropout mask is generated, both here and in torch_npu
 # (`philox_engine_inputs(10)`), so that both frameworks consume the same amount of random state per call.
@@ -442,3 +446,129 @@ def npu_moe_token_unpermute_grad(
     return _npu_moe_token_unpermute_grad(
         permuted_tokens, grad_unpermuted_tokens, sorted_indices, probs, padded_mode, restore_shape
     )
+
+
+def npu_moe_token_permute(tokens, indices, num_out_tokens=None, padded_mode=False):
+    r"""
+    Permutes the input tokens according to the expert indices and returns the
+    permutation used to restore the original order.
+
+    When `padded_mode` is ``False``, `indices` has shape :math:`(num\_tokens,)` or
+    :math:`(num\_tokens, topk)`. The flattened indices are sorted stably by expert
+    id, and each token is repeated for every selected expert. The returned
+    `sorted_indices` is the inverse permutation: for the :math:`i`-th token slot,
+    ``sorted_indices[i]`` is its position in the permuted tensor.
+
+    .. versionadded:: 3.0
+
+    Note:
+        Supports Ascend A2 and Ascend 950 training products in PyNative mode.
+        The first-order gradient with respect to `tokens` is supported. Higher-order
+        differentiation is not supported. `padded_mode=True` is not supported.
+
+    Args:
+        tokens (Tensor): Input tokens of dtype float16, bfloat16 or float32. Ascend 950
+            also supports int8; other Ascend products reject int8. The shape is
+            :math:`(num\_tokens, hidden\_size)`.
+        indices (Tensor): Expert indices of dtype int32 or int64. The shape is
+            :math:`(num\_tokens,)` or :math:`(num\_tokens, topk)`. When it is 1-D,
+            `topk` is treated as 1.
+        num_out_tokens (int, optional): Number of permuted tokens to keep. ``None`` or
+            ``0`` keeps all :math:`num\_tokens \times topk` tokens, a positive value
+            keeps at most that many tokens, and a negative value keeps
+            :math:`num\_tokens \times topk + num\_out\_tokens` tokens. Default: ``None``.
+        padded_mode (bool, optional): Whether `indices` is padding-mode data. Only
+            ``False`` is supported. Default: ``False``.
+
+    Returns:
+        tuple (Tensor), a tuple of two tensors.
+
+        - **permuted_tokens** (Tensor) - The permuted tokens with the same dtype as
+          `tokens` and shape :math:`(actual\_num\_out\_tokens, hidden\_size)`.
+        - **sorted_indices** (Tensor) - The int32 indices that map each flattened
+          original token slot to its position in the permuted output.
+
+    Raises:
+        TypeError: If `tokens` or `indices` is not a Tensor.
+        TypeError: If `tokens` has an unsupported dtype, or int8 tokens are used on a
+            product other than Ascend 950.
+        TypeError: If `indices` dtype is not int32 or int64.
+        TypeError: If `num_out_tokens` is not an integer or `padded_mode` is not a bool.
+        ValueError: If `tokens` is not 2-D or `indices` is not 1-D or 2-D.
+        ValueError: If `padded_mode` is ``True``.
+        ValueError: If `num_out_tokens` produces a negative output size.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> import numpy as np
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE, device_target="Ascend")
+        >>> tokens = Tensor(np.array([[1, 1], [2, 2], [3, 3], [4, 4]], np.float16))
+        >>> indices = Tensor(np.array([0, 1, 1, 0], np.int32))
+        >>> permuted, sorted_indices = mint.npu.npu_moe_token_permute(tokens, indices)
+        >>> print(permuted.shape, sorted_indices.shape)
+        (4, 2) (4,)
+    """
+    return _npu_moe_token_permute(tokens, indices, num_out_tokens, padded_mode)
+
+
+def npu_moe_token_permute_grad(tokens, grad_permuted_tokens, indices, sorted_indices, padded_mode=False):
+    r"""
+    Computes the first-order gradient of :func:`mindspore.mint.npu.npu_moe_token_permute`
+    with respect to `tokens`.
+
+    The gradient of each permuted slot is scattered back to the token row that produced
+    it. Slots whose permuted position is outside `grad_permuted_tokens` are ignored,
+    which supports the `num_out_tokens` truncation of the forward result.
+
+    .. versionadded:: 3.0
+
+    Note:
+        Supports Ascend A2 and Ascend 950 training products in PyNative mode.
+        Higher-order differentiation is not supported. `padded_mode=True` is not
+        supported.
+
+    Args:
+        tokens (Tensor): Original forward input of dtype float16, bfloat16 or float32
+            and shape :math:`(num\_tokens, hidden\_size)`.
+        grad_permuted_tokens (Tensor): Gradient of the forward permuted tokens with the
+            same dtype as `tokens` and shape
+            :math:`(actual\_num\_out\_tokens, hidden\_size)`.
+        indices (Tensor): Original forward expert indices of dtype int32 or int64 and
+            shape :math:`(num\_tokens,)` or :math:`(num\_tokens, topk)`.
+        sorted_indices (Tensor): The int32 indices returned by the forward call.
+        padded_mode (bool, optional): Whether `indices` is padding-mode data. Only
+            ``False`` is supported. Default: ``False``.
+
+    Returns:
+        Tensor, the gradient with respect to `tokens`, with the same shape and dtype
+        as `tokens`.
+
+    Raises:
+        TypeError: If `tokens`, `grad_permuted_tokens`, `indices` or `sorted_indices`
+            is not a Tensor or has an unsupported dtype.
+        TypeError: If `grad_permuted_tokens` dtype differs from `tokens` dtype.
+        TypeError: If `padded_mode` is not a bool.
+        ValueError: If `tokens` or `grad_permuted_tokens` is not 2-D.
+        ValueError: If `indices` is not 1-D or 2-D, or `sorted_indices` is not 1-D.
+        ValueError: If `padded_mode` is ``True``.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> import numpy as np
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE, device_target="Ascend")
+        >>> tokens = Tensor(np.array([[1, 1], [2, 2], [3, 3], [4, 4]], np.float16))
+        >>> indices = Tensor(np.array([0, 1, 1, 0], np.int32))
+        >>> permuted, sorted_indices = mint.npu.npu_moe_token_permute(tokens, indices)
+        >>> grad = mint.npu.npu_moe_token_permute_grad(tokens, permuted, indices, sorted_indices)
+        >>> print(grad.shape, grad.dtype)
+        (4, 2) Float16
+    """
+    return _npu_moe_token_permute_grad(tokens, grad_permuted_tokens, indices, sorted_indices, padded_mode)
