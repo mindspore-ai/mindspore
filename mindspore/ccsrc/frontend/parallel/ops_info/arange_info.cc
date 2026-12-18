@@ -60,8 +60,8 @@ Status ArangeInfo::ComputeReplaceGraph(const CNodePtr &cnode) {
   auto new_end_same_type = gen_g.PushBack({gen_g.NewOpInst(SCALAR_CAST), new_end, CreatInt64Imm(input_dtype_id)});
   auto new_step_same_type = gen_g.PushBack({gen_g.NewOpInst(SCALAR_CAST), step, CreatInt64Imm(input_dtype_id)});
 
-  auto arange =
-    gen_g.PushBack({gen_g.NewOpInst(ARANGE), new_start_same_type, new_end_same_type, new_step_same_type, dtype_});
+  auto arange = gen_g.PushBack(
+    {gen_g.NewOpInst(ARANGE), new_start_same_type, new_end_same_type, new_step_same_type, dtype_, NewValueNode(kNone)});
 
   std::vector<std::pair<AnfNodePtr, int64_t>> inputs_nodes = {
     std::make_pair(end_minus_start, 2), std::make_pair(end_minus_start, 1), std::make_pair(new_start, 1),

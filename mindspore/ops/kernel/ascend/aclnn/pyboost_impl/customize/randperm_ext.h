@@ -24,7 +24,8 @@ namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr RandpermExtAscendCustomize(const Int64ImmPtr &n, const tensor::TensorPtr &seed,
-                                             const tensor::TensorPtr &offset, const std::optional<Int64ImmPtr> &dtype);
+                                             const tensor::TensorPtr &offset, const std::optional<Int64ImmPtr> &dtype,
+                                             const std::optional<Int64ImmPtr> &device);
 }  // namespace pyboost
 }  // namespace kernel
 }  // namespace mindspore

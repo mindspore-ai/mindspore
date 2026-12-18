@@ -455,7 +455,8 @@ CNodePtr NewDynshapeNode(const AnfNodePtr &input_node) {
 CNodePtr NewOnesNode(const AnfNodePtr &input_node, const TypeId &output_type) {
   MS_EXCEPTION_IF_NULL(input_node);
   std::vector<AnfNodePtr> dynshape_inputs = {NewValueNode(std::make_shared<Primitive>(prim::kPrimOnes->name())),
-                                             input_node, NewValueNode(static_cast<int64_t>(output_type))};
+                                             input_node, NewValueNode(static_cast<int64_t>(output_type)),
+                                             NewValueNode(kNone)};
   auto ones_node = input_node->func_graph()->NewCNode(dynshape_inputs);
   MS_EXCEPTION_IF_NULL(ones_node);
   return ones_node;
@@ -464,7 +465,8 @@ CNodePtr NewOnesNode(const AnfNodePtr &input_node, const TypeId &output_type) {
 CNodePtr NewZerosNode(const AnfNodePtr &input_node, const TypeId &output_type) {
   MS_EXCEPTION_IF_NULL(input_node);
   std::vector<AnfNodePtr> dynshape_inputs = {NewValueNode(std::make_shared<Primitive>(prim::kPrimZeros->name())),
-                                             input_node, NewValueNode(static_cast<int64_t>(output_type))};
+                                             input_node, NewValueNode(static_cast<int64_t>(output_type)),
+                                             NewValueNode(kNone)};
   auto ones_node = input_node->func_graph()->NewCNode(dynshape_inputs);
   MS_EXCEPTION_IF_NULL(ones_node);
   return ones_node;
@@ -473,7 +475,7 @@ CNodePtr NewZerosNode(const AnfNodePtr &input_node, const TypeId &output_type) {
 CNodePtr NewOnesNode1(const AnfNodePtr &input_node, const AnfNodePtr &shape, const TypeId &output_type) {
   MS_EXCEPTION_IF_NULL(input_node);
   std::vector<AnfNodePtr> dynshape_inputs = {NewValueNode(std::make_shared<Primitive>(prim::kPrimOnes->name())), shape,
-                                             NewValueNode(static_cast<int64_t>(output_type))};
+                                             NewValueNode(static_cast<int64_t>(output_type)), NewValueNode(kNone)};
   auto ones_node = input_node->func_graph()->NewCNode(dynshape_inputs);
   MS_EXCEPTION_IF_NULL(ones_node);
   return ones_node;
@@ -482,7 +484,7 @@ CNodePtr NewOnesNode1(const AnfNodePtr &input_node, const AnfNodePtr &shape, con
 CNodePtr NewZerosNode1(const AnfNodePtr &input_node, const AnfNodePtr &shape, const TypeId &output_type) {
   MS_EXCEPTION_IF_NULL(input_node);
   std::vector<AnfNodePtr> dynshape_inputs = {NewValueNode(std::make_shared<Primitive>(prim::kPrimZeros->name())), shape,
-                                             NewValueNode(static_cast<int64_t>(output_type))};
+                                             NewValueNode(static_cast<int64_t>(output_type)), NewValueNode(kNone)};
   auto ones_node = input_node->func_graph()->NewCNode(dynshape_inputs);
   MS_EXCEPTION_IF_NULL(ones_node);
   return ones_node;

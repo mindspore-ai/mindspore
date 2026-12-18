@@ -33,7 +33,6 @@ from mindspore.ops.auto_generate import UniformExt, NormalTensorTensor, \
     NormalTensorFloat, NormalFloatTensor, NormalFloatFloat, RandExt, RandLikeExt, MultinomialExt, \
     Randn, RandnLike, RandInt, RandIntLike, RandpermExt, InplaceRandom, InplaceNormal
 from mindspore.ops.auto_generate.gen_ops_prim import inplace_uniform_op, inplace_exponential_op
-from mindspore.ops._utils.utils import create_meta_tensor, is_meta_creation
 
 inplace_normal_ = InplaceNormal()
 normal_tensor_tensor_op = NormalTensorTensor()
@@ -1392,14 +1391,11 @@ def randperm_ext(n, *, generator=None, dtype=mstype.int64, device=None):
         >>> print(output.shape)
         (4,)
     """
-    if is_meta_creation("randperm", device):
-        n_value = n.item() if isinstance(n, Tensor) else n
-        return create_meta_tensor((int(n_value),), dtype if dtype is not None else mstype.int64)
     if not generator:
         generator = default_generator
     seed, offset = generator._step(  # pylint: disable=protected-access
         generator_step_)
-    return randperm_ext_(n, seed, offset, dtype)
+    return randperm_ext_(n, seed, offset, dtype, device)
 
 
 @_function_forbid_reuse

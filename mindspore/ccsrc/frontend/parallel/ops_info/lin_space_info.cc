@@ -199,8 +199,8 @@ Status LinSpaceInfo::InferMirrorOps() {
 }
 
 Status LinSpaceExtInfo::GetAttrs() {
-  constexpr size_t kLinSpaceExtInputSize = 4;
-  constexpr size_t kLinSpaceExtLastInputIndex = 3;
+  constexpr size_t kLinSpaceExtInputSize = 5;
+  constexpr size_t kLinSpaceExtDtypeIndex = 3;
   if (outputs_shape_.empty() || outputs_shape_[0].empty()) {
     MS_LOG(ERROR) << name_ << ": Invalid args";
     return FAILED;
@@ -213,7 +213,7 @@ Status LinSpaceExtInfo::GetAttrs() {
     return FAILED;
   }
 
-  dtype_ = ValuePtrToAnfNodePtr(input_value_[kLinSpaceExtLastInputIndex]);
+  dtype_ = ValuePtrToAnfNodePtr(input_value_[kLinSpaceExtDtypeIndex]);
   return SUCCESS;
 }
 
@@ -264,8 +264,8 @@ Status LinSpaceExtInfo::ComputeReplaceGraph(const CNodePtr &cnode) {
   auto start_end_offset =
     gen_g.PushBack({gen_g.NewOpInst(SCALAR_MUL, keep_alive_attr), interval, CreatInt64Imm(slice_output_size - 1)});
   auto new_end = gen_g.PushBack({gen_g.NewOpInst(SCALAR_ADD), new_start, start_end_offset});
-  auto lin_space =
-    gen_g.PushBack({gen_g.NewOpInst(LIN_SPACE_EXT), new_start, new_end, CreatInt64Imm(slice_output_size), dtype_});
+  auto lin_space = gen_g.PushBack({gen_g.NewOpInst(LIN_SPACE_EXT), new_start, new_end, CreatInt64Imm(slice_output_size),
+                                   dtype_, NewValueNode(kNone)});
 
   std::vector<std::pair<AnfNodePtr, int64_t>> inputs_nodes = {std::make_pair(sub, 2), std::make_pair(sub, 1),
                                                               std::make_pair(new_start, 1)};

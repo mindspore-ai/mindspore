@@ -789,8 +789,8 @@ def new_full(self, size, fill_value, *, dtype=None, device=None, requires_grad=F
     """Create a tensor of the given shape filled with fill_value."""
     if dtype is None:
         dtype = self.dtype
-    if device is not None and standardize_device(device) == 'meta':
-        result = msadapter.full(size, fill_value, dtype=dtype, device='meta')
+    if device is not None:
+        result = msadapter.full(size, fill_value, dtype=dtype, device=device)
     elif mindspore.get_context('device_target') == 'CPU' and not HAS_OP_PLUGIN:
         result = mindspore.ops.full(size, fill_value, dtype=dtype)
     else:
@@ -932,8 +932,8 @@ def new_empty(self, size,  *, dtype=None, device=None):
     """Return an uninitialized tensor of `size`, using the dtype of `self` by default."""
     if not MS28:
         size = [int(sz) for sz in size]
-    if device is not None and standardize_device(device) == 'meta':
-        return msadapter.empty(size, dtype=dtype if dtype is not None else self.dtype, device='meta')
+    if device is not None:
+        device = standardize_device(device)
     return ori_new_empty(self, size, dtype=dtype, device=device)
 
 @register_to_tensor

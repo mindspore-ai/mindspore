@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+"""Parallel tests for the Arange operator."""
+
 import mindspore.common.dtype as mstype
 from mindspore import context, Symbol, Tensor
 from mindspore.nn import Cell
@@ -26,8 +28,10 @@ def setup_function():
 
 
 class Net(Cell):
+    """Network for Arange parallel tests."""
+
     def __init__(self, strategy_arange=None, strategy_mul=None):
-        super(Net, self).__init__()
+        super().__init__()
         self.arange = _get_cache_prim(Arange)()
         if strategy_arange is not None:
             self.arange.shard(strategy_arange)
@@ -57,7 +61,7 @@ def test_arange_dyn_0():
     phase = compile_net(net, x)
     validator = ParallelValidator(net, phase)
     assert validator.check_node_inputs(
-        'Arange-0', [1, 9, 'TupleGetItem-1', 'None'])
+        'Arange-0', [1, 9, 'TupleGetItem-1', 'None', 'None'])
 
 
 def test_arange_dyn_1():
@@ -84,7 +88,7 @@ def test_arange_dyn_1():
     assert validator.check_node_inputs('ScalarCast-1', ['ScalarAdd-1', 43])
     assert validator.check_node_inputs('ScalarCast-2', [1, 43])
     assert validator.check_node_inputs(
-        'Arange-0', ['ScalarCast-0', 'ScalarCast-1', 'ScalarCast-2', 43])
+        'Arange-0', ['ScalarCast-0', 'ScalarCast-1', 'ScalarCast-2', 43, 'None'])
 
 
 def test_arange_dyn_2():
@@ -111,7 +115,7 @@ def test_arange_dyn_2():
     assert validator.check_node_inputs('ScalarCast-1', ['ScalarAdd-1', 35])
     assert validator.check_node_inputs('ScalarCast-2', [1, 35])
     assert validator.check_node_inputs(
-        'Arange-0', ['ScalarCast-0', 'ScalarCast-1', 'ScalarCast-2', 'None'])
+        'Arange-0', ['ScalarCast-0', 'ScalarCast-1', 'ScalarCast-2', 'None', 'None'])
 
 
 def test_arange_dyn_3():
@@ -141,7 +145,7 @@ def test_arange_dyn_3():
     assert validator.check_node_inputs('ScalarCast-1', ['ScalarAdd-1', 43])
     assert validator.check_node_inputs('ScalarCast-2', ['TupleGetItem-4', 43])
     assert validator.check_node_inputs(
-        'Arange-0', ['ScalarCast-0', 'ScalarCast-1', 'ScalarCast-2', 43])
+        'Arange-0', ['ScalarCast-0', 'ScalarCast-1', 'ScalarCast-2', 43, 'None'])
 
 
 def test_arange_dyn_4():
@@ -173,7 +177,7 @@ def test_arange_dyn_4():
     assert validator.check_node_inputs('ScalarCast-1', ['ScalarAdd-1', 35])
     assert validator.check_node_inputs('ScalarCast-2', ['TupleGetItem-5', 35])
     assert validator.check_node_inputs(
-        'Arange-0', ['ScalarCast-0', 'ScalarCast-1', 'ScalarCast-2', 'None'])
+        'Arange-0', ['ScalarCast-0', 'ScalarCast-1', 'ScalarCast-2', 'None', 'None'])
 
 
 def test_arange_dyn_5():
@@ -200,7 +204,7 @@ def test_arange_dyn_5():
     assert validator.check_node_inputs('ScalarCast-1', ['ScalarAdd-1', 43])
     assert validator.check_node_inputs('ScalarCast-2', ['TupleGetItem-3', 43])
     assert validator.check_node_inputs(
-        'Arange-0', ['ScalarCast-0', 'ScalarCast-1', 'ScalarCast-2', 43])
+        'Arange-0', ['ScalarCast-0', 'ScalarCast-1', 'ScalarCast-2', 43, 'None'])
 
 
 def test_arange_dyn_6():
@@ -229,7 +233,7 @@ def test_arange_dyn_6():
     assert validator.check_node_inputs('ScalarCast-1', ['ScalarAdd-1', 35])
     assert validator.check_node_inputs('ScalarCast-2', [16, 35])
     assert validator.check_node_inputs(
-        'Arange-0', ['ScalarCast-0', 'ScalarCast-1', 'ScalarCast-2', 'None'])
+        'Arange-0', ['ScalarCast-0', 'ScalarCast-1', 'ScalarCast-2', 'None', 'None'])
 
 
 def test_arange_static_0():

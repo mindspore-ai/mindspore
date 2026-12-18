@@ -24,7 +24,8 @@
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
-tensor::TensorPtr ZerosAscendCustomize(const ValueTuplePtr &size, const std::optional<Int64ImmPtr> &dtype);
+tensor::TensorPtr ZerosAscendCustomize(const ValueTuplePtr &size, const std::optional<Int64ImmPtr> &dtype,
+                                       const std::optional<Int64ImmPtr> &device);
 }  // namespace pyboost
 }  // namespace kernel
 }  // namespace mindspore

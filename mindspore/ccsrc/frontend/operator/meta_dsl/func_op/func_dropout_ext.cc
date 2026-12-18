@@ -60,12 +60,12 @@ BeginFunction(FuncDropoutExt, input, p, training, inplace, seed, offset) {
 
   auto return_zeros = [&]() {
     auto zeros_output = [&]() {
-      auto zeros_tensor = Call(Prim(Zeros), input_shape, input_dtype);
+      auto zeros_tensor = Call(Prim(Zeros), input_shape, input_dtype, Value(kNone));
       auto zeros_output = Call(Prim(Mul), input, zeros_tensor);
       Return(zeros_output);
     };
     auto inplace_zeros_output = [&]() {
-      auto zeros_tensor = Call(Prim(Zeros), input_shape, input_dtype);
+      auto zeros_tensor = Call(Prim(Zeros), input_shape, input_dtype, Value(kNone));
       auto inplace_zeros_output = Call(Prim(InplaceMul), input, zeros_tensor);
       Return(inplace_zeros_output);
     };

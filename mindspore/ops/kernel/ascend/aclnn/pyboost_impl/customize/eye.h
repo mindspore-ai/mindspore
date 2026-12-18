@@ -23,7 +23,8 @@
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
-tensor::TensorPtr EyeAscendCustomize(const Int64ImmPtr &n, const Int64ImmPtr &m, const Int64ImmPtr &dtype);
+tensor::TensorPtr EyeAscendCustomize(const Int64ImmPtr &n, const Int64ImmPtr &m, const Int64ImmPtr &dtype,
+                                     const std::optional<Int64ImmPtr> &device);
 }  // namespace pyboost
 }  // namespace kernel
 }  // namespace mindspore

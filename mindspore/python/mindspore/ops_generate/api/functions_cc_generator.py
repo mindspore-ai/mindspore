@@ -241,16 +241,27 @@ class FunctionsGenerator(BaseGenerator):
         create_op_str = self.create_aclnn_op_template.replace(class_name=op_proto.op_class.name)
         if getattr(op_proto.op_dispatch, 'internal_op_ascend') != 'None':
             create_op_str = self.create_internal_op_template.replace(class_name=op_proto.op_class.name)
+        has_device_arg = any(
+            op_arg.arg_name == "device" and op_arg.arg_handler == "str_to_enum" for op_arg in op_proto.op_args
+        )
+        device_arg_resolve = (
+            "device_target = GetDeviceTargetFromDeviceArg(device_target, GetDeviceTarget(), device, "
+            f'"{op_proto.op_class.name}");' if has_device_arg else ""
+        )
+        meta_input_guard = "!device.has_value() && " if has_device_arg else ""
 
-        function_body = self.FUNCTION_BODY_TEMPLATE.replace(op_name=op_proto.op_name,
-                                                   class_name=op_proto.op_class.name,
-                                                   create_op=create_op_str,
-                                                   input_args=input_args,
-                                                   clone_func=clone_func_str,
-                                                   input_args_with_type=input_args_with_type,
-                                                   return_type=return_type_str,
-                                                   unpack_args=unpack_args_str,
-                                                   unpack_call_args=unpack_call_args_str)
+        function_body = self.FUNCTION_BODY_TEMPLATE.replace(
+            op_name=op_proto.op_name,
+            class_name=op_proto.op_class.name,
+            create_op=create_op_str,
+            input_args=input_args,
+            clone_func=clone_func_str,
+            input_args_with_type=input_args_with_type,
+            return_type=return_type_str,
+            unpack_args=unpack_args_str,
+            unpack_call_args=unpack_call_args_str,
+            device_arg_resolve=device_arg_resolve,
+            meta_input_guard=meta_input_guard)
         return function_body
 
     def _get_unpack_and_call_args(self, op_proto):

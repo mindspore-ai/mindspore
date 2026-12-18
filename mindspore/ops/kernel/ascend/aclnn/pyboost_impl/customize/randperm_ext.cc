@@ -25,8 +25,9 @@ namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr RandpermExtAscendCustomize(const Int64ImmPtr &n, const tensor::TensorPtr &seed,
-                                             const tensor::TensorPtr &offset, const std::optional<Int64ImmPtr> &dtype) {
-  auto output = InferOutput<1>(prim::kPrimRandpermExt, n, seed, offset, dtype);
+                                             const tensor::TensorPtr &offset, const std::optional<Int64ImmPtr> &dtype,
+                                             const std::optional<Int64ImmPtr> &device) {
+  auto output = InferOutput<1>(prim::kPrimRandpermExt, n, seed, offset, dtype, device);
   auto [seed_imm, offset_imm] = GetGeneratorState(seed, offset);
   auto n_imm = GetValueWithCheck<int64_t>(n);
 
