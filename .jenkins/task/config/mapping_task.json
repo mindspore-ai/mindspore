@@ -36,7 +36,8 @@
       "config",
       ".claude",
       "CLAUDE.md",
-      "tests/msadapter"
+      "tests/msadapter",
+      "tests/models"
     ],
     "ENVIRONMENT": "BASE"
   },
