@@ -4897,10 +4897,21 @@ def new_subgroups_by_enumeration(
     return cur_subgroup, subgroups
 
 def destroy_process_group(group = None):  # pylint: disable=redefined-outer-name
-    if isinstance(group, ProcessGroup):
-        mindspore.mint.distributed.destroy_process_group(group.name())
-    else:
-        mindspore.mint.distributed.destroy_process_group(group)
+    """Clear Adapter state only after the native default group is destroyed."""
+    group_name = group.name() if isinstance(group, ProcessGroup) else group
+    destroy_world = group_name is None or group_name == GlobalComm.WORLD_COMM_GROUP
+    mindspore.mint.distributed.destroy_process_group(group_name)
+    if destroy_world:
+        _update_default_pg(None)
+        _world.pg_map.clear()
+        _world.pg_names.clear()
+        _world.pg_group_ranks.clear()
+        _world.pg_backend_config.clear()
+        _world.pg_to_tag.clear()
+        _world.tags_to_pg.clear()
+        _world.pg_coalesce_state.clear()
+        _world.group_count = 0
+
 
 def _find_pg_by_ranks_and_tag(tag: str, ranks: List[int]) -> Optional[ProcessGroup]:
     """Look up a process group by matching its tag and member ranks."""
