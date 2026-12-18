@@ -1,4 +1,5 @@
 # mypy: allow-untyped-defs
+"""Save and restore distributed model and optimizer state by canonical parameter name."""
 import contextlib
 import functools
 import gc
@@ -22,7 +23,8 @@ from typing import (
 
 import msadapter
 import msadapter.distributed as dist
-import msadapter.nn as nn
+from msadapter import nn
+from msadapter._dynamo.eval_frame import OptimizedModule
 from msadapter.distributed._shard.sharded_tensor import ShardedTensor
 from msadapter.distributed._state_dict_utils import (
     _broadcast_state_dict,
@@ -50,7 +52,7 @@ from msadapter.distributed.fsdp._common_utils import (
     FSDP_WRAPPED_MODULE,
 )
 from msadapter.distributed.tensor import DTensor
-from msadapter.nn.modules.module import _IncompatibleKeys
+from msadapter.nn.modules.module import _EXTRA_STATE_KEY_SUFFIX, _IncompatibleKeys
 from msadapter.nn.parallel import DistributedDataParallel as DDP
 from msadapter.utils._pytree import tree_map_only
 
@@ -77,7 +79,7 @@ _PG = "param_groups"
 _PARAMS = "params"
 _STATE = "state"
 
-FQNS_T = Set[str]
+FQNS_T = Set[str]  # pylint: disable=invalid-name  # Public type alias.
 PrimitiveType = Union[DTensor, ShardedTensor, msadapter.Tensor, int, float, str]
 ValueType = Union[
     PrimitiveType, List[PrimitiveType], Tuple[PrimitiveType], Dict[str, "ValueType"]
@@ -150,6 +152,8 @@ class StateDictOptions:
 
 @dataclass
 class _StateDictInfo(StateDictOptions):
+    """Validated options and the parameter mappings used by a checkpoint operation."""
+
     fqn_param_mapping: Dict[
         Union[str, msadapter.Tensor], Union[FQNS_T, msadapter.Tensor]
     ] = field(default_factory=dict)
@@ -180,6 +184,7 @@ def _get_fqns(
         module (nn.Module): the root model.
         name (str): the name
         skip_ddp_prefix (bool): whether to skip DDP's `module` prefix
+        skip_compiler_prefix (bool): whether to skip the compiler's `_orig_mod` prefix
 
     Returns:
         The canonical FQNs based on the model traversal.
@@ -205,19 +210,23 @@ def _get_fqns(
                 flat_param = getattr(curr_obj, _FLAT_PARAM)
                 if prefix:
                     prefix = f"{prefix}."
-                return {f"{prefix}{fqn}" for fqn in flat_param._fqns}
+                return {f"{prefix}{fqn}" for fqn in flat_param._fqns}  # pylint: disable=protected-access
             curr_obj = getattr(curr_obj, FSDP_WRAPPED_MODULE)
             if curr_obj_name != FSDP_WRAPPED_MODULE:
                 fqn_obj_names.append(curr_obj_name)
                 curr_obj = getattr(curr_obj, curr_obj_name)
-        elif isinstance(curr_obj, msadapter._dynamo.eval_frame.OptimizedModule):
+        elif isinstance(curr_obj, OptimizedModule):
             assert curr_obj_name == "_orig_mod"
-            curr_obj = curr_obj._orig_mod
+            curr_obj = curr_obj._orig_mod  # pylint: disable=protected-access
             if not skip_compiler_prefix:
                 fqn_obj_names.append(curr_obj_name)
         else:
+            # Follow the hidden child to resolve a public name without rewriting the hook's key.
+            hidden = _fqn_modifiers(curr_obj).get(curr_obj_name)
+            if hidden:
+                curr_obj = getattr(curr_obj, hidden, curr_obj)
             fqn_obj_names.append(curr_obj_name)
-            if curr_obj_name == nn.modules.module._EXTRA_STATE_KEY_SUFFIX:
+            if curr_obj_name == _EXTRA_STATE_KEY_SUFFIX:
                 if i != len(obj_names) - 1:
                     raise RuntimeError("Expect `_extra_state` to be the last obj name")
             else:
@@ -226,37 +235,45 @@ def _get_fqns(
     return {".".join(fqn_obj_names).replace(_CHECKPOINT_PREFIX, "")}
 
 
-class _EXTRA_STATE:
-    pass
+def _fqn_modifiers(module: nn.Module) -> Dict[str, str]:
+    """Map exposed state names to hidden children only for wrappers declaring the protocol."""
+    modifiers = getattr(module, "_fqn_modifiers", None)
+    return modifiers() if callable(modifiers) else {}
+
+
+class _ExtraState:
+    """Marker for a module's extra state rather than a parameter or buffer."""
 
 
 def _iterate_valid_model_state(model):
+    """Traverse wrapper children under the same public prefix used by their state dict hooks."""
     visited_modules: Set[nn.Module] = set()
 
     def recurse(module: nn.Module, curr_fqn: str) -> Generator:
         visited_modules.add(module)
 
-        curr_fqn = f"{curr_fqn}." if curr_fqn else ""
+        hidden_children = _fqn_modifiers(module).values()
+        prefix = f"{curr_fqn}." if curr_fqn else ""
         for name, submodule in module.named_children():
             if submodule in visited_modules:
                 continue
-            new_fqn = f"{curr_fqn}{name}"
-            yield from recurse(submodule, new_fqn)
+            child_path = curr_fqn if name in hidden_children else f"{prefix}{name}"
+            yield from recurse(submodule, child_path)
 
         for name, obj in chain(
             module.named_buffers(recurse=False), module.named_parameters(recurse=False)
         ):
-            if name in module._non_persistent_buffers_set:
+            if name in module._non_persistent_buffers_set:  # pylint: disable=protected-access
                 continue
-            new_fqn = f"{curr_fqn}{name}"
+            new_fqn = f"{prefix}{name}"
             yield new_fqn, obj
 
         if (
             getattr(module.__class__, "get_extra_state", nn.Module.get_extra_state)
             != nn.Module.get_extra_state
         ):
-            new_fqn = f"{curr_fqn}{nn.modules.module._EXTRA_STATE_KEY_SUFFIX}"
-            yield new_fqn, _EXTRA_STATE()
+            new_fqn = f"{prefix}{_EXTRA_STATE_KEY_SUFFIX}"
+            yield new_fqn, _ExtraState()
 
     yield from recurse(model, "")
 
@@ -293,7 +310,7 @@ def _verify_options(
         Union[str, msadapter.Tensor], Union[Set[str], msadapter.Tensor]
     ] = {}
     for name, param in _iterate_valid_model_state(model):
-        if isinstance(param, _EXTRA_STATE):
+        if isinstance(param, _ExtraState):
             continue
 
         fqns = _get_fqns(model, name)
@@ -305,7 +322,7 @@ def _verify_options(
             # We need to do copy as _get_fqns is lru_cached
             fqn_param_mapping[param] = fqns.copy()
         for fqn in fqns:
-            if not isinstance(param, _EXTRA_STATE):
+            if not isinstance(param, _ExtraState):
                 fqn_param_mapping[fqn] = param
 
     for param_, fqns_ in list(shared_params_mapping.items()):
@@ -396,6 +413,7 @@ def _verify_state_dict(
     optim_state_dict: OptimizerStateType,
     info: _StateDictInfo,
 ) -> None:
+    """Check the requested state is present and contains no internal flat parameter keys."""
     for module in info.fsdp_modules:
         fsdp_state = _get_module_fsdp_state_if_fully_sharded_module(module)
         assert fsdp_state is not None, "Expected a fsdp_state with a fsdp module."
@@ -446,6 +464,7 @@ def _state_dict_fn(obj: Union[nn.Module, msadapter.optim.Optimizer], api: str) -
 def _maybe_full_or_cpu_state_dict(
     state_dict: Dict[str, Any], info: _StateDictInfo
 ) -> Dict[str, Any]:
+    """Gather full state or offload local state according to the requested options."""
     if info.full_state_dict:
         ranks_only = (
             ()
@@ -455,16 +474,16 @@ def _maybe_full_or_cpu_state_dict(
         return _gather_state_dict(
             state_dict, cpu_offload=info.cpu_offload, ranks_only=ranks_only
         )
-    elif info.cpu_offload:
+    if info.cpu_offload:
         return _offload_state_dict_to_cpu(state_dict)
-    else:
-        return state_dict
+    return state_dict
 
 
 @msadapter.no_grad()
 def _get_model_state_dict(
     model: nn.Module, info: _StateDictInfo
 ) -> Dict[str, ValueType]:
+    """Export model state keyed by canonical names."""
     if not info.handle_model:
         return {}
 
@@ -476,27 +495,9 @@ def _get_model_state_dict(
         assert len(fqns) == 1, (key, fqns)
         fqn = next(iter(fqns))
         if fqn != key:
-            # As we only support FSDP, DDP, and TP, the only cases are
-            # wrapper-based DDP and compiler. Verify if the assumption
-            # is correct.
-            def verify(key, fqn) -> bool:
-                if len(fqn) >= len(key):
-                    return False
-                fqn_split = fqn.split(".")
-                key_split = key.split(".")
-                fqn_idx = 0
-                for key_idx, key_name in enumerate(key_split):
-                    if key_name == fqn_split[fqn_idx]:
-                        fqn_idx += 1
-                        if fqn_idx == len(fqn_split):
-                            return key_idx == len(key_split) - 1
-                    elif key_name in ("module", "_orig_mod"):
-                        continue
-                    else:
-                        return False
-                return True
-
-            if not verify(key, fqn):
+            # Only DDP and compiler prefixes are removed here. Wrapper hooks own their state keys.
+            original = _get_fqns(model, key, skip_ddp_prefix=False, skip_compiler_prefix=False)
+            if original != {key} or fqn in state_dict:
                 raise RuntimeError(f"An unexpected key, {key}, exists. FQN is {fqn}")
             state_dict[fqn] = state_dict.pop(key)
 
@@ -529,15 +530,8 @@ def _get_model_state_dict(
     return _maybe_full_or_cpu_state_dict(state_dict, info)
 
 
-@msadapter.no_grad()
-def _load_model_state_dict(
-    model: nn.Module,
-    state_dict: Dict[str, ValueType],
-    info: _StateDictInfo,
-) -> _IncompatibleKeys:
-    if not info.handle_model or (not state_dict and not info.broadcast_from_rank0):
-        return _IncompatibleKeys({}, {})
-
+def _prepare_local_model_state_dict(model, state_dict, info):
+    """Restore DDP and compiler prefixes without anticipating wrapper load hooks."""
     local_state_dict = {}
     for key, value in _iterate_valid_model_state(model):
         fqns = _get_fqns(model, key)
@@ -547,15 +541,31 @@ def _load_model_state_dict(
 
         for fqn, fqn_with_prefix in zip(fqns, fqns_with_prefix):
             if (
-                not info.broadcast_from_rank0 or dist.get_rank() == 0
-            ) and fqn != fqn_with_prefix:
+                (not info.broadcast_from_rank0 or dist.get_rank() == 0)
+                and fqn != fqn_with_prefix
+                and fqn in state_dict
+            ):
                 state_dict[fqn_with_prefix] = state_dict.pop(fqn)
             local_state_dict[fqn_with_prefix] = value
+    return local_state_dict
+
+
+@msadapter.no_grad()
+def _load_model_state_dict(
+    model: nn.Module,
+    state_dict: Dict[str, ValueType],
+    info: _StateDictInfo,
+) -> _IncompatibleKeys:
+    """Restore model state using the names expected by each local wrapper."""
+    if not info.handle_model or (not state_dict and not info.broadcast_from_rank0):
+        return _IncompatibleKeys({}, {})
+
+    local_state_dict = _prepare_local_model_state_dict(model, state_dict, info)
 
     assign = False
     if info.broadcast_from_rank0 or info.full_state_dict:
         device = None
-        for key, value in local_state_dict.items():
+        for value in local_state_dict.values():
             if msadapter.is_tensor(value) and value.dim() > 0:
                 if device is None:
                     device = value.device
@@ -563,7 +573,7 @@ def _load_model_state_dict(
                     assert device == value.device
         assert device is not None
         if device == msadapter.device("meta"):
-            device = dist.distributed_c10d._get_pg_default_device()
+            device = dist.distributed_c10d._get_pg_default_device()  # pylint: disable=protected-access
             assign = True
         if info.broadcast_from_rank0:
             _broadcast_state_dict(
@@ -736,6 +746,7 @@ def _get_optim_state_dict(
     optimizers: Tuple[msadapter.optim.Optimizer, ...],
     info: _StateDictInfo,
 ) -> OptimizerStateType:
+    """Export optimizer states and parameter groups using canonical names."""
     if not info.handle_optim:
         return {}
 
@@ -795,7 +806,7 @@ def _get_optim_state_dict(
 
 
 def _split_optim_state_dict(
-    model: nn.Module,
+    model: nn.Module,  # pylint: disable=unused-argument  # Keep the existing keyword signature.
     optim: msadapter.optim.Optimizer,
     optim_state_dict: OptimizerStateType,
     info: _StateDictInfo,
@@ -829,17 +840,9 @@ def _split_optim_state_dict(
         pg_state.append({_PARAMS: []})
         for param in param_group[_PARAMS]:
             for fqn in info.fqn_param_mapping[param]:
-                if fqn in info.shared_params_mapping:
-                    in_params = False
-                    for loaded_param_group in cast(
-                        ListDictValueType, optim_state_dict[_PG]
-                    ):
-                        if fqn in cast(List[str], loaded_param_group[_PARAMS]):
-                            in_params = True
-                            break
-                else:
-                    in_params = True
-                if not in_params:
+                if fqn in info.shared_params_mapping and not any(
+                    fqn in group[_PARAMS] for group in cast(ListDictValueType, optim_state_dict[_PG])
+                ):
                     continue
 
                 params = pg_state[-1][_PARAMS]
@@ -873,6 +876,7 @@ def _load_optim_state_dict(
     state_dict: OptimizerStateType,
     info: _StateDictInfo,
 ) -> None:
+    """Restore each optimizer from its subset of the checkpoint."""
     if not info.handle_optim:
         return
 
@@ -1135,6 +1139,7 @@ def _unflatten_model_state_dict(
     model: nn.Module,
     state_dict: Union[Dict[nn.Module, Dict[str, ValueType]], Dict[str, ValueType]],
 ) -> Dict[str, ValueType]:
+    """Expand legacy per-module state dictionaries into a single name mapping."""
     if not state_dict:
         return {}
 
@@ -1160,8 +1165,7 @@ def _unflatten_model_state_dict(
                     {prefix + subfqn: value for subfqn, value in sub_state_dict.items()}
                 )
         return new_state_dict
-    else:
-        return cast(Dict[str, ValueType], state_dict)
+    return cast(Dict[str, ValueType], state_dict)
 
 
 def set_model_state_dict(
@@ -1331,25 +1335,25 @@ def _patch_model_state_dict(
         None
     """
 
-    _state_dict_call = functools.partial(
+    export_fn = functools.partial(
         get_model_state_dict,
         model=model,
         options=options,
     )
 
     def state_dict_call():
-        return _state_dict_call()
+        return export_fn()
 
     model.state_dict = state_dict_call
 
-    _load_state_dict_call = functools.partial(
+    restore_fn = functools.partial(
         set_model_state_dict,
         model=model,
         options=options,
     )
 
     def load_state_dict_call(state_dict: Dict[str, Any]):
-        _load_state_dict_call(model_state_dict=state_dict)
+        restore_fn(model_state_dict=state_dict)
 
     model.load_state_dict = load_state_dict_call
 
@@ -1390,7 +1394,7 @@ def _patch_optimizer_state_dict(
         None
     """
 
-    _state_dict_call = functools.partial(
+    export_fn = functools.partial(
         get_optimizer_state_dict,
         model=model,
         optimizers=optimizers,
@@ -1398,9 +1402,9 @@ def _patch_optimizer_state_dict(
     )
 
     def state_dict_call():
-        return _state_dict_call()
+        return export_fn()
 
-    _load_state_dict_call = functools.partial(
+    restore_fn = functools.partial(
         set_optimizer_state_dict,
         model=model,
         optimizers=optimizers,
@@ -1408,7 +1412,7 @@ def _patch_optimizer_state_dict(
     )
 
     def load_state_dict_call(state_dict: Dict[str, Any]):
-        _load_state_dict_call(optim_state_dict=state_dict)
+        restore_fn(optim_state_dict=state_dict)
 
     _patched_state_dict.add(state_dict_call)
     _patched_state_dict.add(load_state_dict_call)
