@@ -5,6 +5,7 @@
 # pylint: disable=protected-access,redefined-outer-name
 import math
 import warnings
+from functools import wraps
 from types import FunctionType, MethodType
 from typing import Sequence, List
 import numpy as np
@@ -38,7 +39,7 @@ from .ops import (transpose, mean, repeat_interleave, unsqueeze, pow, clamp,
                   matmul, mul, ne, absolute, amax, equal, nan_to_num, addcdiv,
                   addcmul, lerp, triu, as_strided, add as _add, unflatten as _unflatten,
                   unfold as _unfold, topk)
-from .ops._promotion import normalize_scalar
+from .ops._promotion import normalize_scalar, npu_scalar
 from .ops._inner import get_item, standardize_device
 from .ops.pointwise import real as _real, imag as _imag
 from .types import device as adapter_device
@@ -410,6 +411,38 @@ if not HAS_OP_PLUGIN:
     Tensor.fill_ = fill_
     StubTensor.fill_ = fill_
 
+
+def _compare_on_input_device(method):
+    """Keep Python scalar operands on the operand device for legacy comparisons."""
+    @wraps(method)
+    def compare(self, other):
+        if isinstance(other, (bool, int, float)) and self.device.type == "npu":
+            other = npu_scalar(other, self)
+        return method(self, other)
+    return compare
+
+
+for _comparison in ('__ge__', '__gt__', '__le__', '__lt__'):
+    register_to_tensor(func_name=_comparison)(_compare_on_input_device(getattr(Tensor, _comparison)))
+
+
+def _preserve_inplace_identity(method):
+    """Dispatch subclass mutations before running native in-place operations."""
+    @wraps(method)
+    def inplace(self, *args, **kwargs):
+        if msadapter.overrides.has_torch_function((self,)):
+            return msadapter.overrides.handle_torch_function(
+                inplace, (self,), self, *args, **kwargs)
+        method(self, *args, **kwargs)
+        return self
+    return inplace
+
+
+for _inplace_name in ('uniform_', 'normal_', 'fill_'):
+    register_to_tensor(func_name=_inplace_name)(
+        _preserve_inplace_identity(getattr(Tensor, _inplace_name)))
+
+
 def is_shared(*arg, **kwarg):
     return False
 
@@ -461,7 +494,7 @@ def dim(self):
 
 @register_to_tensor
 def clone(self):
-    if _device_to_ms(self.device.type) == 'CPU' and not HAS_OP_PLUGIN:
+    if self.device.type == 'cpu' and not HAS_OP_PLUGIN:
         return self.copy()
     return mindspore.mint.clone(self)
 

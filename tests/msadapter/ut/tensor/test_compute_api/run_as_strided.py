@@ -1,8 +1,9 @@
-import os
-import time
+"""Check how Tensor.as_strided maps sizes and strides to elements."""
+
+import argparse
+
 import numpy as np
 import torch
-import argparse
 
 
 def test_api_completeness():
@@ -11,10 +12,10 @@ def test_api_completeness():
     Description: Exercise the configured operator shapes, dtypes and arguments.
     Expectation: Calls complete and the output shapes and values satisfy the assertions.
     """
-    x = torch.tensor([1, 2, 3, 4, 5], dtype=torch.bfloat16)
+    x = torch.tensor([1, 2, 3, 4, 5], dtype=torch.bfloat16, device="npu")
     y = x.as_strided((2, 2), (1, 2))
 
-    x = torch.tensor([1, 2, 3, 4, 5, 6, 7, 8], dtype=torch.float32)
+    x = torch.tensor([1, 2, 3, 4, 5, 6, 7, 8], dtype=torch.float32, device="npu")
     y = x.as_strided((6, 3), (1, 1))
     assert np.allclose(y, torch.tensor([[1., 2., 3.],
                                         [2., 3., 4.],

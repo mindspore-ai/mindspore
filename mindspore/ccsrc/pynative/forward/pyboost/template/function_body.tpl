@@ -9,7 +9,7 @@ ${return_type} ${op_name}_impl(${input_args_with_type}) {
     auto [packed_args, dispatch_callback, is_guard_callback] = PackArgs(${input_args});
     return HandleMsDispatch(handle_callback, packed_args, dispatch_callback, is_guard_callback, "${class_name}");
   }
-  device::DeviceType device_target = EnableDispatch() ? get_device(${input_args}) : GetDeviceTarget();
+  device::DeviceType device_target = EnableDispatch() ? ${get_device} : GetDeviceTarget();
   // Meta tensors have no data to copy to the default execution device.
   if (device_target != device::DeviceType::kMeta && HasMetaInput(${input_args})) {
     device_target = device::DeviceType::kMeta;

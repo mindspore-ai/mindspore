@@ -1,3 +1,5 @@
+"""Check cumulative sums, triangular matrices and histograms."""
+
 import os
 import argparse
 
@@ -9,6 +11,7 @@ from torch.testing._internal.common_utils import seed_all
 
 
 class TestCumsum(TestCase):
+    """Check cumulative sums along a dimension."""
 
     def test_api_completeness(self):
         """
@@ -34,6 +37,7 @@ class TestCumsum(TestCase):
 
 
 class TestTril(TestCase):
+    """Check extraction of the lower triangle."""
 
     def test_api_completeness(self):
         """
@@ -51,11 +55,12 @@ class TestTril(TestCase):
         benchmark = torch.tensor([[0, 1, 0, 0],
                                   [4, 5, 6, 0],
                                   [8, 9, 10, 11],
-                                  [12, 13, 14, 15]])
+                                  [12, 13, 14, 15]], device=y.device)
         assert torch.equal(y, benchmark)
 
 
 class TestHistc(TestCase):
+    """Check histogram counts for a specified bin range."""
 
     def test_api_completeness(self):
         """
@@ -73,6 +78,7 @@ class TestHistc(TestCase):
 
 
 class TestTriu(TestCase):
+    """Check extraction of the upper triangle."""
 
     def test_api_completeness(self):
         """
@@ -90,7 +96,7 @@ class TestTriu(TestCase):
         benchmark = torch.tensor([[0, 1, 2, 3],
                                   [0, 0, 6, 7],
                                   [0, 0, 0, 11],
-                                  [0, 0, 0, 0]])
+                                  [0, 0, 0, 0]], device=y.device)
         assert torch.equal(y, benchmark)
 
 

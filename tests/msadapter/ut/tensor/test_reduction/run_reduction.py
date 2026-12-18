@@ -1,10 +1,12 @@
+"""Check tensor reductions across shapes, axes and dtypes."""
+
 import os
 import time
 import random
 import argparse
 import torch
 import torch_npu
-from torch_npu.testing.testcase import TestCase, run_tests
+from torch_npu.testing.testcase import TestCase
 import numpy as np
 
 pt_input_output_path = "/home/workspace/mindspore_dataset/msadapter/test_input/ut/tensor/test_reduction"
@@ -30,6 +32,7 @@ def seed_all(seed=1234):
 
 
 class TestAll(TestCase):
+    """Check whether every element in a reduction is true."""
 
     def test_api_completeness(self):
         """
@@ -66,6 +69,7 @@ class TestAll(TestCase):
         assert not x.all()
 
     def test_api_outlier(self, backend):
+        """Check all on empty inputs and inputs containing infinities or NaNs."""
         # no torch.empty test because torch.empty generate a random tensor,
         # means nothing for 'all' ops
 
@@ -188,6 +192,7 @@ class TestAll(TestCase):
                                  f'ms max memory {max_memory} Byte, and pt max memory {pt_max_memory[shape]} Byte.')
 
     def test_precision_pt(self, dtype=torch.bfloat16):
+        """Save the PyTorch all output for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -209,7 +214,7 @@ class TestAll(TestCase):
         torch.save(save_dict, os.path.join(pt_input_output_path, f"input_output_all_{dtype_str_dict[dtype]}.pt"))
 
     def test_precision_ms(self, dtype=torch.bfloat16):
-
+        """Compare the all output with the saved PyTorch reference."""
         # load from saved data
 
         pt_data_path = os.path.join(pt_input_output_path, f"input_output_all_{dtype_str_dict[dtype]}.pt")
@@ -226,6 +231,7 @@ class TestAll(TestCase):
 
 
 class TestAny(TestCase):
+    """Check whether any element in a reduction is true."""
 
     def test_api_completeness(self):
         """
@@ -258,6 +264,7 @@ class TestAny(TestCase):
         assert x.any()
 
     def test_api_outlier(self, backend):
+        """Check any on empty inputs and inputs containing infinities or NaNs."""
         # no torch.empty test because torch.empty generate a random tensor,
         # means nothing for any ops
 
@@ -378,6 +385,7 @@ class TestAny(TestCase):
                                  f'ms max memory {max_memory} Byte, and pt max memory {pt_max_memory[shape]} Byte.')
 
     def test_precision_pt(self, dtype=torch.bfloat16):
+        """Save the PyTorch any output for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -399,7 +407,7 @@ class TestAny(TestCase):
         torch.save(save_dict, os.path.join(pt_input_output_path, f"input_output_any_{dtype_str_dict[dtype]}.pt"))
 
     def test_precision_ms(self, dtype=torch.bfloat16):
-
+        """Compare the any output with the saved PyTorch reference."""
         # load from saved data
         pt_data_path = os.path.join(pt_input_output_path, f"input_output_any_{dtype_str_dict[dtype]}.pt")
         pt_data = torch.load(pt_data_path, map_location="cpu")
@@ -415,6 +423,7 @@ class TestAny(TestCase):
 
 
 class TestArgmax(TestCase):
+    """Check indices of maximum values."""
 
     def test_api_completeness(self):
         """
@@ -439,9 +448,10 @@ class TestArgmax(TestCase):
         x = torch.zeros(3, 3)
         x[0][1], x[1][2], x[2][0] = 1, 1, 1
         y = x.argmax(dim=dim)
-        assert torch.equal(y, torch.tensor([1, 2, 0]))
+        assert torch.equal(y, torch.tensor([1, 2, 0], device=y.device))
 
     def test_api_outlier(self, backend):
+        """Check argmax on empty inputs and inputs containing infinities or NaNs."""
         # no torch.empty test because torch.empty generate a random tensor,
         # means nothing for argmax ops
 
@@ -563,6 +573,7 @@ class TestArgmax(TestCase):
                                  f'ms max memory {max_memory} Byte, and pt max memory {pt_max_memory[shape]} Byte.')
 
     def test_precision_pt(self, dtype=torch.bfloat16):
+        """Save the PyTorch argmax output for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -584,6 +595,7 @@ class TestArgmax(TestCase):
         torch.save(save_dict, os.path.join(pt_input_output_path, f"input_output_argmax_{dtype_str_dict[dtype]}.pt"))
 
     def test_precision_ms(self, dtype=torch.bfloat16):
+        """Compare the argmax output with the saved PyTorch reference."""
         # load from saved data
         pt_data_path = os.path.join(pt_input_output_path, f"input_output_argmax_{dtype_str_dict[dtype]}.pt")
         pt_data = torch.load(pt_data_path, map_location="cpu")
@@ -598,6 +610,7 @@ class TestArgmax(TestCase):
 
 
 class TestMax(TestCase):
+    """Check maximum values across tensor dimensions."""
 
     def test_api_completeness(self):
         """
@@ -624,6 +637,7 @@ class TestMax(TestCase):
         assert y == 9, f"expected result is 9, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check max on empty inputs and inputs containing infinities or NaNs."""
         # no torch.empty test because torch.empty generate a random tensor,
         # means nothing for max ops
 
@@ -777,6 +791,7 @@ class TestMax(TestCase):
                                  f'ms max memory {max_memory} Byte, and pt max memory {pt_max_memory[shape]} Byte.')
 
     def test_precision_pt(self, dtype=torch.bfloat16):
+        """Save the PyTorch max output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -801,6 +816,7 @@ class TestMax(TestCase):
         torch.save(save_dict, os.path.join(pt_input_output_path, f"input_output_max_{dtype_str_dict[dtype]}.pt"))
 
     def test_precision_ms(self, dtype=torch.bfloat16):
+        """Compare the max output and input gradient with the saved PyTorch reference."""
         # load from saved data
         pt_data_path = os.path.join(pt_input_output_path, f"input_output_max_{dtype_str_dict[dtype]}.pt")
         pt_data = torch.load(pt_data_path, map_location="cpu")
@@ -829,6 +845,7 @@ class TestMax(TestCase):
 
 
 class TestMin(TestCase):
+    """Check minimum values across tensor dimensions."""
 
     def test_api_completeness(self):
         """
@@ -854,7 +871,7 @@ class TestMin(TestCase):
         assert x.min() == 0
 
     def test_api_outlier(self, backend):
-
+        """Check min on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor(float('nan')),
             'inf': torch.tensor(float('inf')),
@@ -1005,6 +1022,7 @@ class TestMin(TestCase):
                                  f'ms max memory {max_memory} Byte, and pt max memory {pt_max_memory[shape]} Byte.')
 
     def test_precision_pt(self, dtype=torch.bfloat16):
+        """Save the PyTorch min output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -1029,6 +1047,7 @@ class TestMin(TestCase):
         torch.save(save_dict, os.path.join(pt_input_output_path, f"input_output_min_{dtype_str_dict[dtype]}.pt"))
 
     def test_precision_ms(self, dtype=torch.bfloat16):
+        """Compare the min output and input gradient with the saved PyTorch reference."""
         # load from saved data
         pt_data_path = os.path.join(pt_input_output_path, f"input_output_min_{dtype_str_dict[dtype]}.pt")
         pt_data = torch.load(pt_data_path, map_location="cpu")
@@ -1058,6 +1077,7 @@ class TestMin(TestCase):
 
 
 class TestMean(TestCase):
+    """Check arithmetic means across tensor dimensions."""
 
     def test_api_completeness(self):
         """
@@ -1106,6 +1126,7 @@ class TestMean(TestCase):
         print(y)
 
     def test_api_outlier(self, backend):
+        """Check mean on empty inputs and inputs containing infinities or NaNs."""
         # no torch.empty test because torch.empty generate a random tensor,
         # means nothing for mean ops
 
@@ -1259,6 +1280,7 @@ class TestMean(TestCase):
                                  f'ms max memory {max_memory} Byte, and pt max memory {pt_max_memory[shape]} Byte.')
 
     def test_precision_pt(self, dtype=torch.bfloat16):
+        """Save the PyTorch mean output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -1283,6 +1305,7 @@ class TestMean(TestCase):
         torch.save(save_dict, os.path.join(pt_input_output_path, f"input_output_mean_{dtype_str_dict[dtype]}.pt"))
 
     def test_precision_ms(self, dtype=torch.bfloat16):
+        """Compare the mean output and input gradient with the saved PyTorch reference."""
         # load from saved data
         pt_data_path = os.path.join(pt_input_output_path, f"input_output_mean_{dtype_str_dict[dtype]}.pt")
         pt_data = torch.load(pt_data_path, map_location="cpu")
@@ -1312,6 +1335,7 @@ class TestMean(TestCase):
 
 
 class TestNorm(TestCase):
+    """Check tensor norms over the selected dimensions."""
 
     def test_api_completeness(self):
         """
@@ -1336,6 +1360,7 @@ class TestNorm(TestCase):
         y = y.numpy()
 
     def test_api_outlier(self, backend):
+        """Check norm on empty inputs and inputs containing infinities or NaNs."""
         # no torch.empty test because torch.empty generate a random tensor,
         # means nothing for norm ops
 
@@ -1489,6 +1514,7 @@ class TestNorm(TestCase):
                                  f'ms max memory {max_memory} Byte, and pt max memory {pt_max_memory[shape]} Byte.')
 
     def test_precision_pt(self, dtype=torch.bfloat16):
+        """Save the PyTorch norm output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -1513,6 +1539,7 @@ class TestNorm(TestCase):
         torch.save(save_dict, os.path.join(pt_input_output_path, f"input_output_norm_{dtype_str_dict[dtype]}.pt"))
 
     def test_precision_ms(self, dtype=torch.bfloat16):
+        """Compare the norm output and input gradient with the saved PyTorch reference."""
         # load from saved data
         pt_data_path = os.path.join(pt_input_output_path, f"input_output_norm_{dtype_str_dict[dtype]}.pt")
         pt_data = torch.load(pt_data_path, map_location="cpu")
@@ -1542,6 +1569,7 @@ class TestNorm(TestCase):
 
 
 class TestProd(TestCase):
+    """Check products across tensor dimensions."""
 
     def test_api_completeness(self):
         """
@@ -1590,6 +1618,7 @@ class TestProd(TestCase):
         print(y)
 
     def test_api_outlier(self, backend):
+        """Check prod on empty inputs and inputs containing infinities or NaNs."""
         # no torch.empty test because torch.empty generate a random tensor,
         # means nothing for prod ops
 
@@ -1743,6 +1772,7 @@ class TestProd(TestCase):
                                  f'ms max memory {max_memory} Byte, and pt max memory {pt_max_memory[shape]} Byte.')
 
     def test_precision_pt(self, dtype=torch.bfloat16):
+        """Save the PyTorch prod output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -1767,6 +1797,7 @@ class TestProd(TestCase):
         torch.save(save_dict, os.path.join(pt_input_output_path, f"input_output_prod_{dtype_str_dict[dtype]}.pt"))
 
     def test_precision_ms(self, dtype=torch.bfloat16):
+        """Compare the prod output and input gradient with the saved PyTorch reference."""
         # load from saved data
         pt_data_path = os.path.join(pt_input_output_path, f"input_output_prod_{dtype_str_dict[dtype]}.pt")
         pt_data = torch.load(pt_data_path, map_location="cpu")
@@ -1796,6 +1827,7 @@ class TestProd(TestCase):
 
 
 class TestStd(TestCase):
+    """Check standard deviations across tensor dimensions."""
 
     def test_api_completeness(self):
         """
@@ -1835,6 +1867,7 @@ class TestStd(TestCase):
         print(y)
 
     def test_api_outlier(self, backend):
+        """Check std on empty inputs and inputs containing infinities or NaNs."""
         # no torch.empty test because torch.empty generate a random tensor,
         # means nothing for prod ops
 
@@ -1988,6 +2021,7 @@ class TestStd(TestCase):
                                  f'ms max memory {max_memory} Byte, and pt max memory {pt_max_memory[shape]} Byte.')
 
     def test_precision_pt(self, dtype=torch.bfloat16):
+        """Save the PyTorch std output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -2012,6 +2046,7 @@ class TestStd(TestCase):
         torch.save(save_dict, os.path.join(pt_input_output_path, f"input_output_std_{dtype_str_dict[dtype]}.pt"))
 
     def test_precision_ms(self, dtype=torch.bfloat16):
+        """Compare the std output and input gradient with the saved PyTorch reference."""
         # load from saved data
         pt_data_path = os.path.join(pt_input_output_path, f"input_output_std_{dtype_str_dict[dtype]}.pt")
         pt_data = torch.load(pt_data_path, map_location="cpu")
@@ -2041,6 +2076,7 @@ class TestStd(TestCase):
 
 
 class TestSum(TestCase):
+    """Check sums across tensor dimensions."""
 
     def test_api_completeness(self):
         """
@@ -2089,6 +2125,7 @@ class TestSum(TestCase):
         print(y)
 
     def test_api_outlier(self, backend):
+        """Check sum on empty inputs and inputs containing infinities or NaNs."""
         # no torch.empty test because torch.empty generate a random tensor,
         # means nothing for sum ops
 
@@ -2242,6 +2279,7 @@ class TestSum(TestCase):
                                  f'ms max memory {max_memory} Byte, and pt max memory {pt_max_memory[shape]} Byte.')
 
     def test_precision_pt(self, dtype=torch.bfloat16):
+        """Save the PyTorch sum output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -2266,6 +2304,7 @@ class TestSum(TestCase):
         torch.save(save_dict, os.path.join(pt_input_output_path, f"input_output_sum_{dtype_str_dict[dtype]}.pt"))
 
     def test_precision_ms(self, dtype=torch.bfloat16):
+        """Compare the sum output and input gradient with the saved PyTorch reference."""
         # load from saved data
         pt_data_path = os.path.join(pt_input_output_path, f"input_output_sum_{dtype_str_dict[dtype]}.pt")
         pt_data = torch.load(pt_data_path, map_location="cpu")
@@ -2294,7 +2333,8 @@ class TestSum(TestCase):
         assert np.allclose(weight_grad[0].to(torch.float32), x_grad_pt.to(torch.float32), 0.0, 0.0)
 
 
-if __name__ == "__main__":
+def main():
+    """Run the selected test mode for each tensor operation."""
     print(f"PYTHONPATH is:\n{os.getenv('PYTHONPATH')}")
     seed_all(1921)
 
@@ -2305,19 +2345,19 @@ if __name__ == "__main__":
                         help="backend")
     args, _ = parser.parse_known_args()
 
-    test_shape = [(10, 10), (100, 100), (1000, 100), (1000, 1000)]
+    test_shapes = [(10, 10), (100, 100), (1000, 100), (1000, 1000)]
     repeat_times = [50, 50, 50, 50]
     # TestStd has some bugs to be fixed
-    TestList = [TestAll, TestAny, TestArgmax, TestMax, TestMin, TestMean, TestNorm, TestSum, TestProd]
+    test_classes = [TestAll, TestAny, TestArgmax, TestMax, TestMin, TestMean, TestNorm, TestSum, TestProd]
     test_precision_dtype = [torch.bfloat16, torch.float16]
-    for TestCase in TestList:
-        print(f"running test {TestCase.__name__} {args.test_mode}")
-        test_case = TestCase()
+    for case_class in test_classes:
+        print(f"running test {case_class.__name__} {args.test_mode}")
+        test_case = case_class()
         if args.test_mode == 'completeness':
             test_case.test_api_completeness()
         elif args.test_mode == 'performance':
-            for i, shape in enumerate(test_shape):
-                test_case.test_performance(args.backend, repeat_times[i], test_shape[i])
+            for shape, repeats in zip(test_shapes, repeat_times):
+                test_case.test_performance(args.backend, repeats, shape)
         elif args.test_mode == 'precision':
             for dtype in test_precision_dtype:
                 print(f"running {args.backend} test dtype {dtype}")
@@ -2328,3 +2368,7 @@ if __name__ == "__main__":
                 print(f"{args.backend} test dtype {dtype} success")
         elif args.test_mode == 'outlier':
             test_case.test_api_outlier(args.backend)
+
+
+if __name__ == "__main__":
+    main()

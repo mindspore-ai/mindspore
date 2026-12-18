@@ -3,6 +3,7 @@
 import numpy as np
 import mindspore
 from mindspore import ops
+from .._bind import get_default_dtype
 
 
 _SIGNED_BITS = {
@@ -29,7 +30,20 @@ def normalize_scalar(value):
     return value.item() if isinstance(value, np.generic) else value
 
 
+def npu_scalar(value, reference):
+    """Materialize a weak Python scalar without turning it into a CPU operand."""
+    value = normalize_scalar(value)
+    dtype = getattr(reference, "dtype", None)
+    if dtype not in _FLOAT_BITS and dtype not in _COMPLEX_BITS:
+        if isinstance(value, float):
+            dtype = get_default_dtype()
+        elif dtype is None or dtype == mindspore.bool_:
+            dtype = mindspore.bool_ if isinstance(value, bool) else mindspore.int64
+    return mindspore.mint.full((), value, dtype=dtype, device="Ascend")
+
+
 def _promote_integral(dtype1, dtype2):
+    """Return the common dtype for two integral or boolean operands."""
     if dtype1 == mindspore.bool_:
         return dtype2
     if dtype2 == mindspore.bool_:
