@@ -38,24 +38,14 @@ py2dtype = {
     float: mindspore.float64
 }
 
-def as_strided(self, size, stride, storage_offset=None):
-    """Gather elements at the requested size, stride and storage offset."""
-    if len(size) != len(stride):
-        raise RuntimeError("mismatch in length of strides and shape.")
-    index = np.arange(0, size[0] * stride[0], stride[0])
-    for i in np.arange(1, len(size)):
-        tmp = np.arange(0, size[i] * stride[i], stride[i])
-        index = np.expand_dims(index, -1)
-        index = index + tmp
-    if storage_offset is not None:
-        index = index + storage_offset
+def as_strided(input, size, stride, storage_offset=None):
+    """Return a native storage-sharing view with the requested geometry.
 
-    if index.size == 0:
-        input_indices = mindspore.numpy.empty(index.shape, dtype=mindspore.int32)
-    else:
-        input_indices = mindspore.tensor(index.astype(np.int32))
-    out = ops.gather(self.reshape(-1), input_indices, 0)
-    return out
+    ``None`` preserves the input storage offset; an explicit offset is absolute.
+    Native validation and autograd semantics are retained. In-place writes to
+    overlapping views are undefined, as with the upstream interface.
+    """
+    return mindspore.mint.as_strided(input, size, stride, storage_offset)
 
 # from_numpy
 def from_numpy(ndarray):
