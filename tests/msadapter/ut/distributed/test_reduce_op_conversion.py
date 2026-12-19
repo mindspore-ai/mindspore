@@ -14,10 +14,11 @@
 # ============================================================================
 """Reduction conversion contracts without allocating tensors or communicating."""
 
-from enum import IntEnum
-from contextlib import nullcontext
-from types import SimpleNamespace
+import importlib
 import unittest
+from contextlib import nullcontext
+from enum import IntEnum
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -49,6 +50,90 @@ class TestReduceOpConversion(unittest.TestCase):
                 with self.subTest(operation=operation):
                     self.assertEqual(pg._reduce_op_to_native(operation), expected)
         self.assertEqual(pg._reduce_op_to_native(ReduceOp()), 'sum')
+
+    def test_red_op_type_members_match_pytorch(self):
+        """
+        Feature: PyTorch-compatible ReduceOp.RedOpType members.
+        Description: Check public enum names and numeric values against PyTorch c10d.
+        Expectation: All exposed members match PyTorch and existing Adapter constants stay unchanged.
+        """
+        expected_members = {
+            'SUM': 0,
+            'AVG': 1,
+            'PRODUCT': 2,
+            'MIN': 3,
+            'MAX': 4,
+            'BAND': 5,
+            'BOR': 6,
+            'BXOR': 7,
+            'PREMUL_SUM': 8,
+        }
+        self.assertEqual({name: int(value) for name, value in ReduceOp.RedOpType.__members__.items()},
+                         expected_members)
+        self.assertFalse(hasattr(ReduceOp.RedOpType, 'UNUSED'))
+        self.assertEqual(ReduceOp.SUM, 'sum')
+        self.assertEqual(ReduceOp.AVG, 1)
+        self.assertEqual(ReduceOp.PRODUCT, 'prod')
+
+    def test_red_op_type_values_and_wrappers(self):
+        """
+        Feature: RedOpType use in Adapter process-group reductions.
+        Description: Convert supported enum values directly and through ReduceOp wrappers.
+        Expectation: Native reduction names match existing Adapter behavior.
+        """
+        supported_ops = (
+            (ReduceOp.RedOpType.SUM, 'sum'),
+            (ReduceOp.RedOpType.AVG, 'avg'),
+            (ReduceOp.RedOpType.PRODUCT, 'prod'),
+            (ReduceOp.RedOpType.MIN, 'min'),
+            (ReduceOp.RedOpType.MAX, 'max'),
+        )
+        for operation, expected in supported_ops:
+            for value in (operation, ReduceOp(operation)):
+                with self.subTest(operation=value):
+                    self.assertEqual(pg._reduce_op_to_native(value), expected)
+
+    def test_red_op_type_unsupported_members(self):
+        """
+        Feature: Unsupported RedOpType handling.
+        Description: Reject bitwise and premultiplied reductions at the native boundary.
+        Expectation: Unsupported operations raise ValueError instead of being remapped.
+        """
+        unsupported_ops = (ReduceOp.RedOpType.BAND, ReduceOp.RedOpType.BOR,
+                           ReduceOp.RedOpType.BXOR, ReduceOp.RedOpType.PREMUL_SUM)
+        for operation in unsupported_ops:
+            with self.subTest(operation=operation), self.assertRaises(ValueError):
+                pg._reduce_op_to_native(operation)
+            if operation is not ReduceOp.RedOpType.PREMUL_SUM:
+                with self.subTest(wrapped_operation=operation), self.assertRaises(ValueError):
+                    pg._reduce_op_to_native(ReduceOp(operation))
+
+    def test_red_op_type_boundaries(self):
+        """
+        Feature: Reduction enum boundary validation.
+        Description: Check negative, reserved, out-of-range and large integer values.
+        Expectation: Unknown values fail and PREMUL_SUM requires its dedicated constructor.
+        """
+        invalid_values = (-1, 0, 2, 8, 9, 10, 2**31 - 1)
+        for value in invalid_values:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                pg._reduce_op_to_native(value)
+            if value != ReduceOp.PREMUL_SUM:
+                with self.subTest(wrapped_value=value), self.assertRaises(ValueError):
+                    pg._reduce_op_to_native(ReduceOp(value))
+        for value in (-1, 9, 10, 2**31 - 1):
+            with self.subTest(enum_value=value), self.assertRaises(ValueError):
+                ReduceOp.RedOpType(value)
+        with self.assertRaises(ValueError):
+            ReduceOp(ReduceOp.RedOpType.PREMUL_SUM)
+
+    def test_red_op_type_composable_fsdp_import(self):
+        """
+        Feature: Composable FSDP reduction annotation import.
+        Description: Import the module that references ReduceOp.RedOpType in its annotations.
+        Expectation: Annotation evaluation does not fail on the missing nested enum.
+        """
+        importlib.import_module('msadapter.distributed._composable.fsdp._fsdp_collectives')
 
     def test_integral_values_and_wrappers(self):
         """
