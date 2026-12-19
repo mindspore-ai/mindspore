@@ -1,0 +1,14 @@
+#operator scalar_bool
+scalar_bool:
+    args:
+        x:
+            dtype: number
+            disable_tensor_to_scalar: true
+    returns:
+        output:
+            dtype: number
+    class:
+        disable: true
+    function:
+        disable: true
+

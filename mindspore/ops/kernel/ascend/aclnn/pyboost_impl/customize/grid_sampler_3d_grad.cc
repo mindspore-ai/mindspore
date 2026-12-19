@@ -1,0 +1,61 @@
+/**
+ * Copyright 2024 Huawei Technologies Co., Ltd
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#include "kernel/ascend/aclnn/pyboost_impl/customize/grid_sampler_3d_grad.h"
+#include <tuple>
+#include <string>
+#include <vector>
+#include <algorithm>
+#include "include/pynative/utils/pyboost/infer_output.h"
+#include "include/pynative/utils/pyboost/pyboost_utils.h"
+#include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
+#include "include/pynative/utils/pyboost/tensor_memory.h"
+#include "plugin/ascend/res_manager/stream_manager/ascend_stream_manager.h"
+#include "primitive/auto_generate/gen_ops_primitive_g.h"
+
+namespace mindspore {
+namespace kernel {
+namespace pyboost {
+std::tuple<tensor::TensorPtr, tensor::TensorPtr> GridSampler3DGradAscendCustomize(
+  const TensorPtr &grad_tensor, const TensorPtr &input_x_tensor, const TensorPtr &grid_tensor,
+  const Int64ImmPtr &interpolation_mode, const Int64ImmPtr &padding_mode, const BoolImmPtr &align_corners,
+  const ValueTuplePtr &output_mask) {
+  constexpr char op_name[] = "GridSampler3DGrad";
+  MS_LOG(DEBUG) << op_name << " call start";
+  auto outputs = InferOutput<2>(prim::kPrimGridSampler3DGrad, grad_tensor, input_x_tensor, grid_tensor,
+                                interpolation_mode, padding_mode, align_corners);
+
+  // Convert ValuePtr to c++ scalar
+  auto interpolation_mode_imm = GetValue<int64_t>(interpolation_mode);
+  auto padding_mode_imm = GetValue<int64_t>(padding_mode);
+  auto align_corners_imm = GetValue<bool>(align_corners);
+  const auto &output_mask_tmp = ConvertValueTupleToVector<int64_t>(output_mask);
+  std::vector<uint8_t> output_mask_vec;
+  std::transform(output_mask_tmp.begin(), output_mask_tmp.end(), std::back_inserter(output_mask_vec),
+                 [](int64_t value) { return static_cast<uint8_t>(value); });
+
+  TensorToDevice(grad_tensor, input_x_tensor, grid_tensor);
+  TensorMalloc(outputs);
+
+  MS_LOG(DEBUG) << "Run device task " << op_name << " start";
+  DISPATCH_ACLNN(aclnnGridSampler3DBackward, grad_tensor, input_x_tensor, grid_tensor, interpolation_mode_imm,
+                 padding_mode_imm, align_corners_imm, output_mask_vec, std::get<0>(outputs), std::get<1>(outputs));
+  MS_LOG(DEBUG) << "Run device task " << op_name << " end";
+  return outputs;
+}
+}  // namespace pyboost
+}  // namespace kernel
+}  // namespace mindspore

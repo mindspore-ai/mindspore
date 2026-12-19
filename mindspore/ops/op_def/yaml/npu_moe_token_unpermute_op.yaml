@@ -1,0 +1,29 @@
+#operator npu_moe_token_unpermute
+npu_moe_token_unpermute:
+  args:
+    permuted_tokens:
+      dtype: tensor
+    sorted_indices:
+      dtype: tensor
+    probs:
+      dtype: tensor
+      default: None
+    padded_mode:
+      dtype: bool
+      default: False
+    restore_shape:
+      dtype: tuple[int]
+      default: None
+      type_cast: list[int]
+  returns:
+    output:
+      dtype: tensor
+  class:
+    name: NpuMoeTokenUnpermute
+  function:
+    disable: True
+  dispatch:
+    enable: True
+    Ascend: NpuMoeTokenUnpermuteAscend
+    CPU: None
+    GPU: None

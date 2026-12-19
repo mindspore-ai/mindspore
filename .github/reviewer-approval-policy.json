@@ -1,0 +1,5 @@
+{
+  "repository": "mindspore-ai/mindspore",
+  "base_branches": ["*"],
+  "auto_merge": true
+}

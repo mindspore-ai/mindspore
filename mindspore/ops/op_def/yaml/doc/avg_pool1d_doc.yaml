@@ -1,0 +1,48 @@
+avg_pool1d:
+    description: |
+      Applies a 1D average pooling over an input Tensor which can be regarded as a composition of 1D input planes.
+
+      Typically the input is of shape :math:`(N_{in}, C_{in}, L_{in})`, avg_pool1d outputs regional average in the
+      :math:`(L_{in})`-dimension. Given kernel size as :math:`ks = l_{ker}` and `stride` as :math:`s = s_0`, the
+      operation is as follows.
+
+      .. math::
+          \text{output}(N_i, C_j, l) = \frac{1}{l_{ker}} \sum_{n=0}^{l_{ker}-1}
+          \text{input}(N_i, C_j, s_0 \times l + n)
+
+      .. warning::
+          - `kernel_size` is in the range `[1, 255]`. `stride` is in the range `[1, 63]`.
+          - Non-backward-compatible change after version 2.9.0: the default value of ``stride``
+            will be changed from ``1`` to ``None``.
+
+      Args:
+          input (Tensor): Tensor of shape :math:`(N, C_{in}, L_{in})`.
+          kernel_size (Union(int, tuple[int])): The size of kernel window used to take the average value.
+          stride (Union(int, tuple[int]), optional): The distance of kernel moving. `stride` can either be an int
+              number or a tuple of one int number. Default: ``None``, the same value as `kernel_size`.
+          padding (Union(int, tuple[int]), optional): The pad length to be filled. `padding` can either be an integer
+              or a tuple of one integer. Default: ``0`` .
+          ceil_mode (bool, optional): If ``True``, apply ceil instead of floor to compute the output shape. Default: ``False``.
+          count_include_pad (bool, optional): If ``True``, include the zero-padding in the averaging calculation. Default: ``True``.
+
+      Returns:
+          Tensor, with shape :math:`(N, C_{in}, L_{out})`.
+
+      Raises:
+          TypeError: If `input` is not a Tensor.
+          TypeError: If `kernel_size` or `stride` is neither an int nor a tuple of length 1.
+          TypeError: If `ceil_mode` or `count_include_pad` is not a bool.
+          ValueError: If `kernel_size` or `stride` is less than 1.
+          ValueError: If `kernel_size`, `stride` or `padding` is neither an int nor a tuple of length 1.
+
+      Supported Platforms:
+          ``Ascend`` ``GPU`` ``CPU``
+
+      Examples:
+          >>> import mindspore
+          >>> import numpy as np
+          >>> from mindspore import Tensor, ops
+          >>> input_x = Tensor(np.random.randint(0, 10, [1, 3, 6]), mindspore.float32)
+          >>> output = ops.auto_generate.avg_pool1d_ext(input_x, kernel_size=6, stride=1)
+          >>> print(output.shape)
+          (1, 3, 1)

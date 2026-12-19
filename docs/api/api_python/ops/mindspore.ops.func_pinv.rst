@@ -1,0 +1,36 @@
+mindspore.ops.pinv
+=========================
+
+.. py:function:: mindspore.ops.pinv(x, *, atol=None, rtol=None, hermitian=False)
+
+    计算矩阵的伪逆（Moore-Penrose）。
+
+    .. warning::
+        从2.9.0（不含）之后版本开始，参数 `x` 将重命名为 `A`，并新增 `out` 参数。
+
+    本函数通过SVD计算。如果 :math:`x=U*S*V^{T}` ，则x的伪逆为 :math:`x^{+}=V*S^{+}*U^{T}` ，:math:`S^{+}` 为对S的对角线上的每个非零元素取倒数，零保留在原位。
+
+    支持批量矩阵。若x是批量矩阵，当atol或rtol为float时，则输出具有相同的批量维度。
+    若atol或rtol为tensor，则其shape必须可广播到 `x.svd() <https://www.mindspore.cn/docs/zh-CN/master/api_python/ops/mindspore.ops.svd.html>`_ 返回的奇异值的shape。
+    若x.shape为 :math:`(B, M, N)` ，atol或rtol的shape为 :math:`(K, B)` ，则输出shape为 :math:`(K, B, N, M)` 。
+
+    当hermitian为True时，暂时仅支持实数域，默认输入x为实对称矩阵，因此不会在内部检查x，并且在计算中仅使用下三角部分。
+    当x的奇异值（或特征值范数，hermitian=True）小于阈值（ :math:`\max(atol, \sigma \cdot rtol)` ， :math:`\sigma` 为最大奇异值或特征值）时，将其置为零，且在计算中不使用。
+
+    若rtol和atol均未指定并且x的shape(M, N)，则rtol设置为 :math:`rtol=\max(M, N)*\varepsilon` ， :math:`\varepsilon` 为x.dtype的 `eps值 <https://www.mindspore.cn/docs/zh-CN/master/api_python/ops/mindspore.ops.Eps.html>`_ 。
+    若rtol未指定且atol指定值大于零，则rtol设置为零。
+
+    .. note::
+        该函数在内部使用 `svd <https://www.mindspore.cn/docs/zh-CN/master/api_python/ops/mindspore.ops.svd.html>`_
+        （当 `hermitian=True` 时使用对称矩阵特征值分解），其数值稳定性取决于底层分解。
+
+    参数：
+        - **x** (Tensor) - 输入tensor。shape为 :math:`(*, M, N)` ，其中*为零或多个批量维度。 `hermitian` 为 ``True`` 时，暂不支持多个批量维度。
+
+    关键字参数：
+        - **atol** (float, Tensor) - 绝对容差值。默认 ``None`` 。
+        - **rtol** (float, Tensor) - 相对容差值。默认 ``None`` 。
+        - **hermitian** (bool) - 是否求解x为实对称的矩阵。默认 ``False`` 。
+
+    输出：
+        一个shape为 :math:`(*, N, M)` 的tensor，``*`` 代表零个或多个批量维度。

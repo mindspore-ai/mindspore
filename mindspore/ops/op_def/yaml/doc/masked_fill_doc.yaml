@@ -1,0 +1,27 @@
+masked_fill:
+    description: |
+        Fills elements of tensor with value where mask is ``True``.
+
+        Support broadcasting.
+
+        .. warning::
+            This interface is deprecated and will be removed after version 2.9.0.
+
+        Args:
+            input_x (Tensor): The input tensor.
+            mask (Tensor[bool]): The input mask.
+            value (Union[Number, Tensor]): The value to fill in with.
+
+        Returns:
+            Tensor
+
+        Supported Platforms:
+            ``Ascend`` ``GPU`` ``CPU``
+
+        Examples:
+            >>> import mindspore
+            >>> input_x = mindspore.tensor([1., 2., 3., 4.], mindspore.float32)
+            >>> mask = mindspore.tensor([True, True, False, True], mindspore.bool)
+            >>> output = mindspore.ops.masked_fill(input_x, mask, 0.5)
+            >>> print(output)
+            [0.5 0.5 3.  0.5]

@@ -1,0 +1,73 @@
+chunk:
+  description: |
+    chunk(chunks, dim=0) -> tuple[Tensor]
+
+    Cut the self Tensor into `chunks` sub-tensors along the specified dimension.
+
+    .. warning::
+        Non-backward-compatible change after version 2.9.0: overload `chunk(chunks, axis=0)` will be removed, and only `chunk(chunks, dim=0)` will be supported.
+
+    Note:
+        The number of sub-tensors returned by this function may be less than the number
+        of sub-tensors specified by `chunks`.
+
+    Args:
+        chunks (int): Number of sub-tensors to cut.
+        dim (int, optional): Specify the dimensions that you want to split. Default: ``0`` .
+
+    Returns:
+        A tuple of sub-tensors.
+
+    Raises:
+        TypeError: The sum of `chunks` is not int.
+        TypeError: If argument `dim` is not int.
+        ValueError: If argument `dim` is out of range of :math:`[-self.ndim, self.ndim)` .
+        ValueError: If argument `chunks` is not positive number.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import numpy as np
+        >>> import mindspore
+        >>> from mindspore import Tensor
+        >>> input_x = Tensor(np.arange(9).astype("float32"))
+        >>> output = input_x.chunk(3, dim=0)
+        >>> print(output)
+        (Tensor(shape=[3], dtype=Float32, value= [ 0.00000000e+00,  1.00000000e+00,  2.00000000e+00]),
+            Tensor(shape=[3], dtype=Float32, value= [ 3.00000000e+00,  4.00000000e+00,  5.00000000e+00]),
+            Tensor(shape=[3], dtype=Float32, value= [ 6.00000000e+00,  7.00000000e+00,  8.00000000e+00]))
+
+    .. method:: Tensor.chunk(chunks, axis=0) -> tuple[Tensor]
+        :noindex:
+
+    Cut the self Tensor into `chunks` sub-tensors along the specified axis.
+
+    Note:
+        This function may return less than the specified number of chunks!
+
+    Args:
+        chunks (int): Number of sub-tensors to cut.
+        axis (int, optional): Specify the dimensions that you want to split. Default: ``0`` .
+
+    Returns:
+        A tuple of sub-tensors.
+
+    Raises:
+        TypeError: The sum of `chunks` is not int.
+        TypeError: If argument `axis` is not int.
+        ValueError: If argument `axis` is out of range of :math:`[-self.ndim, self.ndim)` .
+        ValueError: If argument `chunks` is not positive number.
+
+    Supported Platforms:
+        ``Ascend`` ``GPU`` ``CPU``
+
+    Examples:
+        >>> import numpy as np
+        >>> from mindspore import Tensor
+        >>> input_x = Tensor(np.arange(9).astype("float32"))
+        >>> output = input_x.chunk(3, axis=0)
+        >>> print(output)
+        (Tensor(shape=[3], dtype=Float32, value= [ 0.00000000e+00,  1.00000000e+00,  2.00000000e+00]),
+            Tensor(shape=[3], dtype=Float32, value= [ 3.00000000e+00,  4.00000000e+00,  5.00000000e+00]),
+            Tensor(shape=[3], dtype=Float32, value= [ 6.00000000e+00,  7.00000000e+00,  8.00000000e+00]))

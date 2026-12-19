@@ -1,0 +1,105 @@
+# operator npu_fusion_attention_grad
+npu_fusion_attention_grad:
+  args:
+    query:
+      dtype: tensor
+    key:
+      dtype: tensor
+    value:
+      dtype: tensor
+    dy:
+      dtype: tensor
+    head_num:
+      dtype: int
+    input_layout:
+      dtype: str
+    pse:
+      dtype: tensor
+      default: None
+    padding_mask:
+      dtype: tensor
+      default: None
+    atten_mask:
+      dtype: tensor
+      default: None
+    softmax_max:
+      dtype: tensor
+      default: None
+    softmax_sum:
+      dtype: tensor
+      default: None
+    softmax_in:
+      dtype: tensor
+      default: None
+    attention_in:
+      dtype: tensor
+      default: None
+    scale_value:
+      dtype: float
+      default: 1.0
+    keep_prob:
+      dtype: float
+      default: 1.0
+    pre_tockens:
+      dtype: int
+      default: 2147483647
+    next_tockens:
+      dtype: int
+      default: 2147483647
+    inner_precise:
+      dtype: int
+      default: 0
+    seed:
+      dtype: tensor
+      default: None
+    offset:
+      dtype: tensor
+      default: None
+    numels:
+      dtype: tensor
+      default: None
+    prefix:
+      dtype: tuple[int]
+      type_cast: list[int]
+      default: None
+    actual_seq_qlen:
+      dtype: tuple[int]
+      type_cast: list[int]
+      default: None
+    actual_seq_kvlen:
+      dtype: tuple[int]
+      type_cast: list[int]
+      default: None
+    sparse_mode:
+      dtype: int
+      default: 0
+    gen_mask_parallel:
+      dtype: bool
+      default: True
+    sync:
+      dtype: bool
+      default: False
+    softmax_layout:
+      dtype: str
+      default: None
+    sink:
+      dtype: tensor
+      default: None
+  returns:
+    dquery:
+      dtype: tensor
+    dkey:
+      dtype: tensor
+    dvalue:
+      dtype: tensor
+    dpse:
+      dtype: tensor
+    dsink:
+      dtype: tensor
+  function:
+    disable: True
+  dispatch:
+    enable: True
+    Ascend: NpuFusionAttentionGradAscend
+    CPU: None
+    GPU: None

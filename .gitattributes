@@ -1,0 +1,6 @@
+mindspore/ops/kernel/ascend/internal/prebuild/x86_64/ms_kernels_internal.tar.gz filter=lfs diff=lfs merge=lfs -text
+mindspore/ops/kernel/ascend/internal/prebuild/aarch64/ms_kernels_internal.tar.gz filter=lfs diff=lfs merge=lfs -text
+mindspore/ops/kernel/ascend/internal/prebuild/aarch64/ms_kernels_dependency.tar.gz filter=lfs diff=lfs merge=lfs -text
+mindspore/ops/kernel/ascend/internal/prebuild/x86_64/ms_kernels_dependency.tar.gz filter=lfs diff=lfs merge=lfs -text
+mindspore/ops/kernel/ascend/ascendc/prebuild/x86_64/prebuild_ascendc.tar.gz filter=lfs diff=lfs merge=lfs -text
+mindspore/ops/kernel/ascend/ascendc/prebuild/aarch64/prebuild_ascendc.tar.gz filter=lfs diff=lfs merge=lfs -text

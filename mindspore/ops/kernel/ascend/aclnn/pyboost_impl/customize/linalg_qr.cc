@@ -1,0 +1,42 @@
+/**
+ * Copyright 2024 Huawei Technologies Co., Ltd
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+#include "kernel/ascend/aclnn/pyboost_impl/customize/linalg_qr.h"
+#include <string>
+#include "plugin/ascend/res_manager/stream_manager/ascend_stream_manager.h"
+#include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
+#include "include/pynative/utils/pyboost/tensor_memory.h"
+#include "include/pynative/utils/pyboost/infer_output.h"
+#include "include/op_enum.h"
+#include "primitive/auto_generate/gen_ops_primitive_l.h"
+
+namespace mindspore {
+namespace kernel {
+namespace pyboost {
+std::tuple<tensor::TensorPtr, tensor::TensorPtr> LinalgQrAscendCustomize(const TensorPtr &A_tensor,
+                                                                         const Int64ImmPtr &mode) {
+  auto outputs = InferOutput<2>(prim::kPrimLinalgQr, A_tensor, mode);
+  // Convert ValuePtr to c++ scalar
+  int64_t mode_imm = GetValue<int64_t>(mode);
+
+  TensorToDevice(A_tensor);
+  TensorMalloc(outputs);
+  DISPATCH_ACLNN(aclnnLinalgQr, A_tensor, mode_imm, std::get<0>(outputs), std::get<1>(outputs));
+  return outputs;
+}
+}  // namespace pyboost
+}  // namespace kernel
+}  // namespace mindspore

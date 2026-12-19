@@ -1,0 +1,28 @@
+#operator empty
+empty:
+    args:
+        size:
+            dtype: tuple[int]
+            type_cast: list[int]
+        dtype:
+            dtype: TypeId
+            arg_handler: dtype_to_type_id
+            default: None
+        device:
+            dtype: int
+            arg_handler: str_to_enum
+            default: None
+        pin_memory:
+            dtype: bool
+            default: False
+    returns:
+        y:
+            dtype: tensor
+    function:
+        disable: True
+    composite: True
+    dispatch:
+        enable: True
+        Ascend: EmptyAscend
+        CPU: EmptyCPU
+        GPU: None

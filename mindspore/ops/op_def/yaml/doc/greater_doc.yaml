@@ -1,0 +1,27 @@
+greater:
+    description: |
+        Compute the value of :math:`input > other` element-wise.
+
+        Args:
+            input (Union[Tensor, Number]): The first input.
+            other (Union[Tensor, Number]): The second input.
+
+        Returns:
+            Tensor
+
+        Supported Platforms:
+            ``Ascend`` ``GPU`` ``CPU``
+
+        Examples:
+            >>> import mindspore
+            >>> # case 1: The shapes of the two inputs are different
+            >>> input = mindspore.tensor([1, 2, 3], mindspore.float32)
+            >>> output = mindspore.ops.greater(input, 2.0)
+            >>> print(output)
+            [False False True]
+            >>> # case 2: The shapes of the two inputs are the same
+            >>> input = mindspore.tensor([1, 2, 3], mindspore.int32)
+            >>> other = mindspore.tensor([1, 2, 4], mindspore.int32)
+            >>> output = mindspore.ops.greater(input, other)
+            >>> print(output)
+            [ False False False]

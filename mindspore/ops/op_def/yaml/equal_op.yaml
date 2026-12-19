@@ -1,0 +1,13 @@
+#operator equal
+equal:
+  args:
+    input:
+      dtype: tensor
+    other:
+      dtype: tensor
+      type_cast: number
+  returns:
+    output:
+      dtype: tensor
+  dispatch: 
+    enable: True

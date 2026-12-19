@@ -1,0 +1,48 @@
+add:
+    description: |
+        Compute the element-wise sum of the two input tensors.
+
+        .. math::
+
+            out_{i} = input_{i} + other_{i}
+
+        Note:
+            - The two inputs can not be bool type at the same time,
+              [True, Tensor(True), Tensor(np.array([True]))] are all considered bool type.
+            - Support broadcast, support implicit type conversion and type promotion.
+            - When the input is a tensor, the dimension should be greater than or equal to 1.
+
+        .. warning::
+            After version 2.9.0, the signature will change to
+            ``mindspore.ops.add(input, other, *, alpha=1)`` with a new optional keyword argument `alpha`.
+            The existing ``mindspore.ops.add(input, other)`` call pattern will remain compatible.
+            This is a compatible change, and existing calls will remain supported.
+
+        Args:
+            input (Union[Tensor, number.Number, bool]): The first input tensor.
+            other (Union[Tensor, number.Number, bool]): The second input tensor.
+
+        Returns:
+            Tensor
+
+        Supported Platforms:
+            ``Ascend`` ``GPU`` ``CPU``
+
+        Examples:
+            >>> import mindspore
+            >>> # case 1: x and y are both tensors.
+            >>> x = mindspore.tensor([1., 2., 3.])
+            >>> y = mindspore.tensor([4., 5., 6.])
+            >>> output = mindspore.ops.add(x, y)
+            >>> print(output)
+            [5. 7. 9.]
+            >>> # case 2: x is a scalar and y is a tensor
+            >>> x = mindspore.tensor(1, mindspore.int32)
+            >>> y = mindspore.tensor([4., 5., 6.])
+            >>> output = mindspore.ops.add(x, y)
+            >>> print(output)
+            [5. 6. 7.]
+            >>> # the data type of x is int32, the data type of y is float32,
+            >>> # and the output is the data format of higher precision float32.
+            >>> print(output.dtype)
+            Float32

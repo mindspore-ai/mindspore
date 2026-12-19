@@ -1,0 +1,16 @@
+#operator div
+div:
+    args:
+        input:
+            dtype: tensor
+            type_cast: number
+        other:
+            dtype: tensor
+            type_cast: number
+    returns:
+        output:
+            dtype: tensor
+    function:
+        disable: True
+    dispatch:
+        enable: True

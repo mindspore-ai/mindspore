@@ -1,0 +1,39 @@
+equal:
+  description: |
+    Compute the equivalence of the two inputs element-wise.
+
+    .. math::
+
+        out_{i} =\begin{cases}
+            & \text{True,    if } input_{i} = other_{i} \\
+            & \text{False,   if } input_{i} \ne other_{i}
+            \end{cases}
+
+    Note:
+        - Support implicit type conversion.
+        - The first input must be a Tensor, the second input should be a Tensor or a Scalar.
+        - The shapes of the inputs can be broadcasted to each other.
+
+    Args:
+        input (Tensor): The first input.
+        other (Union[Tensor, Number]): The second input.
+
+    Returns:
+        Tensor, with the same shape as the broadcasted shape of `input` and `other`, and the data type is bool.
+
+    Supported Platforms:
+        ``Ascend`` ``GPU`` ``CPU``
+
+    Examples:
+        >>> import mindspore
+        >>> # case 1: The shapes of two inputs are different
+        >>> input = mindspore.tensor([1, 2, 3], mindspore.float32)
+        >>> output = mindspore.ops.equal(input, 2.0)
+        >>> print(output)
+        [False True False]
+        >>> # case 2: The shapes of two inputs are the same
+        >>> input = mindspore.tensor([1, 2, 3], mindspore.int32)
+        >>> other = mindspore.tensor([1, 2, 4], mindspore.int32)
+        >>> output = mindspore.ops.equal(input, other)
+        >>> print(output)
+        [True True False]

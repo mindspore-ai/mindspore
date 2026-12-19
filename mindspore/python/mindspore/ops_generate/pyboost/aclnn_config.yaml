@@ -1,0 +1,390 @@
+AddExt: 'aclnnAdd'
+AddScalar: 'aclnnAdds'
+AddcdivExt: 'aclnnAddcdiv'
+AddcmulExt: 'aclnnAddcmul'
+LeftShift: 'aclnnLeftShift'
+Bmm: 'aclnnBatchMatMul'
+BatchMatMulExt: 'aclnnBatchMatMul'
+SiLU: 'aclnnSilu'
+InplaceSiLU: 'aclnnSilu'
+Pow: 'aclnnPowTensorTensor'
+PowScalarTensor: 'aclnnPowScalarTensor'
+PowTensorScalar: 'aclnnPowTensorScalar'
+Embedding: 'aclnnEmbedding'
+EmbeddingDenseGrad: 'aclnnEmbeddingDenseGrad'
+MatMulExt: 'aclnnMatmul'
+GroupedMatmul: 'aclnnGroupedMatmulV3'
+MaskedFill: 'aclnnInplaceMaskedFillTensor'
+MaskedFillScalar: 'aclnnInplaceMaskedFillScalar'
+GreaterEqual: 'aclnnGeTensor'
+GreaterEqualScalar: 'aclnnGeScalar'
+UniformExt: 'aclnnInplaceUniform'
+InplaceScatterAdd: 'aclnnScatterAdd'
+MoeTokenUnpermuteGrad: 'aclnnMoeTokenUnpermuteGrad'
+GeLU: 'aclnnGelu'
+GeLUGrad: 'aclnnGeluBackward'
+GLU: 'aclnnGlu'
+GluGrad: 'aclnnGluBackward'
+ReverseV2: 'aclnnFlip'
+Less: 'aclnnLtTensor'
+LessScalar: 'aclnnLtScalar'
+LessEqual: 'aclnnLeTensor'
+SubExt: 'aclnnSub'
+SubScalar: 'aclnnSubs'
+InplaceSubScalar: 'aclnnInplaceSubs'
+Sum: 'aclnnReduceSum'
+SigmoidGrad: 'aclnnSigmoidBackward'
+MoeTokenPermuteGrad: 'aclnnMoeTokenPermuteGrad'
+SiLUGrad: 'aclnnSiluBackward'
+GatherDGradV2: 'aclnnScatterAdd'
+GatherD: 'aclnnGather'
+ScatterAddExt: 'aclnnScatterAdd'
+ReLU: 'aclnnRelu'
+ReLUGrad: 'aclnnThresholdBackward'
+LinSpaceExt: 'aclnnLinspace'
+Tile: 'aclnnRepeat'
+DynamicQuantExt: 'aclnnDynamicQuant'
+Transpose: 'aclnnPermute'
+TransposeExtView: 'aclnnPermute'
+ArgMaxExt: 'aclnnArgMax'
+Equal: 'aclnnEqTensor'
+EqualExt: 'aclnnEqual'
+Greater: 'aclnnGtTensor'
+ArgMaxWithValue: 'aclnnMaxDim'
+ArgMinWithValue: 'aclnnMinDim'
+ConstantPadND: 'aclnnConstantPadNd'
+ReflectionPad1D: 'aclnnReflectionPad1d'
+ReflectionPad2D: 'aclnnReflectionPad2d'
+ReflectionPad3D: 'aclnnReflectionPad3d'
+ReflectionPad1DGrad: 'aclnnReflectionPad1dBackward'
+ReflectionPad2DGrad: 'aclnnReflectionPad2dBackward'
+ReflectionPad3DGrad: 'aclnnReflectionPad3dBackward'
+ReplicationPad1D: 'aclnnReplicationPad1d'
+ReplicationPad2D: 'aclnnReplicationPad2d'
+ReplicationPad3D: 'aclnnReplicationPad3d'
+ReplicationPad1DGrad: 'aclnnReplicationPad1dBackward'
+ReplicationPad2DGrad: 'aclnnReplicationPad2dBackward'
+ReplicationPad3DGrad: 'aclnnReplicationPad3dBackward'
+ReduceAny: 'aclnnAny'
+QuantBatchMatmul: 'aclnnQuantMatmulV4'
+NormalTensorTensor: 'aclnnNormalTensorTensor'
+NormalTensorFloat: 'aclnnNormalTensorFloat'
+NormalFloatTensor: 'aclnnNormalFloatTensor'
+NormalFloatFloat: 'aclnnNormalFloatFloat'
+FFNExt: 'aclnnFFN'
+GroupNormGrad: 'aclnnGroupNormBackward'
+BatchNormExt: 'aclnnBatchNorm'
+BatchNormGradExt: 'aclnnBatchNormBackward'
+BatchNormReduceGrad: 'aclnnBatchNormReduceBackward'
+BatchNormElemtGrad: 'aclnnBatchNormElemtBackward'
+NotEqual: 'aclnnNeTensor'
+LayerNormExt: 'aclnnLayerNorm'
+LayerNormGradExt: 'aclnnLayerNormBackward'
+ClampScalar: 'aclnnClamp'
+OneHotExt: 'aclnnOneHot'
+Select: 'aclnnSWhere'
+Conv1DExt: 'aclnnConvolution'
+MaxPoolWithIndices: 'aclnnMaxPool2dWithIndices'
+MaxpoolGradWithIndices: 'aclnnMaxPool2dWithIndicesBackward'
+MaxPoolWithMask: 'aclnnMaxPool2dWithMask'
+MaxPoolGradWithMask: 'aclnnMaxPool2dWithMaskBackward'
+SoftplusExt: 'aclnnSoftplus'
+SoftplusGradExt: 'aclnnSoftplusBackward'
+StackExt: 'aclnnStack'
+TopkExt: 'aclnnTopk'
+WeightQuantBatchMatmul: 'aclnnWeightQuantBatchMatmulV2'
+TraceExt: 'aclnnTrace'
+PromptFlashAttention: 'aclnnPromptFlashAttentionV3'
+IncreFlashAttention: 'aclnnIncreFlashAttentionV4'
+AdaptiveAvgPool2DExt: 'aclnnAdaptiveAvgPool2d'
+AdaptiveAvgPool2DGradExt: 'aclnnAdaptiveAvgPool2dBackward'
+# 1
+Xlogy: 'aclnnXLogYTensor'
+# 2
+IndexFillScalar: 'aclnnIndexFillTensor'
+# 3
+IndexFillTensor: 'aclnnIndexFillTensor'
+# 4
+CumminExt: 'aclnnCummin'
+# 5
+AvgPool3DExt: 'aclnnAvgPool3d'
+AvgPool3DGradExt: 'aclnnAvgPool3dBackward'
+# 6
+CumsumExt: 'aclnnCumsum'
+# 7
+Col2ImGrad: 'aclnnIm2col'
+# 8
+LogSoftmaxExt: 'aclnnLogSoftmax'
+LogSoftmaxGrad: 'aclnnLogSoftmaxBackward'
+# 9
+PReLU: 'aclnnPrelu'
+PReLUGrad: 'aclnnPreluBackward'
+# 10
+ArgSort: 'aclnnArgsort'
+# 11
+GeluExt: 'aclnnGeluV2'
+# 12
+
+# 13
+
+# 14
+
+# 15
+
+# 16
+InplaceIndexPut: 'aclnnIndexPutImpl'
+InnerIndex: 'aclnnIndex'
+InnerInplaceIndexPut: 'aclnnIndexPutImpl'
+# 17
+
+# 18
+
+# 19
+
+# 20
+
+# 21
+
+# 22
+
+# 23
+
+# 24
+
+# 25
+
+# 26
+
+# 27
+
+# 28
+
+# 29
+
+# 30
+
+# 31
+Im2ColExt: 'aclnnIm2col'
+Col2ImExt: 'aclnnIm2colBackward'
+# 32
+
+# 33
+
+# 34
+
+# 35
+
+# 36
+
+# 37
+NonZero: 'aclnnNonzero'
+InnerNonZero: 'aclnnNonzeroV2'
+# 38
+
+# 39
+
+# 40
+
+# 41
+
+# 42
+
+# 43
+
+# 44
+
+# 45
+
+# 46
+
+# 47
+
+# 48
+
+# 49
+
+# 50
+
+# 51
+
+# 52
+
+# 53
+
+# 54
+
+# 55
+
+# 56
+
+# 57
+
+# 58
+
+# 59
+
+# 60
+
+# 61
+
+# 62
+
+# 63
+
+# 64
+
+# 65
+
+# 66
+
+# 67
+
+# 68
+
+# 69
+
+# 70
+
+# 71
+
+# 72
+
+# 73
+
+# 74
+SortExt: 'aclnnSort'
+# 75
+
+# 76
+
+# 77
+
+# 78
+
+# 79
+
+# 80
+
+# 81
+
+# 82
+
+# 83
+
+# 84
+AdamW: 'aclnnApplyAdamWV2'
+# 85
+InplaceSign: 'aclnnSign'
+# 86
+
+# 87
+
+# 88
+
+# 89
+
+# 90
+
+# 91
+
+# 92
+LeakyReLUExt: 'aclnnLeakyRelu'
+LeakyReLUGradExt: 'aclnnLeakyReluBackward'
+# 93
+
+# 94
+
+# 95
+
+# 96
+
+# 97
+
+# 98
+ConvolutionStr: 'aclnnConvolution'
+ConvolutionStrGrad: 'aclnnConvolutionBackward'
+Conv3DExt: 'aclnnConvolution'
+# 99
+
+# 100
+SeLUExt: 'aclnnSelu'
+SeluGrad: 'aclnnSeluBackward'
+# 109
+ArgMinExt: 'aclnnArgMin'
+
+# 151
+AcosExt: 'aclnnAcos'
+# 152
+AcoshExt: 'aclnnAcosh'
+AdaptiveAvgPool3DGradExt: 'aclnnAdaptiveAvgPool3dBackward'
+# 172
+AsinExt: 'aclnnAsin'
+# 173
+AsinhExt: 'aclnnAsinh'
+# 174
+AtanExt: 'aclnnAtan'
+# 175
+SoftShrink: 'aclnnSoftshrink'
+SoftShrinkGrad: 'aclnnSoftshrinkBackward'
+# 176
+Atan2Ext: 'aclnnAtan2'
+# 220
+HShrink: 'aclnnHardshrink'
+HShrinkGrad: 'aclnnHardshrinkBackward'
+# 221
+HSigmoid: 'aclnnHardsigmoid'
+HSigmoidGrad: 'aclnnHardsigmoidBackward'
+# 222
+HSwish: 'aclnnHardswish'
+HSwishGrad: 'aclnnHardswishBackward'
+# 231
+MatrixInverseExt: 'aclnnInverse'
+# 238
+L1LossExt: 'aclnnL1Loss'
+
+# 256
+MedianExt: 'aclnnMedian'
+# 267
+MishExt: 'aclnnMish'
+MishGradExt: 'aclnnMishBackward'
+# 294
+SmoothL1LossGrad: 'aclnnSmoothL1LossBackward'
+# 301
+TrilExt: 'aclnnTril'
+
+# 510
+ReduceMax: 'aclnnAmax'
+
+# 511
+ReduceMin: 'aclnnAmin'
+
+# 520
+BincountExt: 'aclnnBincount'
+#537
+HardtanhGrad: 'aclnnHardtanhBackward'
+# 538
+HistcExt: 'aclnnHistc'
+
+# 553
+LogAddExp: 'aclnnLogAddExp'
+LogAddExp2: 'aclnnLogAddExp2'
+
+# 556
+LogSigmoid: 'aclnnLogSigmoidForward'
+LogSigmoidGrad: 'aclnnLogSigmoidBackward'
+
+# 557
+LogSumExp: 'aclnnLogSumExp'
+
+# 679
+Swiglu: 'aclnnSwiGlu'
+SwigluGrad: 'aclnnSwiGluGrad'
+
+# 813
+InplaceErfinv: 'aclnnInplaceErfinv'
+
+# 1039
+InplaceFloor: 'aclnnInplaceFloor'
+
+# 1045
+InplaceUniform: 'aclnnInplaceUniform'

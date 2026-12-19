@@ -1,0 +1,4 @@
+mindspore >= 2.11.0
+torch
+numpy >= 1.20.0,<2.0.0
+pytest

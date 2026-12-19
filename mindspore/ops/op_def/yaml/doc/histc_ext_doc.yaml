@@ -1,0 +1,30 @@
+histc_ext:
+  description: |
+    Compute the histogram of a tensor.
+
+    The elements are sorted into equal width bins between `min` and `max`.
+    If `min` and `max` are both zero, the minimum and maximum values of the data are used.
+
+    Elements lower than `min` or higher than `max` are ignored.
+
+    .. warning::
+        If `input` is mindspore.int64, valid values fit within mindspore.int32; exceeding this may cause precision errors.
+
+    Args:
+        input (Tensor): The input tensor.
+        bins (int, optional): Number of histogram bins. Default ``100``.
+        min (int, float, optional): Minimum value of the histogram data range. Default ``0``.
+        max (int, float, optional): Maximum value of the histogram data range. Default ``0``.
+
+    Returns:
+        Tensor
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore
+        >>> x = mindspore.tensor([1., 2, 1])
+        >>> y = mindspore.ops.histc_ext(x, bins=4, min=0, max=3)
+        >>> print(y)
+        [0. 2. 1. 0.]

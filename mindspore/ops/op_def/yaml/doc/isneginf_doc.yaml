@@ -1,0 +1,19 @@
+isneginf:
+  description: |
+    Return whether each element in the input is a negative infinity number.
+
+    Args:
+        input (Tensor): The input tensor.
+
+    Returns:
+        Tensor
+
+    Supported Platforms:
+        ``Ascend`` ``GPU`` ``CPU``
+
+    Examples:
+        >>> import mindspore
+        >>> output = mindspore.ops.isneginf(mindspore.tensor([[-float("inf"), float("inf")], [1, -float("inf")]], dtype=mindspore.float32))
+        >>> print(output)
+        [[ True False]
+         [False  True]]

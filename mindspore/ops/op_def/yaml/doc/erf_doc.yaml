@@ -1,0 +1,28 @@
+erf:
+    description: |
+        Compute the Gaussian error of the input tensor element-wise.
+
+        .. math::
+
+            \text{erf}(x)=\frac{2} {\sqrt{\pi}} \int\limits_0^{x} e^{-t^{2}} dt
+
+        Args:
+            input (Tensor): The input tensor.
+
+        Returns:
+            Tensor
+
+        Supported Platforms:
+            ``Ascend`` ``GPU`` ``CPU``
+
+        Examples:
+            >>> import mindspore
+            >>> # The datatype of output will be float32 when datatype of input is in [int64, bool](Datatype only supported on Ascend).
+            >>> input = mindspore.tensor([-1, 0, 1, 2, 3], mindspore.int64)
+            >>> mindspore.ops.erf(input)
+            Tensor(shape=[5], dtype=Float32, value= [-8.42700793e-01,  0.00000000e+00,  8.42700793e-01,  9.95322265e-01,  9.99977910e-01])
+            >>>
+            >>> # Otherwise output has the same dtype as the input.
+            >>> input = mindspore.tensor([-1, 0, 1, 2, 3], mindspore.float64)
+            >>> mindspore.ops.erf(input)
+            Tensor(shape=[5], dtype=Float64, value= [-8.42700793e-01,  0.00000000e+00,  8.42700793e-01,  9.95322265e-01,  9.99977910e-01])

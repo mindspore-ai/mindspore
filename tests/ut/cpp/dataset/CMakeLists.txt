@@ -1,0 +1,131 @@
+include(GoogleTest)
+
+SET(DE_UT_SRCS
+        lite_affine_op_test.cc
+        execute_test.cc
+        arena_test.cc
+        batch_op_test.cc
+        bit_functions_test.cc
+        btree_test.cc
+        buddy_test.cc
+        c_api_cache_test.cc
+        c_api_dataset_album_test.cc
+        c_api_dataset_config_test.cc
+        c_api_dataset_csv_test.cc
+        c_api_dataset_iterator_test.cc
+        c_api_dataset_manifest_test.cc
+        c_api_dataset_minddata_test.cc
+        c_api_dataset_ops_test.cc
+        c_api_dataset_randomdata_test.cc
+        c_api_dataset_save.cc
+        c_api_dataset_textfile_test.cc
+        c_api_dataset_tfrecord_test.cc
+        c_api_datasets_test.cc
+        c_api_epoch_ctrl_test.cc
+        c_api_pull_based_test.cc
+        c_api_repeat_test.cc
+        c_api_samplers_test.cc
+        c_api_transforms_test.cc
+        c_api_vision_random_test.cc
+        c_api_vision_r_to_z_test.cc
+        center_crop_op_test.cc
+        channel_swap_test.cc
+        circular_pool_test.cc
+        coco_op_test.cc
+        common/bboxop_common.cc
+        common/common.cc
+        common/cvop_common.cc
+        concatenate_op_test.cc
+        connector_test.cc
+        csv_op_test.cc
+        cyclic_array_test.cc
+        data_helper_test.cc
+        datatype_test.cc
+        decode_op_test.cc
+        distributed_sampler_test.cc
+        execute_test.cc
+        execution_tree_test.cc
+        global_context_test.cc
+        image_process_test.cc
+        interrupt_test.cc
+        ir_callback_test.cc
+        ir_sampler_test.cc
+        ir_tensor_op_fusion_pass_test.cc
+        ir_tree_adapter_test.cc
+        ir_vision_random_test.cc
+        ir_vision_test.cc
+        main_test.cc
+        map_op_test.cc
+        memory_pool_test.cc
+        mind_record_op_test.cc
+        normalize_op_test.cc
+        optimization_pass_test.cc
+        path_test.cc
+        perf_data_test.cc
+        profiler_test.cc
+        queue_test.cc
+        random_color_adjust_op_test.cc
+        random_crop_and_resize_op_test.cc
+        random_crop_and_resize_with_bbox_op_test.cc
+        random_crop_decode_resize_op_test.cc
+        random_crop_op_test.cc
+        random_horizontal_flip_op_test.cc
+        random_vertical_flip_op_test.cc
+        rescale_op_test.cc
+        resize_op_test.cc
+        rgba_to_bgr_op_test.cc
+        rgba_to_rgb_op_test.cc
+        schema_test.cc
+        skip_first_epoch_sampler_test.cc
+        skip_pushdown_optimization_pass_test.cc
+        slice_op_test.cc
+        stand_alone_samplers_test.cc
+        status_test.cc
+        storage_container_test.cc
+        subset_random_sampler_test.cc
+        subset_sampler_test.cc
+        swap_red_blue_test.cc
+        task_manager_test.cc
+        tensor_row_test.cc
+        tensor_string_test.cc
+        tensor_test.cc
+        tensorshape_test.cc
+        tfReader_op_test.cc
+        treap_test.cc
+        tree_modifying_function_test.cc
+        type_cast_op_test.cc
+        weighted_random_sampler_test.cc
+        )
+
+if(ENABLE_PYTHON)
+    set(DE_UT_SRCS
+            ${DE_UT_SRCS}
+            manifest_op_test.cc
+            )
+endif()
+
+if(ENABLE_ACL)
+    set(DE_UT_SRCS
+            ${DE_UT_SRCS}
+            dvpp_decode_jpeg_test.cc)
+endif()
+
+add_executable(de_ut_tests ${DE_UT_SRCS})
+
+set_target_properties(de_ut_tests PROPERTIES INSTALL_RPATH "$ORIGIN/../lib:$ORIGIN/../lib64")
+
+target_link_libraries(de_ut_tests PRIVATE
+        _c_dataengine pybind11::embed
+        ${GTEST_LIBRARY}
+        mindspore::securec
+        ${SLOG_LIBRARY}
+        )
+
+gtest_discover_tests(de_ut_tests WORKING_DIRECTORY ${Project_DIR}/tests/dataset)
+
+install(TARGETS de_ut_tests
+        RUNTIME DESTINATION test)
+
+# For internal testing only.
+install(DIRECTORY ${Project_DIR}/tests/dataset/data/
+        DESTINATION test/data)

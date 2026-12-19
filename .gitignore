@@ -1,0 +1,149 @@
+# MindSpore
+build/
+mindspore/lib
+output
+*.ir
+st_tests
+kernel_meta/
+somas_meta/
+trace_code_graph_*
+ms_kernels_internal/
+
+# mindspore lite java
+mindspore/lite/java/.gradle/
+mindspore/lite/java/gradle
+mindspore/lite/java/gradlew
+mindspore/lite/java/gradlew.bat
+mindspore/lite/java/java/.gradle
+mindspore/lite/java/java/build
+mindspore/lite/java/java/gradle
+mindspore/lite/java/java/gradlew
+mindspore/lite/java/java/gradlew.bat
+mindspore/lite/java/java/app/build
+mindspore/lite/java/java/app/libs
+
+# flatbuffer
+mindspore/lite/tools/converter/parser/tflite/schema_generated.h
+mindspore/lite/tools/converter/parser/caffe/caffe.pb.cc
+mindspore/lite/tools/converter/parser/caffe/caffe.pb.h
+mindspore/lite/tools/converter/parser/onnx/onnx.pb.h
+mindspore/lite/tools/converter/parser/onnx/onnx.pb.h
+mindspore/lite/tools/converter/schema/*.h
+mindspore/lite/tools/converter/schema/inner
+mindspore/lite/schema/*.h
+mindspore/lite/schema/inner
+
+mindspore/lite/src/litert/kernel/opencl/cl/fp16/*.inc
+mindspore/lite/src/litert/kernel/opencl/cl/fp32/*.inc
+
+# Cmake files
+CMakeFiles/
+cmake_install.cmake
+CMakeCache.txt
+Makefile
+cmake-build-debug
+
+# Dynamic libraries
+*.so
+*.so.*
+*.dylib
+
+# Static libraries
+*.la
+*.lai
+*.a
+*.lib
+
+# Protocol buffers
+*_pb2.py
+*.pb.h
+*.pb.cc
+*.pb
+*_grpc.py
+
+# Object files
+*.o
+
+# Editor
+.vscode
+.idea/
+
+# Cquery
+.cquery_cached_index/
+compile_commands.json
+
+# Ctags and cscope
+tags
+TAGS
+CTAGS
+GTAGS
+GRTAGS
+GSYMS
+GPATH
+cscope.*
+
+# Python files
+*__pycache__*
+.pytest_cache
+.mypy_cache
+
+# Mac files
+*.DS_Store
+
+# Test results
+test_temp_summary_event_file/
+*.dot
+*.dat
+*.svg
+*.perf
+*.info
+*.ckpt
+*.shp
+*.pkl
+*.pb
+.clangd
+mindspore/python/mindspore/version.py
+mindspore/python/mindspore/default_config.py
+mindspore/python/mindspore/device_target.py
+mindspore/python/mindspore/package_name.py
+mindspore/python/mindspore/.commit_id
+mindspore/python/mindspore/lib
+
+# lite test file
+mindspore/lite/test/do_test/
+
+# lite opencl compile file
+*.cl.inc
+
+# auto gen code files
+auto_generate/
+gen_file_lists.json
+mindspore/python/mindspore/ops/functional_overload.py
+mindspore/ccsrc/pynative/forward/pyboost/auto_generate/functional_map.cc
+mindspore/ccsrc/pybind_api/pynative/tensor/tensor_register/auto_generate/tensor_py_gen.cc
+mindspore/ccsrc/pybind_api/pynative/tensor/tensor_register/auto_generate/tensor_py_gen.h
+mindspore/python/mindspore/common/_tensor_docs.py
+mindspore/python/mindspore/common/_tensor_cpp_method.py
+mindspore/ops/kernel/ascend/aclnn/kernel_mod_impl/aclnn_auto_gen/
+mindspore/ops/kernel/ascend/aclnn/pyboost_impl/internal/functions/
+mindspore/ops/kernel/ascend/internal/pyboost/auto_gen/
+
+# ascendc compile
+mindspore/ops/kernel/ascend/ascendc/custom_ascendc_910
+mindspore/ops/kernel/ascend/ascendc/custom_ascendc_910b
+mindspore/ops/kernel/ascend/ascendc/prebuild/aarch64/custom_ascendc_ops
+mindspore/ops/kernel/ascend/ascendc/prebuild/x86_64/custom_ascendc_ops
+custom_workspace
+
+# leftover internal kernel files after extraction
+mindspore/ops/kernel/ascend/internal/prebuild/aarch64/*ms_kernels_internal
+mindspore/ops/kernel/ascend/internal/prebuild/aarch64/*ms_kernels_dependency
+mindspore/ops/kernel/ascend/internal/prebuild/x86_64/*ms_kernels_internal
+mindspore/ops/kernel/ascend/internal/prebuild/x86_64/*ms_kernels_dependency
+
+# tools
+.cursorignore
+.claude/settings.local.json
+.config/gitcode-token
+.pr-review/
+
