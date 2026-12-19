@@ -142,11 +142,13 @@ REDIRECT_MAP = {
     "torch": "msadapter",
 }
 
+TORCH_COMPATIBILITY_VERSION = "2.6.0+msadapter"
+
 
 def enable_torch_proxy():
     sys.meta_path.insert(0, RedirectFinder(REDIRECT_MAP))
     import torch
-    torch.__version__ = "2.1.1+dev"
+    torch.__version__ = TORCH_COMPATIBILITY_VERSION
     setup_metadata_patch()
 
 
@@ -158,9 +160,12 @@ def setup_metadata_patch():
     def patched_distribution(dist_name):
         if dist_name == "torch":
             return types.SimpleNamespace(
-                version="2.1.1+dev",
-                metadata={"Name": "torch", "Version": "2.1.1+dev"},
-                read_text=lambda f: f"Name: torch\nVersion: 2.1.1+dev" if f == "METADATA" else None
+                version=TORCH_COMPATIBILITY_VERSION,
+                metadata={"Name": "torch", "Version": TORCH_COMPATIBILITY_VERSION},
+                read_text=lambda f: (
+                    f"Name: torch\nVersion: {TORCH_COMPATIBILITY_VERSION}"
+                    if f == "METADATA" else None
+                )
             )
         return orig_distribution(dist_name)
 
@@ -168,17 +173,17 @@ def setup_metadata_patch():
         dists = list(orig_distributions(**kwargs))
         dists.append(types.SimpleNamespace(
             name="torch",
-            version="2.1.1+dev",
-            metadata={"Name": "torch", "Version": "2.1.1+dev"},
+            version=TORCH_COMPATIBILITY_VERSION,
+            metadata={"Name": "torch", "Version": TORCH_COMPATIBILITY_VERSION},
             files=[],
             locate_file=lambda p: None,
-            _normalized_name='torch',
+            _normalized_name="torch",
             entry_points=[],
-                    read_text=lambda f: (
-                        f"Name: torch\nVersion: 2.1.1+dev"
-                        if f == "METADATA"
-                        else "torch\n" if f == "top_level.txt" else None
-                    )
+            read_text=lambda f: (
+                f"Name: torch\nVersion: {TORCH_COMPATIBILITY_VERSION}"
+                if f == "METADATA"
+                else "torch\n" if f == "top_level.txt" else None
+            ),
         ))
         return dists
 
