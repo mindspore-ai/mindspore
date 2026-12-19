@@ -15,6 +15,7 @@
  */
 
 #include "kernel/ascend/aclnn/pyboost_impl/customize/ones.h"
+#include <memory>
 #include "plugin/ascend/res_manager/stream_manager/ascend_stream_manager.h"
 #include "include/pynative/utils/pyboost/tensor_memory.h"
 #include "include/pynative/utils/pyboost/infer_output.h"
@@ -27,7 +28,13 @@ namespace pyboost {
 tensor::TensorPtr OnesAscendCustomize(const ValueTuplePtr &size, const std::optional<Int64ImmPtr> &dtype) {
   auto output = InferOutput<1>(prim::kPrimOnes, size, dtype);
   TensorMalloc(output);
-  DISPATCH_ACLNN(aclnnInplaceOne, output);
+  // Use scalar fill to avoid the AiCPU OnesLike fallback for int64 on Ascend.
+  if (output->data_type() == kNumberTypeInt64) {
+    ScalarPtr fill_value = std::make_shared<Int64Imm>(1);
+    DISPATCH_ACLNN(aclnnInplaceFillScalar, output, fill_value);
+  } else {
+    DISPATCH_ACLNN(aclnnInplaceOne, output);
+  }
   return output;
 }
 }  // namespace pyboost
