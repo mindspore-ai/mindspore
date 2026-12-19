@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""System tests for mindspore.mint.ones_like."""
 # pylint: disable=unused-variable
 import pytest
 import numpy as np
@@ -74,3 +75,27 @@ def test_ones_like_dynamic_shape():
     tensor_2 = Tensor(np.arange(24).reshape(2, 3, 4), dtype=mstype.float32)
 
     TEST_OP(ones_like_forward_func, [[tensor_1], [tensor_2]])
+
+
+@arg_mark(plat_marks=['platform_ascend'], level_mark='level1', card_mark='onecard', mem_peak=1032.05)
+def test_ones_like_int64_pynative():
+    """
+    Feature: Ascend PyNative ones_like with int64 output.
+    Description: Check inferred and overridden dtypes, non-contiguous inputs, scalars and empty tensors.
+    Expectation: Return ones in the requested dtype and shape without modifying the input.
+    """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    source = np.arange(12, dtype=np.int64).reshape(3, 4)
+    transposed = Tensor(source).transpose(1, 0)
+    for tensor, dtype, expected in (
+            (transposed, None, np.int64),
+            (Tensor(source.astype(np.float32)), mstype.int64, np.int64),
+            (transposed, mstype.float32, np.float32),
+            (Tensor(np.array(7, dtype=np.int64)), None, np.int64),
+            (Tensor(np.empty((2, 0), dtype=np.int64)), None, np.int64)):
+        result = mint.ones_like(tensor, dtype=dtype)
+        assert result.shape == tensor.shape
+        actual = result.asnumpy()
+        assert actual.dtype == expected
+        np.testing.assert_array_equal(actual, np.ones(tensor.shape, dtype=expected))
+    np.testing.assert_array_equal(transposed.asnumpy(), source.T)
