@@ -1,7 +1,8 @@
-import msadapter
-from msadapter import Tensor
-from typing import Optional, List
 from datetime import timedelta
+from enum import IntEnum
+from typing import Optional
+
+from msadapter import Tensor
 
 
 class _SupplementBase:
@@ -23,6 +24,19 @@ class NCCLPreMulSumSupplement(_SupplementBase):
 
 
 class ReduceOp:
+    class RedOpType(IntEnum):
+        """Reduction operation values exposed by PyTorch's c10d API."""
+
+        SUM = 0
+        AVG = 1
+        PRODUCT = 2
+        MIN = 3
+        MAX = 4
+        BAND = 5
+        BOR = 6
+        BXOR = 7
+        PREMUL_SUM = 8
+
     SUM = 'sum'
     AVG = 1
     PRODUCT = 'prod'

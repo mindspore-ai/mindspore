@@ -24,10 +24,23 @@ except ImportError as err:
     logging.warning("%s, some modules may be unavailable", err)
 
 
+_REDUCE_OP_TO_NATIVE = {
+    ReduceOp.RedOpType.SUM: 'sum',
+    ReduceOp.RedOpType.AVG: 'avg',
+    ReduceOp.RedOpType.PRODUCT: 'prod',
+    ReduceOp.RedOpType.MIN: 'min',
+    ReduceOp.RedOpType.MAX: 'max',
+}
+
+
 def _reduce_op_to_native(op):
     """Normalize Adapter reduction values without changing their public representation."""
     if isinstance(op, ReduceOp):
         op = op.op
+    if isinstance(op, ReduceOp.RedOpType):
+        if op in _REDUCE_OP_TO_NATIVE:
+            return _REDUCE_OP_TO_NATIVE[op]
+        raise ValueError(f"Unsupported reduction operation: {op}")
     if isinstance(op, Integral) and not isinstance(op, bool):
         if op == ReduceOp.AVG:
             return 'avg'
