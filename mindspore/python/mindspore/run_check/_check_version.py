@@ -264,6 +264,16 @@ class GPUEnvChecker(EnvChecker):
         return self.v
 
 
+def _ascend_custom_op_paths():
+    """Resolve the common plugin directory once per setup, including links at individual operator directories."""
+    root = os.path.realpath(os.path.join(os.path.dirname(__file__), "../lib/plugin/ascend"))
+    paths = []
+    for name in ("custom_ascendc_910b", "custom_aicore_ops", "custom_aicpu_ops"):
+        path = os.path.join(root, name)
+        paths.append(os.path.realpath(path) if os.path.islink(path) else path)
+    return paths
+
+
 class AscendEnvChecker(EnvChecker):
     """ascend environment check"""
 
@@ -358,11 +368,6 @@ class AscendEnvChecker(EnvChecker):
                 time.sleep(1)
 
     def set_env(self):
-        curr_path = os.path.realpath(os.path.dirname(__file__))
-        cust_aicpu_path = os.path.realpath(os.path.join(curr_path, "../lib/plugin/ascend/custom_aicpu_ops"))
-        cust_aicore_path = os.path.realpath(os.path.join(curr_path, "../lib/plugin/ascend/custom_aicore_ops"))
-        cust_ascendc_ascend910b_path = os.path.realpath(
-            os.path.join(curr_path, "../lib/plugin/ascend/custom_ascendc_910b"))
         # discover user vendor packages from opp/vendors/config.ini, put them first (vendor priority)
         # aligning dynamic-graph nnopbase tiling with static-graph FE.
         vendor_roots = []
@@ -379,7 +384,7 @@ class AscendEnvChecker(EnvChecker):
                                 break
                 except OSError as e:
                     logger.debug("Failed to read vendor config.ini from %s: %s", _cfg, e)
-        paths_to_append = vendor_roots + [cust_ascendc_ascend910b_path, cust_aicore_path, cust_aicpu_path]
+        paths_to_append = vendor_roots + _ascend_custom_op_paths()
         existing_path_str = os.environ.get('ASCEND_CUSTOM_OPP_PATH', '')
         existing_paths = [p for p in existing_path_str.split(':') if p]
         new_paths = [p for p in paths_to_append if p not in existing_paths]
