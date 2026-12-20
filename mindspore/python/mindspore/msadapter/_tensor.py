@@ -4,6 +4,7 @@
 # the wrapper has to touch MindSpore Tensor internals.
 # pylint: disable=protected-access,redefined-outer-name
 import math
+import operator
 import warnings
 from types import FunctionType, MethodType
 from typing import Sequence, List
@@ -927,14 +928,55 @@ def is_contiguous(self, **kwargs):
     return _original_is_contiguous(self)
 
 ori_new_empty = Tensor.new_empty
+_SIZE_NOT_GIVEN = object()
+
+
+def _new_empty_size(dims, size):
+    """Normalize PyTorch's positional IntArrayRef and keyword size forms."""
+    if size is not _SIZE_NOT_GIVEN:
+        if dims:
+            raise TypeError("new_empty() got multiple values for argument 'size'")
+        if not isinstance(size, (list, tuple)):
+            raise TypeError("new_empty(): argument 'size' must be a tuple of ints")
+    elif not dims:
+        raise TypeError("new_empty() missing required argument 'size'")
+    elif isinstance(dims[0], (tuple, list)):
+        if len(dims) != 1:
+            raise TypeError("new_empty() cannot combine a size sequence with additional dimensions")
+        size = dims[0]
+    else:
+        if isinstance(dims[0], bool):
+            raise TypeError("new_empty(): size must be a tuple of ints")
+        size = tuple(int(dim) if isinstance(dim, bool) else dim for dim in dims)
+    if any(isinstance(dim, bool) for dim in size):
+        raise TypeError("new_empty(): size must be a tuple of ints")
+    try:
+        shape = tuple(operator.index(dim) for dim in size)
+    except (ValueError, TypeError) as exc:
+        raise TypeError("new_empty(): size must be a tuple of ints") from exc
+    if any(dim < 0 for dim in shape):
+        raise RuntimeError(f"Trying to create tensor with negative dimension in {shape}")
+    return shape
+
+
 @register_to_tensor
-def new_empty(self, size,  *, dtype=None, device=None):
-    """Return an uninitialized tensor of `size`, using the dtype of `self` by default."""
+def new_empty(self, *dims, size=_SIZE_NOT_GIVEN, dtype=None, device=None, requires_grad=False):
+    """Allocate from a shape sequence or separate positional dimensions."""
+    size = _new_empty_size(dims, size)
     if not MS28:
-        size = [int(sz) for sz in size]
-    if device is not None and standardize_device(device) == 'meta':
-        return msadapter.empty(size, dtype=dtype if dtype is not None else self.dtype, device='meta')
-    return ori_new_empty(self, size, dtype=dtype, device=device)
+        size = list(size)
+    if not isinstance(requires_grad, bool):
+        raise TypeError("new_empty(): requires_grad must be bool")
+    device = standardize_device(device)
+    if device == 'meta':
+        result = msadapter.empty(size, dtype=dtype if dtype is not None else self.dtype, device='meta')
+    else:
+        result = ori_new_empty(self, size, dtype=dtype, device=device).detach()
+    if requires_grad:
+        if not (result.is_floating_point() or result.is_complex()):
+            raise RuntimeError("Only Tensors of floating point and complex dtype can require gradients")
+        result.requires_grad_(True)
+    return result
 
 @register_to_tensor
 def new_tensor(self, data):
