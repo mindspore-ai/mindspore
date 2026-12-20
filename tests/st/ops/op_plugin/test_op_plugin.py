@@ -15,6 +15,12 @@
 
 """Mock tests for op plugin kernels."""
 
+import ctypes
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 import numpy as np
 
@@ -244,3 +250,35 @@ def test_dynamic_output_shape(mode):
     assert indices.shape[0] == 4, f"Expected 4 indices, got {indices.shape[0]}"
     assert np.allclose(unique_values.asnumpy(), expected_unique)
     assert np.allclose(indices.asnumpy(), expected_indices)
+
+
+def _check_nonzero_view():
+    """Read dynamic dimensions before any operation that could synchronize the result."""
+    ms.set_context(mode=ms.PYNATIVE_MODE, pynative_synchronize=False)
+    plugin = ctypes.CDLL(os.environ["MS_OP_PLUGIN_PATH"])
+    plugin.GetNonZeroCallCount.restype = ctypes.c_int
+    calls = plugin.GetNonZeroCallCount()
+    positions = np.arange(1 << 18)
+    for mask in (positions % 7 == 1, positions < 0, positions >= 0):
+        expected = np.flatnonzero(mask)
+        result = mint.nonzero(Tensor(mask))
+        view = result.reshape(-1)
+        assert len(view) == expected.size, f"Expected {expected.size} indices, got {len(view)}"
+        np.testing.assert_array_equal(view.asnumpy(), expected)
+        np.testing.assert_array_equal(result.asnumpy(), expected[:, None])
+        calls += 1
+        assert plugin.GetNonZeroCallCount() == calls, "NonZero did not run through the mock plugin"
+
+
+@arg_mark(plat_marks=['cpu_linux'], level_mark='level0', card_mark='onecard')
+def test_nonzero_plugin_shape_before_view():
+    """
+    Feature: PyNative CPU plugin output shapes.
+    Description: Flatten NonZero immediately for partial, empty and full matches.
+    Expectation: The view uses the computed row count and contains only matching indices.
+    """
+    # Plugin registration and the dispatch synchronization mode are cached on first use.
+    command = "from tests.st.ops.op_plugin.test_op_plugin import _check_nonzero_view; _check_nonzero_view()"
+    env = {**os.environ, "MS_TEST_OP_PLUGIN_NONZERO": "1"}
+    subprocess.run([sys.executable, "-c", command], cwd=Path(__file__).resolve().parents[4], env=env,
+                   check=True, timeout=180)

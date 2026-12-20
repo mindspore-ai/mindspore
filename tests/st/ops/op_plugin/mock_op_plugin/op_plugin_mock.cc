@@ -20,13 +20,21 @@
 #include <cstdint>
 #include <vector>
 
-const std::vector<const char *> kRegisteredOpNames = {
-  "AddScalar", "CumsumExt", "InplaceNormal", "InplaceReLU", "LogicalAnd", "Randn", "StackExt", "SumExt", "Unique"};
-
-const std::vector<const char *> kComputeDependOpNames = {"Unique"};
-
 namespace {
 inline bool StrEqual(const char *a, const char *b) { return std::strcmp(a, b) == 0; }
+
+// The partial NonZero mock must not shadow the regular CPU kernel in unrelated tests.
+std::vector<const char *> WithNonZeroMock(std::vector<const char *> names) {
+  const auto *enabled = std::getenv("MS_TEST_OP_PLUGIN_NONZERO");
+  if (enabled != nullptr && StrEqual(enabled, "1")) {
+    names.emplace_back("NonZero");
+  }
+  return names;
+}
+
+const auto kRegisteredOpNames = WithNonZeroMock(
+  {"AddScalar", "CumsumExt", "InplaceNormal", "InplaceReLU", "LogicalAnd", "Randn", "StackExt", "SumExt", "Unique"});
+const auto kComputeDependOpNames = WithNonZeroMock({"Unique"});
 }  // namespace
 
 // Configuration state tracking for tests
