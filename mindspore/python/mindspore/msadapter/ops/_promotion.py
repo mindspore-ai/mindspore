@@ -30,6 +30,7 @@ def normalize_scalar(value):
 
 
 def _promote_integral(dtype1, dtype2):
+    """Promote integral dtypes using PyTorch's width and signedness rules."""
     if dtype1 == mindspore.bool_:
         return dtype2
     if dtype2 == mindspore.bool_:
@@ -66,6 +67,26 @@ def promote_dtype(dtype1, dtype2):
         return float_dtype
 
     return _promote_integral(dtype1, dtype2)
+
+
+def promote_types(type1, type2):
+    """Return the common dtype of two torch dtypes without allocating tensors."""
+    from msadapter import dtype, float8_e4m3fnuz, float8_e5m2fnuz
+
+    for name, value in (("type1", type1), ("type2", type2)):
+        if not isinstance(value, dtype) and value is not float8_e4m3fnuz and value is not float8_e5m2fnuz:
+            raise TypeError(f"promote_types(): argument '{name}' must be torch.dtype")
+    if type1 == type2:
+        return type1
+
+    for value, other in ((type1, type2), (type2, type1)):
+        if value in (mindspore.uint16, mindspore.uint32, mindspore.uint64):
+            if other not in _FLOAT_BITS:
+                raise RuntimeError(f"Promotion for {type1} and {type2} is not supported")
+        elif (value not in _SIGNED_BITS and value not in _FLOAT_BITS and value not in _COMPLEX_BITS
+              and value not in (mindspore.bool_, mindspore.uint8)):
+            raise RuntimeError(f"Promotion for {type1} and {type2} is not supported")
+    return promote_dtype(type1, type2)
 
 
 def promote_tensors(*tensors):
