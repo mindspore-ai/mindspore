@@ -99,12 +99,21 @@ def actual_view(desc, capacity):
 
 
 @pytest.fixture(scope='module')
-def bridge():
-    path = os.getenv('MS_SPARSE_PLUGIN_TEST_PATH', str(Path(__file__).resolve().parents[1] / 'build/libms_op_plugin.so'))
+def bridge_api():
+    """Use the selected unified plugin or the standalone build for ABI tests."""
+    path = os.getenv('MS_SPARSE_PLUGIN_TEST_PATH') or os.getenv('MS_OP_PLUGIN_PATH')
+    if not path:
+        path = str(Path(__file__).resolve().parents[1] / 'build/libms_op_plugin.so')
     library = C.CDLL(path)
     library.OpPluginGetSparseBridgeV1.restype = C.POINTER(Bridge)
     api = library.OpPluginGetSparseBridgeV1().contents
     assert api.version == 1 and api.struct_size == C.sizeof(Bridge)
+    yield api
+
+
+@pytest.fixture(scope='module')
+def bridge(bridge_api):
+    api = bridge_api
 
     def call(name, *values, out=None, dynamic=False):
         owners = []
@@ -342,16 +351,12 @@ def test_preallocated_generic_fallback(bridge):
     torch.testing.assert_close(output, expected)
 
 
-def test_preallocated_fallback_rejects_missing_components():
+def test_preallocated_fallback_rejects_missing_components(bridge_api):
     """Malformed caller descriptors must return an error instead of dereferencing null."""
-    path = os.getenv('MS_SPARSE_PLUGIN_TEST_PATH', str(Path(__file__).resolve().parents[1] / 'build/libms_op_plugin.so'))
-    library = C.CDLL(path)
-    library.OpPluginGetSparseBridgeV1.restype = C.POINTER(Bridge)
-    api = library.OpPluginGetSparseBridgeV1().contents
     source = TensorDesc(sample())
     target = TensorDesc(sample().coalesce())
     target.desc.components = C.POINTER(Desc)()
     args = (Arg * 1)(Arg(kind=1, tensor=C.pointer(source.desc)))
     error = C.create_string_buffer(4096)
-    status = api.execute_out(b'SparseCoalesce', args, 1, C.byref(target.desc), error, len(error))
+    status = bridge_api.execute_out(b'SparseCoalesce', args, 1, C.byref(target.desc), error, len(error))
     assert status != 0 and b'Missing result components' in error.value

@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-#include "utils/sparse_bridge_v1.h"
+#include "kernel/cpu/op_plugin/sparse_bridge_v1.h"
 #include <ATen/ATen.h>
 #include <ATen/core/grad_mode.h>
 #include <algorithm>
