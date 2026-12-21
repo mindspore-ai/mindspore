@@ -45,6 +45,7 @@ class ASCEND_RES_MANAGER_EXPORT AscendEvent : public DeviceEvent {
   void SyncEvent() override;
   bool QueryEvent() override;
   void ElapsedTime(float *cost_time, const DeviceEvent *other) override;
+  bool GetTimestamp(uint64_t *timestamp) override;
   bool DestroyEvent() override;
   void set_wait_stream(aclrtStream wait_stream) override { wait_stream_ = wait_stream; }
   void set_record_stream(aclrtStream record_stream) override { record_stream_ = record_stream; }

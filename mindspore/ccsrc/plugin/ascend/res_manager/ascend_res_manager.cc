@@ -65,6 +65,7 @@
 #include "plugin/ascend/res_manager/hal_manager/ascend_err_manager.h"
 #include "runtime/hardware_abstract/device_context/device_context.h"
 #include "runtime/hardware_abstract/device_context/device_context_manager.h"
+#include "utils/ms_exception.h"
 
 namespace mindspore {
 namespace device {
@@ -707,9 +708,9 @@ bool SyncStreamForCopy(const AscendResManager *const res_manager, size_t stream_
     MS_LOG(WARNING) << "Uce flag: " << UCEException::GetInstance().get_uce_flag()
                     << ", force stop flag: " << UCEException::GetInstance().get_force_stop_flag();
     if (UCEException::GetInstance().get_uce_flag()) {
-      MS_LOG(EXCEPTION) << "UCEError occurs when execute.";
+      MS_LOG(EXCEPTION) << UCEException::GetInstance().GetUceErrorMsg();
     } else if (UCEException::GetInstance().get_force_stop_flag()) {
-      MS_LOG(EXCEPTION) << "ForceStopError occurs when execute.";
+      MS_LOG(EXCEPTION) << UCEException::GetInstance().GetForceStopErrorMsg();
     }
     MS_LOG(EXCEPTION) << "Sync stream error!";
   }
@@ -1757,8 +1758,13 @@ std::vector<std::pair<device::DeviceMemPtr, size_t>> AscendResManager::GetMemUce
 
 void AscendResManager::UceMemRepair(int32_t device_id) {
   if (device_id != mem_uce_info_.device_id) {
-    MS_LOG(EXCEPTION) << "Uce mem repair device id is not correct, device id is " << mem_uce_info_.device_id
-                      << ", but got " << device_id << ".";
+    MS_LOG(WARNING) << "SKIP REPAIR IF device id is not correct, device id is:" <<  mem_uce_info_.device_id
+                    << ", but got " << device_id << ".";
+    return;
+  }
+  if (mem_uce_info_.retSize == 0) {
+    MS_LOG(INFO) << "UCE memory size is 0 on device " << device_id << ", skip aclrtMemUceRepair.";
+    return;
   }
   aclrtMemUceInfo *info = mem_uce_info_.info.data();
   auto ret = CALL_ASCEND_API(aclrtMemUceRepair, mem_uce_info_.device_id, info, mem_uce_info_.retSize);

@@ -21,14 +21,19 @@
 #include "include/common/utils/tensor_py.h"
 #include "runtime/hardware_abstract/device_context/device_context.h"
 #include "runtime/hardware_abstract/device_context/device_context_manager.h"
+#include "runtime/hardware_abstract/memory_manager/memory_manager.h"
+#include "runtime/hardware_abstract/stream/multi_stream_controller.h"
 #include "runtime/core/graph_scheduler/base/parameter_store.h"
 #include "runtime/core/graph_executor/pre_launch/pre_launch_comm.h"
 #include "runtime/core/graph_scheduler/base/graph_scheduler.h"
 #include "include/backend/distributed/collective/collective_manager.h"
 #include "ir/tensor_new.h"
+#include "utils/ms_exception.h"
 #include "tools/error_handler/error_handler.h"
 #include "tools/error_handler/error_config.h"
 #include "include/common/callback.h"
+#include "runtime/pipeline/pipeline.h"
+#include "mindspore/ccsrc/pyboost/comm_utils.h"
 
 namespace mindspore {
 using DeviceContext = mindspore::device::DeviceContext;
@@ -178,6 +183,33 @@ std::string GetUceProcessStrategy() {
   return GetUceProcessStrategyForKbk(persistent_mem_blocks_info, common_mem_blocks_info, mem_uce_addr);
 }
 
+// Exposed for the msadapter torch_npu bridge: poison-page (data_ptr, len) table populated by GetMemUceInfo.
+std::vector<std::pair<intptr_t, size_t>> GetMemUceAddrList() {
+  auto device_ctx = GetDeviceCtx();
+  MS_EXCEPTION_IF_NULL(device_ctx->device_res_manager_);
+  auto mem_uce_addr = device_ctx->device_res_manager_->GetMemUceAddr();
+  std::vector<std::pair<intptr_t, size_t>> ret;
+  ret.reserve(mem_uce_addr.size());
+  for (const auto &[ptr, len] : mem_uce_addr) {
+    ret.emplace_back(reinterpret_cast<intptr_t>(ptr), len);
+  }
+  return ret;
+}
+
+bool GetUceBlockOverlap() {
+  auto device_ctx = GetDeviceCtx();
+  MS_EXCEPTION_IF_NULL(device_ctx->device_res_manager_);
+  auto persistent_mem_blocks_info = device_ctx->device_res_manager_->GetPersistentMemBlocksInfoStatistics();
+  auto common_mem_blocks_info = device_ctx->device_res_manager_->GetCommonMemBlocksInfoStatistics();
+  auto mem_uce_addr = device_ctx->device_res_manager_->GetMemUceAddr();
+  return GetUceLevelWithMemPoolForKbk(persistent_mem_blocks_info, common_mem_blocks_info, mem_uce_addr);
+}
+
+// Whether the last UCE error was an HBM multi-bit ECC. torch_npu exposes this on MemUceInfo
+// (is_hbm_ecc_error) and check_uce_in_memory short-circuits it to HIGH(3); mindspore tracks the
+// same signal on ErrorHandler.error_type_, exposed here for the msadapter bridge.
+bool GetIsHbmMultBitEcc() { return UCEException::GetInstance().get_hbm_multibit_flag(); }
+
 void UceMemRepair(int32_t device_id) {
   auto device_ctx = GetDeviceCtx();
   device_ctx->device_res_manager_->UceMemRepair(device_id);
@@ -225,6 +257,33 @@ void RebuildGroup() {
   UCEException::GetInstance().clear_uce_error();
   MS_LOG(WARNING) << "Rebuild communication end";
 }
+
+void ResetErrorState() {
+  auto device_ctx = GetDeviceCtx();
+  UCEException::GetInstance().set_force_stop_flag(false);
+  UCEException::GetInstance().clear_uce_error();
+  tools::ErrorHandler::GetInstance().ResetFakeUce();
+  // In PyNative an async launch failure (e.g. an HCCL op interrupted by aclrtDeviceTaskAbort) is cached in
+  // MsException and re-thrown at the next pipeline wait. The fault has already been taken over by the TFT
+  // framework at this point, so the cached exception is stale and must be dropped before repair/rollback,
+  // same as the graph mode clear-state path in GraphScheduler.
+  MsException::Instance().ResetException();
+  // Drop pipeline tasks stranded by the abort (waits on events whose producer task was killed).
+  runtime::Pipeline::Get().ResetAll();
+  // Drop cached comm events whose underlying aclrtEvent was invalidated by the abort; the next
+  // SyncOpStream will recreate them instead of waiting on stale events.
+  kernel::pyboost::CommUtils::GetInstance().ClearCachedEvents();
+  // Drop the multi-stream event pool too.
+  auto &controller = device::DeviceContextManager::GetInstance().GetMultiStreamController(
+    device_ctx->device_context_key().device_type_);
+  controller->ClearEventPool();
+  // Drop the memory pool's cached cross-stream events.
+  (void)device_ctx->device_res_manager_->mem_manager()->ClearEvents();
+}
+
+// Called by clean_callback before reading tensor data_ptr().
+void ClearCachedException() { MsException::Instance().ResetException(); }
+
 bool IsRebootNode() { return UCEException::GetInstance().is_reboot_node(); }
 
 void SetIsRebootNode(bool is_reboot) {
@@ -337,11 +396,24 @@ void RegisterConfig(const py::object &configs) {
   tools::TftConfig::GetInstance()->RegisterConfig(configs);
 }
 
+void FakeUceError(int32_t level, int32_t delay_launches, int32_t target_rank) {
+  tools::ErrorHandler::GetInstance().ArmFakeUce(level, delay_launches, target_rank);
+}
+
 void RegTFT(py::module *m) {
+  (void)m->def("_tft_fake_uce", &mindspore::FakeUceError, "Fake uce error");
   (void)m->def("_stop_device", &mindspore::StopDevice, "Stop the device.");
+  (void)m->def("_reset_error_state", &ResetErrorState, "Reset error state after repair.");
+  (void)m->def("_clear_cached_exception", &ClearCachedException,
+               "Drop the stale async exception cached during stop_device.");
   (void)m->def("_repair_device", &mindspore::UceMemRepair, "Repair the device.");
   (void)m->def("_get_uce_process_strategy", &mindspore::GetUceProcessStrategy, "Get UCE process strategy.");
   (void)m->def("_get_uce_mem_info", &mindspore::GetMemUceInfo, "Get UCE mem info.");
+  (void)m->def("_get_uce_mem_addr", &mindspore::GetMemUceAddrList, "Get poison page (addr, len) table.");
+  (void)m->def("_get_uce_block_overlap", &mindspore::GetUceBlockOverlap,
+               "Judge whether poison pages overlap active memory-pool blocks.");
+  (void)m->def("_get_uce_hbm_flag", &mindspore::GetIsHbmMultBitEcc,
+               "Whether the last UCE error is HBM multi-bit ECC (short-circuits check_uce_in_memory to HIGH).");
   (void)m->def("_get_optimzer_timestamps", &mindspore::GetOptimizerTimestamps,
                "Get optimizer start and finish timestamps.");
   (void)m->def("_tft_sem_post", []() { mindspore::tools::TFTWaitSem::GetInstance().Post(); }, "TFT sem start post");

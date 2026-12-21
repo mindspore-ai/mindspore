@@ -50,6 +50,10 @@ class RUNTIME_PIPELINE_EXPORT Pipeline {
 
   void WaitFrontendAndBprop();
 
+  // Drop all pending tasks from every stage queue (e.g. after a device task abort leaves waits
+  // on events that will never be recorded). Does not join workers or touch MsException.
+  void ResetAll();
+
   void ChildAfterFork();
 
   void ParentBeforeFork();

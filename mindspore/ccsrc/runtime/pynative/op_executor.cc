@@ -20,6 +20,7 @@
 #include "runtime/pipeline/pipeline.h"
 #include "include/runtime/utils/runtime_conf/runtime_conf.h"
 #include "include/runtime/memory/mem_pool/mem_dynamic_allocator.h"
+#include "utils/ms_exception.h"
 
 namespace mindspore::runtime {
 OpExecutor &OpExecutor::GetInstance() {
@@ -36,13 +37,22 @@ void OpExecutor::Reset() {
   runtime::Pipeline::Get().launch_stage()->Reset();
 }
 
+void OpExecutor::CheckForceStop() {
+  const auto &uce_exception = UCEException::GetInstance();
+  if (uce_exception.get_force_stop_flag()) {
+    MS_LOG(EXCEPTION) << uce_exception.GetForceStopErrorMsg();
+  }
+}
+
 void OpExecutor::PushOpRunTask(const std::shared_ptr<DeviceOpRunTask> &op_run_task) {
+  CheckForceStop();
   MS_EXCEPTION_IF_NULL(op_run_task);
   MS_EXCEPTION_IF_NULL(op_run_task->context());
   runtime::Pipeline::Get().backend_stage()->Push(op_run_task);
 }
 
 void OpExecutor::PushOpRunTask(const std::shared_ptr<PyBoostDeviceTask> &op_run_task) {
+  CheckForceStop();
   MS_EXCEPTION_IF_NULL(op_run_task);
   runtime::Pipeline::Get().backend_stage()->Push(op_run_task);
 }
@@ -62,6 +72,7 @@ void OpExecutor::WorkerJoin() {
 }
 
 void OpExecutor::DispatchLaunchTask(std::function<void()> &&func) {
+  CheckForceStop();
   static bool need_sync = NeedSync();
   if (need_sync) {
     runtime::Pipeline::Get().WaitForward();

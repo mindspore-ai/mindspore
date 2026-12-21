@@ -82,6 +82,17 @@ class Event(Event_):
             )
         super().__init__(enable_timing, blocking)
 
+    def recorded_time(self):
+        r""" Returns the device timestamp when the event was recorded.
+
+        Returns:
+            int, the device timestamp (syscnt) of the last record of this event.
+
+        Supported Platforms:
+            ``Ascend``
+        """
+        return super().recorded_time()
+
     def record(self, stream=None):
         r"""
         Records the event in a given stream.

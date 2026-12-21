@@ -109,6 +109,13 @@ class RUNTIME_HARDWARE_EXPORT MemoryManager {
     }
     return GetMemoryPool()->SyncAllEvents();
   }
+  bool ClearEvents() {
+    if (GetMemoryPool() == nullptr) {
+      MS_LOG(WARNING) << "memory pool is nullptr.";
+      return false;
+    }
+    return GetMemoryPool()->ClearEvents();
+  }
 
   virtual DynamicMemPool *GetMemoryPool() = 0;
 

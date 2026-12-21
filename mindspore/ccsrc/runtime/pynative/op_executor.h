@@ -64,6 +64,9 @@ class BACKEND_EXPORT OpExecutor {
 
   static bool NeedSync();
 
+  // Throws FORCE STOP when the fault-recovery framework has stopped this device.
+  static void CheckForceStop();
+
   void RegisterCallbackForMemoryPool();
 
   static void DispatchLaunchTask(std::function<void()> &&func);

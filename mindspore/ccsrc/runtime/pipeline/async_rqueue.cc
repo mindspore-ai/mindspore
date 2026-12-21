@@ -197,7 +197,17 @@ void AsyncRQueue::Wait() {
                                      false);
 
   MS_LOG(DEBUG) << "Start to wait thread " << name_;
-  while (!tasks_queue_->IsEmpty()) {
+  while (true) {
+    // After aclrtDeviceTaskAbort the in-flight device tasks may never complete, leaving this spin stuck. Throw a
+    // per-thread FORCE STOP so every blocked training thread unwinds into the fault handler (the flag is cleared by
+    // ResetErrorState during clean, so retry steps are safe). The check must not be gated on a non-empty queue: with
+    // MS_DEV_LAUNCH_BLOCKING=1 every task runs inline and the queue stays empty, so a queue-gated check never runs.
+    if (UCEException::GetInstance().get_force_stop_flag()) {
+      MS_LOG(EXCEPTION) << UCEException::GetInstance().GetForceStopErrorMsg();
+    }
+    if (tasks_queue_->IsEmpty()) {
+      break;
+    }
   }
   MsException::Instance().CheckException();
   MS_LOG(DEBUG) << "End to wait thread " << name_;
@@ -237,7 +247,8 @@ void AsyncRQueue::Reset() {
 void AsyncRQueue::ClearTaskWithException() {
   while (!tasks_queue_->IsEmpty()) {
     auto &t = tasks_queue_->Head();
-    t->SetException(std::make_exception_ptr(std::runtime_error("Clean up tasks that are not yet running")));
+    // Use a FORCE STOP message so the fault handler can classify it if the exception surfaces.
+    t->SetException(std::make_exception_ptr(std::runtime_error("FORCE STOP, ForceStopError error occurs when execute (clean up pending tasks)")));
     tasks_queue_->Dequeue();
   }
 }
