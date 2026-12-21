@@ -791,7 +791,7 @@ def new_full(self, size, fill_value, *, dtype=None, device=None, requires_grad=F
         dtype = self.dtype
     if device is not None and standardize_device(device) == 'meta':
         result = msadapter.full(size, fill_value, dtype=dtype, device='meta')
-    elif mindspore.get_context('device_target') == 'CPU' and not HAS_OP_PLUGIN:
+    elif not HAS_OP_PLUGIN and mindspore.get_context('device_target') == 'CPU':
         result = mindspore.ops.full(size, fill_value, dtype=dtype)
     else:
         result = ori_new_full(self, size, fill_value, dtype=dtype)

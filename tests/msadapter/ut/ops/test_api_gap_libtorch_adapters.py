@@ -7,6 +7,7 @@ import mindspore
 
 import msadapter as torch
 from msadapter import configs
+from msadapter.configs import _is_op_plugin_enabled
 import msadapter._tensor as tensor_impl
 
 
@@ -15,7 +16,7 @@ def test_plugin_is_disabled_when_import_fails(caplog):
     from mindspore import _op_plugin
     with mock.patch.object(_op_plugin, "is_enabled", return_value=False), \
             mock.patch("builtins.__import__", side_effect=ImportError("ms_op_plugin missing")):
-        assert configs._is_op_plugin_enabled() is False
+        assert _is_op_plugin_enabled() is False
     assert "ms_op_plugin is unavailable" in caplog.text
 
 
@@ -27,7 +28,7 @@ def test_plugin_is_enabled_when_builtin_is_loaded():
     """
     from mindspore import _op_plugin
     with mock.patch.object(_op_plugin, "is_enabled", return_value=True):
-        assert configs._is_op_plugin_enabled() is True
+        assert _is_op_plugin_enabled() is True
 
 
 def _run_in_both_pyboost_modes(test_body):
@@ -115,6 +116,45 @@ def test_api_gap_tensor_semantics():
         np.testing.assert_array_equal(sliced.asnumpy(), [1, 2, 3])
 
     _run_in_both_pyboost_modes(run)
+
+
+def test_tensor_new_full_skips_target_query_with_plugin():
+    """
+    Feature: MSAdapter Tensor.new_full with the operator plugin.
+    Description: Create a scalar with the source dtype and the plugin enabled.
+    Expectation: The adapter calls the native factory without querying the device target.
+    """
+    source = mock.Mock(dtype=mindspore.float32)
+    with mock.patch.object(tensor_impl, "HAS_OP_PLUGIN", True), \
+            mock.patch.object(mindspore, "get_context") as context, \
+            mock.patch.object(tensor_impl, "ori_new_full") as native:
+        result = tensor_impl.new_full(source, (), 1.25)
+
+    context.assert_not_called()
+    native.assert_called_once_with(source, (), 1.25, dtype=source.dtype)
+    assert result is native.return_value
+
+
+def test_tensor_new_full_preserves_fallback_and_meta_dispatch():
+    """
+    Feature: MSAdapter Tensor.new_full device selection.
+    Description: Exercise explicit Meta and CPU or Ascend targets without the operator plugin.
+    Expectation: Meta takes priority and only a CPU target uses the fallback.
+    """
+    source = mock.Mock(dtype=mindspore.float32)
+    with mock.patch.object(tensor_impl, "HAS_OP_PLUGIN", False), \
+            mock.patch.object(mindspore, "get_context", side_effect=["CPU", "Ascend"]) as context, \
+            mock.patch.object(torch, "full") as meta, \
+            mock.patch.object(mindspore.ops, "full") as fallback, \
+            mock.patch.object(tensor_impl, "ori_new_full") as native:
+        assert tensor_impl.new_full(source, (2,), 5, device="meta") is meta.return_value
+        context.assert_not_called()
+        assert tensor_impl.new_full(source, (2,), 5) is fallback.return_value
+        assert tensor_impl.new_full(source, (2,), 5) is native.return_value
+
+    meta.assert_called_once_with((2,), 5, dtype=source.dtype, device="meta")
+    fallback.assert_called_once_with((2,), 5, dtype=source.dtype)
+    native.assert_called_once_with(source, (2,), 5, dtype=source.dtype)
 
 
 def test_api_gap_composite_apis():
