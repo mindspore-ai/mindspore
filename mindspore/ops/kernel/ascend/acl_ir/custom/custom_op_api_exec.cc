@@ -124,34 +124,34 @@ void CustomGraphCache::UpdateAddressForTensor(aclOpExecutor *executor,
       case CustomSupportType::kTypeTensor: {
         const auto &acl_tensor = static_cast<aclTensor *>(params[i]);
         MS_EXCEPTION_IF_NULL(acl_tensor);
-        UpdateAddress(executor, acl_tensor, address_list[i], &valid_index);
+        UpdateAddress(executor, acl_tensor, address_list[i], i, &valid_index);
         break;
       }
       case CustomSupportType::kTypeTensorList: {
         const auto &acl_tensor_list = static_cast<aclTensorList *>(params[i]);
         MS_EXCEPTION_IF_NULL(acl_tensor_list);
-        UpdateAddress(executor, acl_tensor_list, address_list[i], &valid_index);
+        UpdateAddress(executor, acl_tensor_list, address_list[i], i, &valid_index);
         break;
       }
       case CustomSupportType::kTypeScalar: {
         const auto &acl_scalar = static_cast<aclScalar *>(params[i]);
         MS_EXCEPTION_IF_NULL(acl_scalar);
-        UpdateAddress(executor, acl_scalar, address_list[i], &valid_index);
+        UpdateAddress(executor, acl_scalar, address_list[i], i, &valid_index);
         break;
       }
       case CustomSupportType::kTypeIntArray: {
         auto acl_int_array = static_cast<aclIntArray *>(params[i]);
-        UpdateAddress(executor, acl_int_array, address_list[i], &valid_index);
+        UpdateAddress(executor, acl_int_array, address_list[i], i, &valid_index);
         break;
       }
       case CustomSupportType::kTypeBoolArray: {
         auto acl_bool_array = static_cast<aclBoolArray *>(params[i]);
-        UpdateAddress(executor, acl_bool_array, address_list[i], &valid_index);
+        UpdateAddress(executor, acl_bool_array, address_list[i], i, &valid_index);
         break;
       }
       case CustomSupportType::kTypeFloatArray: {
         auto acl_float_array = static_cast<aclFloatArray *>(params[i]);
-        UpdateAddress(executor, acl_float_array, address_list[i], &valid_index);
+        UpdateAddress(executor, acl_float_array, address_list[i], i, &valid_index);
         break;
       }
       default:

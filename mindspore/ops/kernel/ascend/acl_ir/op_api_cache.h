@@ -128,6 +128,7 @@ BACKEND_EXPORT void GatherInfo(const std::optional<string> &);
 
 BACKEND_EXPORT void GatherInfo(const ScalarPtr &);
 BACKEND_EXPORT void GatherInfo(const std::optional<ScalarPtr> &);
+BACKEND_EXPORT void GatherInfo(const std::vector<ScalarPtr> &);
 
 BACKEND_EXPORT void GatherInfo(const TypePtr &);
 BACKEND_EXPORT void GatherInfo(const std::optional<TypePtr> &);

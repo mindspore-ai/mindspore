@@ -1,0 +1,24 @@
+foreach_norm:
+  args:
+    self:
+      dtype: tuple[tensor]
+      type_cast: list[tensor]
+    ord:
+      dtype: number
+      default: 2
+    dtype:
+      dtype: TypeId
+      arg_handler: dtype_to_type_id
+      default: None
+  returns:
+    output:
+      dtype: tuple[tensor]
+  function:
+    disable: True
+  class:
+    disable: True
+  dispatch:
+    enable: True
+    Ascend: ForeachNormAscend
+    CPU: None
+    GPU: None
