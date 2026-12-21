@@ -164,13 +164,14 @@ for msa_component in ('msadapter', 'msa_thirdparty'):
         for filename in filenames if not filename.endswith(('.pyc', '.pyo'))
     ]
 
-# Install the frontend under its public name as well as its source namespace.
-# Users can expose msa_thirdparty through PYTHONPATH without adding the entire
-# mindspore directory, which contains names such as multiprocessing.
-adapter_packages = ['msadapter'] + [
-    'msadapter.' + name for name in find_packages(os.path.join(pkg_dir, 'mindspore', 'msadapter'))
-]
-package_data['msadapter'] = package_data['mindspore.msadapter']
+# Only expose the public alias when CMake staged the frontend for this build.
+packages = find_packages()
+package_dir = {}
+if 'mindspore.msadapter' in packages:
+    packages += [name[len('mindspore.'):] for name in packages
+                 if name == 'mindspore.msadapter' or name.startswith('mindspore.msadapter.')]
+    package_dir['msadapter'] = os.path.join('mindspore', 'msadapter')
+    package_data['msadapter'] = package_data['mindspore.msadapter']
 
 
 def update_permissions(path):
@@ -228,8 +229,8 @@ setup(
                 'framework that could be used for mobile, edge and cloud scenarios.',
     long_description=readme,
     long_description_content_type="text/markdown",
-    packages=find_packages() + adapter_packages,
-    package_dir={'msadapter': os.path.join('mindspore', 'msadapter')},
+    packages=packages,
+    package_dir=package_dir,
     package_data=package_data,
     include_package_data=True,
     cmdclass={
