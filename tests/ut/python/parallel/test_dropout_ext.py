@@ -37,7 +37,8 @@ class Net(Cell):
         self.dropout2 = dropout_ext_op.shard(dropout_ext_strategy)
         self.relu2 = P.ReLU().shard(strategy2)
         self.mul_weight = Parameter(mul_weight, "w1")
-        self.generator = ms.Generator().manual_seed(42)
+        # Sharding tests only compile the graph and can run without an Ascend generator backend.
+        self.generator = ms.Generator(device="CPU").manual_seed(42)
 
     def construct(self, x):
         out = self.mul(x, self.mul_weight)
