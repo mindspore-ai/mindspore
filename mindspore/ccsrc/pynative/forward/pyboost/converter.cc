@@ -23,6 +23,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <algorithm>
+#include <complex>
 #include "include/utils/convert_utils_py.h"
 #include "include/pynative/forward/pyboost/fallback.h"
 #include "include/utils/pynative/dispatch/ms_dispatch.h"
@@ -116,6 +117,13 @@ FP32ImmPtr ConvertFloat(PyObject *obj) {
 }
 
 ScalarPtr ConvertNumber(PyObject *obj) {
+  if (PyComplex_Check(obj)) {
+    const auto value = PyComplex_AsCComplex(obj);
+    if (PyErr_Occurred()) {
+      return nullptr;
+    }
+    return std::make_shared<Complex128Imm>(std::complex<double>(value.real, value.imag));
+  }
   if (py_parse::ParseUtilsCheckFloat(obj)) {
     auto val = py_parse::ParseUtilsConvertFloat(obj);
     if (val.has_value()) {
@@ -135,6 +143,15 @@ ScalarPtr ConvertNumber(PyObject *obj) {
     }
   }
   return nullptr;
+}
+
+ValuePtr ConvertScalarNumber(PyObject *obj) {
+  if (PyComplex_Check(obj)) {
+    return ConvertNumber(obj);
+  }
+  // Preserve the existing real scalar, numpy and scalar-Tensor conversion rules.
+  const auto converter = py_parse::GetConverterByType(OP_DTYPE::DT_NUMBER);
+  return converter(py::reinterpret_borrow<py::object>(obj));
 }
 
 bool IsPyStr(PyObject *obj) { return PyUnicode_Check(obj); }
@@ -186,6 +203,26 @@ ValueTuplePtr ConvertBoolSequence(PyObject *obj) {
     convert[i] = out;
   }
   return std::make_shared<ValueTuple>(std::move(convert));
+}
+
+template <typename T>
+ValueTuplePtr ConvertNumberSequence(PyObject *obj) {
+  if (!T::TypeCheck(obj)) {
+    return nullptr;
+  }
+  const auto size = T::GetSize(obj);
+  std::vector<ValuePtr> values;
+  values.reserve(size);
+  for (Py_ssize_t i = 0; i < size; ++i) {
+    auto item = T::GetItem(obj, i);
+    // Python floats are doubles. Do not narrow a ScalarList to a float array.
+    auto value = PyFloat_Check(item) ? std::make_shared<FP64Imm>(PyFloat_AS_DOUBLE(item)) : ConvertNumber(item);
+    if (value == nullptr) {
+      return nullptr;
+    }
+    values.push_back(std::move(value));
+  }
+  return std::make_shared<ValueTuple>(std::move(values));
 }
 
 template <typename T>
@@ -677,6 +714,38 @@ std::optional<ScalarPtr> Converter::ToScalarOptional(PyObject *python_args, size
     return std::nullopt;
   }
   return std::make_optional(ToScalar(python_args, i));
+}
+
+template <typename T>
+ValueTuplePtr Converter::ToScalarList(PyObject *python_args, size_t i) {
+  const auto &op_arg = op_def_->args_[i];
+  auto obj = PyList_GetItem(python_args, i);
+  source_type_[i] = OP_DTYPE::DT_BEGIN;
+  auto result = ConvertNumberSequence<T>(obj);
+  if (result != nullptr) {
+    return result;
+  }
+  for (const auto cast_type : op_arg.cast_dtype_) {
+    if (cast_type == OP_DTYPE::DT_LIST_NUMBER) {
+      result = ConvertNumberSequence<CPythonList>(obj);
+    } else if (cast_type == OP_DTYPE::DT_TUPLE_NUMBER) {
+      result = ConvertNumberSequence<CPythonTuple>(obj);
+    }
+    if (result != nullptr) {
+      source_type_[i] = cast_type;
+      return result;
+    }
+  }
+  PyParser::PrintTypeCastErrorForPyObject(op_def_, python_args, i);
+  return nullptr;
+}
+
+template <typename T>
+std::optional<ValueTuplePtr> Converter::ToScalarListOptional(PyObject *python_args, size_t i) {
+  if (PyList_GetItem(python_args, i) == Py_None) {
+    return std::nullopt;
+  }
+  return ToScalarList<T>(python_args, i);
 }
 
 StringImmPtr Converter::ToString(PyObject *python_args, size_t i) {
@@ -1303,7 +1372,9 @@ static inline std::vector<int64_t> ParseListInt(const std::string &s) {
 
 namespace {
 static bool ListElementCheckFloat(PyObject *obj) { return py_parse::ParseUtilsCheckFloat(obj, false); }
-static bool ListElementCheckScalar(PyObject *obj) { return py_parse::ParseUtilsCheckScalar(obj, false); }
+static bool ListElementCheckScalar(PyObject *obj) {
+  return PyComplex_Check(obj) || py_parse::ParseUtilsCheckScalar(obj, false);
+}
 }  // namespace
 
 bool ListTypeCheck(PyObject *obj, const ops::OP_DTYPE &type, int &idx, bool fullcheck = false) {
@@ -1357,7 +1428,7 @@ bool FunctionParameter::TypeCheck(PyObject *obj, const ops::OP_DTYPE &type, int 
     case OP_DTYPE::DT_STORAGE:
       return IsStorage(obj);
     case OP_DTYPE::DT_NUMBER:
-      return py_parse::ParseUtilsCheckScalar(obj, allow_scalar_tensor_);
+      return PyComplex_Check(obj) || py_parse::ParseUtilsCheckScalar(obj, allow_scalar_tensor_);
     case OP_DTYPE::DT_FLOAT:
       if (py_parse::ParseUtilsCheckFloat(obj, allow_scalar_tensor_)) {
         return true;
@@ -1527,11 +1598,24 @@ ValuePtr ConvertTensorList(PyObject *obj) {
 }
 
 static const std::unordered_map<int32_t, OpDefConvertFunc> kParseConverters = {
+  {py_parse::CombineTypesForTypeCast(mindspore::ops::DT_BEGIN, mindspore::ops::DT_NUMBER), ConvertScalarNumber},
+  {py_parse::CombineTypesForTypeCast(mindspore::ops::DT_BEGIN, mindspore::ops::DT_TUPLE_NUMBER),
+   ConvertNumberSequence<CPythonTuple>},
+  {py_parse::CombineTypesForTypeCast(mindspore::ops::DT_BEGIN, mindspore::ops::DT_LIST_NUMBER),
+   ConvertNumberSequence<CPythonList>},
+  {py_parse::CombineTypesForTypeCast(mindspore::ops::DT_LIST_NUMBER, mindspore::ops::DT_TUPLE_NUMBER),
+   ConvertNumberSequence<CPythonList>},
+  {py_parse::CombineTypesForTypeCast(mindspore::ops::DT_TUPLE_NUMBER, mindspore::ops::DT_LIST_NUMBER),
+   ConvertNumberSequence<CPythonTuple>},
   {py_parse::CombineTypesForTypeCast(mindspore::ops::DT_BEGIN, mindspore::ops::DT_TENSOR), ConvertSimpleTensor},
   {py_parse::CombineTypesForTypeCast(mindspore::ops::DT_BEGIN, mindspore::ops::DT_TUPLE_TENSOR),
    ConvertTensorList<CPythonTuple>},
   {py_parse::CombineTypesForTypeCast(mindspore::ops::DT_BEGIN, mindspore::ops::DT_LIST_TENSOR),
    ConvertTensorList<CPythonList>},
+  {py_parse::CombineTypesForTypeCast(mindspore::ops::DT_LIST_TENSOR, mindspore::ops::DT_TUPLE_TENSOR),
+   ConvertTensorList<CPythonList>},
+  {py_parse::CombineTypesForTypeCast(mindspore::ops::DT_TUPLE_TENSOR, mindspore::ops::DT_LIST_TENSOR),
+   ConvertTensorList<CPythonTuple>},
   {py_parse::CombineTypesForTypeCast(mindspore::ops::DT_BOOL, mindspore::ops::DT_BOOL), ConvertMutableBool},
   {py_parse::CombineTypesForTypeCast(mindspore::ops::DT_BEGIN, mindspore::ops::DT_BOOL), ConvertSimpleBool}};
 
@@ -1885,6 +1969,10 @@ template std::optional<ValueTuplePtr> Converter::ToBoolListOptional<CPythonTuple
 template std::optional<ValueTuplePtr> Converter::ToBoolListOptional<CPythonList>(PyObject *python_args, size_t i);
 template std::optional<ValueTuplePtr> Converter::ToFloatListOptional<CPythonTuple>(PyObject *python_args, size_t i);
 template std::optional<ValueTuplePtr> Converter::ToFloatListOptional<CPythonList>(PyObject *python_args, size_t i);
+template ValueTuplePtr Converter::ToScalarList<CPythonTuple>(PyObject *python_args, size_t i);
+template ValueTuplePtr Converter::ToScalarList<CPythonList>(PyObject *python_args, size_t i);
+template std::optional<ValueTuplePtr> Converter::ToScalarListOptional<CPythonTuple>(PyObject *python_args, size_t i);
+template std::optional<ValueTuplePtr> Converter::ToScalarListOptional<CPythonList>(PyObject *python_args, size_t i);
 
 }  // namespace pynative
 }  // namespace mindspore
