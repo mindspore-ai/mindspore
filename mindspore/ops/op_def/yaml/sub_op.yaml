@@ -14,4 +14,5 @@ sub:
       dtype: tensor
   dispatch:
     enable: True
+    cpu_scalar_args: [input, other]
     Ascend: SubAscend

@@ -13,3 +13,4 @@ greater_equal_scalar:
     disable: True
   dispatch:
     enable: True
+    CPU: GreaterEqualScalarCPU

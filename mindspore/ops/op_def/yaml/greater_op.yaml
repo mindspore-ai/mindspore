@@ -15,3 +15,4 @@ greater:
             type_cast: bool
     dispatch:
         enable: True
+        cpu_scalar_args: [input, other]

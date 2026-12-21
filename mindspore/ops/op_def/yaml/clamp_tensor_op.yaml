@@ -16,5 +16,6 @@ clamp_tensor:
         name: ClampTensor
     dispatch:
         enable: True
+        cpu_scalar_args: [input, min, max]
         CPU: ClampTensorCPU
         GPU: ClampTensorGPU

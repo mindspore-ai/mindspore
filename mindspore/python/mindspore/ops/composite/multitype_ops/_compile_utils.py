@@ -22,6 +22,7 @@ import numpy as np
 from mindspore.ops.operations import _inner_ops
 from mindspore.ops.composite.multitype_ops import _constexpr_utils as const_utils
 from mindspore.ops import functional as F
+from mindspore.ops.function.math_func import pow_ext
 from mindspore.ops import operations as P
 from mindspore.ops.composite import base
 from mindspore.ops._primitive_cache import _get_cache_prim
@@ -656,6 +657,10 @@ def _tensor_pow(self, other):
 def _tensor_rpow(self, other):
     if isinstance(other, (tuple, list)):
         other = sequence_to_tensor(other, F.dtype(self))
+    if isinstance(other, (int, float)) and F.dtype(self) in (
+            mstype.bool_, mstype.uint8, mstype.int8, mstype.int16, mstype.int32, mstype.int64,
+            mstype.float16, mstype.float32, mstype.float64, mstype.bfloat16):
+        return pow_ext(other, self)
     return F.tensor_pow(other, self)
 
 

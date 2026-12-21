@@ -291,6 +291,14 @@ static inline TypeId PromoteType(TypeId a, TypeId b, const std::string &op_name)
   return return_type_id;
 }
 
+static inline void CheckScalarCompareTypes(TypeId x_type, TypeId y_type) {
+  if ((y_type == kNumberTypeFloat32 || y_type == kNumberTypeInt64) &&
+      (x_type == kNumberTypeUInt16 || x_type == kNumberTypeUInt32 || x_type == kNumberTypeUInt64)) {
+    MS_EXCEPTION(TypeError) << "Type implicit conversion between Tensor[" << TypeIdToString(x_type) << "] and "
+                            << TypeIdToString(y_type) << " is not supported.";
+  }
+}
+
 // Promote type for Tensor-Scalar binary ops in infer stage.
 // The rule matches current Muls infer: bool < integral < floating < complex.
 static inline TypeId PromoteTensorScalarType(TypeId tensor_type_id, TypeId scalar_type_id) {

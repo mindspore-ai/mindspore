@@ -114,7 +114,7 @@ class OpDispatch:
     """
 
     def __init__(self, enable=False, is_comm_op=False, ascend='default',
-                 internal_op_ascend='None', cpu='default', gpu='default', meta='default'):
+                 internal_op_ascend='None', cpu='default', gpu='default', meta='default', cpu_scalar_args=()):
         self.enable = enable
         self.is_comm_op = is_comm_op
         self.ascend = ascend
@@ -122,6 +122,7 @@ class OpDispatch:
         self.cpu = cpu
         self.gpu = gpu
         self.meta = meta
+        self.cpu_scalar_args = cpu_scalar_args
 
 
 @dataclass(frozen=True)
@@ -466,7 +467,11 @@ def get_op_dispatch(op_name, op_data):
     cpu = op_dispatch.get('CPU', 'default')
     gpu = op_dispatch.get('GPU', 'default')
     meta = op_dispatch.get('meta', 'default')
-    return OpDispatch(enable, is_comm_op, ascend, internal_op_ascend, cpu, gpu, meta)
+    cpu_scalar_args = op_dispatch.get('cpu_scalar_args', [])
+    if not isinstance(cpu_scalar_args, list) or any(
+            name not in op_data['args'] or op_data['args'][name]['dtype'] != 'tensor' for name in cpu_scalar_args):
+        raise ValueError(f'{op_name}: cpu_scalar_args must be a list of tensor argument names')
+    return OpDispatch(enable, is_comm_op, ascend, internal_op_ascend, cpu, gpu, meta, cpu_scalar_args)
 
 
 def get_op_class(op_name, op_data) -> OpClass:
