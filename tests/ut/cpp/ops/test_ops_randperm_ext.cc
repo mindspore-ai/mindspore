@@ -23,27 +23,37 @@ std::vector<GeneralInferParam> prepare_params() {
   generator
     .FeedInputArgs({InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(256)},
                     InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeUInt8)}})
+                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeUInt8)},
+                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone},
+                    InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(false)}})
     .FeedExpectedOutput({{256}}, {kNumberTypeUInt8});
   generator
     .FeedInputArgs({InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(0)},
                     InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeInt64)}})
+                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeInt64)},
+                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone},
+                    InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(false)}})
     .FeedExpectedOutput({{0}}, {kNumberTypeInt64});
   generator
     .FeedInputArgs({InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(128)},
                     InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeInt8)}})
+                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeInt8)},
+                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone},
+                    InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(false)}})
     .FeedExpectedOutput({{128}}, {kNumberTypeInt8});
   generator
     .FeedInputArgs({InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(32678)},
                     InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeInt16)}})
+                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeInt16)},
+                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone},
+                    InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(false)}})
     .FeedExpectedOutput({{32678}}, {kNumberTypeInt16});
   generator
     .FeedInputArgs({InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(32678)},
                     InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeInt8)}})
+                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeInt8)},
+                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone},
+                    InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(false)}})
     .CaseShouldThrow();  // overflow
   return generator.Generate();
 }

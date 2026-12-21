@@ -32,21 +32,24 @@ std::vector<GeneralInferParam> prepare_params() {
                                    ValuePtrList{CreateScalar<int64_t>(2), CreateScalar<int64_t>(3)}},
                     InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone},
                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(DEVICE_META_LOWER)}})
+                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(DEVICE_META_LOWER)},
+                    InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(false)}})
     .FeedExpectedOutput({{2, 3}}, {kNumberTypeFloat32});
   generator
     .FeedInputArgs({InferInfoParam{ShapeArray{{}, {}}, kNumberTypeInt64,
                                    ValuePtrList{CreateScalar<int64_t>(2), CreateScalar<int64_t>(3)}},
                     InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone},
                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(kNumberTypeFloat64)},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(DEVICE_META_LOWER)}})
+                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(DEVICE_META_LOWER)},
+                    InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(false)}})
     .FeedExpectedOutput({{2, 3}}, {kNumberTypeFloat64});
   generator
     .FeedInputArgs({InferInfoParam{ShapeArray{{}, {}}, kNumberTypeInt64,
                                    ValuePtrList{CreateScalar<int64_t>(2), CreateScalar<int64_t>(3)}},
                     InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone},
                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone},
-                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(DEVICE_CPU)}})
+                    InferInfoParam{ShapeVector{}, kNumberTypeInt64, CreateScalar<int64_t>(DEVICE_CPU)},
+                    InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(false)}})
     .FeedExpectedOutput({{2, 3}}, {kNumberTypeFloat32});
   return generator.Generate();
 }
@@ -115,7 +118,8 @@ TEST_F(TestRandExtContext, infer_type_accepts_meta_context_when_device_is_none) 
                                                     ValuePtrList{CreateScalar<int64_t>(2), CreateScalar<int64_t>(3)}},
                                      InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone},
                                      InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone},
-                                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone}};
+                                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone},
+                                     InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(false)}};
   auto prim = std::make_shared<Primitive>("RandExt");
   const auto &op_def = GetOpDef("RandExt");
   ASSERT_NE(op_def, nullptr);
@@ -147,7 +151,8 @@ TEST_F(TestRandExtContext, infer_type_accepts_cpu_context_when_device_is_none) {
                                                     ValuePtrList{CreateScalar<int64_t>(2), CreateScalar<int64_t>(3)}},
                                      InferInfoParam{ShapeVector{}, kMetaTypeNone, mindspore::kNone},
                                      InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone},
-                                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone}};
+                                     InferInfoParam{ShapeVector{}, kNumberTypeInt64, mindspore::kNone},
+                                     InferInfoParam{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(false)}};
   auto prim = std::make_shared<Primitive>("RandExt");
   const auto &op_def = GetOpDef("RandExt");
   ASSERT_NE(op_def, nullptr);
