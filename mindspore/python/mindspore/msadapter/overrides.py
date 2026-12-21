@@ -32,6 +32,13 @@ def _torch_dispatch_disabled():
     return getattr(_DISPATCH_STATE, "torch_dispatch_disabled", False)
 
 
+def _protocol_disabled(protocol):
+    """Return whether the selected Torch protocol is currently disabled."""
+    if protocol == "__torch_function__":
+        return _torch_function_disabled() or _torch_function_subclass_disabled()
+    return _torch_dispatch_disabled()
+
+
 class _DisableDispatchContext:
     """Thread-local context that temporarily disables one dispatch mechanism.
 
@@ -99,17 +106,31 @@ def _torch_dispatch_impl(tp):
     return getattr(impl, "__func__", impl)
 
 
+def _protocol_impl(tp, protocol):
+    """Return the unbound hook implementation for ``protocol`` on a type."""
+    if protocol == "__torch_function__":
+        return _torch_function_impl(tp)
+    return _torch_dispatch_impl(tp)
+
+
 def _base_impl(protocol):
     """Return the cached inherited implementation of ``protocol`` on Tensor."""
     tensor_type = msadapter.Tensor
     cached = _BASE_IMPL_CACHE.get(protocol)
     if cached is not None and cached[0] is tensor_type:
         return cached[1]
-    get_impl = _torch_function_impl if protocol == "__torch_function__" else _torch_dispatch_impl
-    impl = get_impl(tensor_type)
+    impl = _protocol_impl(tensor_type, protocol)
     if impl is not None:
         _BASE_IMPL_CACHE[protocol] = (tensor_type, impl)
     return impl
+
+
+def _is_protocol_override(tp, protocol, base_impl=None):
+    """Return whether ``tp`` overrides the selected protocol hook."""
+    if base_impl is None:
+        base_impl = _base_impl(protocol)
+    impl = _protocol_impl(tp, protocol)
+    return impl is not None and impl is not base_impl
 
 
 def _iter_leaf_args(value):
@@ -126,53 +147,93 @@ def _iter_leaf_args(value):
     yield value
 
 
-def _iter_overridable_args(value):
-    """Yield objects with a custom ``__torch_function__`` implementation."""
-    if _torch_function_disabled() or _torch_function_subclass_disabled():
+def _iter_protocol_args(value, protocol):
+    """Yield arguments that override the selected Torch protocol hook."""
+    if _protocol_disabled(protocol):
         return
-    base_impl = _base_impl("__torch_function__")
+    base_impl = _base_impl(protocol)
     for obj in _iter_leaf_args(value):
-        impl = _torch_function_impl(type(obj))
-        if impl is not None and impl is not base_impl:
+        if _is_protocol_override(type(obj), protocol, base_impl):
             yield obj
 
 
-def has_torch_function(objs):
-    """Return whether any argument overrides ``__torch_function__``."""
-    if _torch_function_disabled() or _torch_function_subclass_disabled():
+def _has_protocol_override(objs, protocol):
+    """Return whether any argument overrides the selected protocol hook."""
+    if _protocol_disabled(protocol):
         return False
-    base_impl = _base_impl("__torch_function__")
+    base_impl = _base_impl(protocol)
     for obj in _iter_leaf_args(objs):
-        impl = _torch_function_impl(type(obj))
-        if impl is not None and impl is not base_impl:
+        if _is_protocol_override(type(obj), protocol, base_impl):
             return True
     return False
 
 
-def _order_overloaded_args(overloaded_args):
-    """Sort participating types so a strict subclass handles the operation first."""
-    ordered_args = []
-    for arg in overloaded_args:
-        arg_type = type(arg)
-        insert_at = len(ordered_args)
-        for index, earlier_arg in enumerate(ordered_args):
-            if issubclass(arg_type, type(earlier_arg)):
+def has_torch_function(objs):
+    """Return whether any argument overrides ``__torch_function__``."""
+    return _has_protocol_override(objs, "__torch_function__")
+
+
+def has_torch_dispatch(objs):
+    """Return whether any argument overrides ``__torch_dispatch__``."""
+    return _has_protocol_override(objs, "__torch_dispatch__")
+
+
+def _order_types_by_subclass(types):
+    """Order types so a strict subclass handles the operation first."""
+    ordered = []
+    for tp in types:
+        if tp in ordered:
+            continue
+        insert_at = len(ordered)
+        for index, earlier in enumerate(ordered):
+            if issubclass(tp, earlier):
                 insert_at = index
                 break
-        ordered_args.insert(insert_at, arg)
-    return ordered_args
+        ordered.insert(insert_at, tp)
+    return ordered
 
 
-def _get_overloaded_args(relevant_args):
+def _order_overloaded_args(overloaded_args):
+    """Sort participating objects so a strict subclass handles the operation first."""
+    args_by_type = {}
+    for arg in overloaded_args:
+        args_by_type.setdefault(type(arg), arg)
+    ordered_types = _order_types_by_subclass(list(args_by_type))
+    return [args_by_type[arg_type] for arg_type in ordered_types]
+
+
+def _get_overloaded_args(relevant_args, protocol):
     """Collect unique overloaded objects, respecting subclass precedence."""
     overloaded_args = []
     seen_types = set()
-    for arg in _iter_overridable_args(relevant_args):
+    for arg in _iter_protocol_args(relevant_args, protocol):
         arg_type = type(arg)
         if arg_type not in seen_types:
             seen_types.add(arg_type)
             overloaded_args.append(arg)
     return _order_overloaded_args(overloaded_args)
+
+
+def _handle_torch_protocol(protocol, func, relevant_args, *args, **kwargs):
+    """Invoke matching Torch protocol hooks with subclass precedence."""
+    if _protocol_disabled(protocol):
+        return func(*args, **kwargs)
+
+    overloaded_args = _get_overloaded_args(relevant_args, protocol)
+    if not overloaded_args:
+        return func(*args, **kwargs)
+
+    overloaded_types = tuple(type(arg) for arg in overloaded_args)
+    for overloaded_arg in overloaded_args:
+        hook = getattr(type(overloaded_arg), protocol)
+        result = hook(func, overloaded_types, args, kwargs)
+        if result is not NotImplemented:
+            return result
+
+    types = ", ".join(str(arg_type) for arg_type in overloaded_types)
+    raise TypeError(
+        f"no implementation found for '{func}' on types that implement {protocol}: {types}"
+    )
 
 
 def handle_torch_function(func, relevant_args, *args, **kwargs):
@@ -182,39 +243,11 @@ def handle_torch_function(func, relevant_args, *args, **kwargs):
     ``kwargs`` are the arguments forwarded to the selected implementation, as
     in ``torch.overrides.handle_torch_function``.
     """
-    if _torch_function_disabled() or _torch_function_subclass_disabled():
-        return func(*args, **kwargs)
-
-    overloaded_args = _get_overloaded_args(relevant_args)
-    if not overloaded_args:
-        return func(*args, **kwargs)
-
-    overloaded_types = tuple(type(arg) for arg in overloaded_args)
-    for overloaded_arg in overloaded_args:
-        result = type(overloaded_arg).__torch_function__(func, overloaded_types, args, kwargs)
-        if result is not NotImplemented:
-            return result
-
-    types = ", ".join(str(arg_type) for arg_type in overloaded_types)
-    raise TypeError(
-        f"no implementation found for '{func}' on types that implement __torch_function__: {types}"
-    )
-
-
-def has_torch_dispatch(objs):
-    """Return whether any nested argument defines a custom ``__torch_dispatch__``."""
-    if _torch_dispatch_disabled():
-        return False
-    base_impl = _base_impl("__torch_dispatch__")
-    for obj in _iter_leaf_args(objs):
-        impl = _torch_dispatch_impl(type(obj))
-        if impl is not None and impl is not base_impl:
-            return True
-    return False
+    return _handle_torch_protocol("__torch_function__", func, relevant_args, *args, **kwargs)
 
 
 def get_dispatch_flags(objs):
-    """Return ``(has_torch_function, has_torch_dispatch)`` in a single traversal.
+    """Return ``(has_function, has_dispatch)`` flags in a single traversal.
 
     Adapter entrypoints use this to avoid scanning the arguments twice. The two
     protocols are reported independently, matching PyTorch where disabling
@@ -233,12 +266,10 @@ def get_dispatch_flags(objs):
     for obj in _iter_leaf_args(objs):
         obj_type = type(obj)
         if not has_function and not function_disabled:
-            impl = _torch_function_impl(obj_type)
-            if impl is not None and impl is not base_function:
+            if _is_protocol_override(obj_type, "__torch_function__", base_function):
                 has_function = True
         if not has_dispatch and not dispatch_disabled:
-            impl = _torch_dispatch_impl(obj_type)
-            if impl is not None and impl is not base_dispatch:
+            if _is_protocol_override(obj_type, "__torch_dispatch__", base_dispatch):
                 has_dispatch = True
         if has_function and has_dispatch:
             break
@@ -251,34 +282,7 @@ def handle_torch_dispatch(func, relevant_args, *args, **kwargs):
     MSAdapter operators execute in MindSpore rather than PyTorch's dispatcher,
     so Python API entrypoints must explicitly bridge this callback.
     """
-    if _torch_dispatch_disabled():
-        return func(*args, **kwargs)
-
-    base_impl = _base_impl("__torch_dispatch__")
-    overloaded_args = []
-    seen_types = set()
-    for arg in _iter_leaf_args(relevant_args):
-        arg_type = type(arg)
-        torch_dispatch = _torch_dispatch_impl(arg_type)
-        if (torch_dispatch is not None and torch_dispatch is not base_impl
-                and arg_type not in seen_types):
-            seen_types.add(arg_type)
-            overloaded_args.append(arg)
-
-    if not overloaded_args:
-        return func(*args, **kwargs)
-
-    overloaded_args = _order_overloaded_args(overloaded_args)
-    overloaded_types = tuple(type(arg) for arg in overloaded_args)
-    for overloaded_arg in overloaded_args:
-        result = type(overloaded_arg).__torch_dispatch__(func, overloaded_types, args, kwargs)
-        if result is not NotImplemented:
-            return result
-
-    types = ", ".join(str(arg_type) for arg_type in overloaded_types)
-    raise TypeError(
-        f"no implementation found for '{func}' on types that implement __torch_dispatch__: {types}"
-    )
+    return _handle_torch_protocol("__torch_dispatch__", func, relevant_args, *args, **kwargs)
 
 
 def is_tensor_like(inp):

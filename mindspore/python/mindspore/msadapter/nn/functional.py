@@ -13,11 +13,6 @@ from mindspore.ops.function.random_func import _get_seed, _set_prim_op_user_data
 from mindspore.ops.operations import nn_ops
 
 from ..configs import DEVICE_TARGET, on_orange_pi, use_pyboost, HAS_OP_PLUGIN
-from ..overrides import (
-    get_dispatch_flags,
-    handle_torch_dispatch,
-    handle_torch_function,
-)
 
 def conv_transpose2d(input, weight, bias=None, stride=1, padding=0, output_padding=0, groups=1, dilation=1):
     return mint.nn.functional.conv_transpose2d(input, weight, bias=bias, stride=stride, padding=padding,
@@ -205,19 +200,6 @@ def drop_and_mask(keep_prob, seed=None):
 dense_ = ops.Dense()
 def linear(input, weight, bias=None):
     """Apply a linear transformation with optional bias."""
-    args = (input, weight, bias)
-    has_function, has_dispatch = get_dispatch_flags(args)
-    if has_function:
-        return handle_torch_function(linear, args, *args)
-    if has_dispatch:
-        return handle_torch_dispatch(linear, args, *args)
-    if on_orange_pi():
-        input = input.to(mindspore.float16)
-        weight = weight.to(mindspore.float16)
-        if bias is not None:
-            bias = bias.to(mindspore.float16)
-            return dense_(input, weight) + bias
-        return dense_(input, weight)
     if use_pyboost():
         return mindspore.mint.nn.functional.linear(input, weight, bias)
     return dense_(input, weight, bias)
@@ -739,12 +721,29 @@ def repeat_kv(hidden_states, n_rep: int):
     hidden_states = hidden_states.unsqueeze(2).expand(batch, num_key_value_heads, n_rep, slen, head_dim)
     return hidden_states.reshape(batch, num_key_value_heads * n_rep, slen, head_dim)
 
+def _can_use_npu_fusion_attention(query, key, value, attn_mask, dropout_p, is_causal, query_length, key_length):
+    """Check whether SDPA arguments fit the NPU fusion operator contract."""
+    is_npu = query.device.type in ('npu', 'Ascend')
+    is_bnsd = query.ndim == key.ndim == value.ndim == 4
+    has_supported_dtype = query.dtype in (mindspore.float16, mindspore.bfloat16, mindspore.float32)
+    has_supported_mask = attn_mask is None
+    if attn_mask is not None and attn_mask.dtype == mindspore.dtype.bool and is_bnsd:
+        batch_size, head_num = query.shape[:2]
+        mask_shape = tuple(attn_mask.shape)
+        has_supported_mask = (mask_shape == (query_length, key_length) or
+                              (len(mask_shape) == 4 and
+                               mask_shape[0] in (1, batch_size) and
+                               mask_shape[1] in (1, head_num) and
+                               mask_shape[2:] == (query_length, key_length)))
+    has_supported_causal_shape = not is_causal or query_length == key_length
+    has_supported_dropout = dropout_p < 1.0
+    is_pynative = mindspore.get_context('mode') == mindspore.PYNATIVE_MODE
+    return (is_npu and is_bnsd and has_supported_dtype and has_supported_mask and has_supported_causal_shape
+            and has_supported_dropout and is_pynative)
+
 def scaled_dot_product_attention(query, key, value, attn_mask=None, dropout_p=0.0,
                                  is_causal=False, scale=None, enable_gqa=False):
     """Apply scaled dot-product attention."""
-    from ..configs import soc_version
-    from ..ops.other import finfo
-
     L, S = query.size(-2), key.size(-2)
     scale_factor = 1 / math.sqrt(query.size(-1)) if scale is None else scale
 
@@ -752,37 +751,35 @@ def scaled_dot_product_attention(query, key, value, attn_mask=None, dropout_p=0.
         key = repeat_kv(key, query.size(-3) // key.size(-3)).contiguous()
         value = repeat_kv(value, query.size(-3) // value.size(-3)).contiguous()
 
-    if query.device.type in ['npu', 'Ascend'] and soc_version() in ['ascend910b', 'ascend910_93']:
+    # Ascend fusion supports the common BNSD contract, including Ascend 950/A5.
+    # Keep other valid SDPA forms on the composite path below to preserve their semantics.
+    if _can_use_npu_fusion_attention(query, key, value, attn_mask, dropout_p, is_causal, L, S):
         if attn_mask is not None:
-            if attn_mask.dtype != mindspore.dtype.bool:
-                attn_mask = attn_mask >= 0
             attn_mask = ~attn_mask
 
         sparse_mode = 0
 
         if is_causal:
             assert attn_mask is None
-            attn_mask = ops.ones(2048, 2048, dtype=mindspore.dtype.bool, device=query.device).triu(diagonal=1)
+            attn_mask = msadapter.ones(2048, 2048, dtype=mindspore.dtype.bool, device=query.device).triu(diagonal=1)
             sparse_mode = 3
 
         head_num = query.shape[1]
-        atten_out = ops.flash_attention_score(query, key, value, head_num=head_num,
-                                              input_layout='BNSD', real_shift=None,
-                                              padding_mask=None, attn_mask=attn_mask,
-                                              scalar_value=scale_factor, keep_prob=1 - dropout_p, pre_tokens=2147483647,
-                                              next_tokens=2147483647, inner_precise=0,
-                                              drop_mask=None, prefix=None, actual_seq_qlen=None, actual_seq_kvlen=None,
-                                              sparse_mode=sparse_mode)
-
-        return atten_out
+        # Use the MindSpore primitive matching torch_npu.npu_fusion_attention.
+        # Core dispatch maps NpuFusionAttention to HyperParallel's distributed op.
+        attention_outputs = mint.npu.npu_fusion_attention(
+            query, key, value, head_num=head_num, input_layout='BNSD',
+            atten_mask=attn_mask, scale=scale_factor, keep_prob=1 - dropout_p,
+            sparse_mode=sparse_mode)
+        return attention_outputs[0]
 
     attn_bias_shape = (L, S) if attn_mask is None else attn_mask.shape
     attn_bias = msadapter.zeros(attn_bias_shape, dtype=query.dtype, device=query.device)
 
     if is_causal:
         assert attn_mask is None
-        temp_mask = ops.ones(L, S, dtype=mindspore.dtype.bool, device=query.device).tril(diagonal=0)
-        attn_bias = attn_bias.masked_fill(temp_mask.logical_not(), finfo(attn_bias.dtype).min)
+        temp_mask = msadapter.ones(L, S, dtype=mindspore.dtype.bool, device=query.device).tril(diagonal=0)
+        attn_bias = attn_bias.masked_fill(temp_mask.logical_not(), -math.inf)
         attn_bias.to(query.dtype)
 
     if attn_mask is not None:
@@ -790,14 +787,23 @@ def scaled_dot_product_attention(query, key, value, attn_mask=None, dropout_p=0.
         if attn_mask.dtype == mindspore.dtype.bool:
             if attn_mask.ndim == 3:
                 attn_mask = attn_mask.squeeze(0)
-            attn_bias = attn_bias.masked_fill(attn_mask.logical_not(), finfo(attn_bias.dtype).min)
+            attn_bias = attn_bias.masked_fill(attn_mask.logical_not(), -math.inf)
         else:
             attn_bias = attn_mask + attn_bias
 
     attn_weight = query @ key.transpose(-2, -1) * scale_factor
     attn_weight += attn_bias
-    attn_weight = softmax(attn_weight, dim=-1).to(query.dtype)
-    attn_weight = dropout(attn_weight, dropout_p, training=True)
+    # Replacing an all-masked row with finite minimum values makes softmax
+    # return a uniform distribution. Softmax over all -inf values is NaN, so
+    # feed a finite row to softmax and zero the resulting weights afterwards.
+    fully_masked_rows = ops.all(ops.isinf(attn_weight) & (attn_weight < 0), axis=-1, keep_dims=True)
+    safe_attn_weight = ops.where(fully_masked_rows, ops.zeros_like(attn_weight), attn_weight)
+    attn_weight = softmax(safe_attn_weight, dim=-1).to(query.dtype)
+    attn_weight = ops.where(fully_masked_rows, ops.zeros_like(attn_weight), attn_weight)
+    if dropout_p == 1.0:
+        attn_weight = ops.zeros_like(attn_weight)
+    else:
+        attn_weight = dropout(attn_weight, dropout_p, training=True)
     return attn_weight @ value
 
 def _mha_shape_check(query, key, value, key_padding_mask, attn_mask, num_heads):
