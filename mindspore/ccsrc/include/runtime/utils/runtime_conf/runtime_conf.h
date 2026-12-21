@@ -17,6 +17,7 @@
 #ifndef MINDSPORE_CCSRC_INCLUDE_RUNTIME_UTILS_RUNTIME_CONF_RUNTIME_CONF_H_
 #define MINDSPORE_CCSRC_INCLUDE_RUNTIME_UTILS_RUNTIME_CONF_RUNTIME_CONF_H_
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <map>
@@ -65,6 +66,9 @@ class RUNTIME_UTILS_EXPORT RuntimeConf {
     return launch_blocking_ || ms_context->get_param<bool>(MS_CTX_ENABLE_PYNATIVE_SYNCHRONIZE);
   }
   bool IsSetLaunchBlocking() { return conf_status_.count(kLaunchBlocking); }
+
+  void set_host_blocking(bool enable) { HostBlockingFlag().store(enable, std::memory_order_release); }
+  bool host_blocking() const { return HostBlockingFlag().load(std::memory_order_acquire); }
 
   void set_dispatch_threads_num(uint32_t threads_num) {
     dispatch_threads_num_ = threads_num;
@@ -144,6 +148,7 @@ class RUNTIME_UTILS_EXPORT RuntimeConf {
   const std::vector<std::string> &GetNotCaptureOpList() const { return op_capture_skip_; }
 
  private:
+  static std::atomic<bool> &HostBlockingFlag();
   static std::shared_ptr<RuntimeConf> inst_context_;
 
   bool launch_blocking_;

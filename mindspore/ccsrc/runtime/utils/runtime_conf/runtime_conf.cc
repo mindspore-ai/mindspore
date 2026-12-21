@@ -41,6 +41,12 @@ RuntimeConf::RuntimeConf()
 
 RuntimeConf::~RuntimeConf() = default;
 
+std::atomic<bool> &RuntimeConf::HostBlockingFlag() {
+  // Keep the environment default lazy and share subsequent updates across runtime libraries.
+  static std::atomic<bool> blocking{common::GetEnv("MS_DEV_HOST_BLOCKING_RUN") == "1"};
+  return blocking;
+}
+
 std::shared_ptr<RuntimeConf> RuntimeConf::GetInstance() {
   static std::once_flag inst_context_init_flag_;
   std::call_once(inst_context_init_flag_, [&]() {

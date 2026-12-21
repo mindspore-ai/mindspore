@@ -24,6 +24,39 @@ from mindspore import _checkparam as Validator
 from mindspore import log as logger
 
 
+def host_blocking(enable=True):
+    """
+    Control whether the host runtime executes queued tasks on the submitting thread.
+
+    Before changing the process-wide setting, MindSpore waits for pending PyNative tasks and device streams.
+    If synchronization fails, the exception is propagated and the previous setting remains in effect.
+    Call this function from the main thread while no other thread is submitting operators.
+
+    The initial setting comes from `MS_DEV_HOST_BLOCKING_RUN`. This function leaves
+    :func:`mindspore.runtime.launch_blocking` unchanged.
+
+    Args:
+        enable (bool, optional): If ``True``, run host tasks on the submitting thread. If ``False``, allow
+            worker threads where supported. Default: ``True``.
+
+    Raises:
+        TypeError: If `enable` is not a bool.
+
+    Examples:
+        >>> import mindspore as ms
+        >>> ms.runtime.host_blocking()
+        >>> ms.runtime.host_blocking(False)
+    """
+    from mindspore.graph.api import _pynative_executor
+
+    Validator.check_bool(enable, "enable", "host_blocking")
+    conf = RuntimeConf.get_instance()
+    if conf.get_host_blocking() == enable:
+        return
+    _pynative_executor.sync()
+    conf.set_host_blocking(enable)
+
+
 def launch_blocking():
     """
     Indicates that synchronizing the execution of the startup device reduces the execution performance of the program.
