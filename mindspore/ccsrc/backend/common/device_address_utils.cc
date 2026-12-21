@@ -50,6 +50,7 @@
 #include "runtime/pipeline/pipeline.h"
 #include "mindspore/ops/op_def/auto_generate/gen_ops_primitive_m.h"
 #include "mindspore/core/include/ir/tensor_new.h"
+#include "utils/ms_exception.h"
 #include "utils/stream_guard.h"
 
 namespace mindspore {
@@ -887,13 +888,27 @@ void DeviceAddressUtils::LazyCopy(const tensor::TensorPtr &tensor, size_t stream
   MS_LOG(DEBUG) << "Lazy copy for dst " << dst->ToString() << " src " << src->ToString() << " on stream " << stream_id;
   if (src->GetDeviceType() != device::DeviceType::kCPU && dst->GetDeviceType() == device::DeviceType::kCPU) {
     if (!SyncCopy(dst, src, stream_id)) {
-      MS_LOG(EXCEPTION) << "Lazy Sync copy failed. dst " << dst->ToString() << " src " << src->ToString()
-                        << " on stream " << stream_id;
+      if (UCEException::GetInstance().get_uce_flag()) {
+        MS_LOG(EXCEPTION) << UCEException::GetInstance().GetUceErrorMsg();
+      } else if (UCEException::GetInstance().get_force_stop_flag()) {
+        MS_LOG(WARNING) << "Lazy Sync copy failed during force stop, skipping stale copy. dst "
+                        << dst->ToString() << " src " << src->ToString() << " on stream " << stream_id;
+      } else {
+        MS_LOG(EXCEPTION) << "Lazy Sync copy failed. dst " << dst->ToString() << " src " << src->ToString()
+                          << " on stream " << stream_id;
+      }
     }
   } else {
     if (!AsyncCopy(dst, src, stream_id)) {
-      MS_LOG(EXCEPTION) << "Lazy Async copy failed. dst " << dst->ToString() << " src " << src->ToString()
-                        << " on stream " << stream_id;
+      if (UCEException::GetInstance().get_uce_flag()) {
+        MS_LOG(EXCEPTION) << UCEException::GetInstance().GetUceErrorMsg();
+      } else if (UCEException::GetInstance().get_force_stop_flag()) {
+        MS_LOG(WARNING) << "Lazy Async copy failed during force stop, skipping stale copy. dst "
+                        << dst->ToString() << " src " << src->ToString() << " on stream " << stream_id;
+      } else {
+        MS_LOG(EXCEPTION) << "Lazy Async copy failed. dst " << dst->ToString() << " src " << src->ToString()
+                          << " on stream " << stream_id;
+      }
     }
   }
   tensor->set_implicit_copy_address(nullptr);

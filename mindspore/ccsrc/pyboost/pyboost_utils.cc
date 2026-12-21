@@ -38,6 +38,7 @@
 #include "mindspore/ops/op_def/framework_ops.h"
 #include "mindspore/ccsrc/include/backend/optimizer/helper.h"
 #include "mindspore/ccsrc/include/backend/optimizer/op_adaptation_info_factory.h"
+#include "tools/error_handler/error_handler.h"
 
 namespace mindspore {
 namespace kernel {
@@ -584,6 +585,7 @@ void PyBoostUtils::LaunchKernel(const PrimitivePtr &primitive, const DeviceConte
   auto workspaces = PyBoostUtils::GetRawKernelTensor(workspace_kernel_tensors);
 
   auto launch_kernel_func = [&]() {
+    mindspore::tools::ErrorHandler::GetInstance().TriggerFakeUceIfArmed(real_name);
     runtime::ProfilerRecorder profiler(runtime::ProfilerModule::kPynative, runtime::ProfilerEvent::kPyNativeLaunchTask,
                                        real_name, false);
     void *stream_ptr = device_context->device_res_manager_->GetStream(stream_id);

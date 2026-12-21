@@ -18,14 +18,44 @@
 #include "pybind11/pybind11.h"
 #include "pybind_api/pybind_patch.h"
 #include "utils/log_adapter.h"
+#include "utils/ms_exception.h"
 #include "include/common/utils/python_utils.h"
 #include "utils/trace_base.h"
 
 namespace py = pybind11;
 namespace mindspore {
+namespace {
+// Keywords used by the fault tolerance framework to classify exceptions, see fault_handles in ttp_decorator.py.
+bool IsTftExceptionMessage(const std::string &message) {
+  static const std::string kTftKeywords[] = {"UCE ERROR", "HBM MULTI BIT ECC", "FORCE STOP", "ARF FINISH",
+                                             "STEP FINISH", "HCCL OP RETRY FAILED", "SUSPECT REMOTE ERROR"};
+  for (const auto &keyword : kTftKeywords) {
+    if (message.find(keyword) != std::string::npos) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// During the force-stop/UCE window every failure is caused by the stopped device, so rewrite the message to the state
+// that the fault tolerance framework can recognize. The original message is kept for diagnosis.
+std::string AdjustTftExceptionMessage(const std::string &message) {
+  const auto &uce_exception = UCEException::GetInstance();
+  if ((!uce_exception.get_uce_flag() && !uce_exception.get_force_stop_flag()) || IsTftExceptionMessage(message)) {
+    return message;
+  }
+  const auto &state_message =
+    uce_exception.get_uce_flag() ? uce_exception.GetUceErrorMsg() : uce_exception.GetForceStopErrorMsg();
+  return state_message + "\nOriginal error: " + message;
+}
+}  // namespace
+
 PyExceptionInitializer::PyExceptionInitializer() {
   MS_LOG(INFO) << "Set exception handler";
-  mindspore::LogWriter::SetExceptionHandler(HandleExceptionPy);
+  mindspore::LogWriter::SetExceptionHandler(
+    [](ExceptionType exception_type, const std::string &str) {
+      HandleExceptionPy(exception_type, AdjustTftExceptionMessage(str));
+    });
   mindspore::ExceptionHandler::Get().SetHandler(
     [](const std::function<void(void)> &main_func, const std::function<void(void)> &already_set_error_handler,
        const std::function<void(void)> &other_error_handler, const std::function<void(void)> &default_error_handler,

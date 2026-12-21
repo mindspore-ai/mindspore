@@ -215,6 +215,19 @@ std::string EventPy::ToStringRepr() const {
   return buf.str();
 }
 
+uint64_t EventPy::GetRecordedTime() {
+  if (!is_created_ || event_ == nullptr) {
+    MS_LOG(DEBUG) << "Event has not been created yet. return default 0";
+    return 0;
+  }
+  runtime::Pipeline::Get().WaitForward();
+  uint64_t recorded_time = 0;
+  if (!event_->GetTimestamp(&recorded_time)) {
+    return 0;
+  }
+  return recorded_time;
+}
+
 void RegEvent(py::module *m) {
   (void)py::class_<EventPy, std::shared_ptr<EventPy>>(*m, "Event")
     .def(py::init<bool, bool>())
@@ -223,6 +236,7 @@ void RegEvent(py::module *m) {
     .def("wait", &EventPy::Wait)
     .def("record", &EventPy::Record)
     .def("elapsed_time", &EventPy::ElapsedTime)
+    .def("recorded_time", &EventPy::GetRecordedTime)
     .def("__repr__", &EventPy::ToStringRepr);
 }
 }  // namespace hal

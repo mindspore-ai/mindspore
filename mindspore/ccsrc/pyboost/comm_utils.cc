@@ -20,6 +20,8 @@ namespace mindspore {
 namespace kernel {
 namespace pyboost {
 
+void CommUtils::ClearCachedEvents() { comm_begin_events_.clear(); }
+
 void CommUtils::SyncOpStream(const device::DeviceContext *device_ctx, size_t op_stream_id, size_t comm_stream_id) {
   // Sync op stream id by event
   MS_EXCEPTION_IF_NULL(device_ctx);

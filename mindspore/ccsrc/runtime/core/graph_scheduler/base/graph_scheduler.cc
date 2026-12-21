@@ -965,7 +965,7 @@ void CheckUceBeforeGraphRun(ActorSet *const actor_set) {
     } else if (UCEException::GetInstance().get_uce_flag()) {
       MS_LOG(INFO) << "Restart from step after a uce error occurs.";
     } else if (UCEException::GetInstance().get_force_stop_flag()) {
-      MS_LOG(EXCEPTION) << "ForceStopError occurs when execute.";
+      MS_LOG(EXCEPTION) << UCEException::GetInstance().GetForceStopErrorMsg();
     }
   }
   // Some exception could happen after one step is completed, need to check exception at the beginning to avoid thread

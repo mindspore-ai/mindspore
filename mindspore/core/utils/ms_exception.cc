@@ -83,7 +83,7 @@ void UCEException::ProcessApiUceError(const FuncInfo &fn_info, int error_code,
   }
   if (error_type == UCEError::kForceStopError) {
     set_force_stop_flag(true);
-    MS_LOG(ERROR) << "ForceStopError error occurs when execute";
+    MS_LOG(ERROR) << GetForceStopErrorMsg();
   }
 }
 

@@ -85,6 +85,8 @@ bool EventBase::WaitEvent(uint32_t task_id_on_stream, uint32_t user_stream_id) {
 
 bool EventBase::IsEventNotUsed() { return events_ == nullptr ? true : events_->empty(); }
 
+void EventBase::ClearEvents() { events_.reset(); }
+
 bool EventBase::SyncAllEvents() {
   if (IsEventNotUsed()) {
     return false;

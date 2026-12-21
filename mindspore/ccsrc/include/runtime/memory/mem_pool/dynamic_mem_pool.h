@@ -151,6 +151,9 @@ class BACKEND_EXPORT DynamicMemPool {
 
   virtual bool SyncAllEvents() { return false; }
 
+  // Drop all cached cross-stream events without syncing them after a device task abort.
+  virtual bool ClearEvents() { return false; }
+
   // The real size by memory alloc aligned.
   virtual size_t AlignMemorySize(size_t size) const {
     if (size == 0) {
@@ -320,6 +323,9 @@ struct BACKEND_EXPORT EventBase {
 
   // Sync all events that bound on mem buf.
   bool SyncAllEvents();
+
+  // Drop all events bound on mem buf without syncing them.
+  void ClearEvents();
 
   // Parameter: user_stream_id, list of <task_id_on_stream, event>.
   std::shared_ptr<std::unordered_map<uint32_t, std::shared_ptr<std::list<TaskIdOnStreamEvent>>>> events_{nullptr};

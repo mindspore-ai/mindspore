@@ -69,6 +69,14 @@ void Pipeline::WaitFrontendAndBprop() {
   bprop_stage_->Wait();
 }
 
+void Pipeline::ResetAll() {
+  frontend_stage_->Reset();
+  bprop_stage_->Reset();
+  backend_stage_->Reset();
+  launch_stage_->Reset();
+  stress_detect_->Reset();
+}
+
 void Pipeline::SetSpin(bool spin) {
   frontend_stage_->SetSpin(spin);
   bprop_stage_->SetSpin(spin);
