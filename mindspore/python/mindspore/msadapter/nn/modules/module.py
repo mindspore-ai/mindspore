@@ -1905,6 +1905,15 @@ class Module:
                 destination = hook_result
         return destination
 
+    def register_load_state_dict_pre_hook(self, hook: Callable) -> RemovableHandle:
+        """Register a removable hook called before loading this module's state.
+
+        Unlike the private helper, the public API always passes the module first:
+        hook(module, state_dict, prefix, local_metadata, strict, missing_keys,
+             unexpected_keys, error_msgs).
+        """
+        return self._register_load_state_dict_pre_hook(hook, with_module=True)
+
     def _register_load_state_dict_pre_hook(self, hook, with_module=False):
         r"""Register a pre-hook for the :meth:`~nn.Module.load_state_dict` method.
 
