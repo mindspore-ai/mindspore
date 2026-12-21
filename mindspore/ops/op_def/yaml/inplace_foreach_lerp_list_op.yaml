@@ -1,0 +1,22 @@
+#operator inplace_foreach_lerp_list
+# Tensor-list in-place metadata (rw_write/inplace) is not expressible by the current
+# pyboost code generator, so this op is modelled as a normal multi-output op whose
+# customize mutates 'self' in place and returns it; the mint wrapper returns the
+# original input list/tuple after the in-place update.
+inplace_foreach_lerp_list:
+  args:
+    input:
+      dtype: tuple[tensor]
+      type_cast: list[tensor]
+    tensors1:
+      dtype: tuple[tensor]
+      type_cast: list[tensor]
+    weights:
+      dtype: tuple[tensor]
+      type_cast: list[tensor]
+  returns:
+    output:
+      dtype: tuple[tensor]
+  dispatch:
+    enable: True
+    Ascend: InplaceForeachLerpListAscend

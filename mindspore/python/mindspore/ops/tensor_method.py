@@ -2159,3 +2159,23 @@ def _tensor_sparse_flash_attention(query, key, value, sparse_indices, scale_valu
 def functional_hstack(tensors):
     """Keep the existing horizontal-stack implementation for Python dispatch."""
     return F.hstack(tensors)
+
+
+def functional_foreach_lerp_scalar(*args, **kwargs):
+    """Placeholder for unsupported devices: _foreach_lerp (scalar weight)."""
+    raise RuntimeError("'_foreach_lerp' is only supported on Ascend PyNative.")
+
+
+def functional_foreach_lerp_list(*args, **kwargs):
+    """Placeholder for unsupported devices: _foreach_lerp (tensor-list weight)."""
+    raise RuntimeError("'_foreach_lerp' is only supported on Ascend PyNative.")
+
+
+def functional_foreach_lerp__scalar(*args, **kwargs):
+    """Placeholder for unsupported devices: _foreach_lerp_ (scalar weight)."""
+    raise RuntimeError("'_foreach_lerp_' is only supported on Ascend PyNative.")
+
+
+def functional_foreach_lerp__list(*args, **kwargs):
+    """Placeholder for unsupported devices: _foreach_lerp_ (tensor-list weight)."""
+    raise RuntimeError("'_foreach_lerp_' is only supported on Ascend PyNative.")

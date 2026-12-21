@@ -1,0 +1,17 @@
+#operator foreach_lerp_scalar
+foreach_lerp_scalar:
+  args:
+    input:
+      dtype: tuple[tensor]
+      type_cast: list[tensor]
+    tensors1:
+      dtype: tuple[tensor]
+      type_cast: list[tensor]
+    weight:
+      dtype: float
+  returns:
+    output:
+      dtype: tuple[tensor]
+  dispatch:
+    enable: True
+    Ascend: ForeachLerpScalarAscend
