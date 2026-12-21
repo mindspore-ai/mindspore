@@ -287,8 +287,8 @@ def test_inplace_copy_after_set_(mode):
 def test_inplace_copy_errors_after_set_with_unequal_mem_size(mode):
     """
     Feature: Tensor.set_
-    Description: Verify the CPU inplace copy exception result after Tensor.set_ with unequal_mem_size of copy side
-    Expectation: success
+    Description: Verify CPU inplace copy updates logical elements after Tensor.set_ with a larger storage.
+    Expectation: Copy succeeds and only updates elements covered by the logical shape.
     """
     ms.set_device('CPU')
     ms.set_context(mode=mode)
@@ -305,11 +305,11 @@ def test_inplace_copy_errors_after_set_with_unequal_mem_size(mode):
 
     t3 = Tensor([6, 7, 8, 9, 10, 11], dtype=ms.int32)
 
-    # test inplace copy_ exception after set_ with unequal_mem_size of copy side
-    with pytest.raises(RuntimeError) as err:
-        t2.copy_(t3)
-        _pynative_executor.sync()
-    assert "an unexpected kernel has been launched" in str(err.value)
+    # Logical shape is (6,) while the shared storage has 8 elements.
+    t2.copy_(t3)
+    _pynative_executor.sync()
+    assert np.allclose(t2.asnumpy(), [6, 7, 8, 9, 10, 11])
+    assert np.allclose(t1.asnumpy(), [6, 7, 8, 9, 10, 11, 7, 8])
 
 
 @arg_mark(plat_marks=['cpu_linux'],

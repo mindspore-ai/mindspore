@@ -50,6 +50,9 @@ class InplaceCopyCpuKernelMod : public NativeCpuKernelMod, public MatchKernelHel
   bool LaunchKernel(const std::vector<kernel::KernelTensor *> &inputs,
                     const std::vector<kernel::KernelTensor *> &workspace,
                     const std::vector<kernel::KernelTensor *> &outputs);
+  template <typename S, typename T>
+  void InplaceCopyWithStrides(const std::vector<kernel::KernelTensor *> &inputs,
+                              const std::vector<kernel::KernelTensor *> &outputs);
   template <typename T>
   void InplaceCopySameDtypeSameShape(T *input, T *output, size_t input_size, size_t output_size);
   template <typename T>

@@ -12,7 +12,7 @@ from tests.mark_utils import arg_mark
 class CtrlWhileIfBreak(Cell):
     def __init__(self):
         super().__init__()
-        self.loop = Parameter(Tensor(1, dtype.float32), name="loop")
+        self.loop = Parameter(Tensor(1, dtype.float32), name="loop", requires_grad=False)
 
     def construct(self, x):
         while self.loop < 5:
@@ -49,10 +49,10 @@ class CtrlWhileBreakIn(Cell):
         while len(tensor_list) < 4:
             tensor_list.append(x)
             a = self.addn(tensor_list)
-            x += 1
+            x = x + 1
             if t in tensor_list:
                 break
-            s += a
+            s = s + a
         return s
 
 
@@ -155,9 +155,9 @@ class CtrlWhileBreakInElif(Cell):
     def construct(self, x):
         out = self.mul(x, x)
         while x < 2:
-            x += 2
+            x = x + 2
             if x <= 0:
-                out += x
+                out = out + x
             elif x != 1:
                 break
         return out
@@ -240,7 +240,7 @@ class CtrlIfBreakElse(Cell):
         self.mul = P.Mul()
 
     def construct(self, x, y, t):
-        out = t
+        out = t.copy()
         while x + y > 4:
             if x > 1 and y > 1:
                 break
@@ -276,9 +276,9 @@ class CtrlWhileElseBreakInElif(Cell):
     def construct(self, x, t):
         out = t
         while x < 4:
-            x += 1
+            x = x + 1
             if not x > 1:
-                out += t
+                out = out + t
             elif 1 <= x < 2:
                 break
             else:

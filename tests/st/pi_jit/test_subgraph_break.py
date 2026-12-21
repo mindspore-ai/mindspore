@@ -862,7 +862,9 @@ def test_call_function_graph_break_in_recursion():
     def f2(x: Tensor, n: int):
         if n == 0:
             return x
-        x += 1
+        # Keep this recursion graph-break test independent of augmented-assignment
+        # in-place side effects across the graph break.
+        x = x + 1
         print('GRAPH BREAK', flush=True)
         return f2(x, n - 1)
 

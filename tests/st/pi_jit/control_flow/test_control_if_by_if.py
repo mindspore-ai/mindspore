@@ -239,11 +239,11 @@ def test_ctrl_if_by_if_call_func_which_include_ctrl_flow():
             self.tanh = op.Tanh()
             self.add = op.TensorAdd()
             a = np.full((1,), 5, dtype=np.float32)
-            self.a = Parameter(Tensor(a), name="a")
+            self.a = Parameter(Tensor(a), name="a", requires_grad=False)
             b = np.full((1,), 4, dtype=np.float32)
             self.b = Parameter(Tensor(b), name="b")
             c = np.full((1,), 7, dtype=np.float32)
-            self.c = Parameter(Tensor(c), name="c")
+            self.c = Parameter(Tensor(c), name="c", requires_grad=False)
 
         def func1(self, x):
             if self.a > self.b:
@@ -346,7 +346,7 @@ def test_ctrl_if_by_if_call_subnet_which_include_ctrl_flow():
             a = np.full((1,), 5, dtype=np.float32)
             self.a = Parameter(Tensor(a), name="a")
             b = np.full((1,), 4, dtype=np.float32)
-            self.b = Parameter(Tensor(b), name="b")
+            self.b = Parameter(Tensor(b), name="b", requires_grad=False)
 
         def construct(self, x):
             if self.a > self.b:

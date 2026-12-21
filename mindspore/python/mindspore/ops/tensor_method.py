@@ -481,8 +481,49 @@ def tensor_abs(input):
 # 4 __abs__
 
 # 5 add
+def _has_requires_grad(value):
+    """Return whether value or a nested sequence operand requires grad."""
+    if isinstance(value, (tuple, list)):
+        for item in value:
+            if _has_requires_grad(item):
+                return True
+        return False
+    return getattr(value, "requires_grad", getattr(value, "_requires_grad", False))
+
+
+def _inplace_functional_input(input, *others):
+    """Return the tensor to use as the input of a functional fallback op."""
+    input_requires_grad = _has_requires_grad(input)
+    if input_requires_grad and getattr(input, "_is_leaf", True):
+        raise RuntimeError("A leaf tensor that requires grad is being used in an inplace operator, which is forbidden.")
+    if input_requires_grad:
+        # Compute the functional op on a copy so that writing the result back does not
+        # invalidate saved tensors belonging to the functional op itself.
+        return input.copy()
+    for other in others:
+        if _has_requires_grad(other):
+            # A grad-requiring operand saves this input for backward; write back to the
+            # original tensor without invalidating the saved copy used by the functional op.
+            return input.copy()
+    return input
+
+
+def _copy_inplace_result(input, value):
+    """Write a functional fallback result into the original Tensor."""
+    if input.dtype != value.dtype:
+        raise RuntimeError(
+            f"result type {value.dtype} can't be cast to the desired output type {input.dtype}")
+    input.copy_(value)
+    return input
+
+
 def tensor_add_ext(input, other, *, alpha=1):
     return add_ext(input, other, alpha=alpha)
+
+
+def tensor_inplace_add_ext(input, other, *, alpha=1):
+    """Run the functional add fallback and write its result into input."""
+    return _copy_inplace_result(input, add_ext(_inplace_functional_input(input, other), other, alpha=alpha))
 
 
 def deprecated_tensor_add(input, other):
@@ -641,7 +682,8 @@ def tensor_div_deal_sequence(input, other, *, rounding_mode=None):
         input = sequence_to_tensor(input, F.dtype(other))
     if isinstance(other, (tuple, list)):
         other = sequence_to_tensor(other, F.dtype(input))
-    return div(input, other, rounding_mode=rounding_mode)
+    return _copy_inplace_result(input, div(_inplace_functional_input(input, other), other,
+                                           rounding_mode=rounding_mode))
 
 # 28 divide
 
@@ -658,6 +700,11 @@ def tensor_erf(input):
 # 31 exp
 def tensor_exp(input):
     return exp(input)
+
+
+def tensor_inplace_exp(input):
+    """Run the functional exp fallback and write its result into input."""
+    return _copy_inplace_result(input, exp(_inplace_functional_input(input)))
 
 
 # 32 expand
@@ -1163,12 +1210,14 @@ def deprecated_tensor_sub(input, y):
 
 def deprecated_tensor_sub_(input, y):
     if isinstance(y, COOTensor):
-        return F.tensor_scatter_sub(input, y.indices, y.values)
-    if isinstance(input, (tuple, list)):
-        input = sequence_to_tensor(input, F.dtype(y))
-    if isinstance(y, (tuple, list)):
-        y = sequence_to_tensor(y, F.dtype(input))
-    return sub(input, y)
+        value = F.tensor_scatter_sub(_inplace_functional_input(input, y), y.indices, y.values)
+    else:
+        if isinstance(input, (tuple, list)):
+            input = sequence_to_tensor(input, F.dtype(y))
+        if isinstance(y, (tuple, list)):
+            y = sequence_to_tensor(y, F.dtype(input))
+        value = sub(_inplace_functional_input(input, y), y)
+    return _copy_inplace_result(input, value)
 
 
 # 104 sum
@@ -1381,7 +1430,7 @@ def tensor_inplace_masked_fill_tensor_empty(input, masked, value):
 
 # 127 mul_
 def tensor_inplace_mul(input, other):
-    return F.mul(input, other)
+    return _copy_inplace_result(input, F.mul(_inplace_functional_input(input, other), other))
 
 # 128 normal_
 
@@ -1540,7 +1589,17 @@ def tensor_atanh(input):
 
 
 def tensor_copy_(input, src, non_blocking=False):
-    raise ValueError("should not come here for copy_ method")
+    """Copy src into input in place and return input."""
+    try:
+        is_view = (input.storage_offset() != 0 or not input.is_contiguous() or
+                   input.untyped_storage().nbytes() != input.nbytes)
+    except AttributeError:
+        is_view = False
+    if is_view:
+        input[...] = src
+    else:
+        ops.assign(input, src)
+    return input
 
 
 def tensor_tan(input):
@@ -1924,9 +1983,12 @@ def tensor_sub_empty_(input, other, alpha=1):
 
 
 def tensor_inplace_sub(input, other, *, alpha=1):
+    compute_input = _inplace_functional_input(input, other)
     if alpha == 1:
-        return sub(input, other)
-    return sub_ext(input, other, alpha=alpha)
+        value = sub(compute_input, other)
+    else:
+        value = sub_ext(compute_input, other, alpha=alpha)
+    return _copy_inplace_result(input, value)
 
 
 def tensor_new_full(input, size, fill_value, *, dtype=None):
@@ -1973,11 +2035,11 @@ def conv3d(input, weight, bias=None, stride=1, padding=0, dilation=1, groups=1):
 
 
 def tensor_remainder_(input, other):
-    return _tensor_mod(input, other)
+    return _copy_inplace_result(input, _tensor_mod(_inplace_functional_input(input, other), other))
 
 
 def tensor_floor_divide_(input, other):
-    return _tensor_floordiv(input, other)
+    return _copy_inplace_result(input, _tensor_floordiv(_inplace_functional_input(input, other), other))
 
 
 def matmul_reduce_scatter(

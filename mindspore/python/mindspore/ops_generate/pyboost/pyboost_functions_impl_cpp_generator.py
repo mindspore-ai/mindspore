@@ -65,6 +65,10 @@ class PyboostFunctionsImplGenerator(BaseGenerator):
             'auto ${output} = PyNativeAlgo::Common::ConvertStubNodeToTensor(${input}, ${need_contiguous}, '
             'op_run_info->requires_grad, ${is_inplace});\n'
         )
+        self.convert_to_tensor_keep_view_template = Template(
+            'auto ${output} = PyNativeAlgo::Common::ConvertStubNodeToTensor(${input}, false, '
+            'op_run_info->requires_grad, false);\n'
+        )
         self.convert_to_tensor_list_template = Template(
             'auto ${output} = PyNativeAlgo::Common::ConvertStubNodeToValueTuple(${input}, ${need_contiguous}, '
             'op_run_info->requires_grad, ${is_inplace});\n'
@@ -281,10 +285,17 @@ class PyboostFunctionsImplGenerator(BaseGenerator):
             if pyboost_utils.is_tensor(op_arg):
                 convert_stub_output_name = op_arg.arg_name + '_optional' if is_optional_param(op_arg) \
                     else op_arg.arg_name + "_tensor"
-                convert_stub_str += convert_to_tensor_template.replace(input=op_arg.arg_name,
-                                                                       output=convert_stub_output_name,
-                                                                       need_contiguous=need_contiguous,
-                                                                       is_inplace=is_inplace)
+                if op_proto.op_name == "inplace_copy" and op_arg.arg_name == "input":
+                    # Preserve the destination view metadata so the CPU InplaceCopy
+                    # kernel can write through the original strided storage.
+                    convert_stub_str += self.convert_to_tensor_keep_view_template.replace(
+                        input=op_arg.arg_name, output=convert_stub_output_name,
+                        need_contiguous=need_contiguous, is_inplace=is_inplace)
+                else:
+                    convert_stub_str += convert_to_tensor_template.replace(input=op_arg.arg_name,
+                                                                           output=convert_stub_output_name,
+                                                                           need_contiguous=need_contiguous,
+                                                                           is_inplace=is_inplace)
             elif pyboost_utils.is_tensor_list(op_arg):
                 # To adapt the cases where TensorList is optional.
                 convert_stub_output_name = op_arg.arg_name + '_optional' if is_optional_param(op_arg) \
