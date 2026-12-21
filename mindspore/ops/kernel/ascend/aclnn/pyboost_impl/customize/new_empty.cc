@@ -18,6 +18,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "kernel/ascend/aclnn/pyboost_impl/customize/fill_uninitialized.h"
 #include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
 #include "include/pynative/utils/pyboost/tensor_memory.h"
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
@@ -79,8 +80,15 @@ tensor::TensorPtr NewEmptyAscendCustomize(const tensor::TensorPtr &input_tensor,
   std::vector<tensor::TensorPtr> outputs;
   PyBoostUtils::CreateOutputTensor(data_type, output_shape, &outputs);
   PyBoostUtils::PrepareOpOutputs(device_ctx, CurrentStream::id(), outputs);
-  PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>(
-    [outputs, device_ctx]() { PyBoostUtils::MallocOpOutputs(device_ctx, outputs); }));
+  const bool should_fill = ShouldFillUninitializedMemory();
+  const auto stream_id = CurrentStream::id();
+  PyBoostUtils::DispatchRun(
+    std::make_shared<runtime::PyBoostDeviceTask>([outputs, device_ctx, should_fill, stream_id]() {
+      PyBoostUtils::MallocOpOutputs(device_ctx, outputs);
+      if (should_fill) {
+        FillUninitializedAscendOutputs(device_ctx, stream_id, outputs);
+      }
+    }));
   return outputs[0];
 }
 }  // namespace pyboost

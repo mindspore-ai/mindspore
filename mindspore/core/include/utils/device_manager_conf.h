@@ -16,6 +16,7 @@
 #ifndef MINDSPORE_CORE_INCLUDE_UTILS_DEVICE_MANAGER_CONF_H_
 #define MINDSPORE_CORE_INCLUDE_UTILS_DEVICE_MANAGER_CONF_H_
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <map>
@@ -24,7 +25,6 @@
 #include "device_address/device_type.h"
 
 namespace mindspore {
-const char kDeterministic[] = "deterministic";
 const char kDeviceTargetType[] = "device_target";
 
 class MS_CORE_API DeviceManagerConf {
@@ -52,10 +52,21 @@ class MS_CORE_API DeviceManagerConf {
 
   void set_deterministic(bool deterministic) {
     deterministic_ = deterministic ? "ON" : "OFF";
-    conf_status_[kDeterministic] = true;
+    deterministic_enabled_.store(deterministic, std::memory_order_release);
+    deterministic_configured_.store(true, std::memory_order_release);
   }
   const std::string &deterministic() { return deterministic_; }
-  bool IsDeterministicConfigured() { return conf_status_.count(kDeterministic); }
+  bool IsDeterministicConfigured() const { return deterministic_configured_.load(std::memory_order_acquire); }
+  /// \brief Thread-safe boolean view of the deterministic configuration.
+  bool is_deterministic() const { return deterministic_enabled_.load(std::memory_order_acquire); }
+
+  /// \brief Set whether uninitialized memory returned by empty-like factories
+  ///        is filled when deterministic computing is enabled.
+  void set_fill_uninitialized_memory(bool fill_uninitialized_memory) {
+    fill_uninitialized_memory_.store(fill_uninitialized_memory);
+  }
+  /// \brief Whether the user-facing fill_uninitialized_memory switch is on.
+  bool fill_uninitialized_memory() const { return fill_uninitialized_memory_.load(); }
 
   device::DeviceType device_type() const { return device_type_; }
   void SetDeviceType(const std::string &device_target) {
@@ -73,6 +84,9 @@ class MS_CORE_API DeviceManagerConf {
   bool is_default_device_id_{true};
 
   std::string deterministic_{"OFF"};
+  std::atomic<bool> deterministic_enabled_{false};
+  std::atomic<bool> deterministic_configured_{false};
+  std::atomic<bool> fill_uninitialized_memory_{true};
 
   std::map<std::string, bool> conf_status_;
 };

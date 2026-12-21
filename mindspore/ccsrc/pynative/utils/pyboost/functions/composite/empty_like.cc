@@ -18,6 +18,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "include/pynative/utils/pyboost/fill_uninitialized_outputs.h"
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
 #include "include/pynative/utils/pyboost/functions/composite/composite_utils.h"
 #include "include/pynative/utils/runtime/op_runner.h"
@@ -60,12 +61,19 @@ tensor::TensorPtr empty_like(const tensor::TensorPtr &input_tensor, const std::o
     HandlePinMemory(outputs, device_type);
   }
 
+  const bool should_fill = ShouldFillUninitializedMemory();
   // Async
-  PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([outputs, device_ctx]() {
+  PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([outputs, device_ctx, should_fill]() {
     // Malloc for output tensors
     PyBoostUtils::MallocOpOutputs(device_ctx, outputs);
+    if (should_fill) {
+      FillUninitializedHostOutputs(outputs);
+    }
     MS_LOG(DEBUG) << "Run device task EmptyLike end";
   }));
+  if (should_fill) {
+    FillUninitializedDeviceOutputs(outputs);
+  }
 
   ProfileTracker::ProfileTrackerInput(prim::kPrimEmptyLike, skip_tracker, input_tensor, dtype, device, pin_memory);
   ProfileTracker::ProfileTrackerOutput(prim::kPrimEmptyLike, skip_tracker, outputs[0]);

@@ -18,6 +18,7 @@
 #define MINDSPORE_CCSRC_TRANSFORM_ACL_IR_OP_API_CONVERT_H_
 
 #include <dlfcn.h>
+#include <complex>
 #include <numeric>
 #include <vector>
 #include <string>
@@ -439,6 +440,26 @@ inline aclTensorList *ConvertType(const std::vector<mindspore::kernel::KernelTen
   return aclCreateTensorList(tmp.data(), tmp.size());
 }
 
+inline bool ConvertUnsignedOrComplexScalar(const ValuePtr &value, OpApiTensorConverter *converter,
+                                           aclScalar **acl_scalar) {
+  if (value->isa<UInt8Imm>()) {
+    converter->ConvertValue(value, AttrDeclType<uint8_t>(), acl_scalar);
+  } else if (value->isa<UInt16Imm>()) {
+    converter->ConvertValue(value, AttrDeclType<uint16_t>(), acl_scalar);
+  } else if (value->isa<UInt32Imm>()) {
+    converter->ConvertValue(value, AttrDeclType<uint32_t>(), acl_scalar);
+  } else if (value->isa<UInt64Imm>()) {
+    converter->ConvertValue(value, AttrDeclType<uint64_t>(), acl_scalar);
+  } else if (value->isa<Complex64Imm>()) {
+    converter->ConvertValue(value, AttrDeclType<std::complex<float>>(), acl_scalar);
+  } else if (value->isa<Complex128Imm>()) {
+    converter->ConvertValue(value, AttrDeclType<std::complex<double>>(), acl_scalar);
+  } else {
+    return false;
+  }
+  return true;
+}
+
 inline aclScalar *ConvertType(const ScalarPtr &value) {
   if (value == nullptr) {
     // for None
@@ -460,10 +481,8 @@ inline aclScalar *ConvertType(const ScalarPtr &value) {
     converter.ConvertValue(value, AttrDeclType<int8_t>(), &acl_scalar);
   } else if (value->isa<Int16Imm>()) {
     converter.ConvertValue(value, AttrDeclType<int16_t>(), &acl_scalar);
-  } else if (value->isa<UInt8Imm>()) {
-    converter.ConvertValue(value, AttrDeclType<uint8_t>(), &acl_scalar);
-  } else if (value->isa<FP64Imm>()) {
-    converter.ConvertValue(value, AttrDeclType<double>(), &acl_scalar);
+  } else if (ConvertUnsignedOrComplexScalar(value, &converter, &acl_scalar)) {
+    // Converted by the helper above.
   } else if (value->isa<BF16Imm>()) {
     converter.ConvertValue(value, AttrDeclType<bfloat16>(), &acl_scalar);
   } else if (value->isa<FP16Imm>()) {

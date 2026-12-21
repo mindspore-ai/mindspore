@@ -193,6 +193,14 @@ void MsContext::set_ascend_soc_func(const std::function<void(MsContext *)> &asce
   ascend_soc_func_ = ascend_soc_func;
 }
 
+bool MsContext::IsDeterministic() const {
+  auto conf = DeviceManagerConf::GetInstance();
+  if (conf != nullptr && conf->IsDeterministicConfigured()) {
+    return conf->is_deterministic();
+  }
+  return deterministic_enabled_.load(std::memory_order_acquire);
+}
+
 bool MsContext::enable_dump_ir() const {
 #ifdef ENABLE_DUMP_IR
   return true;

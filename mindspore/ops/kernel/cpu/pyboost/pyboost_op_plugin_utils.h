@@ -19,6 +19,7 @@
 #include <vector>
 #include <memory>
 #include <type_traits>
+#include "include/pynative/utils/pyboost/fill_uninitialized.h"
 #include "include/pynative/utils/pyboost/op_runner.h"
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
 #include "kernel/cpu/op_plugin/op_plugin_utils.h"
@@ -93,7 +94,8 @@ inline void UpdateOutputShapesFromPlugin(op_plugin::OpPluginKernelParam &param, 
 template <bool IsInplace, typename... Args>
 void RunOpPluginDeviceTask(const std::shared_ptr<OpRunner> &op, const std::string &op_name,
                            const std::vector<tensor::TensorPtr> &outputs,
-                           const std::vector<tensor::TensorPtr> &output_buffers, bool output_layout, Args &&...args) {
+                           const std::vector<tensor::TensorPtr> &output_buffers, bool output_layout, bool fill_outputs,
+                           Args &&...args) {
   auto device_context = op->device_context();
 
   // Process tensor arguments for MallocOpInputs.
@@ -126,6 +128,9 @@ void RunOpPluginDeviceTask(const std::shared_ptr<OpRunner> &op, const std::strin
     op_plugin::UpdatePluginOutputLayouts(op_plugin_param, outputs, output_buffers);
   }
   UpdateOutputShapesFromPlugin(op_plugin_param, op);
+  if (fill_outputs) {
+    FillUninitializedHostOutputs(outputs);
+  }
 }
 
 // The InplaceIndex indicates the input tensor the output corresponds to in a inplace operation.
@@ -175,12 +180,15 @@ std::enable_if_t<!has_int_or_vector_int_v<Args...>, std::vector<tensor::TensorPt
 
   op->ProfileTrackerTask();
 
+  const bool fill_outputs =
+    (op_name == "Empty" || op_name == "EmptyLike" || op_name == "NewEmpty") && ShouldFillUninitializedMemory();
   // Async
   // pass 'outputs' by value because op->outputs() is occasionally broken in the dispatch task
-  PyBoostUtils::DispatchRun(
-    std::make_shared<runtime::PyBoostDeviceTask>([op, &op_name, outputs, output_buffers, output_layout, args...]() {
+  PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>(
+    [op, &op_name, outputs, output_buffers, output_layout, fill_outputs, args...]() {
       constexpr bool is_inplace_lambda = sizeof...(InplaceIndices) > 0;
-      RunOpPluginDeviceTask<is_inplace_lambda>(op, op_name, outputs, output_buffers, output_layout, args...);
+      RunOpPluginDeviceTask<is_inplace_lambda>(op, op_name, outputs, output_buffers, output_layout, fill_outputs,
+                                               args...);
     }));
   // Publish computed shapes only after the existing device task has finished.
   if (output_layout) {

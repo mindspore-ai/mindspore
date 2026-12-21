@@ -18,6 +18,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "include/pynative/utils/pyboost/fill_uninitialized_outputs.h"
 #include "include/pynative/utils/pyboost/op_register.h"
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
 #include "include/pynative/utils/runtime/op_runner.h"
@@ -93,11 +94,15 @@ tensor::TensorPtr EmptyCPUCustomize(const std::shared_ptr<OpRunner> &op, const V
   }
   op->set_outputs(outputs);
 
+  const bool should_fill = ShouldFillUninitializedMemory();
   // Async
-  PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([op, device_ctx]() {
+  PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([op, device_ctx, should_fill]() {
     const auto &outputs = op->outputs();
     // Malloc for output tensors
     PyBoostUtils::MallocOpOutputs(device_ctx, outputs);
+    if (should_fill) {
+      FillUninitializedHostOutputs(outputs);
+    }
     MS_LOG(DEBUG) << "Run device task Empty end";
   }));
   return op->output(0);
