@@ -202,22 +202,6 @@ void ConvertAbstractTensorToPython(const AbstractBasePtr &abs_base, bool only_co
   if (!py::isinstance<py::none>(tensor_value_obj)) {
     py::setattr(tensor_value_obj, "created_empty_tensor", py::bool_(need_create_empty_tensor));
   }
-  if (abs_base->has_user_data(kCustomAttrName)) {
-    auto attr_names_ptr = abs_base->user_data<std::vector<std::string>>(kCustomAttrName);
-    MS_EXCEPTION_IF_NULL(attr_names_ptr);
-    auto attr_names = *attr_names_ptr;
-    for (const auto &attr_name : attr_names) {
-      if (!abs_base->has_user_data(attr_name)) {
-        continue;
-      }
-      auto attr_obj_ptr = abs_base->user_data<py::object>(attr_name);
-      if (attr_name == "dtype" && attr_obj_ptr != nullptr) {
-        py::setattr(tensor_value_obj, "_dtype", *attr_obj_ptr);
-      } else {
-        py::setattr(tensor_value_obj, attr_name.c_str(), *attr_obj_ptr);
-      }
-    }
-  }
   if (only_convert_value) {
     (*dic)[ATTR_VALUE] = tensor_value_obj;
     return;

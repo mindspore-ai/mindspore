@@ -19,6 +19,8 @@ from mindspore import ops
 from mindspore.ops._utils.utils import create_meta_tensor, is_meta_creation
 from mindspore.ops.primitive import constexpr
 from mindspore.common.tensor import Tensor
+from mindspore.common.sparse_tensor_factory import (
+    sparse_coo_tensor, sparse_csr_tensor, strided, sparse_coo, sparse_csr)
 from mindspore.ops.function.array_func import gather_ext as gather
 from mindspore.ops.function.nn_func import conv2d_ext as conv2d
 from mindspore.mint.nn.functional import sigmoid
@@ -2101,3 +2103,5 @@ __all__.extend(optim.__all__)
 __all__.extend(linalg.__all__)
 __all__.extend(special.__all__)
 __all__.extend(distributed.__all__)
+
+__all__.extend(["sparse_coo_tensor", "sparse_csr_tensor", "strided", "sparse_coo", "sparse_csr"])

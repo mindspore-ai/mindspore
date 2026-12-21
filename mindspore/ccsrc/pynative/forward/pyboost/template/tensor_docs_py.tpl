@@ -13,13 +13,19 @@
 # limitations under the License.
 # ============================================================================
 """Add docstrings to Tensor functions"""
+from types import FunctionType
 from mindspore.common.tensor import Tensor
 from mindspore._c_expression import _add_docstr as add_docstr
 
 
 def attach_docstr(method, docstr):
     try:
-        add_docstr(getattr(Tensor, method), docstr)
+        target = getattr(Tensor, method)
+        # These methods wrap the native sparse layout route in Python.
+        if method in ("add_", "copy_", "transpose") and isinstance(target, FunctionType):
+            target.__doc__ = docstr
+        else:
+            add_docstr(target, docstr)
     except Exception as e:
         raise AttributeError(
             f"Failed to attach docstring to Tensor.{method}.\n"

@@ -1,0 +1,16 @@
+sparse_tensor_detach:
+  args:
+    input:
+      dtype: tensor
+  returns:
+    output:
+      dtype: tensor
+  class:
+    name: SparseTensorDetach
+  dispatch:
+    enable: True
+    CPU: None
+    Ascend: None
+    GPU: None
+    meta: None
+  non-differentiable: True

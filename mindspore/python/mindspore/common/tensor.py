@@ -33,7 +33,7 @@ from mindspore.common.hook_handle import _TensorHookHandle
 
 from mindspore.common._register_for_tensor import tensor_operator_registry
 from mindspore._c_expression import TensorPy as TensorPy_
-from mindspore._c_expression import _swap_tensor_impl
+from mindspore._c_expression import _swap_tensor_impl, _sparse_inplace_result
 from mindspore._c_expression import _rmod_instance
 from mindspore import _checkparam as validator
 from mindspore._checkparam import is_stub_tensor, check_hook_fn
@@ -394,14 +394,897 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
         return NotImplemented
 
     def __deepcopy__(self, memodict):
+        if self.is_sparse or self.is_sparse_csr:
+            new_obj = self.clone()
+            memodict[id(self)] = new_obj
+            return new_obj
         new_obj = Tensor(self)
         new_obj.init = self.init
         new_obj.virtual_flag = self.virtual_flag
         new_obj.const_arg = self.const_arg
         return new_obj
 
+    @property
+    def layout(self):
+        """
+        Return the logical storage layout, independently of device storage formats.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Returns:
+            TensorLayout, one of ``mindspore.strided``, ``mindspore.sparse_coo`` and ``mindspore.sparse_csr``.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.layout == ms.sparse_coo)
+            True
+
+        .. versionadded:: 3.0
+        """
+        from mindspore._c_expression import _sparse_tensor_metadata
+        from mindspore.common.sparse_tensor_factory import TensorLayout
+        return TensorLayout(_sparse_tensor_metadata(self)["layout"])
+
+    @property
+    def is_sparse(self):
+        """
+        Return whether the tensor has COO layout. CSR tensors return False.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Returns:
+            bool, whether the layout is COO.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.is_sparse)
+            True
+
+        .. versionadded:: 3.0
+        """
+        from mindspore._c_expression import _sparse_tensor_metadata
+        return _sparse_tensor_metadata(self)["layout"] == 1
+
+    @property
+    def is_sparse_csr(self):
+        """
+        Return whether the tensor has CSR layout.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Returns:
+            bool, whether the layout is CSR.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.is_sparse_csr)
+            False
+
+        .. versionadded:: 3.0
+        """
+        from mindspore._c_expression import _sparse_tensor_metadata
+        return _sparse_tensor_metadata(self)["layout"] == 2
+
+    def _sparse_query(self, name):
+        from mindspore._c_expression import _sparse_tensor_metadata
+        metadata = _sparse_tensor_metadata(self)
+        if metadata["layout"] == 0:
+            raise TypeError(f"{name} requires a sparse Tensor")
+        return metadata[name]
+
+    def sparse_dim(self):
+        """
+        Return the number of sparse dimensions of a COO or CSR tensor.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Returns:
+            int, the COO coordinate rank, or 2 for CSR.
+
+        Raises:
+            TypeError: If self is not sparse.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.sparse_dim())
+            2
+
+        .. versionadded:: 3.0
+        """
+        return self._sparse_query("sparse_dim")
+
+    def dense_dim(self):
+        """
+        Return the number of dense trailing dimensions of a COO or CSR tensor.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Returns:
+            int, the dense block rank; scalar-valued CSR returns 0.
+
+        Raises:
+            TypeError: If self is not sparse.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.dense_dim())
+            0
+
+        .. versionadded:: 3.0
+        """
+        return self._sparse_query("dense_dim")
+
+    def _nnz(self):
+        """
+        Return the number of stored entries, including duplicates and explicit zeros.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Returns:
+            int, the first dimension of values. A dense block counts as one entry.
+
+        Raises:
+            TypeError: If self is not sparse.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s._nnz())
+            2
+
+        .. versionadded:: 3.0
+        """
+        return self._sparse_query("nnz")
+
+    def is_coalesced(self):
+        """
+        Return whether COO coordinates are known to be sorted and unique.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Returns:
+            bool. The stored coalesced flag. Modifying shared indices does not update this flag or check
+            coordinates. Preserve sorted, unique indices, or reconstruct with ``is_coalesced=False``
+            and call ``coalesce()`` to establish that property again.
+
+        Raises:
+            TypeError: If self does not have COO layout.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.is_coalesced())
+            True
+
+        .. versionadded:: 3.0
+        """
+        if not self.is_sparse:
+            raise TypeError("is_coalesced requires a COO Tensor")
+        return self._sparse_query("coalesced")
+
+    def coalesce(self):
+        """
+        Sort COO coordinates and sum duplicate value blocks.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Returns:
+            Tensor, a coalesced COO tensor with unchanged logical shape and dtype. Returns self if already coalesced.
+
+        Raises:
+            TypeError: If self does not have COO layout.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.coalesce() is s)
+            True
+
+        .. versionadded:: 3.0
+        """
+        from mindspore.ops.auto_generate import sparse_tensor_coalesce
+        if self.is_coalesced():
+            return self
+        return sparse_tensor_coalesce(self)
+
+    def indices(self):
+        """
+        Return a shared, nondifferentiable view of coalesced COO indices.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Returns:
+            Tensor of int64 and shape ``(sparse_dim, nnz)``. Column k is the coordinate of values entry k.
+
+        Raises:
+            TypeError: If self does not have COO layout.
+            RuntimeError: If self is an uncoalesced COO tensor; call coalesce() first.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.indices().shape)
+            (2, 2)
+
+        .. versionadded:: 3.0
+        """
+        if not self.is_coalesced():
+            raise RuntimeError("Cannot access indices of an uncoalesced Tensor; call coalesce() first.")
+        return self._indices()
+
+    def values(self):
+        """
+        Return a shared values view of a COO or CSR tensor.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Returns:
+            Tensor, with the parent dtype and shape ``(nnz, *dense_shape)`` for COO or ``(nnz,)`` for CSR.
+
+        Raises:
+            TypeError: If self is not sparse.
+            RuntimeError: If self is an uncoalesced COO tensor; call coalesce() first.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.values().shape)
+            (2,)
+
+        .. versionadded:: 3.0
+        """
+        if self.is_sparse and not self.is_coalesced():
+            raise RuntimeError("Cannot access values of an uncoalesced Tensor; call coalesce() first.")
+        if not (self.is_sparse or self.is_sparse_csr):
+            raise TypeError("values requires a sparse Tensor")
+        from mindspore.ops.auto_generate import sparse_tensor_values
+        return sparse_tensor_values(self)
+
+    def _indices(self):
+        """
+        Return a shared view of raw COO coordinates, including duplicates.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Returns:
+            Tensor of int64 and shape ``(sparse_dim, nnz)``. No coalescing or gradient tracking is performed.
+
+        Raises:
+            TypeError: If self does not have COO layout.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s._indices().shape)
+            (2, 2)
+
+        .. versionadded:: 3.0
+        """
+        if not self.is_sparse:
+            raise TypeError("_indices is incompatible with this Tensor layout")
+        from mindspore.ops.auto_generate import sparse_tensor_component
+        return sparse_tensor_component(self, 0)
+
+    def _values(self):
+        """
+        Return a detached, shared view of raw COO values.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Returns:
+            Tensor, with the parent dtype and shape ``(nnz, *dense_shape)``.
+
+        Raises:
+            TypeError: If self does not have COO layout.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s._values().shape)
+            (2,)
+
+        .. versionadded:: 3.0
+        """
+        if not self.is_sparse:
+            raise TypeError("_values is incompatible with this Tensor layout")
+        from mindspore.ops.auto_generate import sparse_tensor_component
+        return sparse_tensor_component(self, 1)
+
+    def crow_indices(self):
+        """
+        Return the shared CSR row-pointer view.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Returns:
+            Tensor of int32 or int64 and shape ``(rows + 1,)``. Entries in row r occupy [crow[r], crow[r + 1]).
+
+        Raises:
+            TypeError: If self does not have CSR layout.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.to_sparse_csr().crow_indices().shape)
+            (3,)
+
+        .. versionadded:: 3.0
+        """
+        if not self.is_sparse_csr:
+            raise TypeError("crow_indices is incompatible with this Tensor layout")
+        from mindspore.ops.auto_generate import sparse_tensor_component
+        return sparse_tensor_component(self, 2)
+
+    def col_indices(self):
+        """
+        Return the shared CSR column-index view.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Returns:
+            Tensor of int32 or int64 and shape ``(nnz,)``. Entry k gives the column of values[k].
+
+        Raises:
+            TypeError: If self does not have CSR layout.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.to_sparse_csr().col_indices().shape)
+            (2,)
+
+        .. versionadded:: 3.0
+        """
+        if not self.is_sparse_csr:
+            raise TypeError("col_indices is incompatible with this Tensor layout")
+        from mindspore.ops.auto_generate import sparse_tensor_component
+        return sparse_tensor_component(self, 3)
+
+    def to_dense(self, dtype=None, *, masked_grad=True):
+        """
+        Materialize sparse entries in a dense tensor, summing duplicates.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Args:
+            dtype (Union[mindspore.dtype, None], optional): Output dtype. Default: ``None``, preserving self.dtype.
+
+        Keyword Args:
+            masked_grad (bool, optional): Reserved for API compatibility; it does not affect the forward result.
+                Sparse automatic differentiation is not supported. Default: ``True``.
+
+        Returns:
+            Tensor, with the same logical shape and the requested dtype.
+            A dense input without a dtype change returns itself.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.to_dense().shape)
+            (2, 2)
+
+        .. versionadded:: 3.0
+        """
+        from mindspore.ops.auto_generate import sparse_tensor_to_dense
+        value = self if dtype is None else self.to(dtype)
+        if not (value.is_sparse or value.is_sparse_csr):
+            return value
+        return sparse_tensor_to_dense(value, masked_grad)
+
+    def to_sparse(self, sparse_dim=None):
+        """
+        Convert a dense, COO or CSR tensor to COO storage.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Args:
+            sparse_dim (Union[int, None], optional): Number of sparse dimensions. Default: ``None``,
+                preserving the COO sparse rank, or using self.ndim for dense/CSR input.
+                Nonscalar dense input requires 1 <= sparse_dim <= self.ndim; scalar input uses 0.
+                An existing COO sparse rank cannot be changed.
+
+        Returns:
+            Tensor, with COO layout and unchanged logical shape and dtype. Dense trailing dimensions form value blocks.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.to_dense().to_sparse().layout == ms.sparse_coo)
+            True
+
+        .. versionadded:: 3.0
+        """
+        from mindspore.ops.auto_generate import sparse_tensor_to_coo
+        if sparse_dim is None:
+            sparse_dim = self.sparse_dim() if self.is_sparse else self.ndim
+        return sparse_tensor_to_coo(self, sparse_dim)
+
+    def to_sparse_coo(self):
+        """
+        Convert to COO using the default sparse rank of to_sparse().
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Returns:
+            Tensor, with COO layout and unchanged logical shape and dtype.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.to_sparse_coo().shape)
+            (2, 2)
+
+        .. versionadded:: 3.0
+        """
+        return self.to_sparse()
+
+    def to_sparse_csr(self):
+        """
+        Convert a two-dimensional scalar-valued dense, COO or CSR tensor to CSR.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Returns:
+            Tensor, with CSR layout and unchanged logical shape and dtype. Batched and hybrid CSR are unsupported.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.to_sparse_csr().layout == ms.sparse_csr)
+            True
+
+        .. versionadded:: 3.0
+        """
+        from mindspore.ops.auto_generate import sparse_tensor_to_csr
+        return sparse_tensor_to_csr(self)
+
+    def transpose(self, *axes, **kwargs):
+        """Transpose two COO dimensions, preserving the sparse representation."""
+        if self.is_sparse or self.is_sparse_csr:
+            from mindspore.ops.auto_generate import sparse_tensor_transpose
+            return sparse_tensor_transpose(self, *axes, **kwargs)
+        return TensorPy_.transpose(self, *axes, **kwargs)
+
+    def sparse_mask(self, mask):
+        """
+        Gather values from a dense or COO tensor at the stored coordinates of a COO mask.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Args:
+            mask (Tensor): COO tensor with the same logical shape as self and compatible sparse/dense ranks
+                for COO self. Its sparse rank sets the output block shape.
+
+        Returns:
+            Tensor, with self.dtype and the COO structure and logical shape of mask.
+            The numerical mask values are ignored.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.to_dense().sparse_mask(s).shape)
+            (2, 2)
+
+        .. versionadded:: 3.0
+        """
+        from mindspore.ops.auto_generate import sparse_tensor_mask
+        return sparse_tensor_mask(self, mask)
+
+    def new(self, *args):
+        """
+        Construct a COO tensor inheriting the dtype and device of a COO tensor.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Args:
+            args (tuple): Either no arguments or ``(indices, values, size)``. Components follow
+                :func:`mindspore.sparse_coo_tensor`; values are converted to self.dtype when necessary.
+
+        Returns:
+            Tensor, a new COO tensor. With no arguments its shape is (0,) and it has no stored entries.
+
+        Raises:
+            TypeError: If self does not have COO layout.
+            TypeError: If args has neither zero nor three elements.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.new().shape)
+            (0,)
+
+        .. versionadded:: 3.0
+        """
+        from mindspore.common.sparse_tensor_factory import sparse_coo_tensor
+        if not self.is_sparse:
+            raise TypeError("The sparse new overload requires a COO Tensor")
+        if not args:
+            return sparse_coo_tensor(Tensor(np.empty((1, 0), np.int64)),
+                                     Tensor(np.empty((0,)), dtype=self.dtype), (0,), device=self.device)
+        if len(args) != 3:
+            raise TypeError("Expected new() or new(indices, values, size)")
+        return sparse_coo_tensor(*args, dtype=self.dtype, device=self.device)
+
+    def resize_as_(self, template):
+        """
+        Resize a COO tensor to the shape and sparse/dense ranks of another COO tensor.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Args:
+            template (Tensor): COO tensor providing the target logical shape and sparse/dense ranks.
+
+        Returns:
+            Tensor, self. Does not copy template entries; the constraints of sparse_resize_ apply.
+
+        Raises:
+            TypeError: If self does not have COO layout.
+            TypeError: If template does not have COO layout.
+            RuntimeError: If the requested resize violates COO constraints.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.new().resize_as_(s).shape)
+            (2, 2)
+
+        .. versionadded:: 3.0
+        """
+        if not self.is_sparse or not template.is_sparse:
+            raise TypeError("Sparse resize_as_ requires COO self and template")
+        return self.sparse_resize_(template.shape, template.sparse_dim(), template.dense_dim())
+
+    def sparse_resize_(self, size, sparse_dim, dense_dim):
+        """
+        Resize COO metadata while retaining stored entries.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Args:
+            size (Union[tuple[int], list[int]]): Nonnegative logical dimensions.
+            sparse_dim (int): Sparse rank; sparse_dim + dense_dim must equal len(size).
+            dense_dim (int): Number of dense trailing dimensions.
+
+        Returns:
+            Tensor, self, with the new logical shape and unchanged dtype. Nonempty tensors cannot shrink dimensions
+                or change sparse/dense ranks. Empty tensors can change ranks. Differentiable resizing is unsupported.
+
+        Raises:
+            TypeError: If self does not have COO layout.
+            RuntimeError: If the requested resize violates COO constraints.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.new().sparse_resize_((3, 3), 2, 0).shape)
+            (3, 3)
+
+        .. versionadded:: 3.0
+        """
+        from mindspore.ops.auto_generate import sparse_tensor_resize
+        return _sparse_inplace_result(self, sparse_tensor_resize(self, tuple(size), sparse_dim, dense_dim, False))
+
+    def sparse_resize_and_clear_(self, size, sparse_dim, dense_dim):
+        """
+        Resize a COO tensor and remove every stored entry.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Args:
+            size (Union[tuple[int], list[int]]): Nonnegative logical dimensions.
+            sparse_dim (int): Sparse rank; sparse_dim + dense_dim must equal len(size).
+            dense_dim (int): Number of dense trailing dimensions.
+
+        Returns:
+            Tensor, self, with the requested shape/ranks, unchanged dtype and zero stored entries.
+                Unlike sparse_resize_, this permits shrinking and changing ranks.
+                Differentiable resizing is unsupported.
+
+        Raises:
+            TypeError: If self does not have COO layout.
+            RuntimeError: If the requested resize violates COO constraints.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.sparse_resize_and_clear_((1, 1), 2, 0)._nnz())
+            0
+
+        .. versionadded:: 3.0
+        """
+        from mindspore.ops.auto_generate import sparse_tensor_resize
+        return _sparse_inplace_result(self, sparse_tensor_resize(self, tuple(size), sparse_dim, dense_dim, True))
+
+    def detach(self):
+        """
+        Return a tensor disconnected from automatic differentiation.
+
+        .. note::
+            Numerical sparse kernels require CPU PyNative and sparse bridge V1. Metadata queries and
+            component access do not require the bridge. Component views share storage.
+            Sparse automatic differentiation is not supported.
+
+        Returns:
+            Tensor, with the same shape, dtype and layout. Sparse components share storage and version state with self.
+
+        Supported Platforms:
+            ``CPU``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> from mindspore import Tensor
+            >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+            >>> ms.set_device("CPU")
+            >>> s = ms.sparse_coo_tensor(Tensor([[0, 1], [1, 0]], ms.int64),
+            ...                          Tensor([2., 3.], ms.float32), (2, 2)).coalesce()
+            >>> print(s.detach().shape)
+            (2, 2)
+
+        .. versionadded:: 3.0
+        """
+        if self.is_sparse or self.is_sparse_csr:
+            from mindspore.ops.auto_generate import sparse_tensor_detach
+            return sparse_tensor_detach(self)
+        from mindspore.ops import stop_gradient
+        return stop_gradient(self)
+
+    def add_(self, other, *, alpha=1):
+        """Add a sparse update into dense self, preserving its storage and identity."""
+        if (self.is_sparse or self.is_sparse_csr or
+                isinstance(other, Tensor) and (other.is_sparse or other.is_sparse_csr)):
+            from mindspore.ops.auto_generate import inplace_add_ext, inplace_adds_ext
+            result = (inplace_add_ext(self, other, alpha) if isinstance(other, Tensor)
+                      else inplace_adds_ext(self, other, alpha))
+            return _sparse_inplace_result(self, result)
+        return TensorPy_.add_(self, other, alpha=alpha)
+
+    def copy_(self, src, non_blocking=False):
+        """Copy values and structure between Tensors of the same sparse layout."""
+        if self.is_sparse or self.is_sparse_csr:
+            from mindspore.ops.auto_generate import inplace_copy
+            return _sparse_inplace_result(self, inplace_copy(self, src, non_blocking))
+        return TensorPy_.copy_(self, src, non_blocking=non_blocking)
+
     def __repr__(self):
         if self.init_finished:
+            if self.is_sparse or self.is_sparse_csr:
+                return (f"Tensor(shape={self.shape}, dtype={self.dtype}, "
+                        f"layout={self.layout}, nnz={self._nnz()})")
             return TensorPy_.__repr__(self)
         return ''
 
@@ -419,6 +1302,8 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
         return hash(id(self))
 
     def __neg__(self):
+        if self.is_sparse or self.is_sparse_csr:
+            return self.neg()
         out = tensor_operator_registry.get('__neg__')(self)
         return out
 
@@ -525,6 +1410,8 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
         raise TypeError("Not support len of a 0-D tensor")
 
     def __str__(self):
+        if self.is_sparse or self.is_sparse_csr:
+            return self.__repr__()
         if self.dtype == mstype.type_none:
             return "Unknown Tensor type!"
         if not self._data_ptr():
@@ -666,7 +1553,10 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
     @property
     def size(self):
         """
-        For details, please refer to :func:`mindspore.ops.size`.
+        For strided tensors, please refer to :func:`mindspore.ops.size`.
+        For sparse tensors, this attribute exposes a method: ``size()`` returns
+        the logical shape and ``size(dim)`` returns the length of one dimension.
+        Use ``numel()`` to obtain the number of logical elements.
 
         .. warning::
             Non-backward-compatible change after version 2.9.0: the current
@@ -680,7 +1570,21 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
             >>> print(output)
             4
         """
+        if self.is_sparse or self.is_sparse_csr:
+            return self._sparse_size
         return self._size
+
+    def _sparse_size(self, dim=None):
+        """Return the logical sparse shape or the size of one dimension."""
+        shape = self.shape
+        if dim is None:
+            return shape
+        if isinstance(dim, bool) or not hasattr(dim, "__index__"):
+            raise TypeError("size() dim must be an integer")
+        dim = dim.__index__()
+        if dim < -len(shape) or dim >= len(shape):
+            raise IndexError("Dimension out of range")
+        return shape[dim]
 
     @property
     def ndim(self):
@@ -3775,6 +4679,9 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
             >>> print(output)
             [0 0]
         """
+        if self.is_sparse or self.is_sparse_csr:
+            from mindspore.ops.auto_generate import zero_
+            return _sparse_inplace_result(self, zero_(self))
         return tensor_operator_registry.get('zero_')(self)
 
     def sign(self):

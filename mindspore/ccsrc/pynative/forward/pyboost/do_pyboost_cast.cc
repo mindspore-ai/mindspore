@@ -43,7 +43,7 @@ tensor::TensorPtr PyBoostCastOperation::DoAutoCast(const PyboostOpRunInfoPtr &op
                                                    const std::pair<TypeId, bool> &dst_type, size_t index,
                                                    const tensor::TensorPtr &t) const {
   if (op_run_info->source_type[index] != ops::OP_DTYPE::DT_BEGIN) {
-    if (!EnableDispatch()) {
+    if (!EnableDispatch() && !t->has_sparse_storage()) {
       MS_LOG(DEBUG) << "[Dispatch]Try cast Source tensor: " << t->ToString();
       auto dst_tensor = CastUtils::TensorToDstDtypeValue(t, dst_type.first);
       MS_LOG(DEBUG) << "[Dispatch]Cast to dst tensor: " << dst_tensor->ToString() << " without dispatching cast op";

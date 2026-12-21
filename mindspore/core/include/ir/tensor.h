@@ -29,6 +29,7 @@
 #include <iomanip>
 #include "device_address/device_address.h"
 #include "ir/meta_tensor.h"
+#include "ir/sparse_tensor_data.h"
 #include "device_address/device_type.h"
 #include "utils/log_adapter.h"
 #include "base/bfloat16.h"
@@ -169,6 +170,21 @@ class MS_CORE_API Tensor : public MetaTensor {
  public:
   Tensor() = default;
 
+  TensorLayout layout() const { return sparse_data_ == nullptr ? TensorLayout::kStrided : sparse_data_->layout(); }
+  bool is_sparse() const { return layout() == TensorLayout::kSparseCoo; }
+  bool is_sparse_csr() const { return layout() == TensorLayout::kSparseCsr; }
+  bool has_sparse_storage() const { return sparse_data_ != nullptr; }
+  const std::shared_ptr<const SparseTensorData> &sparse_data() const { return sparse_data_; }
+  bool is_coalesced() const;
+  int64_t nnz() const;
+  // Construct a complete sparse Tensor; no partially initialized object is exposed.
+  Tensor(const ShapeVector &shape, std::shared_ptr<const SparseTensorData> sparse_data);
+
+  // Explicitly replace an existing sparse Tensor's shape and component bindings.
+  // Takes ownership of shape and the shared descriptor; component buffers are not copied.
+  // Layout, dtype and device must match. Identity, version and autograd metadata are preserved.
+  void SetSparseStorage(ShapeVector shape, std::shared_ptr<const SparseTensorData> sparse_data);
+
   /// \brief Create tensor from another tensor, data is shared.
   ///
   /// \param[in] tensor [Tensor] The input tensor.
@@ -307,7 +323,10 @@ class MS_CORE_API Tensor : public MetaTensor {
   /// \brief Get total number of bytes.
   ///
   /// \return Total number of bytes.
-  size_t DataNBytes() const { return DataSize() * DataItemSize(); }
+  size_t DataNBytes() const {
+    RequireStrided("DataNBytes");
+    return DataSize() * DataItemSize();
+  }
 
   /// \brief Get number of dimensions.
   ///
@@ -378,6 +397,10 @@ class MS_CORE_API Tensor : public MetaTensor {
   const DeviceAddressPtr &device_address() const;
 
   device::DeviceType device_type() const {
+    if (sparse_data_ != nullptr) {
+      if (is_sparse()) return static_cast<const SparseCooTensorData &>(*sparse_data_).values()->device_type();
+      return static_cast<const SparseCompressedData &>(*sparse_data_).values()->device_type();
+    }
     MS_EXCEPTION_IF_NULL(device_sync_);
     return device_sync_->GetDeviceType();
   }
@@ -757,6 +780,9 @@ class MS_CORE_API Tensor : public MetaTensor {
   void set_has_ms_dispatch(bool has_ms_dispatch) { has_ms_dispatch_ = has_ms_dispatch; }
 
  private:
+  void RequireStrided(const char *operation) const;
+  void InitializeSparseStorage();
+
   inline static GradHookInterfacePtr grad_impl_{nullptr};
   // Really execute callback function when host value is updated of Tensor.
   void ExecuteUpdateValueCallback() const;
@@ -809,6 +835,7 @@ class MS_CORE_API Tensor : public MetaTensor {
   bool cache_enable_{false};
   bool copy_done_flag_{false};
   bool has_ms_dispatch_{false};
+  std::shared_ptr<const SparseTensorData> sparse_data_{nullptr};
 };
 
 // CSRTensor entity class

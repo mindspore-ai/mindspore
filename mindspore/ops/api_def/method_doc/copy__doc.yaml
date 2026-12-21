@@ -4,6 +4,13 @@ copy_:
 
     Copies the elements from `src` into `self` tensor and returns `self`.
 
+    .. note::
+        Sparse copying supports matching COO/COO or CSR/CSR layouts on CPU in PyNative mode with sparse bridge V1.
+        It preserves self's identity and copies the source components; it does not densify or broadcast.
+        COO copying can resize self. CSR requires matching shape and number of stored entries.
+        Sparse automatic differentiation is not supported.
+        The following dense-copy restrictions do not describe sparse copying.
+
     .. warning::
         If copying is performed between Ascend and Ascend, the `src` tensor must be broadcastable with the `self` tensor,
         and they can be of different data types.

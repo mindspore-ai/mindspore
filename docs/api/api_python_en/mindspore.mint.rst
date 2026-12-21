@@ -778,3 +778,13 @@ NPU Custom Operators
     mindspore.mint.npu.npu_gather_backward
     mindspore.mint.npu.npu_moe_token_unpermute
     mindspore.mint.npu.npu_grouped_matmul
+
+Unified sparse tensors
+----------------------
+
+.. autosummary::
+    :toctree: mint
+    :nosignatures:
+
+    mindspore.mint.sparse_coo_tensor
+    mindspore.mint.sparse_csr_tensor

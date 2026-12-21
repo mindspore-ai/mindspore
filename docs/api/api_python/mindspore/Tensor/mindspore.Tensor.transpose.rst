@@ -5,6 +5,11 @@ mindspore.Tensor.transpose
 
     通过给定的维度对输入Tensor进行转置。
 
+    .. note::
+        稀疏执行仅支持 CPU PyNative 的 COO Tensor，并依赖 sparse bridge V1。
+        两个轴必须同为稀疏维度，或同为尾部稠密维度。结果仍为 COO；不支持 CSR 转置，也不支持交换稀疏轴和稠密轴。
+        当前不支持稀疏自动微分。
+
     .. warning::
         2.9.0（不含）之后版本非兼容性变更：删除 `transpose(*axes)` 重载，仅支持 `transpose(dim0, dim1)`；原 `transpose(*axes)` 调用将不再支持。
 

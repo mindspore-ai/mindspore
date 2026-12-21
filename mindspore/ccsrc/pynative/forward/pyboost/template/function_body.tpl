@@ -15,6 +15,16 @@ ${return_type} ${op_name}_impl(${input_args_with_type}) {
     device_target = device::DeviceType::kMeta;
   }
   OpRunStatus::Get().HeterBarrier(device_target);
+  if (HasSparseArgs(${input_args}) || IsSparseTensorOp("${class_name}")) {
+    OpRunner::CallPreHook("${class_name}", ${input_args});
+    ${return_type} output;
+    {
+      PostHookGuard guard;
+      output = *TryLayoutDispatch<${return_type}>("${class_name}", device_target, ${input_args});
+    }
+    OpRunner::CallPostHook("${class_name}", output, ${input_args});
+    return output;
+  }
   ${create_op}
   ${return_type} output;
   OpRunner::CallPreHook("${class_name}", ${input_args});

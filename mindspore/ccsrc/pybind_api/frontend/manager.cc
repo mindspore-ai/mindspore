@@ -129,7 +129,6 @@ void ClearResPart1() {
   pipeline::JitExecutorPy::ClearRes();
   pipeline::ReclaimOptimizer();
   pipeline::ClearActionConfigure();
-  pipeline::ClearCustomInferRegistry();
   mindspore::pytree::PyTreeRegistry::Instance().Clear();
 }
 

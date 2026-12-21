@@ -1206,6 +1206,9 @@ def deprecated_tensor_topk(input, k, dim=None, largest=True, sorted=True):
 
 # 111 transpose
 def tensor_transpose_ext(input, dim0, dim1):
+    if input.is_sparse:
+        from mindspore.ops.auto_generate import sparse_tensor_transpose
+        return sparse_tensor_transpose(input, dim0, dim1)
     return transpose_ext_view(input, dim0, dim1)
 
 

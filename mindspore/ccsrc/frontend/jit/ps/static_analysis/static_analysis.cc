@@ -66,7 +66,6 @@
 #include "ir/func_graph_flag.h"
 #include "include/frontend/jit/ps/static_analysis/py_infer_convert.h"
 #include "frontend/jit/ps/parse/data_converter.h"
-#include "include/frontend/jit/ps/static_analysis/custom_infer_registry.h"
 
 namespace mindspore {
 namespace abstract {
@@ -1133,101 +1132,6 @@ bool AnalysisEngine::IsNoSideEffectGetAttrNode(const CNodePtr &cnode) {
   return (!mem && !io);
 }
 
-EvalResultPtr GenerateFuncGraphFromOpWrapper(const CNodePtr &cnode, const AnfNodeConfigPtr &conf,
-                                             const AbstractBasePtrList &args_abs_list) {
-  auto prim_value_node = cnode->input(0);
-  MS_EXCEPTION_IF_NULL(prim_value_node);
-  if (IsValueNode<Primitive>(prim_value_node) && !OpWrapperRegistry::GetInstance()->inferring_wrapped_func() &&
-      OpWrapperRegistry::GetInstance()->type_inference_flag()) {
-    auto prim = GetValueNode<PrimitivePtr>(prim_value_node);
-    auto op_wrapper_func_py = OpWrapperRegistry::GetInstance()->GetFunction(prim->name());
-
-    if (py::isinstance<py::none>(op_wrapper_func_py)) {
-      return nullptr;
-    }
-
-    auto py_args = PreparePyInputs(args_abs_list, true);
-    py::tuple py_vals(py_args.size());
-    FuncGraphPtr wrapper_fg = nullptr;
-    for (size_t i = 0; i < py_args.size(); ++i) {
-      py_vals[i] = py_args[i][ATTR_VALUE];
-    }
-    auto op_wrapper_result = op_wrapper_func_py(*py::args(py_vals));
-    {
-      MS_LOG_TRY_CATCH_SCOPE;
-      wrapper_fg = parse::ParsePythonCode(op_wrapper_result);
-    }
-    if (wrapper_fg != nullptr) {
-      auto eng = conf->engine();
-      MS_EXCEPTION_IF_NULL(eng);
-      FuncGraphManagerPtr manager = eng->func_graph_manager();
-      MS_EXCEPTION_IF_NULL(manager);
-      manager->AddFuncGraph(wrapper_fg);
-      std::vector<AnfNodePtr> new_inputs = {NewValueNode(wrapper_fg)};
-      for (size_t i = 1; i < cnode->size(); i++) {
-        new_inputs.push_back(cnode->input(i));
-      }
-      CNodePtr new_cnode = cnode->func_graph()->NewCNode(new_inputs);
-      OpWrapperRegistry::GetInstance()->set_inferring_wrapped_func(true);
-      try {
-        auto fn_conf = eng->MakeConfig(new_cnode, conf->context(), conf->func_graph());
-        auto forward_config = eng->ForwardConfig(conf, fn_conf);
-        OpWrapperRegistry::GetInstance()->set_inferring_wrapped_func(false);
-        return forward_config;
-      } catch (...) {
-        OpWrapperRegistry::GetInstance()->set_inferring_wrapped_func(false);
-        throw;
-      }
-    } else {
-      MS_LOG(INFO) << "Custom wrapper for prim: " << prim->name() << " not working. Compiling original operator.";
-    }
-  }
-  return nullptr;
-}
-
-void GetCustomInferResult(const CNodePtr &cnode, const AnfNodeConfigPtr &conf, const AbstractBasePtrList &args_abs_list,
-                          EvalResultPtr &eval_result) {
-  MS_EXCEPTION_IF_NULL(eval_result);
-  MS_EXCEPTION_IF_NULL(eval_result->abstract());
-  std::vector<std::string> custom_attr;
-  auto prim_value_node = cnode->input(0);
-  MS_EXCEPTION_IF_NULL(prim_value_node);
-  if (!IsValueNode<Primitive>(prim_value_node)) {
-    return;
-  }
-
-  auto prim = GetValueNode<PrimitivePtr>(prim_value_node);
-  auto custom_op_infer_funcs = OpInferRegistry::GetInstance()->GetFunctions(prim->name());
-  auto custom_op_infer_names = OpInferRegistry::GetInstance()->GetFunctionNames(prim->name());
-  if (custom_op_infer_funcs.size() != custom_op_infer_names.size()) {
-    MS_LOG(INTERNAL_EXCEPTION) << "Number of custom infer functions and names are not the same.";
-  }
-  if (eval_result->abstract()->has_user_data(kCustomAttrName) || custom_op_infer_funcs.empty()) {
-    return;
-  }
-  auto py_args = PreparePyInputs(args_abs_list, true);
-  for (size_t i = 0; i < custom_op_infer_funcs.size(); ++i) {
-    auto custom_op_infer_func_py = custom_op_infer_funcs[i];
-    py::tuple py_vals(py_args.size());
-    for (size_t j = 0; j < py_args.size(); ++j) {
-      py_vals[j] = py_args[j][ATTR_VALUE];
-    }
-    try {
-      auto custom_op_infer_result = custom_op_infer_func_py(*py::args(py_vals));
-      auto custom_op_infer_name_str = custom_op_infer_names[i];
-      custom_attr.emplace_back(custom_op_infer_name_str);
-      eval_result->abstract()->set_user_data<py::object>(custom_op_infer_name_str,
-                                                         std::make_shared<py::object>(custom_op_infer_result));
-    } catch (const py::error_already_set &e) {
-      MS_LOG(ERROR) << "Custom infer function failed for " << custom_op_infer_names[i] << ": " << e.what();
-    }
-  }
-  if (!custom_attr.empty()) {
-    eval_result->abstract()->set_user_data<std::vector<std::string>>(
-      kCustomAttrName, std::make_shared<std::vector<std::string>>(custom_attr));
-  }
-}
-
 EvalResultPtr AnalysisEngine::EvalCNode(const CNodePtr &cnode, const AnfNodeConfigPtr &conf) {
   MS_EXCEPTION_IF_NULL(conf);
   MS_EXCEPTION_IF_NULL(cnode);
@@ -1273,54 +1177,25 @@ EvalResultPtr AnalysisEngine::EvalCNode(const CNodePtr &cnode, const AnfNodeConf
   });
 
   // Run evaluators.
-  EvalResultPtr eval_result = nullptr;
-  AbstractBasePtrList args_abs_list;
-  (void)std::transform(args_conf_list.begin(), args_conf_list.end(), std::back_inserter(args_abs_list),
-                       [](const ConfigPtr &ref) -> AbstractBasePtr {
-                         MS_EXCEPTION_IF_NULL(ref);
-                         const auto &eval_result = ref->ObtainEvalResult();
-                         MS_EXCEPTION_IF_NULL(eval_result);
-                         return eval_result->abstract();
-                       });
-  auto wrapped_eval_result = GenerateFuncGraphFromOpWrapper(cnode, conf, args_abs_list);
-  if (wrapped_eval_result != nullptr) {
-    return wrapped_eval_result;
-  }
-  const auto &expand_node_hook = cnode->get_node_expand_hook();
-  if (expand_node_hook != nullptr) {
-    auto expanded_node = (*expand_node_hook)(args_abs_list, cnode);
-    auto eng = conf->engine();
-    auto new_conf = eng->MakeConfig(expanded_node, conf->context(), conf->func_graph());
-    cnode->clear_node_expand_hook();
-    eval_result = eng->ForwardConfig(conf, new_conf);
-  } else {
-    eval_result = ExecuteEvaluators(evaluators, conf, args_conf_list);
-    // Check if func graph contains isolated side-effect, and sync.
-    if (check_side_effect()) {
-      func->Visit([&contains_side_effect](const AbstractFuncAtomPtr &possible_func) {
-        const auto &real_func_atom = GetRealFuncAtom(possible_func);
-        bool func_has_side_effect = CheckFuncSideEffect(real_func_atom);
-        if (func_has_side_effect) {
-          contains_side_effect = true;
-        }
-      });
-      if (contains_side_effect) {
-        MS_EXCEPTION_IF_NULL(conf->func_graph());
-        MS_LOG(DEBUG) << "Found side-effect, cnode: " << cnode->DebugString()
-                      << ", func_graph: " << conf->func_graph()->ToString();
-        cnode->set_has_side_effect_node(true);
-        conf->func_graph()->set_has_side_effect_node(true);
-        eval_result->set_has_side_effect_node(true);
+  auto eval_result = ExecuteEvaluators(evaluators, conf, args_conf_list);
+  // Check if func graph contains isolated side-effect, and sync.
+  if (check_side_effect()) {
+    func->Visit([&contains_side_effect](const AbstractFuncAtomPtr &possible_func) {
+      const auto &real_func_atom = GetRealFuncAtom(possible_func);
+      bool func_has_side_effect = CheckFuncSideEffect(real_func_atom);
+      if (func_has_side_effect) {
+        contains_side_effect = true;
       }
+    });
+    if (contains_side_effect) {
+      MS_EXCEPTION_IF_NULL(conf->func_graph());
+      MS_LOG(DEBUG) << "Found side-effect, cnode: " << cnode->DebugString()
+                    << ", func_graph: " << conf->func_graph()->ToString();
+      cnode->set_has_side_effect_node(true);
+      conf->func_graph()->set_has_side_effect_node(true);
+      eval_result->set_has_side_effect_node(true);
     }
   }
-  const auto &custom_infer_hook = cnode->get_custom_infer_hook();
-  if (custom_infer_hook.second != nullptr) {
-    auto custom_infer_result = (*custom_infer_hook.second)(args_abs_list, cnode);
-    eval_result->abstract()->set_user_data<Value>(custom_infer_hook.first, custom_infer_result);
-    cnode->clear_custom_infer_hook();
-  }
-  GetCustomInferResult(cnode, conf, args_abs_list, eval_result);
   return eval_result;
 }
 
