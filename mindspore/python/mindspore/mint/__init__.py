@@ -473,6 +473,7 @@ from mindspore.ops.functional_overload import add
 
 # 720
 from mindspore.ops.functional_overload import sub
+from mindspore.ops.functional_overload import rsub
 
 # 739
 
@@ -1674,6 +1675,7 @@ __all__ = [
     'cummin',
     'einsum',
     'sub',
+    'rsub',
     # 33
     'split',
     # 34

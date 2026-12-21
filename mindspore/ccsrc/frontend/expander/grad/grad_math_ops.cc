@@ -15,6 +15,7 @@
  */
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -41,6 +42,21 @@
 
 namespace mindspore::expander::bprop {
 namespace {
+bool RsubAlphaIsOne(const ValuePtr &value) {
+  const auto scalar = value->cast<ScalarPtr>();
+  if (scalar == nullptr) {
+    return false;
+  }
+  const auto alpha = ops::FetchRealScalar(scalar);
+  if (alpha->isa<FP64Imm>()) {
+    return GetValue<double>(alpha) == 1.0;
+  }
+  if (alpha->isa<Int64Imm>()) {
+    return GetValue<int64_t>(alpha) == 1;
+  }
+  return alpha->isa<BoolImm>() && GetValue<bool>(alpha);
+}
+
 double PowFetchScalarValue(const ValuePtr &value_ptr, const std::string &arg_name, const std::string &op_name) {
   using value_func = std::function<double(const ValuePtr &value_ptr)>;
   const std::unordered_map<TypeId, value_func> func_map{{kNumberTypeBool,
@@ -1926,6 +1942,68 @@ REG_BPROP_BUILDER("InplaceMuls").SetUnusedInputs({i0, i2}).SetBody(BODYFUNC(ib) 
   return {dx, ib->OutZeros(y)};
 });
 
+REG_BPROP_BUILDER("RsubScalar").FreeUselessValues_IO({i0, i1}, {}).SetBody(BODYFUNC(ib) {
+  const auto &input = ib->GetInput(i0);
+  const auto &other = ib->GetInput(i1);
+  const auto &alpha = ib->GetInput(i2);
+  const auto &dout = ib->GetInput(i4);
+  auto alpha_conj = alpha;
+  const auto alpha_value = alpha->BuildValue();
+  if (alpha_value->isa<Complex64Imm>()) {
+    alpha_conj = ib->Value(std::conj(GetValue<std::complex<float>>(alpha_value)));
+  } else if (alpha_value->isa<Complex128Imm>()) {
+    alpha_conj = ib->Value(std::conj(GetValue<std::complex<double>>(alpha_value)));
+  }
+  auto dx = ib->Neg(dout);
+  if (!RsubAlphaIsOne(alpha_value)) {
+    dx = ib->Muls(dx, alpha_conj);
+  }
+  if (!IsComplexType(ib->GetDtypeId(input)) && IsComplexType(ib->GetDtypeId(dx))) {
+    dx = ib->Real(dx);
+  }
+  return {ib->Cast(dx, ib->GetDtype(input)), ib->OutZeros(other), ib->OutZeros(alpha)};
+});
+
+REG_BPROP_BUILDER("RsubTensor").FreeUselessValues_IO({i0, i1}, {}).SetBody(BODYFUNC(ib) {
+  const auto &input = ib->GetInput(i0);
+  const auto &other = ib->GetInput(i1);
+  const auto &alpha = ib->GetInput(i2);
+  const auto &dout = ib->GetInput(i4);
+  auto alpha_conj = alpha;
+  const auto alpha_value = alpha->BuildValue();
+  if (alpha_value->isa<Complex64Imm>()) {
+    alpha_conj = ib->Value(std::conj(GetValue<std::complex<float>>(alpha_value)));
+  } else if (alpha_value->isa<Complex128Imm>()) {
+    alpha_conj = ib->Value(std::conj(GetValue<std::complex<double>>(alpha_value)));
+  }
+  NodePtr dx = nullptr;
+  if (input->need_compute_grad_out()) {
+    dx = ib->Neg(dout);
+    if (!RsubAlphaIsOne(alpha_value)) {
+      dx = ib->Muls(dx, alpha_conj);
+    }
+  }
+  NodePtr dy = other->need_compute_grad_out() ? dout : nullptr;
+  auto grads = BinopGradCommon(ib, input, other, dx, dy);
+  if (input->need_compute_grad_out()) {
+    if (!IsComplexType(ib->GetDtypeId(input)) && IsComplexType(ib->GetDtypeId(grads[i0]))) {
+      grads[i0] = ib->Real(grads[i0]);
+    }
+    grads[i0] = ib->Cast(grads[i0], ib->GetDtype(input));
+  } else {
+    grads[i0] = ib->OutZeros(input);
+  }
+  if (other->need_compute_grad_out()) {
+    if (!IsComplexType(ib->GetDtypeId(other)) && IsComplexType(ib->GetDtypeId(grads[i1]))) {
+      grads[i1] = ib->Real(grads[i1]);
+    }
+    grads[i1] = ib->Cast(grads[i1], ib->GetDtype(other));
+  } else {
+    grads[i1] = ib->OutZeros(other);
+  }
+  return {grads[i0], grads[i1], ib->OutZeros(alpha)};
+});
+
 REG_BPROP_BUILDER("SubScalar").SetUnusedInputs({i0, i3}).SetBody(BODYFUNC(ib) {
   const auto &input = ib->GetInput(i0);
   const auto &other = ib->GetInput(i1);
@@ -2016,9 +2094,17 @@ REG_BPROP_BUILDER("Muls").SetUnusedInputs({i0, i2}).SetBody(BODYFUNC(ib) {
   const auto &dout = ib->GetInput(i3);
   auto x_dtype = ib->GetDtype(x);
 
-  NodePtr bc_dx = nullptr;
-  bc_dx = ib->Muls(dout, alpha);
-  auto dx = bc_dx;
+  auto alpha_conj = alpha;
+  const auto alpha_value = alpha->BuildValue();
+  if (alpha_value->isa<Complex64Imm>()) {
+    alpha_conj = ib->Value(std::conj(GetValue<std::complex<float>>(alpha_value)));
+  } else if (alpha_value->isa<Complex128Imm>()) {
+    alpha_conj = ib->Value(std::conj(GetValue<std::complex<double>>(alpha_value)));
+  }
+  auto dx = ib->Muls(dout, alpha_conj);
+  if (!IsComplexType(ib->GetDtypeId(x)) && IsComplexType(ib->GetDtypeId(dx))) {
+    dx = ib->Real(dx);
+  }
   if (ib->GetDtypeId(dx) != x_dtype->type_id()) {
     dx = ib->Cast(dx, x_dtype);
   }
