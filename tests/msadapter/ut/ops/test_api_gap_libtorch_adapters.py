@@ -7,6 +7,7 @@ import mindspore
 
 import msadapter as torch
 from msadapter import configs
+from msadapter.configs import _is_op_plugin_enabled
 import msadapter._tensor as tensor_impl
 
 
@@ -15,7 +16,7 @@ def test_plugin_is_disabled_when_import_fails(caplog):
     from mindspore import _op_plugin
     with mock.patch.object(_op_plugin, "is_enabled", return_value=False), \
             mock.patch("builtins.__import__", side_effect=ImportError("ms_op_plugin missing")):
-        assert configs._is_op_plugin_enabled() is False
+        assert _is_op_plugin_enabled() is False
     assert "ms_op_plugin is unavailable" in caplog.text
 
 
@@ -27,7 +28,7 @@ def test_plugin_is_enabled_when_builtin_is_loaded():
     """
     from mindspore import _op_plugin
     with mock.patch.object(_op_plugin, "is_enabled", return_value=True):
-        assert configs._is_op_plugin_enabled() is True
+        assert _is_op_plugin_enabled() is True
 
 
 def _run_in_both_pyboost_modes(test_body):
@@ -78,6 +79,41 @@ def test_tensor_div_uses_operator_path_when_plugin_is_available():
     assert actual is expected
     numpy_divide.assert_not_called()
     operator_divide.assert_called_once_with(tensor, 4.0, rounding_mode=None, out=None)
+
+
+def test_tensor_clone_skips_device_query_with_plugin():
+    """
+    Feature: MSAdapter Tensor.clone with the operator plugin.
+    Description: Clone an input whose device must not be queried by the adapter.
+    Expectation: The input reaches mint.clone directly.
+    """
+    source = object()
+    with mock.patch.object(tensor_impl, "HAS_OP_PLUGIN", True), \
+            mock.patch.object(mindspore.mint, "clone") as clone_op:
+        result = tensor_impl.clone(source)
+
+    assert result is clone_op.return_value
+    clone_op.assert_called_once_with(source)
+
+
+def test_tensor_clone_keeps_cpu_fallback_without_plugin():
+    """
+    Feature: MSAdapter Tensor.clone without the operator plugin.
+    Description: Clone CPU and NPU tensors when the plugin is unavailable.
+    Expectation: Only the CPU tensor uses copy. The NPU tensor uses mint.clone.
+    """
+    cpu = mock.Mock()
+    cpu.device.type = "cpu"
+    npu = mock.Mock()
+    npu.device.type = "npu"
+    with mock.patch.object(tensor_impl, "HAS_OP_PLUGIN", False), \
+            mock.patch.object(mindspore.mint, "clone") as clone_op:
+        assert tensor_impl.clone(cpu) is cpu.copy.return_value
+        assert tensor_impl.clone(npu) is clone_op.return_value
+
+    cpu.copy.assert_called_once_with()
+    npu.copy.assert_not_called()
+    clone_op.assert_called_once_with(npu)
 
 
 def test_api_gap_tensor_semantics():
