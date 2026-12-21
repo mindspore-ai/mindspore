@@ -1,0 +1,56 @@
+_foreach_add:
+  description: |
+    _foreach_add(self, scalar) -> tuple[Tensor, ...]
+
+    Adds a scalar, scalar list, tensor list, or zero-dimensional tensor to
+    each tensor in `self`, returning new tensors without modifying the inputs.
+
+    The overloads with `other` accept a keyword-only `alpha` and compute
+    :math:`output_i = self_i + alpha * other_i`. A tensor `other` must be
+    zero-dimensional and is shared by all input tensors. The scalar and
+    scalar-list overloads do not accept `alpha`.
+
+    Note:
+        This interface supports Ascend PyNative mode. Corresponding tensor-list
+        elements may broadcast. Output dtypes follow tensor/scalar promotion.
+        Complex values passed through `scalar` or `scalars` produce complex64 outputs for float32, bfloat16, bool
+        and int32 inputs, and complex128 outputs for float64 inputs.
+        Float16 inputs with complex `scalar` or `scalars` require unsupported complex32.
+        Complex `alpha` is rejected for real-valued tensor operands.
+
+    Args:
+        self (Union[list[Tensor], tuple[Tensor]]): A nonempty tensor sequence.
+            Supported dtypes include float16, float32, bfloat16 and int32.
+        scalar (Union[int, float, bool, complex]): A scalar added to every tensor.
+        scalars (Union[list[number], tuple[number]]): An alternative to `scalar`,
+            containing one scalar for each input tensor.
+        other (Union[list[Tensor], tuple[Tensor], Tensor]): An alternative to `scalar`.
+            A tensor sequence of the same length as `self`, or a zero-dimensional tensor.
+
+    Keyword Args:
+        alpha (Union[int, float, bool, complex], optional): Multiplier for `other`.
+            Available only with tensor and tensor-list `other`. Default: ``1``.
+
+    Returns:
+        tuple[Tensor, ...], one new tensor for each input tensor.
+
+    Raises:
+        TypeError: If no overload matches the supplied arguments.
+        TypeError: If a float16 input is combined with complex `scalar` or `scalars`.
+        RuntimeError: If `self` is empty, sequence lengths differ, or tensor `other`
+            is not zero-dimensional.
+        RuntimeError: If an input dtype, broadcast shape or `alpha` is unsupported.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+        >>> values = [Tensor([1., 2.], ms.float32)]
+        >>> output = mint._foreach_add(values, scalar=2.)
+        >>> print(output[0].asnumpy())
+        [3. 4.]
+        >>> print(values[0].asnumpy())
+        [1. 2.]

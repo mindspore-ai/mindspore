@@ -1057,7 +1057,7 @@ py::object PyBoost::RunPyFunction(const PrimitivePtr &prim, const py::list &args
   return pynative_executor->RunOpStub(wrap_args);
 }
 
-void PyBoost::DoGrad(const TensorPtr &clone_tensor, const OpGradInfoPtr &grad_info, const AsyncStatus &async_status) {
+void PyBoost::DoGrad(const ValuePtr &clone_tensor, const OpGradInfoPtr &grad_info, const AsyncStatus &async_status) {
   static const std::string kDoGradName = "DoGrad";
   runtime::ProfilerRecorder profiler(runtime::ProfilerModule::kPynative, runtime::ProfilerEvent::kPyNativeFrontendTask,
                                      kDoGradName, false);
@@ -1093,6 +1093,10 @@ void PyBoost::MarkSideEffect(PyObject *arg) {
     Py_ssize_t tup_size = PyTuple_Size(arg);
     for (Py_ssize_t i = 0; i < tup_size; ++i) {
       MarkSideEffect(PyTuple_GetItem(arg, i));
+    }
+  } else if (PyList_Check(arg)) {
+    for (Py_ssize_t i = 0; i < PyList_Size(arg); ++i) {
+      MarkSideEffect(PyList_GetItem(arg, i));
     }
   }
 }

@@ -135,7 +135,7 @@ struct DataConvert {
 struct PyBoost {
   static PyboostOpRunInfoPtr Init_Pyboost(const PrimitivePtr &prim);
   static FrontendOpRunInfoPtr Init(const PrimitivePtr &prim);
-  static void DoGrad(const TensorPtr &clone_tensor, const OpGradInfoPtr &grad_info, const AsyncStatus &async_status);
+  static void DoGrad(const ValuePtr &clone_tensor, const OpGradInfoPtr &grad_info, const AsyncStatus &async_status);
   static void DoGrad(const OpGradInfoPtr &grad_info, const AsyncStatus &async_status);
   PYNATIVE_EXPORT static void MarkSideEffect(PyObject *arg);
   static void UpdateStubOutput(const kernel::pyboost::OpPtr &op, const stub::StubNodePtr &stub_output,
@@ -191,6 +191,11 @@ struct PyBoost {
     const auto &first = tensors[0];
     MS_EXCEPTION_IF_NULL(first);
     BumpVersionAsync(first->version());
+  }
+  inline static void BumpTensorListVersionAsync(const std::vector<TensorPtr> &tensors) {
+    for (const auto &tensor : tensors) {
+      BumpVersionAsync(tensor);
+    }
   }
   template <typename... Ts>
   static void BumpVersionAsync(const std::tuple<Ts...> &tensors) {

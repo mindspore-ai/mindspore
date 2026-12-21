@@ -41,7 +41,7 @@ class AutoGradRegHeaderGenerator(BaseGenerator):
         self.op_grad_func_template = Template("using ${class_name}GradFunc = std::function<void(${grad_func_args})>;")
         self.op_grad_func_obj_template = Template("${class_name}GradFunc ${class_name}GradFuncObj;")
         self.op_grad_func_args_template = Template(
-            "const TensorPtr &clone_tensor, ${input_tensor_prt_args}, ${outputs_args_type}"
+            "const ValuePtr &clone_tensor, ${input_tensor_prt_args}, ${outputs_args_type}"
         )
         self.op_view_grad_func_args_template = Template(
             "${output_tensor_prt_args}, ${input_tensor_prt_args}"
