@@ -1396,6 +1396,11 @@ def _generate_meta_inplace_process(op_proto):
         ])
     for index, result in enumerate(op_proto.op_returns):
         if result.inplace:
+            target = next(arg for arg in op_proto.op_args if arg.arg_name == result.inplace)
+            if is_tensor_list(target):
+                if len(op_proto.op_returns) != 1:
+                    raise TypeError('An inplace TensorList must be the only output.')
+                return f'outputs_ = ConvertValueTupleToVector<tensor::TensorPtr>({result.inplace}_tensor_list);'
             lines.append(f'outputs_[{index}] = {result.inplace}_tensor;')
     return '\n'.join(lines)
 

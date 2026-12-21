@@ -24,7 +24,9 @@ sys.path.insert(0, str(ROOT / 'mindspore/python/mindspore/ops_generate'))
 from common.op_proto import OpProto
 from pyboost.op_template_parser import OpTemplateParser
 from pyboost.auto_grad_impl_cc_generator import AutoGradImplGenerator
-from pyboost.pyboost_op_cpp_code_generator import PyboostOpCppGenerator, _generate_inplace_process_cpp_code
+from pyboost.pyboost_op_cpp_code_generator import (
+    PyboostOpCppGenerator, _generate_inplace_process_cpp_code, _generate_meta_inplace_process,
+)
 from pyboost.pyboost_overload_functions_cpp_generator import PyboostOverloadFunctionsGenerator
 from pyboost.pyboost_utils import get_convert_type_str, get_input_args_type_str, get_input_dtype
 
@@ -77,6 +79,18 @@ class TestForeachGenerators(unittest.TestCase, PyboostOpCppGenerator,
         self.assertIn('outputs_[i]->set_storage_info', update)
         self.assertNotIn('input_tensor->', update)
 
+    def test_meta_inplace_tensor_list(self):
+        """
+        Feature: Meta TensorList inplace generation.
+        Description: Generate output aliases for tuple and list targets with a non-default name.
+        Expectation: The entire output vector reuses the tensors from the declared input.
+        """
+        for dtype in ('tuple[tensor]', 'list[tensor]'):
+            proto = inplace_proto(dtype)
+            self.assertIn('input_tensor_list', OpTemplateParser(proto).parse_call_args_with_types()[0])
+            self.assertEqual(_generate_meta_inplace_process(proto),
+                             'outputs_ = ConvertValueTupleToVector<tensor::TensorPtr>(input_tensor_list);')
+
     def test_tensor_list_public_alias_uses_parsed_original(self):
         """
         Feature: TensorList public return alias.
@@ -99,6 +113,7 @@ class TestForeachGenerators(unittest.TestCase, PyboostOpCppGenerator,
         self.assertEqual(self._generate_inplace_check_func(proto),
                          'ThrowExpectionWhenInternalOverlap(input_tensor);')
         self.assertIn('input_tensor->device_address()', _generate_inplace_process_cpp_code(proto))
+        self.assertEqual(_generate_meta_inplace_process(proto), 'outputs_[0] = input_tensor;')
 
     def test_only_tensor_list_updates_all_versions(self):
         """
