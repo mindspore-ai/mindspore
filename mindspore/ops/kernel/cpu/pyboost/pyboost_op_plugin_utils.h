@@ -183,10 +183,8 @@ std::enable_if_t<!has_int_or_vector_int_v<Args...>, std::vector<tensor::TensorPt
       constexpr bool is_inplace_lambda = sizeof...(InplaceIndices) > 0;
       RunOpPluginDeviceTask<is_inplace_lambda>(op, op_name, outputs, output_buffers, output_layout, args...);
     }));
-  if (output_layout) {
-    runtime::Pipeline::Get().WaitForward();
-  } else if (ops::IsOpPluginComputeDependOp(op_name)) {
-    // Older plugins report shapes without layouts. Finish the update before dispatch copies the tensor.
+  // The backend task updates both shapes and layouts before dispatch copies the output metadata.
+  if (output_layout || ops::IsOpPluginComputeDependOp(op_name)) {
     runtime::Pipeline::Get().WaitBackend();
   }
   op->ProfileTrackerInput(args...);
