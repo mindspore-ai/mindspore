@@ -20,6 +20,7 @@
 #include "include/common/utils/signal_util.h"
 #endif
 #include "utils/log_adapter.h"
+#include "utils/ms_exception.h"
 #include "tools/profiler/profiler.h"
 
 namespace mindspore {
@@ -141,6 +142,11 @@ void AsyncHqueue::Wait() {
     return;
   }
   while (status_.load() == kThreadBusy) {
+    // Abort-aware: aclrtDeviceTaskAbort can leave the device task pending forever; wake every
+    // blocked thread with its own FORCE STOP instead of spinning (cleared in ResetErrorState).
+    if (UCEException::GetInstance().get_force_stop_flag()) {
+      MS_LOG(EXCEPTION) << UCEException::GetInstance().GetForceStopErrorMsg();
+    }
   }
 }
 

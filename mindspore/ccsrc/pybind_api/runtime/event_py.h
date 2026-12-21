@@ -53,6 +53,8 @@ class EventPy {
 
   std::string ToStringRepr() const;
 
+  uint64_t GetRecordedTime();
+
   bool is_created() const { return is_created_; }
 
  private:
