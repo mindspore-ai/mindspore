@@ -73,6 +73,7 @@ from mindspore.ops.auto_generate import stack_ext as stack
 from mindspore.ops.function.array_func import unsqueeze_view as unsqueeze
 # 8
 from mindspore.ops.auto_generate import transpose_ext_view as transpose
+from mindspore.ops.functional_overload import as_strided
 from mindspore.ops.auto_generate import batch_norm_elemt
 from mindspore.ops.auto_generate import batch_norm_gather_stats_with_counts
 from mindspore.ops.auto_generate import batch_norm_stats
@@ -1582,6 +1583,7 @@ def t(input):
 
 
 __all__ = [
+    'as_strided',
     'conv2d',
     'full',
     'ones_like',

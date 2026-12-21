@@ -3844,7 +3844,7 @@ REG_BPROP_BUILDER("AsStrided").FreeUselessValues_IO({i0}, {}).SetBody(BODYFUNC(i
 
   // For input overlap, all change to base tensor should be dived by count.
   if (input_maybe_overlap) {
-    auto count = ib->Zeros(ib->Shape(storage), ib->Value(static_cast<int64_t>(TypeId::kNumberTypeFloat32)));
+    auto count = ib->Zeros(ib->Shape(storage), ib->Value(static_cast<int64_t>(input->dtype()->type_id())));
     auto input_indices = ib->AsStrided(flatten_full_indices, ib->Value(simplify_input_shape),
                                        ib->Value(simplify_input_strides), ib->Value(input_effective_offset));
     auto flatten_input_indices = ib->Reshape(input_indices, {-1});

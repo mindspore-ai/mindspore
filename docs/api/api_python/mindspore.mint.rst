@@ -124,6 +124,7 @@ Tensor
     mindspore.mint.stack
     mindspore.mint.swapaxes
     mindspore.mint.tile
+    mindspore.mint.as_strided
     mindspore.mint.transpose
     mindspore.mint.unbind
     mindspore.mint.unsqueeze
