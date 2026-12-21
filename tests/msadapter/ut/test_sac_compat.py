@@ -14,10 +14,12 @@
 # ============================================================================
 """Eager-mode imports and device queries used by HyperParallel SAC."""
 
+import numpy as np
 import pytest
 
 from mindspore import msadapter  # noqa: F401  # pylint: disable=unused-import
 from mindspore.utils.ms_dispatch import MsDispatchMode
+import torch  # pylint: disable=wrong-import-order
 
 
 class _ForwardMode(MsDispatchMode):
@@ -46,3 +48,17 @@ def test_sac_fx_metadata(monkeypatch):
     policy = object()
     monkeypatch.setitem(fx_traceback.current_meta, "recompute", policy)
     assert current_meta["recompute"] is policy
+
+
+def test_sac_is_fun():
+    """
+    Feature: Functional tensor detection in eager mode.
+    Description: Call is_fun through the torch proxy on a regular tensor and None.
+    Expectation: Both inputs stay on the eager path.
+    """
+    from torch._functorch._aot_autograd.functional_utils import is_fun
+    from msadapter._functorch._aot_autograd.functional_utils import is_fun as adapter_is_fun
+
+    assert is_fun is adapter_is_fun
+    assert is_fun(torch.from_numpy(np.ones(2, dtype=np.float32))) is False
+    assert is_fun(None) is False
