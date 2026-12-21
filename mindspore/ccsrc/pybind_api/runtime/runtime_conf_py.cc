@@ -23,6 +23,8 @@ void RegRuntimeConf(py::module *m) {
   (void)py::class_<RuntimeConf, std::shared_ptr<RuntimeConf>>(*m, "RuntimeConf")
     .def_static("get_instance", &RuntimeConf::GetInstance, "Get Runtime Instance")
     .def("set_launch_blocking", &RuntimeConf::set_launch_blocking, "Set launch blocking")
+    .def("set_host_blocking", &RuntimeConf::set_host_blocking, "Set host blocking")
+    .def("get_host_blocking", &RuntimeConf::host_blocking, "Get host blocking")
     .def("set_dispatch_threads_num", &RuntimeConf::set_dispatch_threads_num, "Set dispatch threads num")
     .def("is_dispatch_threads_num_configured", &RuntimeConf::IsDispatchThreadsNumConfigured,
          "Is dispatch threads num configured")
