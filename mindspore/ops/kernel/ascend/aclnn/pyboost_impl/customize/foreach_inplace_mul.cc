@@ -30,6 +30,7 @@
 
 namespace mindspore::kernel::pyboost {
 namespace {
+namespace inplace_mul {
 constexpr size_t kListChunk = 48;
 constexpr size_t kScalarChunk = 48;
 constexpr size_t kScalarListChunk = 24;
@@ -110,22 +111,23 @@ bool MatchingLayout(const TensorPtr &left, const TensorPtr &right) {
   }
   return true;
 }
+}  // namespace inplace_mul
 }  // namespace
 
 std::vector<TensorPtr> ForeachInplaceMulScalarAscendCustomize(const ValueTuplePtr &self, const ScalarPtr &scalar) {
   auto inputs = ConvertValueTupleToVector<TensorPtr>(self);
-  CheckNotEmpty(inputs);
+  inplace_mul::CheckNotEmpty(inputs);
   const auto real_scalar = ops::FetchRealScalar(scalar);
   TensorToDevice(inputs);
-  if (!CanFuse(inputs) || !ScalarKeepsType(inputs.front()->data_type(), real_scalar)) {
+  if (!inplace_mul::CanFuse(inputs) || !inplace_mul::ScalarKeepsType(inputs.front()->data_type(), real_scalar)) {
     for (const auto &input : inputs) {
       DISPATCH_ACLNN(aclnnInplaceMuls, input, real_scalar);
     }
     return inputs;
   }
-  const auto value = AdaptScalar(real_scalar, inputs.front()->data_type());
-  for (size_t start = 0; start < inputs.size(); start += kScalarChunk) {
-    const auto end = std::min(start + kScalarChunk, inputs.size());
+  const auto value = inplace_mul::AdaptScalar(real_scalar, inputs.front()->data_type());
+  for (size_t start = 0; start < inputs.size(); start += inplace_mul::kScalarChunk) {
+    const auto end = std::min(start + inplace_mul::kScalarChunk, inputs.size());
     const std::vector<TensorPtr> chunk(inputs.begin() + start, inputs.begin() + end);
     DISPATCH_ACLNN(aclnnForeachMulScalarV2, chunk, value, chunk);
   }
@@ -135,17 +137,17 @@ std::vector<TensorPtr> ForeachInplaceMulScalarAscendCustomize(const ValueTuplePt
 std::vector<TensorPtr> ForeachInplaceMulListAscendCustomize(const ValueTuplePtr &self, const ValueTuplePtr &other) {
   auto inputs = ConvertValueTupleToVector<TensorPtr>(self);
   auto others = ConvertValueTupleToVector<TensorPtr>(other);
-  CheckNotEmpty(inputs);
-  CheckNotEmpty(others);
+  inplace_mul::CheckNotEmpty(inputs);
+  inplace_mul::CheckNotEmpty(others);
   if (inputs.size() != others.size()) {
     MS_EXCEPTION(RuntimeError) << "For '_foreach_mul_', Tensor lists must have the same number of tensors.";
   }
   TensorToDevice(inputs);
   TensorToDevice(others);
-  bool fused = CanFuse(inputs);
+  bool fused = inplace_mul::CanFuse(inputs);
   for (size_t i = 0; i < inputs.size(); ++i) {
     mindspore::pyboost::CheckMemoryOverlap({inputs[i], others[i]}, {inputs[i]});
-    fused = fused && MatchingLayout(inputs[i], others[i]);
+    fused = fused && inplace_mul::MatchingLayout(inputs[i], others[i]);
   }
   if (!fused) {
     for (size_t i = 0; i < inputs.size(); ++i) {
@@ -153,8 +155,8 @@ std::vector<TensorPtr> ForeachInplaceMulListAscendCustomize(const ValueTuplePtr 
     }
     return inputs;
   }
-  for (size_t start = 0; start < inputs.size(); start += kListChunk) {
-    const auto end = std::min(start + kListChunk, inputs.size());
+  for (size_t start = 0; start < inputs.size(); start += inplace_mul::kListChunk) {
+    const auto end = std::min(start + inplace_mul::kListChunk, inputs.size());
     const std::vector<TensorPtr> chunk(inputs.begin() + start, inputs.begin() + end);
     const std::vector<TensorPtr> other_chunk(others.begin() + start, others.begin() + end);
     DISPATCH_ACLNN(aclnnForeachMulList, chunk, other_chunk, chunk);
@@ -166,14 +168,14 @@ std::vector<TensorPtr> ForeachInplaceMulScalarListAscendCustomize(const ValueTup
                                                                   const ValueTuplePtr &scalars) {
   auto inputs = ConvertValueTupleToVector<TensorPtr>(self);
   const auto values = ConvertValueTupleToVector<ScalarPtr>(scalars);
-  CheckNotEmpty(inputs);
+  inplace_mul::CheckNotEmpty(inputs);
   if (inputs.size() != values.size()) {
     MS_EXCEPTION(RuntimeError) << "For '_foreach_mul_', Tensor list must have same number of elements as scalar list.";
   }
   TensorToDevice(inputs);
-  bool fused = CanFuse(inputs) && IsFloating(inputs.front()->data_type());
+  bool fused = inplace_mul::CanFuse(inputs) && inplace_mul::IsFloating(inputs.front()->data_type());
   for (size_t i = 0; i < inputs.size(); ++i) {
-    fused = fused && ScalarKeepsType(inputs[i]->data_type(), values[i]);
+    fused = fused && inplace_mul::ScalarKeepsType(inputs[i]->data_type(), values[i]);
   }
   if (!fused) {
     for (size_t i = 0; i < inputs.size(); ++i) {
@@ -181,8 +183,8 @@ std::vector<TensorPtr> ForeachInplaceMulScalarListAscendCustomize(const ValueTup
     }
     return inputs;
   }
-  for (size_t start = 0; start < inputs.size(); start += kScalarListChunk) {
-    const auto end = std::min(start + kScalarListChunk, inputs.size());
+  for (size_t start = 0; start < inputs.size(); start += inplace_mul::kScalarListChunk) {
+    const auto end = std::min(start + inplace_mul::kScalarListChunk, inputs.size());
     const std::vector<TensorPtr> chunk(inputs.begin() + start, inputs.begin() + end);
     const std::vector<ScalarPtr> scalar_chunk(values.begin() + start, values.begin() + end);
     DISPATCH_ACLNN(aclnnForeachMulScalarList, chunk, scalar_chunk, chunk);
@@ -196,7 +198,7 @@ std::vector<TensorPtr> ForeachInplaceMulTensorAscendCustomize(const ValueTuplePt
                                << other->shape().size() << " dimensions.";
   }
   auto inputs = ConvertValueTupleToVector<TensorPtr>(self);
-  CheckNotEmpty(inputs);
+  inplace_mul::CheckNotEmpty(inputs);
   TensorToDevice(inputs);
   TensorToDevice(other);
   for (const auto &input : inputs) {
