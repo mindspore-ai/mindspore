@@ -8,17 +8,22 @@ import torch
 
 
 class Desc(C.Structure):
-    pass
+    """Recursive tensor descriptor shared with the C bridge."""
+
+    @classmethod
+    def define_fields(cls):
+        """Bind the component pointer after the descriptor type exists."""
+        cls._fields_ = [
+            ('version', C.c_uint32), ('struct_size', C.c_uint32),
+            ('layout', C.c_uint32), ('coalesced', C.c_uint32),
+            ('dtype', C.c_char_p), ('shape', C.POINTER(C.c_int64)), ('ndim', C.c_uint64),
+            ('data', C.c_void_p), ('capacity_bytes', C.c_uint64),
+            ('strides', C.POINTER(C.c_int64)), ('storage_offset', C.c_uint64),
+            ('components', C.POINTER(cls)), ('component_count', C.c_uint64),
+        ]
 
 
-Desc._fields_ = [
-    ('version', C.c_uint32), ('struct_size', C.c_uint32),
-    ('layout', C.c_uint32), ('coalesced', C.c_uint32),
-    ('dtype', C.c_char_p), ('shape', C.POINTER(C.c_int64)), ('ndim', C.c_uint64),
-    ('data', C.c_void_p), ('capacity_bytes', C.c_uint64),
-    ('strides', C.POINTER(C.c_int64)), ('storage_offset', C.c_uint64),
-    ('components', C.POINTER(Desc)), ('component_count', C.c_uint64),
-]
+Desc.define_fields()
 
 
 class Arg(C.Structure):
@@ -43,7 +48,21 @@ class Bridge(C.Structure):
     ]
 
 
+class SparseStorage:
+    """Expose stored entries, including duplicates and explicit zeros."""
+
+    def __init__(self, value):
+        self.nnz = value._nnz()
+        if value.layout == torch.sparse_coo:
+            # Public indices() and values() require a coalesced COO tensor.
+            self.buffers = (value._indices(), value._values())
+        else:
+            self.buffers = (value.crow_indices(), value.col_indices(), value.values())
+
+
 class TensorDesc:
+    """Keep each tensor and its borrowed ABI buffers alive for the call."""
+
     def __init__(self, value):
         self.value = value
         self.shape = (C.c_int64 * value.dim())(*value.shape)
@@ -60,8 +79,7 @@ class TensorDesc:
             coo = value.layout == torch.sparse_coo
             self.desc.layout = 1 if coo else 2
             self.desc.coalesced = coo and value.is_coalesced()
-            components = [value._indices(), value._values()] if coo else [
-                value.crow_indices(), value.col_indices(), value.values()]
+            components = SparseStorage(value).buffers
             self.owners = [TensorDesc(v) for v in components]
             self.components = (Desc * len(components))(*(o.desc for o in self.owners))
             self.desc.components = self.components
@@ -89,8 +107,7 @@ def actual_view(desc, capacity):
             stride *= size
         return capacity.as_strided(shape, strides)
     coo = desc.layout == 1
-    buffers = [capacity._indices(), capacity._values()] if coo else [
-        capacity.crow_indices(), capacity.col_indices(), capacity.values()]
+    buffers = SparseStorage(capacity).buffers
     buffers = [actual_view(desc.components[i], value) for i, value in enumerate(buffers)]
     if coo:
         return torch.sparse_coo_tensor(*buffers, size=shape, is_coalesced=bool(desc.coalesced),
@@ -98,8 +115,8 @@ def actual_view(desc, capacity):
     return torch.sparse_csr_tensor(*buffers, size=shape, check_invariants=False)
 
 
-@pytest.fixture(scope='module')
-def bridge_api():
+@pytest.fixture(scope='module', name='bridge_api')
+def fixture_bridge_api():
     """Use the selected unified plugin or the standalone build for ABI tests."""
     path = os.getenv('MS_SPARSE_PLUGIN_TEST_PATH') or os.getenv('MS_OP_PLUGIN_PATH')
     if not path:
@@ -111,8 +128,9 @@ def bridge_api():
     yield api
 
 
-@pytest.fixture(scope='module')
-def bridge(bridge_api):
+@pytest.fixture(scope='module', name='bridge')
+def fixture_bridge(bridge_api):
+    """Invoke the bridge with owned, preallocated or dynamic outputs."""
     api = bridge_api
 
     def call(name, *values, out=None, dynamic=False):
@@ -179,13 +197,14 @@ def sample(hybrid=False):
 
 @pytest.mark.parametrize('hybrid', [False, True])
 def test_coalesce_and_constructor_gradient(bridge, hybrid):
+    """Check coalescing and gradients in the original COO order."""
     x = sample(hybrid)
     y = bridge('SparseCoalesce', x)
     assert y.is_coalesced()
     torch.testing.assert_close(y, x.coalesce())
     grad = torch.arange(x.numel(), dtype=torch.float32).reshape(x.shape)
     actual = bridge('SparseGatherValues', grad, x)
-    expected = grad[tuple(x._indices())]
+    expected = grad[tuple(SparseStorage(x).buffers[0])]
     torch.testing.assert_close(actual, expected)
     logical_grad = bridge('SparseValuesGrad', y.values().clone(), y)
     torch.testing.assert_close(logical_grad, y)
@@ -195,6 +214,7 @@ def test_coalesce_and_constructor_gradient(bridge, hybrid):
 
 @pytest.mark.parametrize('hybrid', [False, True])
 def test_add_mask_mutation_and_resize(bridge, hybrid):
+    """Verify dense in-place addition, sparse masking and resize semantics."""
     x = sample(hybrid)
     dense = torch.ones(x.shape)
     ptr = dense.data_ptr()
@@ -205,11 +225,12 @@ def test_add_mask_mutation_and_resize(bridge, hybrid):
     torch.testing.assert_close(bridge('SparseMask', dense, x), dense.sparse_mask(x))
     torch.testing.assert_close(bridge('Add', x, x), x + x)
     empty = bridge('SparseResize', x, (4, 5) + tuple(x.shape[2:]), 2, x.dense_dim(), True)
-    assert empty._nnz() == 0
+    assert SparseStorage(empty).nnz == 0
     torch.testing.assert_close(x.to_dense(), sample(hybrid).to_dense())
 
 
 def test_csr_conversion_and_components(bridge):
+    """Check CSR conversion and value transformations."""
     dense = torch.tensor([[0., 2., 0.], [3., 0., 4.]])
     csr = bridge('SparseToCsr', dense)
     torch.testing.assert_close(csr, dense.to_sparse_csr())
@@ -219,6 +240,7 @@ def test_csr_conversion_and_components(bridge):
 
 
 def test_empty_noncontiguous_and_error(bridge):
+    """Cover strided input, empty COO and unsupported broadcasting."""
     dense = torch.arange(24.).reshape(4, 6)[1:, ::2]
     coo = bridge('SparseToCoo', dense, 2)
     torch.testing.assert_close(coo.to_dense(), dense)
@@ -230,6 +252,7 @@ def test_empty_noncontiguous_and_error(bridge):
 
 @pytest.mark.parametrize('hybrid', [False, True])
 def test_mask_backward_duplicate_coordinates(bridge, hybrid):
+    """Compare duplicate-coordinate mask gradients with PyTorch autograd."""
     mask = sample(hybrid)
     value = torch.ones(mask.shape, requires_grad=True)
     output = value.sparse_mask(mask)
@@ -240,6 +263,7 @@ def test_mask_backward_duplicate_coordinates(bridge, hybrid):
 
 
 def test_csr_and_mixed_gradient_addition(bridge):
+    """Check CSR and mixed additions without dropping stored entries."""
     csr = sample().coalesce().to_sparse_csr()
     torch.testing.assert_close(bridge('Add', csr, csr), (csr.to_sparse() + csr.to_sparse()).to_sparse_csr())
     for sparse in [csr, sample()]:
@@ -247,10 +271,34 @@ def test_csr_and_mixed_gradient_addition(bridge):
         torch.testing.assert_close(bridge('Add', sparse, dense), dense + sparse)
         torch.testing.assert_close(bridge('Add', dense, sparse), dense + sparse)
         zero = bridge('ZerosLikeExt', sparse, 'float64')
-        assert zero.dtype == torch.float64 and zero._nnz() == 0
+        assert zero.dtype == torch.float64 and SparseStorage(zero).nnz == 0
+
+
+def test_validation_and_conversion_gradient(bridge):
+    """Check both sparse validators and all conversion gradient layouts."""
+    coo = sample().coalesce()
+    csr = coo.to_sparse_csr()
+    dense = coo.to_dense()
+    for sparse in (coo, csr):
+        torch.testing.assert_close(bridge('SparseValidate', sparse, True), sparse)
+        torch.testing.assert_close(bridge('SparseConvertGrad', dense, sparse), sparse)
+        torch.testing.assert_close(bridge('SparseConvertGrad', sparse, dense), dense)
+
+
+def test_preallocated_mixed_add(bridge):
+    """Exercise sparse-first addition and dense in-place output aliasing."""
+    sparse = sample()
+    dense = torch.ones(sparse.shape)
+    out = torch.empty_like(dense)
+    assert bridge('Add', sparse, dense, out=out) is out
+    torch.testing.assert_close(out, dense + sparse)
+    expected = dense + 2 * sparse.to_dense()
+    assert bridge('InplaceAddExt', dense, sparse, 2, out=dense) is dense
+    torch.testing.assert_close(dense, expected)
 
 
 def test_update_overlap_rejected_before_write(bridge):
+    """Reject aliased update buffers before modifying the destination."""
     dense = torch.arange(6.).reshape(2, 3)
     sparse = torch.sparse_coo_tensor(torch.tensor([[0, 1], [1, 2]]), dense.reshape(-1)[:2], (2, 3),
                                      check_invariants=True)
@@ -360,3 +408,16 @@ def test_preallocated_fallback_rejects_missing_components(bridge_api):
     error = C.create_string_buffer(4096)
     status = bridge_api.execute_out(b'SparseCoalesce', args, 1, C.byref(target.desc), error, len(error))
     assert status != 0 and b'Missing result components' in error.value
+
+
+def test_dense_fallback_ignores_sparse_component_count(bridge_api):
+    """A strided execute_out target only needs the dense buffer fields."""
+    sparse = TensorDesc(sample())
+    grad = TensorDesc(torch.arange(6, dtype=torch.float32).reshape(2, 3))
+    target = TensorDesc(torch.empty(3))
+    target.desc.component_count = 2
+    args = (Arg * 2)(Arg(kind=1, tensor=C.pointer(grad.desc)), Arg(kind=1, tensor=C.pointer(sparse.desc)))
+    error = C.create_string_buffer(4096)
+    status = bridge_api.execute_out(b'SparseGatherValues', args, 2, C.byref(target.desc), error, len(error))
+    assert status == 0, error.value
+    torch.testing.assert_close(target.value, torch.tensor([5., 1., 5.]))

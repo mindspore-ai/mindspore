@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -52,9 +53,9 @@ at::ScalarType Dtype(const char *name) {
   return it->second;
 }
 const char *DtypeName(at::ScalarType dtype) {
-  for (const auto &item : kTypes)
-    if (item.second == dtype) return item.first.c_str();
-  TORCH_CHECK(false, "Unsupported sparse bridge result dtype");
+  auto it = std::find_if(kTypes.begin(), kTypes.end(), [dtype](const auto &item) { return item.second == dtype; });
+  TORCH_CHECK(it != kTypes.end(), "Unsupported sparse bridge result dtype");
+  return it->first.c_str();
 }
 void CheckDesc(const Desc &d) {
   TORCH_CHECK(d.version == MS_SPARSE_BRIDGE_VERSION && d.struct_size >= sizeof(Desc), "Sparse ABI mismatch");
@@ -167,41 +168,26 @@ void CheckUpdateOverlap(const Desc &dense, const Desc &sparse) {
   }
 }
 
-at::Tensor Execute(const std::string &op, const Arg *args, uint64_t count) {
-  auto entry = kOps.find(op);
-  TORCH_CHECK(entry != kOps.end() && entry->second == count, "Unsupported sparse operation/signature: ", op);
-  auto t = [&](size_t i) {
-    TORCH_CHECK(args[i].kind == 1 && args[i].tensor != nullptr, "Expected Tensor");
-    return Wrap(*args[i].tensor);
-  };
-  auto n = [&](size_t i) {
-    TORCH_CHECK(args[i].kind == 2, "Expected integer/bool");
-    return args[i].integer;
-  };
-  auto a = t(0);
-  if (op == "SparseValidate") {
-    if (n(1)) {
-      if (a.is_sparse())
-        at::_validate_sparse_coo_tensor_args(a._indices(), a._values(), a.sizes(), a.is_coalesced());
-      else
-        at::_validate_sparse_csr_tensor_args(a.crow_indices(), a.col_indices(), a.values(), a.sizes());
-    }
-    return a;
-  }
-  if (op == "SparseToDenseGrad") return at::to_dense_backward(a, t(1), n(2) != 0);
+at::Tensor TensorArg(const Arg &arg) {
+  TORCH_CHECK(arg.kind == 1 && arg.tensor != nullptr, "Expected Tensor");
+  return Wrap(*arg.tensor);
+}
+
+int64_t IntArg(const Arg &arg) {
+  TORCH_CHECK(arg.kind == 2, "Expected integer/bool");
+  return arg.integer;
+}
+
+at::Tensor ExecuteGradient(const std::string &op, const at::Tensor &a, const Arg *args) {
+  if (op == "SparseToDenseGrad") return at::to_dense_backward(a, TensorArg(args[1]), IntArg(args[2]) != 0);
   if (op == "SparseConvertGrad") {
-    auto input = t(1);
+    auto input = TensorArg(args[1]);
     if (input.layout() == at::kStrided) return a.to_dense();
     if (input.is_sparse()) return a.to_sparse(input.sparse_dim());
     return a.to_sparse_csr();
   }
-  if (op == "SparseCoalesce") return a.coalesce();
-  if (op == "SparseToDense") return a.to_dense(std::nullopt, n(1) != 0);
-  if (op == "SparseToCoo") return a.to_sparse(n(1));
-  if (op == "SparseToCsr") return a.to_sparse_csr();
-  if (op == "SparseMask") return a.sparse_mask(t(1));
   if (op == "SparseGatherValues") {
-    auto pattern = t(1);
+    auto pattern = TensorArg(args[1]);
     // Projection preserves the original component order, including repeated indices.
     if (pattern.is_sparse()) {
       auto projected = (a.is_sparse() ? a.coalesce() : a).sparse_mask(pattern);
@@ -210,7 +196,7 @@ at::Tensor Execute(const std::string &op, const Arg *args, uint64_t count) {
     return a.sparse_mask(pattern).values();
   }
   if (op == "SparseValuesGrad") {
-    auto pattern = t(1);
+    auto pattern = TensorArg(args[1]);
     if (pattern.is_sparse()) {
       auto out = at::sparse_coo_tensor(pattern._indices(), a, pattern.sizes(), a.options().layout(at::kSparse));
       out._coalesced_(pattern.is_coalesced());
@@ -220,34 +206,38 @@ at::Tensor Execute(const std::string &op, const Arg *args, uint64_t count) {
                                  a.options().layout(at::kSparseCsr));
   }
   if (op == "SparseMaskGrad") {
-    auto self = t(1);
-    auto mask = t(2);
+    auto self = TensorArg(args[1]);
+    auto mask = TensorArg(args[2]);
     auto gradient = a.is_sparse() ? a._sparse_mask_projection(mask, true) : a.sparse_mask(mask);
     return self.layout() == at::kStrided ? gradient.to_dense() : gradient;
   }
-  if (op == "SparseResize") {
-    TORCH_CHECK(a.is_sparse() && args[1].kind == 4, "resize requires COO and a shape");
-    auto result = a.clone();
-    auto size = at::IntArrayRef(args[1].integers, args[1].count);
-    if (n(4))
-      result.sparse_resize_and_clear_(size, n(2), n(3));
-    else
-      result.sparse_resize_(size, n(2), n(3));
-    return result;
+  TORCH_CHECK(false, "Unsupported sparse gradient operation: ", op);
+}
+
+at::Tensor ExecuteAdd(const std::string &op, at::Tensor a, const Arg *args, uint64_t count) {
+  auto b = TensorArg(args[1]);
+  TORCH_CHECK(a.sizes() == b.sizes(), "Sparse addition does not support broadcasting");
+  auto alpha = count == 3 ? Scalar(args[2]) : at::Scalar(1);
+  if (op == "InplaceAddExt") {
+    TORCH_CHECK(a.layout() == at::kStrided && b.is_sparse(), "add_ currently requires Dense self and COO other");
+    CheckUpdateOverlap(*args[0].tensor, *args[1].tensor);
+    a.add_(b, alpha);
+    return a;
   }
-  if (op == "SparseZero") {
-    auto out = a.clone();
-    out.zero_();
-    return out;
+  if (op == "Add" && a.is_sparse_csr() && b.is_sparse_csr()) {
+    // ARM CPU libtorch may not contain MKL's CSR addition. Compose sparse
+    // kernels explicitly; never materialize a dense intermediate or retry errors.
+    auto result = at::add(a.to_sparse(), b.to_sparse()).coalesce().to_sparse_csr();
+    auto index_type =
+      a.crow_indices().scalar_type() == b.crow_indices().scalar_type() ? a.crow_indices().scalar_type() : at::kLong;
+    return at::sparse_csr_tensor(result.crow_indices().to(index_type), result.col_indices().to(index_type),
+                                 result.values(), result.sizes(), result.options());
   }
-  if (op == "SparseCopy") {
-    auto b = t(1);
-    TORCH_CHECK(a.layout() == b.layout(), "copy_ requires the same sparse layout");
-    auto out = a.clone();
-    out.copy_(b);
-    return out;
-  }
-  if (op == "SparseTranspose") return a.transpose(n(1), n(2));
+  if (op == "Add" && a.layout() != at::kStrided && b.layout() == at::kStrided) return at::add(b, a);
+  return at::add(a, b, alpha);
+}
+
+at::Tensor ExecuteArithmetic(const std::string &op, const at::Tensor &a, const Arg *args, uint64_t count) {
   if (op == "Neg") return at::neg(a);
   if (op == "Clone") return a.clone();
   if (op == "Cast") {
@@ -264,30 +254,64 @@ at::Tensor Execute(const std::string &op, const Arg *args, uint64_t count) {
     return at::zeros_like(a, options);
   }
   if (op == "Add" || op == "AddExt" || op == "InplaceAddExt") {
-    auto b = t(1);
-    TORCH_CHECK(a.sizes() == b.sizes(), "Sparse addition does not support broadcasting");
-    auto alpha = count == 3 ? Scalar(args[2]) : at::Scalar(1);
-    if (op == "InplaceAddExt") {
-      TORCH_CHECK(a.layout() == at::kStrided && b.is_sparse(), "add_ currently requires Dense self and COO other");
-      CheckUpdateOverlap(*args[0].tensor, *args[1].tensor);
-      a.add_(b, alpha);
-      return a;
-    }
-    if (op == "Add" && a.is_sparse_csr() && b.is_sparse_csr()) {
-      // ARM CPU libtorch may not contain MKL's CSR addition. Compose sparse
-      // kernels explicitly; never materialize a dense intermediate or retry errors.
-      auto result = at::add(a.to_sparse(), b.to_sparse()).coalesce().to_sparse_csr();
-      auto index_type =
-        a.crow_indices().scalar_type() == b.crow_indices().scalar_type() ? a.crow_indices().scalar_type() : at::kLong;
-      return at::sparse_csr_tensor(result.crow_indices().to(index_type), result.col_indices().to(index_type),
-                                   result.values(), result.sizes(), result.options());
-    }
-    if (op == "Add" && a.layout() != at::kStrided && b.layout() == at::kStrided) return at::add(b, a);
-    return at::add(a, b, alpha);
+    return ExecuteAdd(op, a, args, count);
   }
-  if (op == "Mul") return at::mul(a, t(1));
+  if (op == "Mul") return at::mul(a, TensorArg(args[1]));
   if (op == "Muls" || op == "MulScalar") return at::mul(a, Scalar(args[1]));
   TORCH_CHECK(false, "Unsupported sparse operation: ", op);
+}
+
+void ValidateSparse(const at::Tensor &a) {
+  if (a.is_sparse()) {
+    at::_validate_sparse_coo_tensor_args(a._indices(), a._values(), a.sizes(), a.is_coalesced());
+  } else {
+    at::_validate_sparse_csr_tensor_args(a.crow_indices(), a.col_indices(), a.values(), a.sizes());
+  }
+}
+
+at::Tensor ResizeCoo(const at::Tensor &a, const Arg *args) {
+  TORCH_CHECK(a.is_sparse() && args[1].kind == 4, "resize requires COO and a shape");
+  auto result = a.clone();
+  auto size = at::IntArrayRef(args[1].integers, args[1].count);
+  if (IntArg(args[4]))
+    result.sparse_resize_and_clear_(size, IntArg(args[2]), IntArg(args[3]));
+  else
+    result.sparse_resize_(size, IntArg(args[2]), IntArg(args[3]));
+  return result;
+}
+
+at::Tensor Execute(const std::string &op, const Arg *args, uint64_t count) {
+  auto entry = kOps.find(op);
+  TORCH_CHECK(entry != kOps.end() && entry->second == count, "Unsupported sparse operation/signature: ", op);
+  auto a = TensorArg(args[0]);
+  if (op == "SparseToDenseGrad" || op == "SparseConvertGrad" || op == "SparseGatherValues" ||
+      op == "SparseValuesGrad" || op == "SparseMaskGrad") {
+    return ExecuteGradient(op, a, args);
+  }
+  if (op == "SparseValidate") {
+    if (IntArg(args[1])) ValidateSparse(a);
+    return a;
+  }
+  if (op == "SparseCoalesce") return a.coalesce();
+  if (op == "SparseToDense") return a.to_dense(std::nullopt, IntArg(args[1]) != 0);
+  if (op == "SparseToCoo") return a.to_sparse(IntArg(args[1]));
+  if (op == "SparseToCsr") return a.to_sparse_csr();
+  if (op == "SparseMask") return a.sparse_mask(TensorArg(args[1]));
+  if (op == "SparseResize") return ResizeCoo(a, args);
+  if (op == "SparseZero") {
+    auto out = a.clone();
+    out.zero_();
+    return out;
+  }
+  if (op == "SparseCopy") {
+    auto b = TensorArg(args[1]);
+    TORCH_CHECK(a.layout() == b.layout(), "copy_ requires the same sparse layout");
+    auto out = a.clone();
+    out.copy_(b);
+    return out;
+  }
+  if (op == "SparseTranspose") return a.transpose(IntArg(args[1]), IntArg(args[2]));
+  return ExecuteArithmetic(op, a, args, count);
 }
 
 struct Result {
@@ -305,7 +329,9 @@ struct Result {
       TORCH_CHECK(tensor.layout() == at::kStrided, "Unsupported result layout");
       tensor = tensor.contiguous();
     }
-    for (const auto &component : components) descs.push_back(DescribeDense(component));
+    descs.reserve(components.size());
+    std::transform(components.begin(), components.end(), std::back_inserter(descs),
+                   [](const at::Tensor &component) { return DescribeDense(component); });
     desc = DescribeDense(tensor, !components.empty());
     desc.components = descs.data();
     desc.component_count = descs.size();
@@ -370,21 +396,98 @@ void CopyDense(const at::Tensor &source, const Desc &dest) {
               "Result copy shape/dtype mismatch");
   output.copy_(source);
 }
+
+void CopyResult(const Result &r, const Desc &dest) {
+  TORCH_CHECK(dest.layout == r.desc.layout && dest.component_count == r.components.size(), "Result layout mismatch");
+  if (r.components.empty()) {
+    CopyDense(r.tensor, dest);
+  } else {
+    TORCH_CHECK(dest.components != nullptr, "Missing result components");
+    for (size_t i = 0; i < r.components.size(); ++i) CopyDense(r.components[i], dest.components[i]);
+  }
+}
+
 int Copy(void *result, const Desc *dest, char *error, uint64_t size) {
   return Boundary(error, size, [&] {
     TORCH_CHECK(result != nullptr && dest != nullptr, "Null result copy argument");
     CheckDesc(*dest);
-    auto &r = *static_cast<Result *>(result);
-    TORCH_CHECK(dest->layout == r.desc.layout && dest->component_count == r.components.size(),
-                "Result layout mismatch");
-    if (r.components.empty()) {
-      CopyDense(r.tensor, *dest);
-    } else {
-      TORCH_CHECK(dest->components != nullptr, "Missing result components");
-      for (size_t i = 0; i < r.components.size(); ++i) CopyDense(r.components[i], dest->components[i]);
-    }
+    CopyResult(*static_cast<Result *>(result), *dest);
   });
 }
+
+void AddDenseOut(const std::string &name, const at::Tensor &input, const Arg *args, uint64_t count, const Desc &dest) {
+  TORCH_CHECK(args[1].kind == 1 && args[1].tensor != nullptr, "Expected Tensor addend");
+  auto other = Wrap(*args[1].tensor);
+  TORCH_CHECK(input.sizes() == other.sizes(), "Sparse addition requires equal shapes");
+  auto output = WrapDense(dest);
+  TORCH_CHECK(output.sizes() == input.sizes() && output.scalar_type() == at::result_type(input, other),
+              "Sparse add output shape/dtype mismatch");
+  const auto alpha = count == 3 ? Scalar(args[2]) : at::Scalar(1);
+  if (input.layout() == at::kStrided) {
+    at::add_out(output, input, other, alpha);
+  } else {
+    TORCH_CHECK(name == "Add" && other.layout() == at::kStrided, "Unsupported sparse add output");
+    at::add_out(output, other, input);
+  }
+}
+
+void CopyCsrOut(const at::Tensor &input, const Arg *args, const Desc &dest) {
+  TORCH_CHECK(args[1].kind == 1 && args[1].tensor != nullptr, "Expected Tensor copy source");
+  auto source = Wrap(*args[1].tensor);
+  TORCH_CHECK(input.is_sparse_csr() && source.is_sparse_csr(), "Preallocated sparse copy requires CSR");
+  auto output = Wrap(dest);
+  TORCH_CHECK(output.sizes() == source.sizes() && output._nnz() == source._nnz(),
+              "Preallocated CSR copy requires equal shapes and nnz");
+  output.copy_(source);
+}
+
+at::ScalarType ComponentOutputType(const std::string &name, const at::Tensor &input, const Arg *args) {
+  auto expected_type = input.scalar_type();
+  if (name == "Cast" || (name == "ZerosLikeExt" && args[1].kind != 0)) {
+    TORCH_CHECK(args[1].kind == 5, "Expected output dtype");
+    expected_type = Dtype(args[1].text);
+  }
+  if (name == "Muls" || name == "MulScalar") expected_type = at::result_type(input, Scalar(args[1]));
+  return expected_type;
+}
+
+bool UsesComponentOutput(const std::string &name) {
+  return name == "Neg" || name == "Clone" || name == "Cast" || name == "Muls" || name == "MulScalar" ||
+         name == "ZerosLike" || name == "ZerosLikeExt";
+}
+
+void WriteComponents(const std::string &name, const at::Tensor &input, const Arg *args, const Desc &dest) {
+  const auto &source = *args[0].tensor;
+  TORCH_CHECK(source.layout != 0 && dest.layout == source.layout && dest.components != nullptr &&
+                dest.component_count == source.component_count &&
+                at::IntArrayRef(dest.shape, dest.ndim) == input.sizes(),
+              "Sparse output structure mismatch");
+  const auto expected_type = ComponentOutputType(name, input, args);
+  TORCH_CHECK(Dtype(dest.dtype) == expected_type, "Sparse output dtype mismatch");
+  const bool empty = name == "ZerosLike" || name == "ZerosLikeExt";
+  const auto last = dest.component_count - 1;
+  for (uint64_t i = 0; i < dest.component_count; ++i) {
+    auto output = WrapDense(dest.components[i]);
+    auto component = WrapDense(source.components[i]);
+    if (empty) {
+      // CSR row pointers remain sized rows+1; indices/values are empty.
+      TORCH_CHECK((dest.layout == 2 && i == 0 && output.sizes() == component.sizes()) || output.numel() == 0,
+                  "zeros_like output components must be empty");
+      output.zero_();
+      continue;
+    }
+    TORCH_CHECK(output.sizes() == component.sizes(), "Sparse output component shape mismatch");
+    TORCH_CHECK(output.scalar_type() == (i == last ? expected_type : component.scalar_type()),
+                "Sparse output component dtype mismatch");
+    if (i != last || name == "Clone" || name == "Cast")
+      output.copy_(component);
+    else if (name == "Neg")
+      at::neg_out(output, component);
+    else
+      at::mul_out(output, component, Scalar(args[1]));
+  }
+}
+
 // Only fixed-structure operations are exposed through execute_out. Sparse
 // arithmetic below operates on values/components so ATen cannot replace the
 // caller's sparse component bindings (as several native sparse out ops do).
@@ -411,77 +514,22 @@ int RunOut(const char *op, const Arg *args, uint64_t count, const Desc *dest, ch
       return;
     }
     if ((name == "Add" || name == "AddExt") && dest->layout == 0) {
-      TORCH_CHECK(args[1].kind == 1 && args[1].tensor != nullptr, "Expected Tensor addend");
-      auto other = Wrap(*args[1].tensor);
-      TORCH_CHECK(dest->layout == 0 && input.sizes() == other.sizes(), "Sparse addition requires equal shapes");
-      auto output = WrapDense(*dest);
-      TORCH_CHECK(output.sizes() == input.sizes() && output.scalar_type() == at::result_type(input, other),
-                  "Sparse add output shape/dtype mismatch");
-      const auto alpha = count == 3 ? Scalar(args[2]) : at::Scalar(1);
-      if (input.layout() == at::kStrided) {
-        at::add_out(output, input, other, alpha);
-      } else {
-        TORCH_CHECK(name == "Add" && other.layout() == at::kStrided, "Unsupported sparse add output");
-        at::add_out(output, other, input);
-      }
+      AddDenseOut(name, input, args, count, *dest);
       return;
     }
     if (name == "SparseCopy" && dest->layout == 2) {
-      TORCH_CHECK(args[1].kind == 1 && args[1].tensor != nullptr, "Expected Tensor copy source");
-      auto source = Wrap(*args[1].tensor);
-      TORCH_CHECK(dest->layout == 2 && input.is_sparse_csr() && source.is_sparse_csr(),
-                  "Preallocated sparse copy requires CSR");
-      auto output = Wrap(*dest);
-      TORCH_CHECK(output.sizes() == source.sizes() && output._nnz() == source._nnz(),
-                  "Preallocated CSR copy requires equal shapes and nnz");
-      output.copy_(source);
+      CopyCsrOut(input, args, *dest);
       return;
     }
-    const bool empty = name == "ZerosLike" || name == "ZerosLikeExt";
-    if (name != "Neg" && name != "Clone" && name != "Cast" && name != "Muls" && name != "MulScalar" && !empty) {
-      Result result(Execute(name, args, count));
-      if (result.components.empty()) {
-        CopyDense(result.tensor, *dest);
-      } else {
-        TORCH_CHECK(dest->layout == result.desc.layout && dest->component_count == result.components.size(),
-                    "Result layout mismatch");
-        TORCH_CHECK(dest->components != nullptr, "Missing result components");
-        for (size_t i = 0; i < result.components.size(); ++i) CopyDense(result.components[i], dest->components[i]);
-      }
+    if (UsesComponentOutput(name)) {
+      WriteComponents(name, input, args, *dest);
       return;
     }
-    const auto &source = *args[0].tensor;
-    TORCH_CHECK(source.layout != 0 && dest->layout == source.layout && dest->components != nullptr &&
-                  dest->component_count == source.component_count &&
-                  at::IntArrayRef(dest->shape, dest->ndim) == input.sizes(),
-                "Sparse output structure mismatch");
-    auto expected_type = input.scalar_type();
-    if (name == "Cast" || (name == "ZerosLikeExt" && args[1].kind != 0)) {
-      TORCH_CHECK(args[1].kind == 5, "Expected output dtype");
-      expected_type = Dtype(args[1].text);
-    }
-    if (name == "Muls" || name == "MulScalar") expected_type = at::result_type(input, Scalar(args[1]));
-    TORCH_CHECK(Dtype(dest->dtype) == expected_type, "Sparse output dtype mismatch");
-    const auto last = dest->component_count - 1;
-    for (uint64_t i = 0; i < dest->component_count; ++i) {
-      auto output = WrapDense(dest->components[i]);
-      auto component = WrapDense(source.components[i]);
-      if (empty) {
-        // CSR row pointers remain sized rows+1; indices/values are empty.
-        TORCH_CHECK((dest->layout == 2 && i == 0 && output.sizes() == component.sizes()) || output.numel() == 0,
-                    "zeros_like output components must be empty");
-        output.zero_();
-        continue;
-      }
-      TORCH_CHECK(output.sizes() == component.sizes(), "Sparse output component shape mismatch");
-      TORCH_CHECK(output.scalar_type() == (i == last ? expected_type : component.scalar_type()),
-                  "Sparse output component dtype mismatch");
-      if (i != last || name == "Clone" || name == "Cast")
-        output.copy_(component);
-      else if (name == "Neg")
-        at::neg_out(output, component);
-      else
-        at::mul_out(output, component, Scalar(args[1]));
+    Result result(Execute(name, args, count));
+    if (result.components.empty()) {
+      CopyDense(result.tensor, *dest);
+    } else {
+      CopyResult(result, *dest);
     }
   });
 }
