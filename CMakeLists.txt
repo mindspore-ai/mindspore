@@ -165,6 +165,10 @@ add_subdirectory(mindspore/core)
 add_subdirectory(mindspore/ops)
 add_subdirectory_with_faster_option(mindspore/ccsrc)
 
+if(ENABLE_D AND NOT ONLY_BUILD_DEVICE_PLUGINS)
+    add_subdirectory(mindspore/python/mindspore/msa_thirdparty/csrc/cmhc)
+endif()
+
 if(ENABLE_TESTCASES)
     add_subdirectory(tests)
 endif()

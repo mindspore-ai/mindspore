@@ -349,10 +349,14 @@ install(
         ${CMAKE_SOURCE_DIR}/mindspore/python/mindspore/msa_thirdparty
     DESTINATION ${INSTALL_PY_DIR}
     COMPONENT mindspore
+    REGEX "/msa_thirdparty/csrc/cmhc$" EXCLUDE
     PATTERN "__pycache__" EXCLUDE
     PATTERN "*.pyc" EXCLUDE
     PATTERN "*.pyo" EXCLUDE
 )
+if(TARGET _cmhc_pre)
+    install(TARGETS _cmhc_pre LIBRARY DESTINATION ${INSTALL_PY_DIR}/msa_thirdparty COMPONENT mindspore)
+endif()
 install(
     DIRECTORY
         ${CMAKE_SOURCE_DIR}/mindspore/python/mindspore/nn
