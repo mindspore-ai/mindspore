@@ -48,8 +48,9 @@ TypeId ToComplexTypeId(TypeId t) {
     case kNumberTypeComplex64:
     case kNumberTypeComplex128:
       return t;
-    case kNumberTypeBFloat16:
     case kNumberTypeFloat16:
+      MS_EXCEPTION(TypeError) << "Complex32 tensor results are not supported.";
+    case kNumberTypeBFloat16:
     case kNumberTypeFloat32:
       return kNumberTypeComplex64;
     case kNumberTypeFloat64:
@@ -147,6 +148,20 @@ TypeId PromoteTypes(TypeId a, TypeId b) {
 
 TypeId ResultType(const tensor::TensorPtr &lhs, const tensor::TensorPtr &rhs) {
   return ResultTypeFromTensors(std::initializer_list<tensor::TensorPtr>{lhs, rhs});
+}
+
+TypeId ResultType(const tensor::TensorPtr &tensor, const ScalarPtr &scalar) {
+  MS_EXCEPTION_IF_NULL(tensor);
+  MS_EXCEPTION_IF_NULL(scalar);
+  auto scalar_type = scalar->type()->type_id();
+  // Python numbers are wrapped scalars, with the default dtype of their category.
+  if (IsComplexType(scalar_type)) {
+    return ops::PromoteTensorScalarType(tensor->data_type(), scalar_type);
+  }
+  if (IsFloatingTypeId(scalar_type)) {
+    scalar_type = kNumberTypeFloat32;
+  }
+  return CombineCategories(tensor->data_type(), scalar_type);
 }
 
 TypeId ResultType(std::initializer_list<tensor::TensorPtr> tensors) { return ResultTypeFromTensors(tensors); }

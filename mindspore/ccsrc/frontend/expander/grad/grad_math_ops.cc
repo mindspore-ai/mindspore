@@ -15,6 +15,7 @@
  */
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -482,22 +483,31 @@ NodePtrList BpropAddcCommon(BpropBuilder *ib, const std::string &op_name) {
   return {dinput_data, dx1, dx2, dvalue};
 }
 
-std::optional<float> GetAlpha(const NodePtr &alpha) {
-  auto alpha_value = alpha->BuildValue();
-  if (alpha_value->isa<Int64Imm>()) {
-    auto imm_int64_ptr = alpha_value->cast_ptr<Int64Imm>();
-    MS_EXCEPTION_IF_NULL(imm_int64_ptr);
-    auto imm_int64 = imm_int64_ptr->value();
-    return std::make_optional(imm_int64);
-  } else if (alpha_value->isa<FP32Imm>()) {
-    auto imm_fp32_ptr = alpha_value->cast_ptr<FP32Imm>();
-    MS_EXCEPTION_IF_NULL(imm_fp32_ptr);
-    auto imm_fp32 = imm_fp32_ptr->value();
-    return std::make_optional(imm_fp32);
+namespace {
+// For z = alpha * x, the gradient of x is conj(alpha) * dout.
+NodePtr ScaleScalarGrad(BpropBuilder *ib, const NodePtr &dout, const NodePtr &alpha) {
+  const auto value = alpha->BuildValue();
+  if (value->isa<Complex64Imm>()) {
+    return ib->Muls(dout, ib->Value(std::conj(GetValue<std::complex<float>>(value))));
   }
-
-  return std::nullopt;
+  if (value->isa<Complex128Imm>()) {
+    return ib->Muls(dout, ib->Value(std::conj(GetValue<std::complex<double>>(value))));
+  }
+  if ((value->isa<Int64Imm>() && GetValue<int64_t>(value) == 1) ||
+      (value->isa<FP32Imm>() && ops::GetDoubleValueFromScalar(value->cast<FP32ImmPtr>()) == 1.0)) {
+    return dout;
+  }
+  return ib->Muls(dout, alpha);
 }
+
+NodePtr ProjectScalarGrad(BpropBuilder *ib, const NodePtr &input, NodePtr grad) {
+  const auto input_type = ib->GetDtypeId(input);
+  if (!IsComplexType(input_type) && IsComplexType(ib->GetDtypeId(grad))) {
+    grad = ib->Real(grad);
+  }
+  return ib->GetDtypeId(grad) == input_type ? grad : ib->Cast(grad, ib->GetDtype(input));
+}
+}  // namespace
 
 ShapeArray ReduceStdShapeFunc(const ShapeVector &x_shape, const ShapeVector &axis) {
   ShapeVector new_axis = axis;
@@ -1810,16 +1820,7 @@ REG_BPROP_BUILDER("AddExt").FreeUselessValues_IO({i0, i1}, {}).SetBody(BODYFUNC(
     dx = dout;
   }
   if (y->need_compute_grad_out()) {
-    auto alpha_opt = GetAlpha(alpha);
-    if (!alpha_opt.has_value()) {
-      dy = ib->Muls(dout, alpha);
-    } else {
-      if (alpha_opt.value() == 1) {
-        dy = dout;
-      } else {
-        dy = ib->Muls(dout, alpha);
-      }
-    }
+    dy = ScaleScalarGrad(ib, dout, alpha);
   }
 
   std::vector<NodePtr> ret = BinopGradCommon(ib, x, y, dx, dy);
@@ -1835,17 +1836,7 @@ REG_BPROP_BUILDER("AddScalar").SetUnusedInputs({i0, i3}).SetBody(BODYFUNC(ib) {
   const auto &alpha = ib->GetInput(i2);
   const auto &dout = ib->GetInput(i4);
 
-  auto dtype_input = ib->GetDtype(input);
-  bool is_complex_input = (*dtype_input) == (*kComplex64) || (*dtype_input) == (*kComplex128);
-
-  auto dtype_dout = ib->GetDtype(dout);
-  bool is_complex_dout = (*dtype_dout) == (*kComplex64) || (*dtype_dout) == (*kComplex128);
-
-  if (!is_complex_input && is_complex_dout) {
-    return {ib->Real(dout), ib->OutZeros(other), ib->OutZeros(alpha)};
-  }
-
-  return {dout, ib->OutZeros(other), ib->OutZeros(alpha)};
+  return {ProjectScalarGrad(ib, input, dout), ib->OutZeros(other), ib->OutZeros(alpha)};
 });
 
 REG_BPROP_BUILDER("InplaceAddsExt").SetUnusedInputs({i0, i1, i2, i3}).SetBody(BODYFUNC(ib) {
@@ -1876,15 +1867,7 @@ REG_BPROP_BUILDER("InplaceAddExt").SetUnusedInputs({i0, i1, i3}).SetBody(BODYFUN
     dx = dout;
   }
   if (y->need_compute_grad_out()) {
-    dy = dout;
-    auto alpha_opt = GetAlpha(alpha);
-    if (!alpha_opt.has_value()) {
-      auto alpha_tensor = ib->ScalarToTensor(alpha, ib->GetDtype(x));
-      dy = ib->Mul(dy, alpha_tensor);
-    } else if (alpha_opt.value() != 1) {
-      auto alpha_tensor = ib->ValueByType(alpha_opt.value(), ib->GetDtype(x));
-      dy = ib->Muls(dy, alpha_tensor);
-    }
+    dy = ScaleScalarGrad(ib, dout, alpha);
   }
 
   std::vector<NodePtr> ret = BinopGradCommon(ib, x, y, dx, dy);
@@ -1922,7 +1905,7 @@ REG_BPROP_BUILDER("InplaceMul")
 REG_BPROP_BUILDER("InplaceMuls").SetUnusedInputs({i0, i2}).SetBody(BODYFUNC(ib) {
   const auto &y = ib->GetInput(i1);
   const auto &dout = ib->GetInput(i3);
-  auto dx = ib->Muls(dout, y);
+  auto dx = ScaleScalarGrad(ib, dout, y);
   return {dx, ib->OutZeros(y)};
 });
 
@@ -1932,17 +1915,7 @@ REG_BPROP_BUILDER("SubScalar").SetUnusedInputs({i0, i3}).SetBody(BODYFUNC(ib) {
   const auto &alpha = ib->GetInput(i2);
   const auto &dout = ib->GetInput(i4);
 
-  auto dtype_input = ib->GetDtype(input);
-  bool is_complex_input = (*dtype_input) == (*kComplex64) || (*dtype_input) == (*kComplex128);
-
-  auto dtype_dout = ib->GetDtype(dout);
-  bool is_complex_dout = (*dtype_dout) == (*kComplex64) || (*dtype_dout) == (*kComplex128);
-
-  if (!is_complex_input && is_complex_dout) {
-    return {ib->Real(dout), ib->OutZeros(other), ib->OutZeros(alpha)};
-  }
-
-  return {dout, ib->OutZeros(other), ib->OutZeros(alpha)};
+  return {ProjectScalarGrad(ib, input, dout), ib->OutZeros(other), ib->OutZeros(alpha)};
 });
 
 REG_BPROP_BUILDER("SubExt").FreeUselessValues_IO({i0, i1}, {}).SetBody(BODYFUNC(ib) {
@@ -1958,16 +1931,7 @@ REG_BPROP_BUILDER("SubExt").FreeUselessValues_IO({i0, i1}, {}).SetBody(BODYFUNC(
     dx = dout;
   }
   if (y->need_compute_grad_out()) {
-    auto alpha_opt = GetAlpha(alpha);
-    if (!alpha_opt.has_value()) {
-      dy = ib->Muls(ib->Neg(dout), alpha);
-    } else {
-      if (alpha_opt.value() == 1) {
-        dy = ib->Neg(dout);
-      } else {
-        dy = ib->Muls(ib->Neg(dout), alpha);
-      }
-    }
+    dy = ScaleScalarGrad(ib, ib->Neg(dout), alpha);
   }
 
   std::vector<NodePtr> ret = BinopGradCommon(ib, x, y, dx, dy);
@@ -2014,14 +1978,7 @@ REG_BPROP_BUILDER("Muls").SetUnusedInputs({i0, i2}).SetBody(BODYFUNC(ib) {
   const auto &x = ib->GetInput(i0);
   const auto &alpha = ib->GetInput(i1);
   const auto &dout = ib->GetInput(i3);
-  auto x_dtype = ib->GetDtype(x);
-
-  NodePtr bc_dx = nullptr;
-  bc_dx = ib->Muls(dout, alpha);
-  auto dx = bc_dx;
-  if (ib->GetDtypeId(dx) != x_dtype->type_id()) {
-    dx = ib->Cast(dx, x_dtype);
-  }
+  auto dx = ProjectScalarGrad(ib, x, ScaleScalarGrad(ib, dout, alpha));
   return {dx, ib->OutZeros(alpha)};
 });
 
@@ -2053,22 +2010,7 @@ REG_BPROP_BUILDER("InplaceSubExt").SetUnusedInputs({i0, i1, i3}).SetBody(BODYFUN
   }
 
   if (other->need_compute_grad_out()) {
-    auto alpha_opt = GetAlpha(alpha);
-    if (!alpha_opt.has_value()) {
-      other_bc = ib->Neg(dout);
-      auto alpha_tensor = ib->ScalarToTensor(alpha, ib->GetDtype(input));
-      other_bc = ib->Mul(other_bc, alpha_tensor);
-    } else {
-      auto tolerance = 1e-9;
-      auto alpha_dtype = ib->GetDtypeId(alpha);
-      if ((alpha_dtype == kNumberTypeInt64 && alpha_opt.value() == 1) ||
-          (alpha_dtype == kNumberTypeFloat32 && fabs(alpha_opt.value() - 1) < tolerance)) {
-        other_bc = ib->Neg(dout);
-      } else {
-        other_bc = ib->Neg(dout);
-        other_bc = ib->Muls(other_bc, alpha);
-      }
-    }
+    other_bc = ScaleScalarGrad(ib, ib->Neg(dout), alpha);
   }
 
   std::vector<NodePtr> ret = BinopGradCommon(ib, input, other, input_bc, other_bc);

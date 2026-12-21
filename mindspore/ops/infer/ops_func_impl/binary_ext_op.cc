@@ -28,6 +28,30 @@ static inline bool IsIntegralBinaryType(TypeId t) {
   return t == kNumberTypeInt8 || t == kNumberTypeInt16 || t == kNumberTypeInt32 || t == kNumberTypeInt64 ||
          t == kNumberTypeUInt8 || t == kNumberTypeUInt16 || t == kNumberTypeUInt32 || t == kNumberTypeUInt64;
 }
+
+namespace {
+void CheckComplexAlpha(const PrimitivePtr &primitive, TypeId result, TypeId alpha) {
+  if ((alpha == kNumberTypeComplex64 || alpha == kNumberTypeComplex128) && result != kNumberTypeComplex64 &&
+      result != kNumberTypeComplex128) {
+    MS_EXCEPTION(TypeError) << "For '" << primitive->name() << "', complex alpha requires a complex result, but got "
+                            << TypeIdToString(result);
+  }
+}
+}  // namespace
+
+TypeId InferAddSubScalarType(const PrimitivePtr &primitive, const InferInfoPtrList &input_infos) {
+  const auto input = input_infos[kInputIndex0]->GetType();
+  const auto other = input_infos[kInputIndex1]->GetType();
+  const auto alpha = input_infos[kInputIndex2]->GetType();
+  // Only the operands determine the result type. Alpha must be compatible with that result.
+  const auto result = PromoteTensorScalarType(input, other);
+  CheckComplexAlpha(primitive, result, alpha);
+  if (alpha == kNumberTypeBool && (result == kNumberTypeComplex64 || result == kNumberTypeComplex128)) {
+    MS_EXCEPTION(ValueError) << "For '" << primitive->name() << "', boolean alpha requires a boolean result.";
+  }
+  return result;
+}
+
 ShapeArray BinaryExtOpFuncImpl::InferShape(const PrimitivePtr &primitive, const InferInfoPtrList &input_infos) const {
   auto output_shape = input_infos[kInputIndex0]->GetShape();
   std::vector<std::string> input_names = {"input", "other", "alpha"};
@@ -44,6 +68,7 @@ std::vector<TypeId> BinaryExtOpFuncImpl::InferType(const PrimitivePtr &primitive
   auto other = input_infos[kInputIndex1]->GetType();
   auto alpha = input_infos[kInputIndex2]->GetType();
   auto typePtr = TypeIdToType(input);
+  CheckComplexAlpha(primitive, input, alpha);
   if (alpha == kNumberTypeFloat32 && (IsIntegralBinaryType(input) || IsIntegralBinaryType(other))) {
     MS_EXCEPTION(TypeError) << "For '" << primitive->name()
                             << "', floating alpha need floating input and other, but got " << TypeIdToString(input)

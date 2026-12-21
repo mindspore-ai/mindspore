@@ -32,7 +32,8 @@ tensor::TensorPtr InplaceSubScalarAscendCustomize(const TensorPtr &input_tensor,
     MS_EXCEPTION(TypeError) << "For InplaceSubScalar"
                             << ", Boolean alpha only supported for Boolean results.";
   }
-  if ((PyBoostUtils::IsFloat(alpha) && (!PyBoostUtils::IsFloat(input_tensor) || !PyBoostUtils::IsFloat(other)))) {
+  if (PyBoostUtils::IsFloat(alpha) && !PyBoostUtils::IsComplex(input_tensor) &&
+      (!PyBoostUtils::IsFloat(input_tensor) || !PyBoostUtils::IsFloat(other))) {
     MS_EXCEPTION(TypeError) << "For InplaceSubScalar"
                             << ", For integral input tensors, argument alpha must not be a floating point number";
   }

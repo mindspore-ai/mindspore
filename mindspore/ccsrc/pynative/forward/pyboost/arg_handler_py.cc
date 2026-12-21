@@ -15,6 +15,7 @@
  */
 
 #include <algorithm>
+#include <complex>
 #include <vector>
 #include <tuple>
 #include <string>
@@ -301,6 +302,12 @@ PyObject *ScalarTensorToScalar(const std::string &op_name, const std::string &ar
       return PyFloat_FromDouble(GetValue<double>(value));
     } else if (value->isa<BoolImm>()) {
       return PyBool_FromLong(GetValue<bool>(value));
+    } else if (value->isa<Complex128Imm>()) {
+      const auto scalar = GetValue<std::complex<double>>(value);
+      return PyComplex_FromDoubles(scalar.real(), scalar.imag());
+    } else if (value->isa<Complex64Imm>()) {
+      const auto scalar = GetValue<std::complex<float>>(value);
+      return PyComplex_FromDoubles(scalar.real(), scalar.imag());
     }
   }
   return arg;
