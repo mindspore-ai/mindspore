@@ -1,8 +1,8 @@
 """core ops like torch funcional api"""
-from mindspore.ops.auto_generate import sigmoid_grad_op
+from msadapter.ops import optim, array, blas, comparison, pointwise, creation, random, reduction, other, \
+    tensor, spectral, _inner, comm_func, prim
 
-from . import optim, array, blas, comparison, pointwise, creation, random, reduction, other, \
-    tensor, spectral, _inner, comm_func
+from mindspore.ops.auto_generate import sigmoid_grad_op
 from .array import *
 from .blas import *
 from .comparison import *

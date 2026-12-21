@@ -62,3 +62,22 @@ def test_sac_is_fun():
     assert is_fun is adapter_is_fun
     assert is_fun(torch.from_numpy(np.ones(2, dtype=np.float32))) is False
     assert is_fun(None) is False
+
+
+def test_sac_ignored_device():
+    """
+    Feature: Device queries ignored by selective activation checkpointing.
+    Description: Resolve prim.device.default repeatedly and query a tensor by position and keyword.
+    Expectation: The overload stays in the ignore set and returns the actual device.
+    """
+    from torch._ops import OpOverload, OpOverloadPacket
+
+    assert isinstance(torch.ops.prim.device, OpOverloadPacket)
+    op = torch.ops.prim.device.default
+    assert isinstance(op, OpOverload)
+    assert torch.ops.prim.device.default is op
+    assert torch.ops.prim.device.default in {op}
+    tensor = torch.from_numpy(np.ones(2, dtype=np.float32))
+    assert op(tensor) == tensor.device
+    assert op(a=tensor) == tensor.device
+    assert torch.ops.prim.device(tensor) == tensor.device

@@ -17,12 +17,7 @@ class OpOverload:
 
 
 class OpOverloadPacket:
-    """Placeholder for ``torch._ops.OpOverloadPacket``.
-
-    HyperParallel only binds this name at module scope and passes the class object to
-    ``isinstance``; no packet is ever constructed on the supported paths, so nothing is
-    implemented here. Overload resolution is tracked separately.
-    """
+    """Base type for operator packets such as ``torch.ops.prim.device``."""
 
 
 __all__ = ['OpOverload', 'OpOverloadPacket']
