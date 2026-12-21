@@ -12,7 +12,7 @@ from tests.mark_utils import arg_mark
 class CtrlWhileIfReturn(Cell):
     def __init__(self):
         super().__init__()
-        self.loop = Parameter(Tensor(1, dtype.float32), name="loop")
+        self.loop = Parameter(Tensor(1, dtype.float32), name="loop", requires_grad=False)
 
     def construct(self, x):
         while self.loop < 5:
@@ -53,10 +53,10 @@ class CtrlWhileReturnIn(Cell):
         while len(tensor_list) < 4:
             tensor_list.append(x)
             a = self.addn(tensor_list)
-            x += 1
+            x = x + 1
             if t in tensor_list:
                 return s
-            s += a
+            s = s + a
         return s
 
 
@@ -179,9 +179,9 @@ class CtrlWhileReturnInElif(Cell):
     def construct(self, x):
         out = self.mul(x, x)
         while x < 2:
-            x += 2
+            x = x + 2
             if x <= 0:
-                out += x
+                out = out + x
             elif x != 1:
                 return out
         return out
@@ -245,7 +245,7 @@ class CtrlIfReturnElse(Cell):
         self.mul = P.Mul()
 
     def construct(self, x, y, t):
-        out = t
+        out = t.copy()
         while x + y > 4:
             if x > 1 and y > 1:
                 return out
@@ -286,9 +286,9 @@ class CtrlWhileElseReturnInElif(Cell):
     def construct(self, x, t):
         out = t
         while x < 4:
-            x += 1
+            x = x + 1
             if not x > 1:
-                out += t
+                out = out + t
             elif x >= 1 and x < 2:
                 return out
             else:
@@ -360,11 +360,11 @@ def test_control_flow_while_return_func():
 class CtrlWhileReturnInIfElse(Cell):
     def __init__(self, a):
         super().__init__()
-        self.param = Parameter(Tensor(a, dtype.float32), name="a")
+        self.param = Parameter(Tensor(a, dtype.float32), name="a", requires_grad=False)
         self.add = P.Add()
 
     def construct(self, x):
-        out = x
+        out = x.copy()
         while self.param > -5 and x > -5:
             if self.param > 0:
                 return out

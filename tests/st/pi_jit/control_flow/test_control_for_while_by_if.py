@@ -9,6 +9,7 @@ from ..share.utils import match_array
 from tests.mark_utils import arg_mark
 
 
+# PIJit modes must receive independent inputs for constructs with in-place assignments.
 class CtrlWhilebyIfBR(Cell):
     def __init__(self, t):
         super().__init__()
@@ -39,17 +40,16 @@ def test_control_flow_while_by_if_break_return():
     Expectation: No exception.
     """
     input_np = np.random.randn(3, 2).astype(np.float32)
-    x = Tensor([5], ms.int32)
     t = Tensor(input_np, ms.int32)
     y = Tensor(input_np, ms.int32)
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlWhilebyIfBR(t)
-    jit(function=CtrlWhilebyIfBR.construct, capture_mode="ast")(ps_net, x, y)
-    ps_out = ps_net(x, y)
+    jit(function=CtrlWhilebyIfBR.construct, capture_mode="ast")(ps_net, Tensor([5], ms.int32), y)
+    ps_out = ps_net(Tensor([5], ms.int32), y)
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlWhilebyIfBR(t)
-    jit(function=CtrlWhilebyIfBR.construct, capture_mode="bytecode")(pi_net, x, y)
-    pi_out = pi_net(x, y)
+    jit(function=CtrlWhilebyIfBR.construct, capture_mode="bytecode")(pi_net, Tensor([5], ms.int32), y)
+    pi_out = pi_net(Tensor([5], ms.int32), y)
     match_array(ps_out, pi_out)
 
 
@@ -59,7 +59,7 @@ class CtrlWhilebyIfCR(Cell):
         self.add = P.Add()
         self.mul = P.Mul()
         self.assign = P.Assign()
-        self.para = Parameter(Tensor(t, ms.float32), name="a")
+        self.para = Parameter(Tensor(t, ms.float32), name="a", requires_grad=False)
 
     def construct(self, x, y):
         out = self.mul(y, y)

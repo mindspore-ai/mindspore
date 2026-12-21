@@ -240,7 +240,7 @@ def test_inplace_unary():
 
     def _run(func, data_type):
         flag = gen_flag(get_func_name(func), data_type)
-        x0 = Parameter(gen_input((10, 80), data_type), name=flag)
+        x0 = Parameter(gen_input((10, 80), data_type), name=flag, requires_grad=False)
         y0 = func(x0)
         compare_outputs(flag, [y0, x0])
 
@@ -259,7 +259,7 @@ def test_inplace_binary():
 
     def _run(func, data_type1, data_type2):
         flag = gen_flag(get_func_name(func), data_type1, data_type2)
-        x0 = Parameter(gen_input((10, 80), data_type1), name=flag)
+        x0 = Parameter(gen_input((10, 80), data_type1), name=flag, requires_grad=False)
         x1 = gen_input((10, 80), data_type2)
         y0 = func(x0, x1)
         compare_outputs(flag, [y0, x0])

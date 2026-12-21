@@ -8,13 +8,14 @@ from ..share.utils import match_array
 from tests.mark_utils import arg_mark
 
 
+# PIJit modes must receive independent inputs for constructs with in-place assignments.
 class CtrlForReturnWhileX(Cell):
     def __init__(self):
         super().__init__()
         self.add = P.Add()
 
     def construct(self, x):
-        out = x
+        out = x.copy()
         for _ in range(3):
             x -= 1
             if x < 5:
@@ -33,15 +34,14 @@ def test_control_flow_for_while_return_in_for_x():
     Description: create a net, return in for, for by while
     Expectation: No exception.
     """
-    x = Tensor([7], ms.int32)
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlForReturnWhileX()
-    jit(function=CtrlForReturnWhileX.construct, capture_mode="ast")(ps_net, x)
-    ps_out = ps_net(x)
+    jit(function=CtrlForReturnWhileX.construct, capture_mode="ast")(ps_net, Tensor([7], ms.int32))
+    ps_out = ps_net(Tensor([7], ms.int32))
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlForReturnWhileX()
-    jit(function=CtrlForReturnWhileX.construct, capture_mode="bytecode")(pi_net, x)
-    pi_out = pi_net(x)
+    jit(function=CtrlForReturnWhileX.construct, capture_mode="bytecode")(pi_net, Tensor([7], ms.int32))
+    pi_out = pi_net(Tensor([7], ms.int32))
     match_array(ps_out, pi_out)
 
 
@@ -69,22 +69,21 @@ def test_control_flow_for_while_return_in_for():
     Description: create a net, return in for, for by while
     Expectation: No exception.
     """
-    x = Tensor([3], ms.int32)
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlForReturnWhile()
-    jit(function=CtrlForReturnWhile.construct, capture_mode="ast")(ps_net, x)
-    ps_out = ps_net(x)
+    jit(function=CtrlForReturnWhile.construct, capture_mode="ast")(ps_net, Tensor([3], ms.int32))
+    ps_out = ps_net(Tensor([3], ms.int32))
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlForReturnWhile()
-    jit(function=CtrlForReturnWhile.construct, capture_mode="bytecode")(pi_net, x)
-    pi_out = pi_net(x)
+    jit(function=CtrlForReturnWhile.construct, capture_mode="bytecode")(pi_net, Tensor([3], ms.int32))
+    pi_out = pi_net(Tensor([3], ms.int32))
     match_array(ps_out, pi_out)
 
 
 class CtrlForWhileReturnOne(Cell):
     def __init__(self, tensor):
         super().__init__()
-        self.param = Parameter(tensor, name="p")
+        self.param = Parameter(tensor, name="p", requires_grad=False)
 
     def construct(self, x):
         for _ in range(3):
@@ -106,15 +105,14 @@ def test_control_flow_while_for_param_return_in_for():
     Expectation: No exception.
     """
     t = 2
-    x = Tensor([-2], ms.int32)
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlForWhileReturnOne(t)
-    jit(function=CtrlForWhileReturnOne.construct, capture_mode="ast")(ps_net, x)
-    ps_out = ps_net(x)
+    jit(function=CtrlForWhileReturnOne.construct, capture_mode="ast")(ps_net, Tensor([-2], ms.int32))
+    ps_out = ps_net(Tensor([-2], ms.int32))
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlForWhileReturnOne(t)
-    jit(function=CtrlForWhileReturnOne.construct, capture_mode="bytecode")(pi_net, x)
-    pi_out = pi_net(x)
+    jit(function=CtrlForWhileReturnOne.construct, capture_mode="bytecode")(pi_net, Tensor([-2], ms.int32))
+    pi_out = pi_net(Tensor([-2], ms.int32))
     match_array(ps_out, pi_out)
 
 
@@ -143,15 +141,14 @@ def test_control_flow_for_by_while_return_no_param():
     Description: create a net, return in for, for by while
     Expectation: No exception.
     """
-    x = Tensor([-2], ms.int32)
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlForWhileReturnAdd()
-    jit(function=CtrlForWhileReturnAdd.construct, capture_mode="ast")(ps_net, x)
-    ps_out = ps_net(x)
+    jit(function=CtrlForWhileReturnAdd.construct, capture_mode="ast")(ps_net, Tensor([-2], ms.int32))
+    ps_out = ps_net(Tensor([-2], ms.int32))
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlForWhileReturnAdd()
-    jit(function=CtrlForWhileReturnAdd.construct, capture_mode="bytecode")(pi_net, x)
-    pi_out = pi_net(x)
+    jit(function=CtrlForWhileReturnAdd.construct, capture_mode="bytecode")(pi_net, Tensor([-2], ms.int32))
+    pi_out = pi_net(Tensor([-2], ms.int32))
     match_array(ps_out, pi_out)
 
 
@@ -161,7 +158,7 @@ class CtrlForWhileReturnX(Cell):
         self.add = P.Add()
 
     def construct(self, x):
-        out = x
+        out = x.copy()
         for _ in range(3):
             x -= 1
             out = self.add(out, x)
@@ -180,15 +177,14 @@ def test_control_flow_for_by_while_return_in_while_x():
     Description: create a net, return in while, for by while
     Expectation: No exception.
     """
-    x = Tensor([3], ms.int32)
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlForWhileReturnX()
-    jit(function=CtrlForWhileReturnX.construct, capture_mode="ast")(ps_net, x)
-    ps_out = ps_net(x)
+    jit(function=CtrlForWhileReturnX.construct, capture_mode="ast")(ps_net, Tensor([3], ms.int32))
+    ps_out = ps_net(Tensor([3], ms.int32))
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlForWhileReturnX()
-    jit(function=CtrlForWhileReturnX.construct, capture_mode="bytecode")(pi_net, x)
-    pi_out = pi_net(x)
+    jit(function=CtrlForWhileReturnX.construct, capture_mode="bytecode")(pi_net, Tensor([3], ms.int32))
+    pi_out = pi_net(Tensor([3], ms.int32))
     match_array(ps_out, pi_out)
 
 
@@ -216,15 +212,14 @@ def test_control_flow_for_while_return_in_while():
     Description: create a net, return in while, for by while
     Expectation: No exception.
     """
-    x = Tensor([5], ms.int32)
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlForWhileReturn()
-    jit(function=CtrlForWhileReturn.construct, capture_mode="ast")(ps_net, x)
-    ps_out = ps_net(x)
+    jit(function=CtrlForWhileReturn.construct, capture_mode="ast")(ps_net, Tensor([5], ms.int32))
+    ps_out = ps_net(Tensor([5], ms.int32))
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlForWhileReturn()
-    jit(function=CtrlForWhileReturn.construct, capture_mode="bytecode")(pi_net, x)
-    pi_out = pi_net(x)
+    jit(function=CtrlForWhileReturn.construct, capture_mode="bytecode")(pi_net, Tensor([5], ms.int32))
+    pi_out = pi_net(Tensor([5], ms.int32))
     match_array(ps_out, pi_out)
 
 
@@ -232,7 +227,7 @@ class CtrlForWhileReturnP(Cell):
     def __init__(self, t):
         super().__init__()
         self.add = P.Add()
-        self.param = Parameter(t, name="p")
+        self.param = Parameter(t, name="p", requires_grad=False)
 
     def construct(self, x):
         for _ in range(3):
@@ -253,16 +248,15 @@ def test_control_flow_for_while_return_in_while_param():
     Description: create a net, return in while, for by while
     Expectation: No exception.
     """
-    x = Tensor([1], ms.int32)
     t = -4
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlForWhileReturnP(t)
-    jit(function=CtrlForWhileReturnP.construct, capture_mode="ast")(ps_net, x)
-    ps_out = ps_net(x)
+    jit(function=CtrlForWhileReturnP.construct, capture_mode="ast")(ps_net, Tensor([1], ms.int32))
+    ps_out = ps_net(Tensor([1], ms.int32))
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlForWhileReturnP(t)
-    jit(function=CtrlForWhileReturnP.construct, capture_mode="bytecode")(pi_net, x)
-    pi_out = pi_net(x)
+    jit(function=CtrlForWhileReturnP.construct, capture_mode="bytecode")(pi_net, Tensor([1], ms.int32))
+    pi_out = pi_net(Tensor([1], ms.int32))
     match_array(ps_out, pi_out)
 
 
@@ -290,13 +284,12 @@ def test_control_flow_for_while_return_in_while_no():
     Description: create a net, return in while, for by while
     Expectation: No exception.
     """
-    x = Tensor([-3], ms.int32)
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlForWhileReturnN()
-    jit(function=CtrlForWhileReturnN.construct, capture_mode="ast")(ps_net, x)
-    ps_out = ps_net(x)
+    jit(function=CtrlForWhileReturnN.construct, capture_mode="ast")(ps_net, Tensor([-3], ms.int32))
+    ps_out = ps_net(Tensor([-3], ms.int32))
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlForWhileReturnN()
-    jit(function=CtrlForWhileReturnN.construct, capture_mode="bytecode")(pi_net, x)
-    pi_out = pi_net(x)
+    jit(function=CtrlForWhileReturnN.construct, capture_mode="bytecode")(pi_net, Tensor([-3], ms.int32))
+    pi_out = pi_net(Tensor([-3], ms.int32))
     match_array(ps_out, pi_out)

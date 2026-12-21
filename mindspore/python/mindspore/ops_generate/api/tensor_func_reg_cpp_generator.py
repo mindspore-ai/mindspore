@@ -52,6 +52,7 @@ class TensorFuncRegCppGenerator(BaseGenerator):
         self.TENSOR_FUNC_UT_BODY = template.TENSOR_FUNC_UT_BODY
         self.TENSOR_FUNC_UT_OVERLOAD_BODY = template.TENSOR_FUNC_UT_OVERLOAD_BODY
         self.TENSOR_CPP_METHOD = template.TENSOR_CPP_METHOD
+        self.mark_side_effect_str = "pynative::PyNativeAlgo::PyBoost::MarkSideEffect(self);"
 
         self.func_def_reg = Template(
             "tensor_class->def(\"${func_name}\", TensorMethod${cpp_func_name});\n")
@@ -119,8 +120,9 @@ class TensorFuncRegCppGenerator(BaseGenerator):
             '    py_kwargs_new = py::reinterpret_borrow<py::kwargs>(py_kwargs);\n'
             '  }\n'
             '  MS_LOG(INFO) << "Callback python method: ${py_method}";\n'
-            '  py::function fn = python_adapter::GetPyFn(\"mindspore.ops.tensor_method\", \"${py_method}\");\n'
-            '  py::object res = fn(self_new, *py_args_new, **py_kwargs_new);\n'
+            '  py::function fn = python_adapter::GetPyFn("mindspore.ops.tensor_method", '
+            '"${py_method_entry}");\n'
+            '  py::object res = fn(self_new${py_method_extra_args}, *py_args_new, **py_kwargs_new);\n'
             '  MS_LOG(INFO) << "after Callback python method: ${py_method}";\n'
             '  return res.release().ptr();\n'
             '};\n'
@@ -133,8 +135,8 @@ class TensorFuncRegCppGenerator(BaseGenerator):
         )
         self.callback_python_in_ut_template = Template(
             'MS_LOG(INFO) << "Callback python method in UT: ${py_method}";\n'
-            'fn = python_adapter::GetPyFn(\"mindspore.ops.tensor_method\", \"${py_method}\");\n'
-            'res = fn(self_new, *py_args_new, **py_kwargs_new);\n'
+            'fn = python_adapter::GetPyFn("mindspore.ops.tensor_method", "${py_method_entry}");\n'
+            'res = fn(self_new${py_method_extra_args}, *py_args_new, **py_kwargs_new);\n'
             'break;\n'
         )
         self.header_func_header_template = Template(
@@ -301,13 +303,20 @@ class TensorFuncRegCppGenerator(BaseGenerator):
             op_args = func_proto.op_proto.op_args
             max_size = len(op_args)
             self_index = self._get_input_tensor_index(func_proto)
+            py_method_entry, py_method_extra_args = self._get_python_callback_target(func_proto)
             ut_body = self.TENSOR_FUNC_UT_BODY.replace(
-                py_method=func_proto.py_method)
+                py_method=func_proto.py_method,
+                py_method_entry=py_method_entry,
+                py_method_extra_args=py_method_extra_args)
+            mark_side_effect = ""
+            if func_proto.op_proto.op_view or func_proto.op_proto.op_inplace:
+                mark_side_effect = self.mark_side_effect_str
             tensor_func_single_call_body = self.TENSOR_FUNC_CALL_BODY.replace(
                 cpp_func_name=cpp_func_name, func_name=func_name,
                 dispatch_lambda_def=dispatch_lambda_def_str,
                 device_dispatcher=device_dispatcher_str, signatures=signature_str,
                 max_args=max_size, self_index=self_index, ut_body=ut_body,
+                mark_side_effect=mark_side_effect,
                 op_name=func_proto.op_proto.op_name)
             func_call_body_list.append(tensor_func_single_call_body)
 
@@ -345,7 +354,6 @@ class TensorFuncRegCppGenerator(BaseGenerator):
 
         max_size = 0
         self_index = 0
-        mark_side_effect_str = "pynative::PyNativeAlgo::PyBoost::MarkSideEffect(self);"
         has_side_effect = False
         for tensor_proto in func_protos:
             op_proto = tensor_proto.op_proto
@@ -355,7 +363,7 @@ class TensorFuncRegCppGenerator(BaseGenerator):
             if op_proto.op_view or op_proto.op_inplace:
                 has_side_effect = True
         cpp_func_name = pyboost_utils.format_func_api_name(func_api_name)
-        mark_side_effect = mark_side_effect_str if has_side_effect else ""
+        mark_side_effect = self.mark_side_effect_str if has_side_effect else ""
         overload_func_call_str = self.TENSOR_FUNC_OVERLOAD_CALL_BODY.replace(cpp_func_name=cpp_func_name,
                                                                              func_name=func_api_name,
                                                                              signatures=signatures_str,
@@ -450,8 +458,11 @@ class TensorFuncRegCppGenerator(BaseGenerator):
         """
         dispatch_cases_str = ''
         for idx, func_proto in enumerate(func_protos):
+            py_method_entry, py_method_extra_args = self._get_python_callback_target(func_proto)
             device_dispatcher_str = self.callback_python_in_ut_template.replace(
-                py_method=func_proto.py_method)
+                py_method=func_proto.py_method,
+                py_method_entry=py_method_entry,
+                py_method_extra_args=py_method_extra_args)
             dispatch_cases_str += self.single_case_in_ut_template.replace(case_id=idx,
                                                                           device_dispatcher=device_dispatcher_str)
         dispatch_cases_str += 'default:\n'
@@ -551,11 +562,22 @@ class TensorFuncRegCppGenerator(BaseGenerator):
 
         for device in devices:
             if getattr(func_proto, device) == 'py_method':
-                dispatch_lambda_str += self.callback_python_lambda_template.replace(py_method=func_proto.py_method,
-                                                            class_name=func_proto.op_proto.op_class.name)
+                py_method_entry, py_method_extra_args = self._get_python_callback_target(func_proto)
+                dispatch_lambda_str += self.callback_python_lambda_template.replace(
+                    py_method=func_proto.py_method,
+                    py_method_entry=py_method_entry,
+                    py_method_extra_args=py_method_extra_args,
+                    class_name=func_proto.op_proto.op_class.name)
                 break
 
         return dispatch_lambda_str
+
+    @staticmethod
+    def _get_python_callback_target(func_proto):
+        """Select the Python entry used to invoke an in-place fallback."""
+        if func_proto.op_proto.op_inplace:
+            return "_run_inplace_py_method", f', py::str("{func_proto.py_method}")'
+        return func_proto.py_method, ""
 
     def _get_arg_handler_processor(self, func_name, op_proto):
         op_parser = OpTemplateParser(op_proto)

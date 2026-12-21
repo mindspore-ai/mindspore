@@ -8,6 +8,7 @@ import mindspore.ops.operations as P
 from ..share.utils import match_array
 from tests.mark_utils import arg_mark
 
+# PIJit modes must receive independent inputs for constructs with in-place assignments.
 class CtrlWhileBC(Cell):
     def __init__(self, t):
         super().__init__()
@@ -36,15 +37,14 @@ def test_control_flow_while_break_continue():
     Description: create a net, with while break continue
     Expectation: result match
     """
-    x = Tensor([10], ms.float32)
     y = Tensor(np.random.randn(2, 3), ms.float32)
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlWhileBC(y)
-    jit(function=CtrlWhileBC.construct, capture_mode="ast")(ps_net, x, y)
+    jit(function=CtrlWhileBC.construct, capture_mode="ast")(ps_net, Tensor([10], ms.float32), y)
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlWhileBC(y)
-    jit(function=CtrlWhileBC.construct, capture_mode="bytecode")(pi_net, x, y)
-    match_array(ps_net(x, y), pi_net(x, y))
+    jit(function=CtrlWhileBC.construct, capture_mode="bytecode")(pi_net, Tensor([10], ms.float32), y)
+    match_array(ps_net(Tensor([10], ms.float32), y), pi_net(Tensor([10], ms.float32), y))
 
 
 class CtrlWhileBR(Cell):
@@ -74,15 +74,14 @@ def test_control_flow_while_break_return():
     Description: create a net, with while break return
     Expectation: result match
     """
-    x = Tensor([1], ms.float32)
     y = Tensor(np.random.randn(2, 3), ms.float32)
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlWhileBR(y)
-    jit(function=CtrlWhileBR.construct, capture_mode="ast")(ps_net, x, y)
+    jit(function=CtrlWhileBR.construct, capture_mode="ast")(ps_net, Tensor([1], ms.float32), y)
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlWhileBR(y)
-    jit(function=CtrlWhileBR.construct, capture_mode="bytecode")(pi_net, x, y)
-    match_array(ps_net(x, y), pi_net(x, y))
+    jit(function=CtrlWhileBR.construct, capture_mode="bytecode")(pi_net, Tensor([1], ms.float32), y)
+    match_array(ps_net(Tensor([1], ms.float32), y), pi_net(Tensor([1], ms.float32), y))
 
 
 class CtrlWhileCR(Cell):
@@ -112,15 +111,14 @@ def test_control_flow_while_continue_return():
     Description: create a net, with while continue return
     Expectation: result match
     """
-    x = Tensor([1], ms.float32)
     y = Tensor(np.random.randn(2, 3), ms.float32)
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlWhileCR(y) 
-    jit(function=CtrlWhileCR.construct, capture_mode="ast")(ps_net, x, y)
+    jit(function=CtrlWhileCR.construct, capture_mode="ast")(ps_net, Tensor([1], ms.float32), y)
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlWhileCR(y)
-    jit(function=CtrlWhileCR.construct, capture_mode="bytecode")(pi_net, x, y)
-    match_array(ps_net(x, y), pi_net(x, y))
+    jit(function=CtrlWhileCR.construct, capture_mode="bytecode")(pi_net, Tensor([1], ms.float32), y)
+    match_array(ps_net(Tensor([1], ms.float32), y), pi_net(Tensor([1], ms.float32), y))
 
 
 class CtrlWhileBCR(Cell):
@@ -152,15 +150,14 @@ def test_control_flow_while_continue_return_break():
     Description: create a net, with while continue return break
     Expectation: result match
     """
-    x = Tensor([1], ms.float32)
     y = Tensor(np.random.randn(2, 3), ms.float32)
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlWhileBCR(y)
-    jit(function=CtrlWhileBCR.construct, capture_mode="ast")(ps_net, x, y)
+    jit(function=CtrlWhileBCR.construct, capture_mode="ast")(ps_net, Tensor([1], ms.float32), y)
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlWhileBCR(y)
-    jit(function=CtrlWhileBCR.construct, capture_mode="bytecode")(pi_net, x, y)
-    match_array(ps_net(x, y), pi_net(x, y))
+    jit(function=CtrlWhileBCR.construct, capture_mode="bytecode")(pi_net, Tensor([1], ms.float32), y)
+    match_array(ps_net(Tensor([1], ms.float32), y), pi_net(Tensor([1], ms.float32), y))
 
 
 class CtrlForBC(Cell):
@@ -191,15 +188,14 @@ def test_control_flow_for_break_continue():
     Description: create a net, with for break continue
     Expectation: result match
     """
-    x = Tensor([-1], ms.float32)
     y = Tensor(np.random.randn(2, 3), ms.float32)
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlForBC(y)
-    jit(function=CtrlForBC.construct, capture_mode="ast")(ps_net, x, y)
+    jit(function=CtrlForBC.construct, capture_mode="ast")(ps_net, Tensor([-1], ms.float32), y)
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlForBC(y)
-    jit(function=CtrlForBC.construct, capture_mode="bytecode")(pi_net, x, y)
-    match_array(ps_net(x, y), pi_net(x, y))
+    jit(function=CtrlForBC.construct, capture_mode="bytecode")(pi_net, Tensor([-1], ms.float32), y)
+    match_array(ps_net(Tensor([-1], ms.float32), y), pi_net(Tensor([-1], ms.float32), y))
 
 
 class CtrlForCR(Cell):
@@ -234,15 +230,14 @@ def test_control_flow_for_continue_return():
     Description: create a net, with for continue return
     Expectation: result match
     """
-    x = Tensor([5], ms.float32)
     y = Tensor(np.random.randn(2, 3), ms.float32)
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlForCR(y)
-    jit(function=CtrlForCR.construct, capture_mode="ast")(ps_net, x, y)
+    jit(function=CtrlForCR.construct, capture_mode="ast")(ps_net, Tensor([5], ms.float32), y)
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlForCR(y)
-    jit(function=CtrlForCR.construct, capture_mode="bytecode")(pi_net, x, y)
-    match_array(ps_net(x, y), pi_net(x, y))
+    jit(function=CtrlForCR.construct, capture_mode="bytecode")(pi_net, Tensor([5], ms.float32), y)
+    match_array(ps_net(Tensor([5], ms.float32), y), pi_net(Tensor([5], ms.float32), y))
 
 
 class CtrlForBCR(Cell):
@@ -279,12 +274,11 @@ def test_control_flow_for_continue_break_return():
     Description: create a net, with for continue break return
     Expectation: result match
     """
-    x = Tensor([5], ms.float32)
     y = Tensor(np.random.randn(2, 3), ms.float32)
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlForBCR(y)
-    jit(function=CtrlForBCR.construct, capture_mode="ast")(ps_net, x, y)
+    jit(function=CtrlForBCR.construct, capture_mode="ast")(ps_net, Tensor([5], ms.float32), y)
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlForBCR(y)
-    jit(function=CtrlForBCR.construct, capture_mode="bytecode")(pi_net, x, y)
-    match_array(ps_net(x, y), pi_net(x, y))
+    jit(function=CtrlForBCR.construct, capture_mode="bytecode")(pi_net, Tensor([5], ms.float32), y)
+    match_array(ps_net(Tensor([5], ms.float32), y), pi_net(Tensor([5], ms.float32), y))

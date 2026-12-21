@@ -8,6 +8,7 @@ from mindspore.common.parameter import Parameter
 from ..share.utils import match_array
 from tests.mark_utils import arg_mark
 
+# PIJit modes must receive independent inputs for constructs with in-place assignments.
 class CtrlForInIfBC(Cell):
     def __init__(self, t):
         super().__init__()
@@ -40,17 +41,16 @@ def test_control_flow_for_in_if_continue_break():
     Expectation: No exception.
     """
     input_np = np.random.randn(3, 4, 5).astype(np.float32)
-    x = Tensor([3], ms.int32)
     t = Tensor(input_np, ms.int32)
     y = Tensor(input_np, ms.int32)
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlForInIfBC(t)
-    jit(function=CtrlForInIfBC.construct, capture_mode="ast")(ps_net, x, y)
-    ps_out = ps_net(x, y)
+    jit(function=CtrlForInIfBC.construct, capture_mode="ast")(ps_net, Tensor([3], ms.int32), y)
+    ps_out = ps_net(Tensor([3], ms.int32), y)
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlForInIfBC(t)
-    jit(function=CtrlForInIfBC.construct, capture_mode="bytecode")(pi_net, x, y)
-    pi_out = pi_net(x, y)
+    jit(function=CtrlForInIfBC.construct, capture_mode="bytecode")(pi_net, Tensor([3], ms.int32), y)
+    pi_out = pi_net(Tensor([3], ms.int32), y)
     match_array(ps_out, pi_out)
 
 
@@ -84,17 +84,16 @@ def test_control_flow_for_in_if_return_break():
     Expectation: No exception.
     """
     input_np = np.random.randn(3, 4, 5).astype(np.float32)
-    x = Tensor([1], ms.int32)
     t = Tensor(input_np, ms.int32)
     y = Tensor(input_np, ms.int32)
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlForInIfBR(t)
-    jit(function=CtrlForInIfBR.construct, capture_mode="ast")(ps_net, x, y)
-    ps_out = ps_net(x, y)
+    jit(function=CtrlForInIfBR.construct, capture_mode="ast")(ps_net, Tensor([1], ms.int32), y)
+    ps_out = ps_net(Tensor([1], ms.int32), y)
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlForInIfBR(t)
-    jit(function=CtrlForInIfBR.construct, capture_mode="bytecode")(pi_net, x, y)
-    pi_out = pi_net(x, y)
+    jit(function=CtrlForInIfBR.construct, capture_mode="bytecode")(pi_net, Tensor([1], ms.int32), y)
+    pi_out = pi_net(Tensor([1], ms.int32), y)
     match_array(ps_out, pi_out)
 
 
@@ -130,17 +129,16 @@ def test_control_flow_for_in_if_break_continue_return():
     Expectation: No exception.
     """
     input_np = np.random.randn(3,).astype(np.float32)
-    x = Tensor([1], ms.int32)
     t = Tensor(input_np, ms.int32)
     y = Tensor(input_np, ms.int32)
     context.set_context(mode=context.GRAPH_MODE)
     ps_net = CtrlForInIfBCR(t)
-    jit(function=CtrlForInIfBCR.construct, capture_mode="ast")(ps_net, x, y)
-    ps_out = ps_net(x, y)
+    jit(function=CtrlForInIfBCR.construct, capture_mode="ast")(ps_net, Tensor([1], ms.int32), y)
+    ps_out = ps_net(Tensor([1], ms.int32), y)
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlForInIfBCR(t)
-    jit(function=CtrlForInIfBCR.construct, capture_mode="bytecode")(pi_net, x, y)
-    pi_out = pi_net(x, y)
+    jit(function=CtrlForInIfBCR.construct, capture_mode="bytecode")(pi_net, Tensor([1], ms.int32), y)
+    pi_out = pi_net(Tensor([1], ms.int32), y)
     match_array(ps_out, pi_out)
 
 
@@ -149,7 +147,7 @@ class CtrlWhileInIfCR(Cell):
         super().__init__()
         self.add = P.Add()
         self.mul = P.Mul()
-        self.para = Parameter(Tensor(t, ms.float32), name="a")
+        self.para = Parameter(Tensor(t, ms.float32), name="a", requires_grad=False)
 
     def construct(self, x, y):
         out = self.mul(y, y)

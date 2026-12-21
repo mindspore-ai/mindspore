@@ -1437,20 +1437,13 @@ def _generate_inplace_process_cpp_code(op_proto):
                 return (
                     f'const auto &inplace_inputs = {input_name}->value();\n'
                     'for (size_t i = 0; i < inplace_inputs.size(); ++i) {\n'
-                    '  const auto tensor = inplace_inputs[i]->cast<tensor::TensorPtr>();\n'
-                    '  outputs_[i]->set_device_address(tensor->device_address());\n'
-                    '  outputs_[i]->set_format(tensor->format());\n'
-                    '  outputs_[i]->set_storage_info(tensor->storage_info());\n'
+                    '  outputs_[i] = inplace_inputs[i]->cast<tensor::TensorPtr>();\n'
                     '}\n'
                 )
-            inplace_process += f'outputs_[{index}]->set_device_address(' \
-                               f'{return_obj.inplace}_tensor->device_address()); '\
-                               f'outputs_[{index}]->set_format(' \
-                               f'{return_obj.inplace}_tensor->format()); '\
-                               f'outputs_[{index}]->set_storage_info(' \
-                               f'{return_obj.inplace}_tensor->storage_info()); '
+            # Reuse the input Tensor object so in-place operations preserve Python object
+            # identity and autograd metadata instead of returning a new alias wrapper.
+            inplace_process += f'outputs_[{index}] = {return_obj.inplace}_tensor;\n'
             has_ref = True
-            break
     if has_ref:
         return inplace_process
     return ''

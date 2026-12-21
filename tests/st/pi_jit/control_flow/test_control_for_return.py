@@ -190,7 +190,7 @@ class CtrlFor2ElifReturnInIf(Cell):
         self.p2 = Parameter(Tensor(t2, ms.float32), name="b")
 
     def construct(self, x):
-        out = x
+        out = x.copy()
         dictionary = {"a": self.p2,
                       "b": self.p1}
         for value in dictionary.values():
@@ -214,7 +214,7 @@ def test_control_flow_for_2elif_return_in_if():
     """
     t1 = 1
     t2 = 2
-    x = Tensor([-3], ms.int32)
+    x = Tensor([-3], ms.float32)
     context.set_context(mode=context.PYNATIVE_MODE)
     pi_net = CtrlFor2ElifReturnInIf(t1, t2)
     jit(function=CtrlFor2ElifReturnInIf.construct, capture_mode="bytecode")(pi_net, x)

@@ -284,11 +284,11 @@ class FusedAdamW(Optimizer):
         if end_id - start_id > 1:
             size = [p.size for p in self.parameters[start_id:end_id]]
             cur_tensor = mint.zeros((sum(size),), dtype=self.parameters[start_id].dtype)
-            params = ms.Parameter(cur_tensor)
-            exp_avg = ms.Parameter(cur_tensor)
-            exp_avg_sq = ms.Parameter(cur_tensor)
+            params = ms.Parameter(cur_tensor, requires_grad=False)
+            exp_avg = ms.Parameter(cur_tensor, requires_grad=False)
+            exp_avg_sq = ms.Parameter(cur_tensor, requires_grad=False)
             if self.global_amsgrad:
-                max_exp_avg_sq = ms.Parameter(cur_tensor)
+                max_exp_avg_sq = ms.Parameter(cur_tensor, requires_grad=False)
             pre_size = 0
             # pylint: disable=protected-access
             for i, s_t in enumerate(size):
@@ -314,7 +314,7 @@ class FusedAdamW(Optimizer):
                 if self.max_exp_avg_sq is not None:
                     max_exp_avg_sq = self.max_exp_avg_sq[start_id]
                 else:
-                    max_exp_avg_sq = ms.Parameter(mint.zeros((params.shape), dtype=params.dtype))
+                    max_exp_avg_sq = ms.Parameter(mint.zeros((params.shape), dtype=params.dtype), requires_grad=False)
         self.continuous_parameters.append(params)
         self.continuous_exp_avg.append(exp_avg)
         self.continuous_exp_avg_sq.append(exp_avg_sq)

@@ -447,10 +447,12 @@ def test_inplace_backward_param_assign():
     class Net(nn.Cell):
         def __init__(self):
             super().__init__()
-            self.param_a = Parameter(Tensor(2, dtype=mstype.float32), name="a")
-            self.param_b = Parameter(Tensor(1, dtype=mstype.float32), name="b")
+            self.param_a = Parameter(Tensor(2, dtype=mstype.float32), name="a", requires_grad=False)
+            self.param_b = Parameter(Tensor(1, dtype=mstype.float32), name="b", requires_grad=False)
 
         def construct(self, x):
+            # Use a non-leaf input so in-place updates are valid with autograd enabled.
+            x = x.copy()
             out = self.param_a
             if x > self.param_a:
                 self.param_b = self.param_b.add_(2)
