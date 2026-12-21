@@ -90,6 +90,7 @@ Creation Operations
     mindspore.mint.arange
     mindspore.mint.empty
     mindspore.mint.empty_like
+    mindspore.mint.empty_permuted
     mindspore.mint.eye
     mindspore.mint.full
     mindspore.mint.full_like

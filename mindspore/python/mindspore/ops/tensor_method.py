@@ -2159,3 +2159,8 @@ def _tensor_sparse_flash_attention(query, key, value, sparse_indices, scale_valu
 def functional_hstack(tensors):
     """Keep the existing horizontal-stack implementation for Python dispatch."""
     return F.hstack(tensors)
+
+
+def mint_empty_permuted(size, physical_layout, *, dtype=None, device=None, pin_memory=False):
+    """PyNative-only fallback for the generated empty_permuted API."""
+    raise NotImplementedError("mint.empty_permuted currently supports PyNative mode only.")
