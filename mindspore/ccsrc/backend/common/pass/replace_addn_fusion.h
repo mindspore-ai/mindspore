@@ -23,11 +23,16 @@ namespace mindspore {
 namespace opt {
 class BACKEND_COMMON_EXPORT ReplaceAddNFusion : public PatternToPatternPass {
  public:
-  ReplaceAddNFusion() : PatternToPatternPass("replace_addn") {}
+  // Restrict the additional Ascend950 placement to static equal-shape Float16/Float32 inputs.
+  explicit ReplaceAddNFusion(bool static_float_only = false)
+      : PatternToPatternPass("replace_addn"), static_float_only_(static_float_only) {}
   ~ReplaceAddNFusion() override = default;
   void DefineSrcPattern(SrcPattern *src_pattern) override;
   void DefineDstPattern(DstPattern *dst_pattern) override;
   bool CheckMatchedDAG(const PatternMap &, const FuncGraphPtr &, const AnfNodePtr &) const override;
+
+ private:
+  bool static_float_only_;
 };
 }  // namespace opt
 }  // namespace mindspore
