@@ -14,16 +14,19 @@
 # ============================================================================
 """Reduction conversion contracts without allocating tensors or communicating."""
 
-from enum import IntEnum
-from contextlib import nullcontext
-from types import SimpleNamespace
+import importlib
 import unittest
+from contextlib import nullcontext
+from enum import IntEnum
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
 
 from mindspore import msadapter  # Establish the in-tree compatibility package aliases.
+from msadapter._C._distributed_c10d import ProcessGroupGloo
 from msadapter.distributed.c10d import process_group as pg
+from msadapter.distributed.distributed_c10d import supports_complex
 from msadapter.distributed.c10d.types import ReduceOp, make_ncc_premul_sum
 
 
@@ -49,6 +52,195 @@ class TestReduceOpConversion(unittest.TestCase):
                 with self.subTest(operation=operation):
                     self.assertEqual(pg._reduce_op_to_native(operation), expected)
         self.assertEqual(pg._reduce_op_to_native(ReduceOp()), 'sum')
+
+    def test_red_op_type_members_match_pytorch(self):
+        """
+        Feature: PyTorch-compatible ReduceOp.RedOpType members.
+        Description: Check public enum names and numeric values against PyTorch c10d.
+        Expectation: All exposed members match PyTorch and existing Adapter constants stay unchanged.
+        """
+        expected_members = {
+            'SUM': 0,
+            'AVG': 1,
+            'PRODUCT': 2,
+            'MIN': 3,
+            'MAX': 4,
+            'BAND': 5,
+            'BOR': 6,
+            'BXOR': 7,
+            'PREMUL_SUM': 8,
+        }
+        self.assertEqual({name: int(value) for name, value in ReduceOp.RedOpType.__members__.items()},
+                         expected_members)
+        self.assertFalse(hasattr(ReduceOp.RedOpType, 'UNUSED'))
+        self.assertEqual(ReduceOp.SUM, 'sum')
+        self.assertEqual(ReduceOp.AVG, 1)
+        self.assertEqual(ReduceOp.PRODUCT, 'prod')
+
+    def test_red_op_type_values_and_wrappers(self):
+        """
+        Feature: RedOpType use in Adapter process-group reductions.
+        Description: Convert supported enum values directly and through ReduceOp wrappers.
+        Expectation: Native reduction names match existing Adapter behavior.
+        """
+        supported_ops = (
+            (ReduceOp.RedOpType.SUM, 'sum'),
+            (ReduceOp.RedOpType.AVG, 'avg'),
+            (ReduceOp.RedOpType.PRODUCT, 'prod'),
+            (ReduceOp.RedOpType.MIN, 'min'),
+            (ReduceOp.RedOpType.MAX, 'max'),
+        )
+        for operation, expected in supported_ops:
+            for value in (operation, ReduceOp(operation)):
+                with self.subTest(operation=value):
+                    self.assertEqual(pg._reduce_op_to_native(value), expected)
+
+    def test_supports_complex_with_red_op_type(self):
+        """
+        Feature: Complex reduction validation with RedOpType.
+        Description: Check direct and wrapped enum values against PyTorch's complex restrictions.
+        Expectation: MAX, MIN, PRODUCT and bitwise operations reject complex tensors.
+        """
+        unsupported_ops = (ReduceOp.RedOpType.PRODUCT, ReduceOp.RedOpType.MIN,
+                           ReduceOp.RedOpType.MAX, ReduceOp.RedOpType.BAND,
+                           ReduceOp.RedOpType.BOR, ReduceOp.RedOpType.BXOR)
+        for operation in unsupported_ops:
+            for value in (operation, ReduceOp(operation)):
+                with self.subTest(operation=value):
+                    self.assertFalse(supports_complex(value))
+
+        for operation in (ReduceOp.RedOpType.SUM, ReduceOp.RedOpType.AVG):
+            for value in (operation, ReduceOp(operation)):
+                with self.subTest(operation=value):
+                    self.assertTrue(supports_complex(value))
+
+    def test_gloo_store_allreduce_with_red_op_type(self):
+        """
+        Feature: Gloo store allreduce with RedOpType.
+        Description: Execute the store fallback with each reduction accepted by that path.
+        Expectation: Direct enums and wrappers choose the same reduction implementation.
+        """
+        class FakeStore:
+            """Provide the store operations used by the single-rank fallback."""
+
+            def __init__(self):
+                self.values = {}
+
+            def set(self, key, value):
+                self.values[key] = value
+
+            def get(self, key):
+                return self.values[key]
+
+            def delete_key(self, key):
+                self.values.pop(key, None)
+
+        class FakeTensor:
+            """Capture the result copied into the allreduce input."""
+
+            def copy_(self, value):
+                self.result = value
+
+        class FakeStacked:
+            """Expose simple outcomes for each supported reduction operation."""
+
+            dtype = object()
+
+            def is_floating_point(self):
+                return True
+
+            def is_complex(self):
+                return False
+
+            def sum(self, dim):
+                return ('sum', dim)
+
+            def mean(self, dim):
+                return ('avg', dim)
+
+            def max(self, dim):
+                return SimpleNamespace(values=('max', dim))
+
+            def min(self, dim):
+                return (('min', dim), None)
+
+            def prod(self, dim):
+                return ('prod', dim)
+
+        cases = (
+            (ReduceOp.RedOpType.SUM, ReduceOp.SUM, ('sum', 0)),
+            (ReduceOp.RedOpType.AVG, ReduceOp.AVG, ('avg', 0)),
+            (ReduceOp.RedOpType.MAX, ReduceOp.MAX, ('max', 0)),
+            (ReduceOp.RedOpType.MIN, ReduceOp.MIN, ('min', 0)),
+            (ReduceOp.RedOpType.PRODUCT, ReduceOp.PRODUCT, ('prod', 0)),
+        )
+        for operation, legacy_value, result in cases:
+            for value in (operation, ReduceOp(operation), legacy_value, ReduceOp(legacy_value)):
+                with self.subTest(operation=value):
+                    tensor = FakeTensor()
+                    group = ProcessGroupGloo(FakeStore(), rank=0, size=1, timeout=None)
+                    with patch('msadapter._C._distributed_c10d.msadapter.stack', return_value=FakeStacked()), \
+                            patch('msadapter._C._distributed_c10d.pickle.dumps', return_value=b'tensor'), \
+                            patch('msadapter._C._distributed_c10d.pickle.loads', return_value=tensor):
+                        group._allreduce_use_store([tensor], SimpleNamespace(reduceOp=value))
+                    self.assertEqual(tensor.result, result)
+
+        class IntegerStacked(FakeStacked):
+            """Represent the integer input rejected by PyTorch Gloo AVG."""
+
+            def is_floating_point(self):
+                return False
+
+        tensor = FakeTensor()
+        group = ProcessGroupGloo(FakeStore(), rank=0, size=1, timeout=None)
+        with patch('msadapter._C._distributed_c10d.msadapter.stack', return_value=IntegerStacked()), \
+                patch('msadapter._C._distributed_c10d.pickle.dumps', return_value=b'tensor'), \
+                patch('msadapter._C._distributed_c10d.pickle.loads', return_value=tensor):
+            with self.assertRaisesRegex(RuntimeError, 'requires floating-point or complex tensors'):
+                group._allreduce_use_store(
+                    [tensor], SimpleNamespace(reduceOp=ReduceOp.RedOpType.AVG))
+
+    def test_red_op_type_unsupported_members(self):
+        """
+        Feature: Unsupported RedOpType handling.
+        Description: Reject bitwise and premultiplied reductions at the native boundary.
+        Expectation: Unsupported operations raise ValueError instead of being remapped.
+        """
+        unsupported_ops = (ReduceOp.RedOpType.BAND, ReduceOp.RedOpType.BOR,
+                           ReduceOp.RedOpType.BXOR, ReduceOp.RedOpType.PREMUL_SUM)
+        for operation in unsupported_ops:
+            with self.subTest(operation=operation), self.assertRaises(ValueError):
+                pg._reduce_op_to_native(operation)
+            if operation is not ReduceOp.RedOpType.PREMUL_SUM:
+                with self.subTest(wrapped_operation=operation), self.assertRaises(ValueError):
+                    pg._reduce_op_to_native(ReduceOp(operation))
+
+    def test_red_op_type_boundaries(self):
+        """
+        Feature: Reduction enum boundary validation.
+        Description: Check negative, reserved, out-of-range and large integer values.
+        Expectation: Unknown values fail and PREMUL_SUM requires its dedicated constructor.
+        """
+        invalid_values = (-1, 0, 2, 8, 9, 10, 2**31 - 1)
+        for value in invalid_values:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                pg._reduce_op_to_native(value)
+            if value != ReduceOp.PREMUL_SUM:
+                with self.subTest(wrapped_value=value), self.assertRaises(ValueError):
+                    pg._reduce_op_to_native(ReduceOp(value))
+        for value in (-1, 9, 10, 2**31 - 1):
+            with self.subTest(enum_value=value), self.assertRaises(ValueError):
+                ReduceOp.RedOpType(value)
+        with self.assertRaises(ValueError):
+            ReduceOp(ReduceOp.RedOpType.PREMUL_SUM)
+
+    def test_red_op_type_composable_fsdp_import(self):
+        """
+        Feature: Composable FSDP reduction annotation import.
+        Description: Import the module that references ReduceOp.RedOpType in its annotations.
+        Expectation: Annotation evaluation does not fail on the missing nested enum.
+        """
+        importlib.import_module('msadapter.distributed._composable.fsdp._fsdp_collectives')
 
     def test_integral_values_and_wrappers(self):
         """

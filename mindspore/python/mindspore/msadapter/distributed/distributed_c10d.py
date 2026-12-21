@@ -62,6 +62,7 @@ from .c10d import (
 
 from .c10d_logger import _exception_logger
 from .constants import default_pg_nccl_timeout, default_pg_timeout
+from .c10d.types import _normalize_reduce_op
 # Re-export both rendezvous entry points for callers importing them from distributed_c10d.
 from .rendezvous import register_rendezvous_handler, rendezvous  # pylint: disable=unused-import
 
@@ -205,6 +206,7 @@ def get_debug_level():
 # rather than returning garbage values.
 def supports_complex(reduceOp: ReduceOp) -> bool:
     """Return true if reduce ops is supported. False otherwise."""
+    reduceOp = _normalize_reduce_op(reduceOp)
     denyList = [
         ReduceOp.MAX,
         ReduceOp.MIN,
