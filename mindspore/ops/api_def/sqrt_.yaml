@@ -1,0 +1,7 @@
+sqrt_:
+  op_yaml: inplace_sqrt_op.yaml
+  py_method: tensor_sqrt_
+  Ascend: py_method
+  CPU: py_method
+  GPU: py_method
+  interface: tensor
