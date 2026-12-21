@@ -107,6 +107,9 @@ class AutoGradImplGenerator(BaseGenerator):
         FALSE = "false"
         bprop_expander = TRUE if op_proto.bprop_expander else FALSE
         non_differentiable = TRUE if op_proto.non_differentiable else FALSE
+        tensor_list_inplace = (len(op_proto.op_returns) == 1 and op_proto.op_returns[0].inplace and
+                               op_proto.op_returns[0].arg_dtype in ('tuple[tensor]', 'list[tensor]'))
+        bump_version_func = 'BumpTensorListVersionAsync' if tensor_list_inplace else 'BumpVersionAsync'
 
         return self.DO_GRAD_FUNCTION_BODY_TEMPLATE.replace(class_name=op_proto.op_class.name,
                                                            inner_grad_args_with_type=inner_grad_args_with_type,
@@ -117,7 +120,8 @@ class AutoGradImplGenerator(BaseGenerator):
                                                            is_multi=multi_output_str,
                                                            op_def_name=op_def_name_str,
                                                            bprop_expander=bprop_expander,
-                                                           non_differentiable=non_differentiable)
+                                                           non_differentiable=non_differentiable,
+                                                           bump_version_func=bump_version_func)
 
     def _get_single_do_grad_view_op(self, op_proto):
         """

@@ -1,4 +1,4 @@
-void DoGrad${class_name}Inner(const TensorPtr &clone_tensor,
+void DoGrad${class_name}Inner(const ValuePtr &clone_tensor,
                               ${inner_grad_args_with_type},
                               const ValuePtr &output_value) {
   MS_LOG(DEBUG) << "In DoGrad${class_name}";
@@ -11,7 +11,7 @@ void DoGrad${class_name}Inner(const TensorPtr &clone_tensor,
   MS_LOG(DEBUG) << "Out DoGrad${class_name}";
 }
 
-void DoGrad${class_name}(const TensorPtr &clone_tensor,
+void DoGrad${class_name}(const ValuePtr &clone_tensor,
                          ${grad_args_with_type},
                          ${outputs_with_type}) {
   static bool is_inplace_op = kernel::pyboost::GetOpTypeFromOpdef(ops::${op_def_name}) == OperatorType::kInplaceOp;
@@ -28,6 +28,6 @@ void DoGrad${class_name}(const TensorPtr &clone_tensor,
   if (require_grad) {
     DoGrad${class_name}Inner(clone_tensor, ${grad_input_args_with_optional}, output_value);
   } else if (is_inplace_op) {
-    PyNativeAlgo::PyBoost::BumpVersionAsync(outputs);
+    PyNativeAlgo::PyBoost::${bump_version_func}(outputs);
   }
 }
