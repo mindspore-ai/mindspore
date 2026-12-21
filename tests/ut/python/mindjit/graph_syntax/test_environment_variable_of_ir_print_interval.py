@@ -13,9 +13,7 @@
 # limitations under the License.
 # ============================================================================
 """ test_cont_break """
-import os
-import glob
-import shutil
+import re
 
 import mindspore as ms
 from mindspore import Tensor, context
@@ -39,30 +37,31 @@ class WhileSubGraphParam2(Cell):
         return out1, self.update
 
 
-def test_environment_variable_ir_print_interval():
+def test_environment_variable_ir_print_interval(tmp_path, monkeypatch):
     """
     Feature: environment variable of ir print
-    Description: Test environment variable of ir print.
-    Expectation: No exception.
+    Description: Dump every second IR into a directory owned by this test.
+    Expectation: Pipeline IR identifiers obey the configured interval.
     """
     x = Tensor(0, ms.float32)
     y = Tensor(10, ms.float32)
     z = Tensor(100, ms.float32)
 
-    os.environ['MS_DEV_SAVE_GRAPHS'] = '1'
-    os.environ['MS_DEV_SAVE_GRAPHS_PATH'] = './graph_save_path'
-    os.environ['MS_DEV_DUMP_IR_INTERVAL'] = '2'
+    graph_save_path = tmp_path / 'graphs'
+    monkeypatch.setenv('MS_DEV_SAVE_GRAPHS', '1')
+    monkeypatch.setenv('MS_DEV_SAVE_GRAPHS_PATH', str(graph_save_path))
+    monkeypatch.setenv('MS_DEV_DUMP_IR_INTERVAL', '2')
+    monkeypatch.delenv('MS_DEV_DUMP_IR_PASSES', raising=False)
     net = WhileSubGraphParam2()
     net(x, y, z)
-    os.unsetenv('MS_DEV_SAVE_GRAPHS')
-    os.unsetenv('MS_DEV_SAVE_GRAPHS_PATH')
-    os.unsetenv('MS_DEV_DUMP_IR_INTERVAL')
-    ir_files = glob.glob(os.path.join(
-        "graph_save_path", '*_type_inference*.ir'))
-    ir_files_not_exist = glob.glob(
-        os.path.join("graph_save_path", '*_bootstrap*.ir'))
-    shutil.rmtree('./graph_save_path')
-    ir_files_size = len(ir_files)
-    ir_files_not_exist_size = len(ir_files_not_exist)
-    assert ir_files_size == 1
-    assert ir_files_not_exist_size == 0
+    # Backend dumps have their own naming/filtering rules. Check pipeline dumps,
+    # whose final identifier is assigned by Common::AddId before interval filtering.
+    ir_ids = [int(match.group(1)) for path in graph_save_path.glob('*.ir')
+              if (match := re.fullmatch(r'\d{2}_.+_(\d+)\.ir', path.name))]
+    assert ir_ids, f'No pipeline IR was generated in {graph_save_path}'
+    assert all((ir_id + 1) % 2 == 0 for ir_id in ir_ids), ir_ids
+    # The counter is process-global: either of these consecutive passes may be
+    # selected depending on earlier dumps, but the interval must exclude one.
+    first_passes = list(graph_save_path.glob('*_bootstrap_*.ir'))
+    first_passes.extend(graph_save_path.glob('*_type_inference_*.ir'))
+    assert len(first_passes) == 1, first_passes

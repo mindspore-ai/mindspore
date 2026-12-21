@@ -1,0 +1,7 @@
+_foreach_copy_:
+  op_yaml: foreach_inplace_copy_op.yaml
+  py_method: tensor_foreach_inplace_copy
+  Ascend: pyboost
+  CPU: py_method
+  GPU: py_method
+  interface: function
