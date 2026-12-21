@@ -1,0 +1,29 @@
+square_:
+    description: |
+        square_() -> Tensor
+
+        Squares each element of this tensor in place and returns this tensor.
+        The shape, dtype and storage are preserved. Existing views observe the updated values.
+
+        .. note::
+            This method supports Ascend in PyNative mode. Supported dtypes are uint8, int8,
+            int16, int32, int64, float16, bfloat16, float32, float64, complex64 and complex128.
+            A leaf tensor that requires gradients cannot be modified in place.
+
+        Returns:
+            Tensor, this tensor with its elements squared.
+
+        Raises:
+            RuntimeError: If the tensor has bool dtype, or is a leaf tensor that requires gradients.
+
+        Supported Platforms:
+            ``Ascend``
+
+        Examples:
+            >>> import mindspore as ms
+            >>> x = ms.Tensor([-2., 0., 3.], ms.float32)
+            >>> result = x.square_()
+            >>> print(result)
+            [4. 0. 9.]
+            >>> print(result is x)
+            True
