@@ -1,0 +1,16 @@
+npu_grouped_matmul:
+  - op_yaml: npu_grouped_matmul_op.yaml
+    py_method: tensor_npu_grouped_matmul
+    kwonlyargs: bias, scale, offset, antiquant_scale, antiquant_offset, per_token_scale, group_list, activation_input, activation_quant_scale, activation_quant_offset, split_item, group_type, group_list_type, act_type, tuning_config, output_dtype, x_dtype, weight_dtype, scale_dtype, per_token_scale_dtype
+    Ascend: pyboost
+    CPU: py_method
+    GPU: py_method
+    interface: function
+
+  - op_yaml: npu_grouped_matmul_list_op.yaml
+    py_method: tensor_npu_grouped_matmul_list
+    kwonlyargs: bias, scale, offset, antiquant_scale, antiquant_offset, per_token_scale, group_list, activation_input, activation_quant_scale, activation_quant_offset, split_item, group_type, group_list_type, act_type, output_dtype
+    Ascend: pyboost
+    CPU: py_method
+    GPU: py_method
+    interface: function
