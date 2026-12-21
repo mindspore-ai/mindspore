@@ -179,8 +179,7 @@ static OffloadHookRegistrar g_offload_hook_registrar;
 
 void OffloadManager::SetSkipOffloadAsync(bool skip) {
   auto task = std::make_shared<OffloadAsyncTask>([skip]() { skip_offload_ = skip; }, runtime::TaskType::kFrontendTask);
-  static bool need_sync = runtime::OpExecutor::NeedSync();
-  if (need_sync && !runtime::OpExecutor::GetInstance().async_for_graph()) {
+  if (runtime::OpExecutor::NeedSyncForDispatch()) {
     runtime::Pipeline::Get().WaitForward();
     task->Run();
   } else {

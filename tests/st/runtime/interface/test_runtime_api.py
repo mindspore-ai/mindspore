@@ -34,23 +34,29 @@ class Add(nn.Cell):
 
 
 @arg_mark(plat_marks=['cpu_linux'], level_mark='level1', card_mark='onecard')
-def test_host_blocking(monkeypatch):
+@pytest.mark.parametrize("name, other", [("host_blocking", "launch_blocking"), ("launch_blocking", "host_blocking")])
+def test_runtime_blocking(monkeypatch, name, other):
     """
-    Feature: Runtime host blocking.
+    Feature: Independent host and launch blocking settings.
     Description: Switch modes after warm-up and simulate a synchronization failure.
     Expectation: Successful switches preserve results and a failed switch leaves the old mode active.
     """
     conf = RuntimeConf.get_instance()
-    original = conf.get_host_blocking()
+    switch = getattr(mindspore.runtime, name)
+    get_setting = getattr(conf, "get_" + name)
+    get_other = getattr(conf, "get_" + other)
+    original, unchanged = get_setting(), get_other()
     try:
-        mindspore.runtime.host_blocking(False)
+        switch(False)
         x = Tensor(np.array([1], np.float32))
         y = x + x
-        mindspore.runtime.host_blocking()
-        assert conf.get_host_blocking()
+        switch()
+        assert get_setting()
+        assert get_other() == unchanged
         z = x + y
-        mindspore.runtime.host_blocking(enable=False)
-        assert not conf.get_host_blocking()
+        switch(enable=False)
+        assert not get_setting()
+        assert get_other() == unchanged
         np.testing.assert_array_equal((x + z).asnumpy(), [4])
 
         def fail_sync():
@@ -58,13 +64,16 @@ def test_host_blocking(monkeypatch):
 
         with monkeypatch.context() as patch:
             patch.setattr(_pynative_executor, "sync", fail_sync)
-            with pytest.raises(TypeError, match="enable"):
-                mindspore.runtime.host_blocking(1)
+            switch(False)
+            for value in (1, None):
+                with pytest.raises(TypeError, match="enable"):
+                    switch(value)
             with pytest.raises(RuntimeError, match="sync failed"):
-                mindspore.runtime.host_blocking(True)
-            assert not conf.get_host_blocking()
+                switch(True)
+            assert not get_setting()
+            assert get_other() == unchanged
     finally:
-        mindspore.runtime.host_blocking(original)
+        switch(original)
 
 
 @arg_mark(plat_marks=['platform_gpu'], level_mark='level1', card_mark='onecard')

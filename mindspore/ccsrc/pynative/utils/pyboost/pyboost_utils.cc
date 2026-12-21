@@ -482,8 +482,7 @@ AbstractBasePtr PyBoostUtils::InferByOpDef(const PrimitivePtr &prim, const std::
 
 void PyBoostUtils::DispatchRun(const std::shared_ptr<runtime::PyBoostDeviceTask> &task) {
   GilReleaseWithCheck no_gil;
-  static auto need_sync = runtime::OpExecutor::NeedSync();
-  if (need_sync && !runtime::OpExecutor::GetInstance().async_for_graph()) {
+  if (runtime::OpExecutor::NeedSyncForDispatch()) {
     MS_LOG(INFO) << "PyBoost sync run device task";
     runtime::Pipeline::Get().WaitAll();
     task->Run();
@@ -663,11 +662,9 @@ void PyBoostUtils::LaunchKernel(const PrimitivePtr &primitive, const DeviceConte
     if (!kernel_mod->Launch(input_address_info.first, workspaces, output_address_info.first, stream_ptr)) {
       MS_LOG(EXCEPTION) << "Launch kernel failed, name: " << real_name;
     }
-    static bool sync_stream = runtime::RuntimeConf::GetInstance()->launch_blocking();
-    if (sync_stream) {
-      if (!device_context->device_res_manager_->SyncStream(stream_id)) {
-        MS_LOG(EXCEPTION) << "SyncStream failed, op name " << real_name;
-      }
+    if (runtime::RuntimeConf::GetInstance()->launch_blocking() &&
+        !device_context->device_res_manager_->SyncStream(stream_id)) {
+      MS_LOG(EXCEPTION) << "SyncStream failed, op name " << real_name;
     }
   };
 
