@@ -1,0 +1,53 @@
+_foreach_add_:
+  description: |
+    _foreach_add_(self, scalar) -> Union[list[Tensor], tuple[Tensor]]
+
+    Adds a scalar, a scalar list, a tensor list, or a zero-dimensional tensor to
+    each tensor in `self`, in place.
+
+    The overloads with `other` accept a keyword-only `alpha` argument and compute
+    :math:`self_i = self_i + alpha * other_i`. When `other` is a tensor, it must
+    be zero-dimensional and is shared by all input tensors. The scalar and
+    scalar-list overloads do not accept `alpha`.
+
+    Note:
+        This interface supports Ascend PyNative mode. It returns the original
+        input list or tuple, containing the original modified tensors.
+
+    Args:
+        self (Union[list[Tensor], tuple[Tensor]]): A nonempty tensor sequence.
+            Supported dtypes include float16, float32, bfloat16 and int32.
+        scalar (Union[int, float, bool]): A scalar added to every tensor.
+        scalars (Union[list[number], tuple[number]]): An alternative to `scalar`.
+            One scalar per input tensor, with the same sequence length.
+        other (Union[list[Tensor], tuple[Tensor], Tensor]): An alternative to `scalar`.
+            A tensor sequence of the same length as `self`, or a zero-dimensional
+            tensor. Tensor-list elements may broadcast to their corresponding
+            destination tensors without changing destination shapes.
+
+    Keyword Args:
+        alpha (Union[int, float, bool], optional): Multiplier for `other`. Available
+            only with tensor and tensor-list `other`. Default: ``1``.
+
+    Returns:
+        Union[list[Tensor], tuple[Tensor]], the original `self` container.
+
+    Raises:
+        TypeError: If no overload matches the supplied arguments.
+        RuntimeError: If `self` is empty, sequence lengths differ, or a tensor `other`
+            is not zero-dimensional.
+        RuntimeError: If an in-place operation has an invalid shape, dtype or gradient usage.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+        >>> values = [Tensor([1., 2.], ms.float32)]
+        >>> output = mint._foreach_add_(values, scalar=2.)
+        >>> print(output is values)
+        True
+        >>> print(values[0].asnumpy())
+        [3. 4.]
