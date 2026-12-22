@@ -49,8 +49,7 @@ static void SetStreamForCurrentThread() {
 }
 
 static void DispatchFrontendTask(const std::shared_ptr<runtime::AsyncTask> &task) {
-  static bool need_sync = runtime::OpExecutor::NeedSync();
-  if (need_sync && !runtime::OpExecutor::GetInstance().async_for_graph()) {
+  if (runtime::OpExecutor::NeedSyncForDispatch()) {
     MS_LOG(INFO) << "PyBoost sync run frontend task";
     runtime::Pipeline::Get().WaitForward();
     task->Run();

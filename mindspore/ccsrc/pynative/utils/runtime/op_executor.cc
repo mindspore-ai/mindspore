@@ -60,8 +60,7 @@ void OpExecutor::WorkerJoin() {
 }
 
 void OpExecutor::DispatchLaunchTask(std::function<void()> &&func) {
-  static bool need_sync = NeedSync();
-  if (need_sync) {
+  if (NeedSync()) {
     runtime::Pipeline::Get().WaitForward();
     func();
   } else {
@@ -72,11 +71,16 @@ void OpExecutor::DispatchLaunchTask(std::function<void()> &&func) {
 }
 
 bool OpExecutor::NeedSync() {
+  static const auto runtime_conf = RuntimeConf::GetInstance();
+  if (runtime_conf->launch_blocking()) {
+    return true;
+  }
   auto context = MsContext::GetInstance();
   MS_EXCEPTION_IF_NULL(context);
-  return runtime::RuntimeConf::GetInstance()->launch_blocking() ||
-         (context->get_param<int>(MS_CTX_EXECUTION_MODE) == mindspore::kGraphMode && !async_for_graph_);
+  return context->get_param<int>(MS_CTX_EXECUTION_MODE) == mindspore::kGraphMode && !async_for_graph_;
 }
+
+bool OpExecutor::NeedSyncForDispatch() { return !async_for_graph_ && NeedSync(); }
 
 void OpExecutor::RegisterCallbackForMemoryPool() {
   // Not worked currently.
