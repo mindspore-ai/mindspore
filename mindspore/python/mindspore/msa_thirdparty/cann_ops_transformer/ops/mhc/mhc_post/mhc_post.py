@@ -1,4 +1,20 @@
+# Copyright 2026 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
 """MindSpore bridge for the native CANN MhcPost operator."""
+
+from mindspore import msadapter as torch
 
 MAIN_DTYPES = ("float16", "bfloat16")
 ACCUMULATOR_DTYPE = "float32"
@@ -55,6 +71,35 @@ def _check_inputs(x, h_res, h_out, h_post):
         raise ValueError(f"h_post must have shape {expected_h_post}, but got {tuple(h_post.shape)}")
 
 
+def _extension():
+    from mindspore.msa_thirdparty._extension import load_extension
+
+    return load_extension().cann_ops_transformer
+
+
+# Reverse mode uses forward(ctx, ...) and backward. Overriding setup_context would change the calling convention.
+class _MhcPost(torch.autograd.Function):  # pylint: disable=abstract-method
+    """Connect the native Post mapping to its first-order gradient operator."""
+
+    @staticmethod
+    def forward(ctx, x, h_res, h_out, h_post):
+        """Save only tensors, including frozen inputs needed by other gradients."""
+        if h_res is None:
+            ctx.save_for_backward(x, h_out, h_post)
+        else:
+            ctx.save_for_backward(x, h_out, h_post, h_res)
+        return _extension().mhc_post(x, h_res, h_out, h_post)
+
+    @staticmethod
+    def backward(ctx, grad_output):
+        """Return a gradient for each tensor input in the public argument order."""
+        x, h_out, h_post, *residual = ctx.saved_tensors
+        h_res = residual[0] if residual else None
+        dx, d_res, d_out, d_post = _extension().mhc_post_backward(
+            grad_output.contiguous(), x, h_res, h_out, h_post)
+        return dx, d_res if h_res is not None else None, d_out, d_post
+
+
 def mhc_post(x, h_res, h_out, h_post):
     r"""Run the MHC (Manifold-Constrained Hyper-Connection) Post mapping on Ascend.
 
@@ -89,10 +134,8 @@ def mhc_post(x, h_res, h_out, h_post):
             unavailable, or the native operator rejects chip-specific constraints.
 
     Note:
-        Only Ascend PyNative raw forward execution is provided; this raw forward
-        stage has no autograd rule of its own. Upstream exposes a separate
-        ``mhc_post_backward`` for the gradient, which is a different public
-        interface and is not covered here.
+        Ascend PyNative supports first-order gradients via ``mhc_post_backward``.
+        With gradients disabled or all inputs frozen, only the forward kernel runs.
         ``h_res`` may be ``None`` only on Ascend 950 (the provider gates that on
         ``DAV_3510``); on Ascend A2/A3 a missing ``h_res`` is rejected instead of
         silently degrading to a direct residual connection.
@@ -118,10 +161,11 @@ def mhc_post(x, h_res, h_out, h_post):
         >>> print(tuple(y.shape))
         (2, 4, 128)
     """
-    from mindspore.msa_thirdparty._extension import load_extension
-
-    _check_inputs(x, h_res, h_out, h_post)
-    return load_extension().cann_ops_transformer.mhc_post(x, h_res, h_out, h_post)
+    inputs = (x, h_res, h_out, h_post)
+    _check_inputs(*inputs)
+    if torch.is_grad_enabled() and any(t is not None and t.requires_grad for t in inputs):
+        return _MhcPost.apply(*inputs)
+    return _extension().mhc_post(*inputs)
 
 
 __all__ = ["mhc_post"]

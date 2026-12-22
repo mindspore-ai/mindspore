@@ -12,8 +12,8 @@ cann_ops_transformer.mhc_post
                         + \sum_{j=0}^{n-1} H_{l}^{res}[j, i] \cdot x_{l}[j, :]
 
     .. note::
-        仅支持 Ascend PyNative 裸前向，无 autograd 规则；上游反向接口
-        ``mhc_post_backward`` 属于另一个公开接口，不在本次接入范围内。
+        Ascend PyNative 支持通过 ``mhc_post_backward`` 计算一阶梯度。
+        关闭梯度记录或所有输入均无需梯度时，仅执行前向计算。
         ``h_res`` 仅在 Ascend 950（提供方以 ``DAV_3510`` 判断）允许为 ``None``；
         Ascend A2/A3 必须传入 ``h_res``，为 ``None`` 会由原生算子拒绝而不是退化为直接残差连接。
         需要包含 ``MhcPost`` 的兼容 CANN ops-transformer 原生包，Python 包装 wheel
