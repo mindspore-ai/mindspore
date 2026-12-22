@@ -1,0 +1,27 @@
+# operator npu_rotary_mul
+npu_rotary_mul:
+  args:
+    x:
+      dtype: tensor
+    r1:
+      dtype: tensor
+    r2:
+      dtype: tensor
+    rotary_mode:
+      dtype: str
+      default: "'half'"
+    rotate:
+      dtype: tensor
+      default: None
+  returns:
+    y:
+      dtype: tensor
+  class:
+    name: NpuRotaryMul
+  function:
+    disable: True
+  dispatch:
+    enable: True
+    Ascend: NpuRotaryMulAscend
+    CPU: None
+    GPU: None

@@ -778,6 +778,7 @@ NPU Custom Operators
     mindspore.mint.npu.npu_gather_backward
     mindspore.mint.npu.npu_moe_token_unpermute
     mindspore.mint.npu.npu_grouped_matmul
+    mindspore.mint.npu.npu_rotary_mul
 
 Unified sparse tensors
 ----------------------
