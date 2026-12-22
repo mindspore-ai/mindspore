@@ -32,7 +32,7 @@ from mindspore.ops.auto_generate.gen_ops_prim import (
 from mindspore.ops.auto_generate.gen_ops_prim import (
     floor_div_op, floor_div_scalar_op
 )
-from mindspore.ops.auto_generate import (mul, muls)
+from mindspore.ops.auto_generate import (mul, muls, unflatten)
 # 1 common import
 
 # 2 common import
@@ -669,6 +669,10 @@ def deprecated_tensor_flatten(input, order='C', *, start_dim=0, end_dim=-1):
 
 def tensor_flatten(input, start_dim=0, end_dim=-1):
     return flatten(input, start_dim=start_dim, end_dim=end_dim)
+
+
+def tensor_unflatten(input, dim, sizes):
+    return unflatten(input, dim, sizes)
 
 
 # 35 flip

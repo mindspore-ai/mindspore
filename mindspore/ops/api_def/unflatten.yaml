@@ -1,0 +1,7 @@
+unflatten:
+  - op_yaml: unflatten_op.yaml
+    py_method: tensor_unflatten
+    Ascend: pyboost
+    CPU: pyboost
+    GPU: pyboost
+    interface: tensor

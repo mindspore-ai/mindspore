@@ -144,6 +144,7 @@ mindspore.Tensor
     mindspore.Tensor.fill_diagonal
     mindspore.Tensor.fill_diagonal_
     mindspore.Tensor.flatten
+    mindspore.Tensor.unflatten
     mindspore.Tensor.flip
     mindspore.Tensor.fliplr
     mindspore.Tensor.flipud
