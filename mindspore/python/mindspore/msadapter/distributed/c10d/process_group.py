@@ -45,7 +45,8 @@ class BackendType(Enum):
     NCCL = 2
     UCC = 3
     MPI = 4
-    CUSTOM = 5
+    XCCL = 5
+    CUSTOM = 6
 
 
 def backend_type_to_string(backend_type: BackendType) -> str:
@@ -54,6 +55,8 @@ def backend_type_to_string(backend_type: BackendType) -> str:
         return "gloo"
     if backend_type == BackendType.NCCL:
         return "nccl"
+    if backend_type == BackendType.XCCL:
+        return "xccl"
     if backend_type == BackendType.UCC:
         return "ucc"
     if backend_type == BackendType.MPI:
@@ -73,6 +76,8 @@ def str_to_backend_type(backend: str) -> BackendType:
         return BackendType.GLOO
     if backend == "nccl":
         return BackendType.NCCL
+    if backend == "xccl":
+        return BackendType.XCCL
     if backend == "ucc":
         return BackendType.UCC
     if backend == "mpi":
@@ -93,7 +98,8 @@ class ProcessGroup:
         NCCL = 2
         UCC = 3
         MPI = 4
-        CUSTOM = 5
+        XCCL = 5
+        CUSTOM = 6
 
     def __init__(self, store: Optional[Any] = None, rank: int = 0, size: int = 0, options: Options = None):
         self.store = store
@@ -124,6 +130,12 @@ class ProcessGroup:
 
     def get_backend_name(self) -> str:
         return backend_type_to_string(self.backend_type)
+
+    def _set_default_backend(self, backend_type):
+        """Set the backend type used as the default for this process group."""
+        if not isinstance(backend_type, self.BackendType):
+            raise TypeError("backend_type must be a ProcessGroup.BackendType")
+        self.backend_type = BackendType[backend_type.name]
 
     def set_backend(self, device_type, backend_type: BackendType, backend: Optional[Any] = None):
         """Associate a device type with its backend instance."""
