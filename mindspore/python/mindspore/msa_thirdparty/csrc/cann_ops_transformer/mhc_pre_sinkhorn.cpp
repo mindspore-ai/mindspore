@@ -15,9 +15,10 @@
  */
 
 #include <algorithm>
-#include <iterator>
 #include <cstdint>
 #include <functional>
+#include <iterator>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -46,17 +47,16 @@ std::shared_ptr<ascend::aclTensor> SinkhornTensor(const ms::Tensor &tensor) {
 
 class MhcPreSinkhornRunner final : public ms::pynative::PyboostRunner {
  public:
-  MhcPreSinkhornRunner(int64_t hc_mult, int64_t num_iters, double hc_eps, double norm_eps)
+  MhcPreSinkhornRunner(int64_t hc_mult, int64_t num_iters, double hc_eps, double norm_eps, bool save_for_backward)
       : PyboostRunner("MhcPreSinkhorn"),
         hc_mult_(hc_mult),
         num_iters_(num_iters),
         hc_eps_(hc_eps),
-        norm_eps_(norm_eps) {}
+        norm_eps_(norm_eps),
+        save_for_backward_(save_for_backward) {}
 
   size_t CalcWorkspace() override {
     (void)std::transform(inputs().cbegin(), inputs().cend(), std::back_inserter(descriptors_), SinkhornTensor);
-    // All eight ACLNN outputs are declared; the five backward-only state
-    // tensors stay zero-sized because this adapter is forward-only.
     (void)std::transform(outputs().cbegin(), outputs().cend(), std::back_inserter(descriptors_), SinkhornTensor);
     using WorkspaceFunc =
       int (*)(const ascend::aclTensor *, const ascend::aclTensor *, const ascend::aclTensor *,
@@ -72,9 +72,10 @@ class MhcPreSinkhornRunner final : public ms::pynative::PyboostRunner {
                            "alone does not supply this kernel.";
     }
     auto status = query(descriptors_[0].get(), descriptors_[1].get(), descriptors_[2].get(), descriptors_[3].get(),
-                        hc_mult_, num_iters_, hc_eps_, norm_eps_, false, descriptors_[4].get(), descriptors_[5].get(),
-                        descriptors_[6].get(), descriptors_[7].get(), descriptors_[8].get(), descriptors_[9].get(),
-                        descriptors_[10].get(), descriptors_[11].get(), &workspace_size_, &executor_);
+                        hc_mult_, num_iters_, hc_eps_, norm_eps_, save_for_backward_, descriptors_[4].get(),
+                        descriptors_[5].get(), descriptors_[6].get(), descriptors_[7].get(), descriptors_[8].get(),
+                        descriptors_[9].get(), descriptors_[10].get(), descriptors_[11].get(), &workspace_size_,
+                        &executor_);
     if (status != 0) {
       MS_LOG(EXCEPTION) << "aclnnMhcPreSinkhornGetWorkspaceSize failed: " << status;
     }
@@ -83,14 +84,7 @@ class MhcPreSinkhornRunner final : public ms::pynative::PyboostRunner {
 
   void LaunchKernel() override {
     const std::string api = "aclnnMhcPreSinkhorn";
-    // The MhcPreSinkhorn provider takes ownership of the executor returned by
-    // GetWorkspaceSize. A build that calls aclDestroyAclOpExecutor on it aborts
-    // the process with "free(): double free detected in tcache 2" on the next
-    // synchronize (records/probe/destroy-abort-real.log). The delivered bridge
-    // therefore passes no release functor. Repeating the forward 2001 times grew
-    // host RSS by 16.6 MB total, mostly allocator warm-up, and finished with a
-    // clean synchronize (records/probe/leak-2000.log); that is small residual
-    // growth, not a per-call executor leak. Do not "fix" this back into a double free.
+    // The provider owns the executor. Releasing it here would free it twice.
     const std::function<void()> release = nullptr;
     RUN_OP_API_ASYNC(api, workspace_ptr(), workspace_size_, executor_, stream(), release);
   }
@@ -100,6 +94,7 @@ class MhcPreSinkhornRunner final : public ms::pynative::PyboostRunner {
   int64_t num_iters_;
   double hc_eps_;
   double norm_eps_;
+  bool save_for_backward_;
   // PyboostRunner retains this runner until LaunchKernel has submitted the op.
   std::vector<std::shared_ptr<ascend::aclTensor>> descriptors_;
   uint64_t workspace_size_{0};
@@ -110,7 +105,7 @@ class MhcPreSinkhornRunner final : public ms::pynative::PyboostRunner {
 // multi-output op, so the forward result is returned in that form.
 std::vector<ms::Tensor> MhcPreSinkhorn(const ms::Tensor &x, const ms::Tensor &phi, const ms::Tensor &alpha,
                                        const ms::Tensor &bias, int64_t hc_mult, int64_t num_iters, double hc_eps,
-                                       double norm_eps) {
+                                       double norm_eps, bool save_for_backward) {
   const auto &shape = x.shape();
   const auto rank = static_cast<int64_t>(shape.size());
   if (rank != 3 && rank != 4) {
@@ -120,6 +115,12 @@ std::vector<ms::Tensor> MhcPreSinkhorn(const ms::Tensor &x, const ms::Tensor &ph
   // the A2 parameter check rejects them with a clear ACLNN error.
   const bool is_tnd = rank == 3;
   const int64_t n = hc_mult;
+  if (n <= 0 || n != shape[rank - 2] || n > std::numeric_limits<int64_t>::max() / n - 2) {
+    MS_LOG(EXCEPTION) << "mhc_pre_sinkhorn: hc_mult must match the stream dimension and yield a valid projection size.";
+  }
+  if (save_for_backward && num_iters != 20) {
+    MS_LOG(EXCEPTION) << "mhc_pre_sinkhorn: the backward operator requires 20 Sinkhorn iterations.";
+  }
   const int64_t tail = is_tnd ? shape[0] : shape[1];
   const int64_t channels = shape[is_tnd ? 2 : 3];
   ShapeVector hin_shape = is_tnd ? ShapeVector{tail, channels} : ShapeVector{shape[0], tail, channels};
@@ -129,27 +130,46 @@ std::vector<ms::Tensor> MhcPreSinkhorn(const ms::Tensor &x, const ms::Tensor &ph
   auto hin = ms::Tensor(x.data_type(), hin_shape);
   auto h_post = ms::Tensor(mindspore::kNumberTypeFloat32, h_post_shape);
   auto h_res = ms::Tensor(mindspore::kNumberTypeFloat32, h_res_shape);
-  // Forward-only contract: the five backward-only ACLNN outputs are zero-sized,
-  // matching the upstream no-grad branch that allocates {0} tensors for them.
-  ShapeVector empty_shape{0};
-  auto h_pre = ms::Tensor(mindspore::kNumberTypeFloat32, empty_shape);
-  auto hc_before_norm = ms::Tensor(mindspore::kNumberTypeFloat32, empty_shape);
-  auto inv_rms = ms::Tensor(mindspore::kNumberTypeFloat32, empty_shape);
-  auto sum_out = ms::Tensor(mindspore::kNumberTypeFloat32, empty_shape);
-  auto norm_out = ms::Tensor(mindspore::kNumberTypeFloat32, empty_shape);
+  // ACLNN takes eight descriptors even for inference, where the five state buffers are empty.
+  ShapeVector pre_shape{0}, projection_shape{0}, rms_shape{0}, sum_shape{0}, norm_shape{0};
+  if (save_for_backward) {
+    pre_shape = h_post_shape;
+    projection_shape = h_post_shape;
+    projection_shape.back() = n * n + 2 * n;
+    rms_shape = h_post_shape;
+    rms_shape.back() = 1;
+    // Each iteration has one row and one column normalization, before the token axes.
+    sum_shape = h_post_shape;
+    sum_shape.insert(sum_shape.begin(), 2 * num_iters);
+    norm_shape = sum_shape;
+    norm_shape.push_back(n);
+  }
+  auto h_pre = ms::Tensor(mindspore::kNumberTypeFloat32, pre_shape);
+  auto hc_before_norm = ms::Tensor(mindspore::kNumberTypeFloat32, projection_shape);
+  auto inv_rms = ms::Tensor(mindspore::kNumberTypeFloat32, rms_shape);
+  auto sum_out = ms::Tensor(mindspore::kNumberTypeFloat32, sum_shape);
+  auto norm_out = ms::Tensor(mindspore::kNumberTypeFloat32, norm_shape);
 
-  auto runner = std::make_shared<MhcPreSinkhornRunner>(hc_mult, num_iters, hc_eps, norm_eps);
-  runner->Run({x, phi, alpha, bias}, {hin, h_post, h_res, h_pre, hc_before_norm, inv_rms, sum_out, norm_out});
+  auto runner = std::make_shared<MhcPreSinkhornRunner>(hc_mult, num_iters, hc_eps, norm_eps, save_for_backward);
+  std::vector<ms::Tensor> outputs{hin, h_post, h_res, h_pre, hc_before_norm, inv_rms, sum_out, norm_out};
+  runner->Run({x, phi, alpha, bias}, outputs);
+  if (save_for_backward) {
+    return outputs;
+  }
   return {hin, h_post, h_res};
 }
 
 auto PyboostMhcPreSinkhorn(const ms::Tensor &x, const ms::Tensor &phi, const ms::Tensor &alpha, const ms::Tensor &bias,
-                           int64_t hc_mult, int64_t num_iters, double hc_eps, double norm_eps) {
+                           int64_t hc_mult, int64_t num_iters, double hc_eps, double norm_eps, bool save_for_backward) {
   if (!x.is_defined() || !phi.is_defined() || !alpha.is_defined() || !bias.is_defined()) {
     MS_LOG(EXCEPTION) << "mhc_pre_sinkhorn: x, phi, alpha and bias must be defined Tensors.";
   }
+  if (save_for_backward) {
+    return ms::pynative::PyboostRunner::Call<8>(MhcPreSinkhorn, x, phi, alpha, bias, hc_mult, num_iters, hc_eps,
+                                                norm_eps, true);
+  }
   return ms::pynative::PyboostRunner::Call<3>(MhcPreSinkhorn, x, phi, alpha, bias, hc_mult, num_iters, hc_eps,
-                                              norm_eps);
+                                              norm_eps, false);
 }
 }  // namespace
 
@@ -157,6 +177,6 @@ namespace mindspore::msa::cann_ops_transformer {
 void RegisterMhcPreSinkhorn(pybind11::module_ &module) {
   module.def("mhc_pre_sinkhorn", &PyboostMhcPreSinkhorn, pybind11::arg("x"), pybind11::arg("phi"),
              pybind11::arg("alpha"), pybind11::arg("bias"), pybind11::arg("hc_mult"), pybind11::arg("num_iters"),
-             pybind11::arg("hc_eps"), pybind11::arg("norm_eps"));
+             pybind11::arg("hc_eps"), pybind11::arg("norm_eps"), pybind11::arg("out_flag") = false);
 }
 }  // namespace mindspore::msa::cann_ops_transformer

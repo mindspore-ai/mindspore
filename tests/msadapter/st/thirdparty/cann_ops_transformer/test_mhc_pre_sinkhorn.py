@@ -1,13 +1,24 @@
-"""MS-owned MhcPreSinkhorn forward cases derived from the frozen ACLNN matrix."""
+# Copyright 2026 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
+"""MhcPreSinkhorn forward and first-order gradient checks."""
 
 import os
+from importlib import import_module
 
 import numpy as np
 import pytest
-
-import conftest
-import mhc_pre_sinkhorn_reference as original
-from common.artifacts import check_output_devices
 
 from tests.mark_utils import arg_mark
 
@@ -24,11 +35,14 @@ CASES = (
 
 def _device_proof():
     """The library conftest counts how many real npu:0 outputs were verified."""
+    import conftest
     return conftest.DEVICE_PROOF
 
 
 @pytest.fixture(name="dut")
 def _dut():
+    # Register the MSAdapter compatibility packages before importing the CANN entry point.
+    import_module("mindspore.msadapter")
     from cann_ops_transformer import mhc_pre_sinkhorn
     from cann_ops_transformer.ops import mhc_pre_sinkhorn as ops_alias
 
@@ -37,6 +51,8 @@ def _dut():
 
 
 def _load(case_id):
+    import mhc_pre_sinkhorn_reference as original
+
     _, all_cases = original.load_cases()
     for case in all_cases:
         if case["id"] == case_id:
@@ -45,7 +61,8 @@ def _load(case_id):
 
 
 def _tensor(torch, values, dtype):
-    return torch.from_numpy(np.ascontiguousarray(values)).to(dtype)
+    device = int(os.environ.get("DEVICE_ID", "0"))
+    return torch.from_numpy(np.ascontiguousarray(values)).to(f"npu:{device}").to(dtype=dtype)
 
 
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0',
@@ -60,6 +77,9 @@ def test_mhc_pre_sinkhorn_forward(dut, case_id, record_property):
     """
     import mindspore as ms
     import msadapter as torch
+
+    import mhc_pre_sinkhorn_reference as original
+    from common.artifacts import check_output_devices
 
     case = _load(case_id)
     inputs = original.build_inputs(case)
@@ -120,29 +140,68 @@ def test_mhc_pre_sinkhorn_contract(dut):
         dut(x, phi, alpha, bias, n, "20")
 
 
-@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0',
-          card_mark='onecard', mem_peak=292.0)
-def test_mhc_pre_sinkhorn_no_autograd_gap(dut):
+def _training_inputs(torch, partial):
+    """Generate bounded nonzero projections for a four-stream BSND training step."""
+    rng = np.random.default_rng(992)
+
+    def make(shape, scale, dtype=torch.float32):
+        data = rng.normal(0, scale, shape).astype(np.float32)
+        return _tensor(torch, data, dtype)
+
+    inputs = (make((1, 16, 4, 4096), 0.2, torch.bfloat16), make((24, 16384), 0.002),
+              make((3,), 0.3), make((24,), 0.1))
+    for index, tensor in enumerate(inputs):
+        tensor.requires_grad_(not partial or index == 1)
+    gradients = (make((1, 16, 4096), 0.1, torch.bfloat16), make((1, 16, 4), 0.2), make((1, 16, 16), 0.2))
+    return inputs, gradients
+
+
+def _explicit_gradients(inputs, attrs, gradients):
+    """Use the native training state directly as the reference for autograd."""
+    from mindspore.msa_thirdparty._extension import load_extension
+    from cann_ops_transformer import mhc_pre_sinkhorn_backward
+
+    raw = load_extension().cann_ops_transformer.mhc_pre_sinkhorn(*inputs, *attrs, True)
+    state = raw[3:]
+    assert [tuple(t.shape) for t in state] == [
+        (1, 16, 4), (1, 16, 24), (1, 16, 1), (40, 1, 16, 4), (40, 1, 16, 4, 4)]
+    return mhc_pre_sinkhorn_backward(*gradients, *inputs, *state, attrs[2])
+
+
+@pytest.mark.env_onecard
+@arg_mark(plat_marks=["platform_ascend"], level_mark="level1", card_mark="onecard", mem_peak=0.3)
+@pytest.mark.parametrize("partial", [False, True])
+def test_mhc_pre_sinkhorn_autograd(dut, partial):
     """
-    Feature: mhc_pre_sinkhorn forward-only autograd gap (D1).
-    Description: Upstream switches to an autograd.Function when any input requires_grad;
-        this adapter always runs the forward-only ACLNN path, so requires_grad inputs are
-        accepted but the outputs stay non-differentiable. Pin that so the divergence cannot
-        silently change into either a crash at call time or a fake gradient.
-    Expectation: The call succeeds, all three outputs declare requires_grad=False with no
-        grad_fn, and calling backward on them raises instead of producing gradients.
+    Feature: Sinkhorn Pre participates in first-order autograd.
+    Description: Compare all three outputs or only the hidden output with explicit backward.
+    Expectation: Match the requested gradients and leave frozen inputs untouched.
     """
-    import mindspore as ms
     import msadapter as torch
 
-    n, c = 4, 4096
-    x = torch.zeros((1, 2, n, c), dtype=torch.float16).requires_grad_(True)
-    phi = torch.zeros((n * n + 2 * n, n * c), dtype=torch.float32).requires_grad_(True)
-    alpha = torch.ones((3,), dtype=torch.float32).requires_grad_(True)
-    bias = torch.zeros((n * n + 2 * n,), dtype=torch.float32).requires_grad_(True)
-    outputs = dut(x, phi, alpha, bias, n, 20)
-    for tensor in outputs:
-        assert tensor.requires_grad is False
-        assert tensor.grad_fn is None
-    with pytest.raises(RuntimeError):
-        outputs[0].astype(ms.float32).sum().backward()
+    inputs, gradients = _training_inputs(torch, partial)
+    attrs = (4, 20, 1e-5, 1e-6)
+    with torch.no_grad():
+        reference = dut(*inputs, *attrs)
+        assert all(not value.requires_grad for value in reference)
+        if partial:
+            gradients = (gradients[0], torch.zeros_like(gradients[1]), torch.zeros_like(gradients[2]))
+        expected = _explicit_gradients(inputs, attrs, gradients)
+
+    outputs = dut(*inputs, *attrs)
+    assert len(outputs) == 3 and all(value.requires_grad for value in outputs)
+    for actual, target in zip(outputs, reference):
+        np.testing.assert_array_equal(actual.float().asnumpy(), target.float().asnumpy())
+    if partial:
+        outputs[0].backward(gradients[0])
+    else:
+        torch.autograd.backward(outputs, gradients)
+    assert len(expected) == len(inputs)
+    for tensor, target in zip(inputs, expected):
+        if not tensor.requires_grad:
+            assert tensor.grad is None
+            continue
+        assert tensor.grad is not None and tensor.grad.dtype == tensor.dtype
+        actual = tensor.grad.float().asnumpy()
+        assert np.isfinite(actual).all() and np.any(actual)
+        np.testing.assert_allclose(actual, target.float().asnumpy(), rtol=1e-5, atol=1e-6)

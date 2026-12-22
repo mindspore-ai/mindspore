@@ -8,23 +8,12 @@ cann_ops_transformer.mhc_pre_sinkhorn
     的输入 ``hin``、Sinkhorn 前的 post 矩阵 ``hPost`` 以及双随机 residual 矩阵 ``hRes``。
 
     .. note::
-        仅支持 Ascend PyNative 裸前向，无 autograd 规则。上游反向接口
-        ``mhc_pre_sinkhorn_backward``、图模式不在本次接入范围内。
-        需要包含 ``aclnnMhcPreSinkhorn`` 的兼容 CANN ops-transformer 原生包；
-        Python 包装 wheel 不提供该内核。自定义 OPP 必须在启动 Python 前配置
-        ``ASCEND_CUSTOM_OPP_PATH``。共享 MSAdapter 桥接库随 MindSpore 预编译，
-        首次调用时加载，不执行 JIT。
-        设备内核：A2/A3（ascend910b）仅支持 4 维 BSND；3 维 TND 为 Ascend950/960DT
-        专属。适配层对 3 维输入已接线并可推导 TND 形状，但在 A2 上由原生产物拒绝
-        （EZ1001，3 维仅支持 Ascend950/960DT）。本机只安装 ascend910b 内核，
-        ascend950/960 均无对应设备内核，A5/950 未实测。
-
-        autograd 差异（已知、有意保留的缺口，见 D1）：上游
-        ``cann_ops_transformer.mhc_pre_sinkhorn`` 在任一输入 ``requires_grad=True``
-        时切换到 ``autograd.Function`` 并返回可微输出；本适配层始终走仅有前向的
-        ACLNN 路径，``requires_grad`` 会被接受但三个返回值 ``requires_grad=False``
-        且无 ``grad_fn``，对其调用 ``backward()`` 会报错而不会产生输入梯度。
-        在独立的反向算子接入前，不要把它当作可微阶段使用。
+        支持 Ascend PyNative 模式的一阶自动求导。启用梯度记录且任一输入张量需要
+        梯度时，前向会保存反向所需的五个中间张量，对外仍只返回三个结果。
+        关闭梯度记录或冻结全部输入时，不保留这些中间张量。
+        训练环境需要同时提供 ``aclnnMhcPreSinkhorn`` 和
+        ``aclnnMhcPreSinkhornBackward``。自定义 OPP 须在启动 Python 前配置
+        ``ASCEND_CUSTOM_OPP_PATH``。实际支持的输入形状取决于设备和算子包。
 
     参数：
         - **x** (Tensor) - float16 或 bfloat16 输入，A2 上为 ``(B, S, N, C)``，
