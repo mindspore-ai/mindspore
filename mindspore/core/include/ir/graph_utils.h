@@ -75,7 +75,8 @@ namespace ud_chain {
 constexpr auto kNodeUserKey = "__NODE_USER__";
 
 struct UserData {
-  AnfNodePtrList nodes;
+  // Reverse edges must not keep users or their nested function graphs alive.
+  AnfNodeWeakPtrList nodes;
 
   static inline std::string key;
   static inline void set_key(const std::string &new_key) { key = new_key; }
