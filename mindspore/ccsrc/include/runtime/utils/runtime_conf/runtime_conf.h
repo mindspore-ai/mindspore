@@ -17,6 +17,7 @@
 #ifndef MINDSPORE_CCSRC_INCLUDE_RUNTIME_UTILS_RUNTIME_CONF_RUNTIME_CONF_H_
 #define MINDSPORE_CCSRC_INCLUDE_RUNTIME_UTILS_RUNTIME_CONF_RUNTIME_CONF_H_
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <map>
@@ -33,11 +34,9 @@ namespace runtime {
 const char kMemoryConf[] = "MemoryConf";
 const char kDispatchThreadsNumConf[] = "DispatchThreadsNumConf";
 const char kOpThreadsNumConf[] = "OpThreadsNumConf";
-const char kLaunchBlocking[] = "launch_blocking";
 const char kThreadBindCore[] = "thread_bind_core";
 const char kKernelLaunchGroupConf[] = "KernelLaunchGroupConf";
 const char kSimulationLevelKey[] = "MS_SIMULATION_LEVEL";
-constexpr auto kMsDevLaunchBlocking = "MS_DEV_LAUNCH_BLOCKING";
 
 class RUNTIME_UTILS_EXPORT RuntimeConf {
  public:
@@ -47,24 +46,23 @@ class RUNTIME_UTILS_EXPORT RuntimeConf {
   RuntimeConf &operator=(const RuntimeConf &) = delete;
   static std::shared_ptr<RuntimeConf> GetInstance();
 
-  void set_launch_blocking() {
-    conf_status_[kLaunchBlocking] = true;
-    launch_blocking_ = true;
+  void set_launch_blocking(bool enable = true) {
+    LaunchBlockingFlag().store(enable, std::memory_order_release);
+    launch_blocking_configured_.store(true, std::memory_order_release);
   }
-  bool launch_blocking() {
-    static bool launch_blocking = common::GetEnv(kMsDevLaunchBlocking) == "1";
-    if (launch_blocking) {
-      return true;
-    }
-    if (is_sim_level_three_) {
-      MS_LOG(INFO) << "Run in simulation level 3, always run in blocking";
+  bool launch_blocking_requested() const { return LaunchBlockingFlag().load(std::memory_order_acquire); }
+  bool launch_blocking() const {
+    if (launch_blocking_requested() || is_sim_level_three_) {
       return true;
     }
     auto ms_context = MsContext::GetInstance();
     MS_EXCEPTION_IF_NULL(ms_context);
-    return launch_blocking_ || ms_context->get_param<bool>(MS_CTX_ENABLE_PYNATIVE_SYNCHRONIZE);
+    return ms_context->get_param<bool>(MS_CTX_ENABLE_PYNATIVE_SYNCHRONIZE);
   }
-  bool IsSetLaunchBlocking() { return conf_status_.count(kLaunchBlocking); }
+  bool IsSetLaunchBlocking() const { return launch_blocking_configured_.load(std::memory_order_acquire); }
+
+  void set_host_blocking(bool enable) { HostBlockingFlag().store(enable, std::memory_order_release); }
+  bool host_blocking() const { return HostBlockingFlag().load(std::memory_order_acquire); }
 
   void set_dispatch_threads_num(uint32_t threads_num) {
     dispatch_threads_num_ = threads_num;
@@ -144,9 +142,11 @@ class RUNTIME_UTILS_EXPORT RuntimeConf {
   const std::vector<std::string> &GetNotCaptureOpList() const { return op_capture_skip_; }
 
  private:
+  static std::atomic<bool> &LaunchBlockingFlag();
+  static std::atomic<bool> &HostBlockingFlag();
   static std::shared_ptr<RuntimeConf> inst_context_;
 
-  bool launch_blocking_;
+  std::atomic<bool> launch_blocking_configured_{false};
   bool is_sim_level_three_ = (common::GetEnv(kSimulationLevelKey) == "3");
   uint32_t dispatch_threads_num_;
   uint32_t op_threads_num_;

@@ -280,7 +280,7 @@ DeviceMemPtr DefaultEnhancedAscendMemoryPool::AllocTensorMem(size_t size, bool f
                     << ", from persistent mem: " << from_persistent_mem << ", need recycle: " << need_recycle << ".";
   }
 
-  if (tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+  if (tracker::MemTrackerManager::IsEnabled()) {
     tracker::CALL_MEMORY_TRACKER(AllocMemBlock, device_addr, mem_buf->size_, GetMemoryPoolType(),
                                  ActualPeakStatistics(), TotalUsedMemStatistics(), stream_id, from_persistent_mem,
                                  UseSmallPool(mem_buf->size_, from_persistent_mem));
@@ -315,7 +315,7 @@ std::vector<DeviceMemPtr> DefaultEnhancedAscendMemoryPool::AllocContinuousTensor
   }
 
   for (size_t i = 0; i < continuous_addrs.size(); i++) {
-    if (tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+    if (memory::mem_pool::IsEnableMemTrack()) {
       // AllocContinuousTensorMem allocates a large continuous MemBuf first and then split them into small MemBufs
       // so the total size of MemBuf determines small/large allocator it uses.
       const size_t total_size = std::accumulate(size_list.begin(), size_list.end(), static_cast<size_t>(0));
@@ -364,7 +364,7 @@ bool DefaultEnhancedAscendMemoryPool::DoFreeTensorMem(const DeviceMemPtr &device
     }
 
     // Adapt for mem tracker.
-    if (tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+    if (memory::mem_pool::IsEnableMemTrack()) {
       tracker::CALL_MEMORY_TRACKER(FreeMemBlock, enhanced_device_addr, TotalUsedMemStatistics(), TotalMemStatistics());
     }
 
@@ -386,7 +386,7 @@ void DefaultEnhancedAscendMemoryPool::FreePartTensorMems(const std::vector<Devic
                                                          const std::vector<size_t> &keep_addr_sizes) {
   MS_VLOG(VL_RUNTIME_FRAMEWORK_MEMORY) << "Free part tensor mems.";
   LockGuard lock(instance_->lock());
-  if (tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+  if (memory::mem_pool::IsEnableMemTrack()) {
     for (const auto &free_addr : free_addrs) {
       tracker::CALL_MEMORY_TRACKER(FreeMemBlock, free_addr, TotalUsedMemStatistics(), TotalMemStatistics());
     }
@@ -403,7 +403,7 @@ void DefaultEnhancedAscendMemoryPool::FreePartTensorMems(const std::vector<Devic
   }
 
   const auto keep_mem_bufs = instance_->DoFreePartTensorMems(free_addrs, keep_addrs, keep_addr_sizes);
-  if (tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+  if (memory::mem_pool::IsEnableMemTrack()) {
     for (const auto &mem_buf : keep_mem_bufs) {
       if (const auto &&it = addr_mem_buf_allocators_.find(mem_buf->addr_); it != addr_mem_buf_allocators_.end()) {
         const auto mem_buf_allocator = it->second.second;
