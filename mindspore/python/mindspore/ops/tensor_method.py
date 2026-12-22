@@ -2180,3 +2180,23 @@ def tensor_npu_grouped_matmul_list(x, weight, *, bias=None, scale=None, offset=N
                                    group_type=None, group_list_type=0, act_type=0, output_dtype=None):
     """Non-Ascend placeholder for the generated integer-list grouped matmul overload."""
     raise NotImplementedError("npu_grouped_matmul only supports Ascend.")
+
+
+def functional_foreach_lerp_scalar(*args, **kwargs):
+    """Placeholder for unsupported devices: _foreach_lerp (scalar weight)."""
+    raise RuntimeError("'_foreach_lerp' is only supported on Ascend PyNative.")
+
+
+def functional_foreach_lerp_list(*args, **kwargs):
+    """Placeholder for unsupported devices: _foreach_lerp (tensor-list weight)."""
+    raise RuntimeError("'_foreach_lerp' is only supported on Ascend PyNative.")
+
+
+def functional_foreach_lerp__scalar(*args, **kwargs):
+    """Placeholder for unsupported devices: _foreach_lerp_ (scalar weight)."""
+    raise RuntimeError("'_foreach_lerp_' is only supported on Ascend PyNative.")
+
+
+def functional_foreach_lerp__list(*args, **kwargs):
+    """Placeholder for unsupported devices: _foreach_lerp_ (tensor-list weight)."""
+    raise RuntimeError("'_foreach_lerp_' is only supported on Ascend PyNative.")

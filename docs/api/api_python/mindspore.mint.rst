@@ -198,6 +198,8 @@ Tensor
     mindspore.mint.frac
     mindspore.mint.imag
     mindspore.mint.lerp
+    mindspore.mint._foreach_lerp
+    mindspore.mint._foreach_lerp_
     mindspore.mint.log
     mindspore.mint.log10
     mindspore.mint.log1p
