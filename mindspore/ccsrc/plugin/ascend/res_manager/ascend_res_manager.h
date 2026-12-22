@@ -254,7 +254,6 @@ class ASCEND_RES_MANAGER_EXPORT AscendResManager : public DeviceResManager {
   DeviceEventPtrList device_events_{};
   std::mutex device_events_mutex_;
   uint32_t device_id_{0};
-  bool enable_memory_tracker_{false};
   std::atomic<bool> enable_res_limit_ = false;
   size_t prev_set_stream_id_ = UINT32_MAX;
 };

@@ -22,7 +22,8 @@ from mindspore.runtime.executor import host_blocking, launch_blocking, dispatch_
 from mindspore.runtime.memory import set_memory, memory_stats, memory_reserved, max_memory_reserved, empty_cache,\
                                  memory_replay, reset_peak_memory_stats, memory_summary, memory_allocated,\
                                  max_memory_allocated, reset_max_memory_reserved, reset_max_memory_allocated,\
-                                 PluggableAllocator, MemPool, use_mem_pool
+                                 PluggableAllocator, MemPool, use_mem_pool, start_memory_tracker,\
+                                 stop_memory_tracker, is_memory_tracker_enabled
 from mindspore.runtime.stream import Stream, synchronize, set_cur_stream, current_stream, \
     default_stream, communication_stream, StreamCtx
 from mindspore.runtime.event import Event
@@ -32,6 +33,7 @@ from mindspore.runtime.stream_limit import get_stream_limit, set_stream_limit,\
 
 
 __all__ = [
+    "start_memory_tracker", "stop_memory_tracker", "is_memory_tracker_enabled",
     "host_blocking", "launch_blocking", "dispatch_threads_num", "set_cpu_affinity",
     "set_kernel_launch_group", "set_kernel_launch_capture",
     "Stream", "communication_stream", "synchronize", "set_cur_stream", "current_stream", "default_stream", "StreamCtx",
