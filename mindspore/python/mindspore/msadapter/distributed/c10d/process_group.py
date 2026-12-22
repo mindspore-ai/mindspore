@@ -178,8 +178,21 @@ class ProcessGroup:
         return handle
 
     def allgather(self, output_tensors: List[List[Tensor]], input_tensors: List[Tensor], opts: Any=None) -> Any:
+        """Gather one tensor per rank into the caller's output buffers."""
         tensor_list = output_tensors[0]
         tensor = input_tensors[0]
+        # Native CPU work is queued even for a blocking call. Report invalid outputs at the call site.
+        if tensor.is_cpu:
+            if len(tensor_list) != self._size:
+                raise ValueError("For 'all_gather' on CPU, tensor_list length must equal group size "
+                                 f"{self._size}, but got {len(tensor_list)}.")
+            input_shape = tensor.shape
+            for index, output in enumerate(tensor_list):
+                if output.shape != input_shape:
+                    raise ValueError(f"For 'all_gather' on CPU, tensor_list[{index}] must have the same shape "
+                                     f"as input {input_shape}, but got {output.shape}.")
+                if not output.is_contiguous():
+                    raise ValueError(f"For 'all_gather' on CPU, tensor_list[{index}] must be contiguous.")
         _, handle = dist_comm_all_gather_op(tensor_list, tensor, self._size, self._name)
         return handle
 

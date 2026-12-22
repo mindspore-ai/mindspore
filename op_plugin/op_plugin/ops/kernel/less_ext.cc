@@ -33,5 +33,13 @@ extern "C" int Less(int nparam, void **params, int *ndims, int64_t **shapes, con
 
   return 0;
 }
+
+extern "C" int LessScalar(int nparam, void **params, int *ndims, int64_t **shapes, const char **dtypes, void *stream,
+                          void *extra) {
+  auto tensors = ConvertToATenTensors(nparam, params, ndims, shapes, dtypes, extra, c10::kCPU);
+  KernelInputUtils inputs(*static_cast<KernelInputInfo *>(extra));
+  at::less_out(tensors.back(), tensors[0], inputs.GetScalarInput(1));
+  return 0;
+}
 }  // namespace aten_op
 }  // namespace op_plugin

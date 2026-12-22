@@ -3239,13 +3239,12 @@ def all_gather(tensor_list, tensor, group=None, async_op=False):  # pylint: disa
     """
     Gathers tensors from the whole group in a list.
 
-    Complex and uneven sized tensors are supported.
+    Complex tensors are supported. Support for uneven sizes depends on the backend.
 
     Args:
-        tensor_list (list[Tensor]): Output list. It should contain
-            correctly-sized tensors to be used for output of the collective.
-            Uneven sized tensors are supported.
-        tensor (Tensor): Tensor to be broadcast from current process.
+        tensor_list (list[Tensor]): One output tensor per rank. On CPU, each
+            output must be contiguous and have the same shape as the input.
+        tensor (Tensor): Input tensor contributed by the current rank.
         group (ProcessGroup, optional): The process group to work on. If None,
             the default process group will be used.
         async_op (bool, optional): Whether this op should be an async op

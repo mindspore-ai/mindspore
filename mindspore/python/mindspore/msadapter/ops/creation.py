@@ -38,6 +38,19 @@ py2dtype = {
     float: mindspore.float64
 }
 
+
+def sparse_coo_tensor(indices, values, size=None, *, dtype=None, device=None, pin_memory=False,
+                      requires_grad=False, check_invariants=None, is_coalesced=None):
+    """Construct a native CPU COO tensor, including gradients with dense trailing dimensions."""
+    if requires_grad or pin_memory:
+        raise NotImplementedError("Sparse autograd and pinned COO storage are not supported")
+    return mindspore.sparse_coo_tensor(
+        indices, values, size, dtype=dtype, device=standardize_device(device),
+        check_invariants=False if check_invariants is None else check_invariants,
+        is_coalesced=is_coalesced,
+    )
+
+
 def as_strided(input, size, stride, storage_offset=None):
     """Return a native storage-sharing view with the requested geometry.
 
@@ -113,6 +126,11 @@ def zeros_like(input, *, dtype=None, layout=None, device=None, requires_grad=Non
     Returns:
         Tensor: A tensor of zeros with the same shape as input.
     """
+    # Sharded optimizers need the input subclass to preserve the global layout of their moments.
+    if msadapter.overrides.has_torch_function((input,)):
+        return msadapter.overrides.handle_torch_function(
+            zeros_like, (input,), input, dtype=dtype, layout=layout, device=device,
+            requires_grad=requires_grad, memory_format=memory_format)
     if dtype is None:
         dtype = input.dtype
     if device is None and isinstance(input, mindspore.Tensor) and input.is_meta:
@@ -471,5 +489,5 @@ def frombuffer(buffer, *, dtype=None, count=-1, offset=0, requires_grad=False):
 __all__ = ['arange', 'asarray', 'as_strided', 'complex', 'empty', 'empty_like',
            'eye', 'from_numpy', 'full', 'full_like', 'frombuffer',
            'heaviside', 'linspace', 'logspace', 'ones', 'ones_like',
-           'polar', 'range', 'zeros', 'zeros_like'
+           'polar', 'range', 'sparse_coo_tensor', 'zeros', 'zeros_like'
            ]
