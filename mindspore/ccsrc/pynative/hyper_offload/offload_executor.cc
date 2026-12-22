@@ -197,8 +197,7 @@ void OffloadExecutor::FreeCache(size_t tensor_id) {
 void OffloadExecutor::OffloadAsync(const tensor::TensorPtr &source_tensor) {
   auto task = std::make_shared<OffloadAsyncTask>(
     [source_tensor]() { source_tensor->device_address()->ClearDeviceMemory(); }, runtime::TaskType::kBackendTask);
-  static bool need_sync = runtime::OpExecutor::NeedSync();
-  if (need_sync && !runtime::OpExecutor::GetInstance().async_for_graph()) {
+  if (runtime::OpExecutor::NeedSyncForDispatch()) {
     runtime::Pipeline::Get().WaitForward();
     task->Run();
   } else {
@@ -218,8 +217,7 @@ void OffloadExecutor::LoadAsync(const tensor::TensorPtr &source_tensor,
       device_address->set_from_mem_pool(false);
     },
     runtime::TaskType::kBackendTask);
-  static bool need_sync = runtime::OpExecutor::NeedSync();
-  if (need_sync && !runtime::OpExecutor::GetInstance().async_for_graph()) {
+  if (runtime::OpExecutor::NeedSyncForDispatch()) {
     runtime::Pipeline::Get().WaitForward();
     task->Run();
   } else {
