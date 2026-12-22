@@ -15,20 +15,35 @@
  */
 
 #include "include/runtime/utils/dispatch/dispatch_env.h"
+#include <atomic>
 #include "utils/ms_utils.h"
 
 namespace mindspore {
-static auto dispatch_env = common::GetEnv("MS_DEV_DISABLE_AUTO_H2D");
-static auto enable_with_check = dispatch_env == "1";
-static auto enable_with_stack = dispatch_env == "2";
-static auto enable_without_check = dispatch_env == "3";
-static auto enable = enable_with_check || enable_with_stack || enable_without_check;
+namespace {
+int InitialDispatchMode() {
+  const auto mode = common::GetEnv("MS_DEV_DISABLE_AUTO_H2D");
+  if (mode == "1" || mode == "2" || mode == "3") {
+    return mode[0] - '0';
+  }
+  return 0;
+}
 
-bool EnableDispatch() { return enable; }
+// The Adapter may enable dispatch after PyNative workers have started.
+std::atomic<int> g_dispatch_mode{InitialDispatchMode()};
+}  // namespace
 
-bool EnableDispatchWithStack() { return enable_with_stack; }
+void SetDispatchMode(int mode) {
+  if (mode < 0 || mode > 3) {
+    MS_EXCEPTION(ValueError) << "Dispatch mode must be an integer from 0 to 3, but got " << mode;
+  }
+  g_dispatch_mode.store(mode, std::memory_order_relaxed);
+}
 
-bool EnableDispatchWithCheck() { return enable_with_check; }
+bool EnableDispatch() { return g_dispatch_mode.load(std::memory_order_relaxed) != 0; }
 
-bool EnableDispatchWithoutCheck() { return enable_without_check; }
+bool EnableDispatchWithStack() { return g_dispatch_mode.load(std::memory_order_relaxed) == 2; }
+
+bool EnableDispatchWithCheck() { return g_dispatch_mode.load(std::memory_order_relaxed) == 1; }
+
+bool EnableDispatchWithoutCheck() { return g_dispatch_mode.load(std::memory_order_relaxed) == 3; }
 }  // namespace mindspore

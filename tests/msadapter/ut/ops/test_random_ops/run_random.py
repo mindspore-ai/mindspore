@@ -1,3 +1,5 @@
+"""Check random sampling with a reproducible seed."""
+
 import os
 import time
 import random
@@ -21,6 +23,7 @@ def seed_all(seed=1234):
 
 
 class TestMultinomial(TestCase):
+    """Check sampling indices from weighted categories."""
 
     def test_api_completeness(self):
         """
@@ -28,11 +31,11 @@ class TestMultinomial(TestCase):
         Description: Exercise the configured operator shapes, dtypes and arguments.
         Expectation: Calls complete and the output shapes and values satisfy the assertions.
         """
-        x = torch.tensor([[0, 10, 3, 0], [0, 10, 3, 0]], dtype=torch.float32)
+        x = torch.tensor([[0, 10, 3, 0], [0, 10, 3, 0]], dtype=torch.float32, device="npu")
         num_samples = 2
         y = torch.multinomial(x, num_samples)
 
-        x = torch.tensor([[0, 10, 3, 0], [0, 10, 3, 0]], dtype=torch.bfloat16)
+        x = torch.tensor([[0, 10, 3, 0], [0, 10, 3, 0]], dtype=torch.bfloat16, device="npu")
         num_samples = 3
         g = torch.Generator(device='cuda')
         default_seed = 67280421310721
@@ -49,10 +52,10 @@ class TestMultinomial(TestCase):
 
         # The same seed yields different sampling streams on Ascend 950 and 910B.
         if torch_npu.npu.get_device_name(0).startswith("Ascend950"):
-            assert torch.equal(default_sample, torch.tensor([[1, 1, 2], [1, 1, 2]]))
-            benchmark = torch.tensor([[1, 1, 1], [1, 2, 1]])
+            assert torch.equal(default_sample, torch.tensor([[1, 1, 2], [1, 1, 2]], device="npu"))
+            benchmark = torch.tensor([[1, 1, 1], [1, 2, 1]], device="npu")
         else:
-            benchmark = torch.tensor([[1, 2, 1], [1, 2, 1]])
+            benchmark = torch.tensor([[1, 2, 1], [1, 2, 1]], device="npu")
         assert torch.equal(y, benchmark)
 
         # Restoring an explicit generator must replay its own sampling stream.
@@ -65,6 +68,7 @@ class TestMultinomial(TestCase):
 
 
 class TestNormal(TestCase):
+    """Check normal sampling with scalar and tensor parameters."""
 
     def test_api_completeness(self):
         """
@@ -72,7 +76,7 @@ class TestNormal(TestCase):
         Description: Exercise the configured operator shapes, dtypes and arguments.
         Expectation: Calls complete and the output shapes and values satisfy the assertions.
         """
-        mean = torch.tensor([1.0, 2.0, 3.0], dtype=torch.float32)
+        mean = torch.tensor([1.0, 2.0, 3.0], dtype=torch.float32, device="npu")
         std = 1.0
         y = torch.normal(mean, std)
 
@@ -84,15 +88,16 @@ class TestNormal(TestCase):
 
         if torch_npu.npu.get_device_name(0).startswith("Ascend950"):
             benchmark = torch.tensor([[0.5979555, 0.3577770, 1.3823491, -0.41172302],
-                                      [0.06836271, -1.6413281, 3.9176791, -0.40798223]])
+                                      [0.06836271, -1.6413281, 3.9176791, -0.40798223]], device="npu")
         else:
             benchmark = torch.tensor([[3.4507775, -3.8067923, -0.3221755, 0.21491957],
-                                      [-1.6801004, 0.40053993, 0.63404095, -0.05613673]])
+                                      [-1.6801004, 0.40053993, 0.63404095, -0.05613673]], device="npu")
 
         assert torch.allclose(y, benchmark, rtol=1e-3, atol=1e-5)
 
 
 class TestRandlike(TestCase):
+    """Check uniform sampling with the shape of an input tensor."""
 
     def test_api_completeness(self):
         """
@@ -100,10 +105,10 @@ class TestRandlike(TestCase):
         Description: Exercise the configured operator shapes, dtypes and arguments.
         Expectation: Calls complete and the output shapes and values satisfy the assertions.
         """
-        x = torch.tensor([[2, 3, 4], [1, 2, 3]], dtype=torch.bfloat16)
+        x = torch.tensor([[2, 3, 4], [1, 2, 3]], dtype=torch.bfloat16, device="npu")
         y = torch.rand_like(x)
 
-        x = torch.tensor([[2, 3, 4], [1, 2, 3]], dtype=torch.bfloat16)
+        x = torch.tensor([[2, 3, 4], [1, 2, 3]], dtype=torch.bfloat16, device="npu")
         dtype = torch.float32
         y = torch.rand_like(x, dtype=dtype)
 
@@ -111,6 +116,7 @@ class TestRandlike(TestCase):
 
 
 class TestRandn(TestCase):
+    """Check standard normal sampling for a requested shape."""
 
     def test_api_completeness(self):
         """
@@ -151,7 +157,7 @@ class TestRandn(TestCase):
         if backend == "torch":
             if not os.path.exists(".tmp"):
                 os.mkdir(".tmp")
-            torch.save(cost_time, f".tmp/cost_time.pt")
+            torch.save(cost_time, ".tmp/cost_time.pt")
 
         elif backend == "mindspore":
             pt_cost_time = 0.15727

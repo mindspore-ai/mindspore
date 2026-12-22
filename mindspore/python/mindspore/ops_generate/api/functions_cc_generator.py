@@ -209,6 +209,21 @@ class FunctionsGenerator(BaseGenerator):
                                                        unpack_call_args=unpack_call_args_str)
         return function_body, pyboost_func_include_header
 
+    @staticmethod
+    def _get_device_expression(op_name, input_args):
+        """Select the execution device from the operator's data operands."""
+        if op_name == 'inplace_copy':
+            # An explicit copy can cross devices. Use the accelerator for both H2D and D2H.
+            return f"get_device<false>({', '.join(input_args)})"
+        if op_name in ('bernoulli_ext', 'dropout_ext', 'dropout2d_ext', 'dropout_gen_mask_ext',
+                       'inplace_bernoulli_scalar', 'inplace_bernoulli_tensor', 'inplace_exponential',
+                       'inplace_normal', 'inplace_random', 'inplace_uniform', 'multinomial_ext',
+                       'normal_float_float', 'normal_float_tensor', 'normal_tensor_float',
+                       'normal_tensor_tensor', 'randperm_ext', 'uniform_ext'):
+            # Host generator state must not select the device or mask mixed data tensors.
+            input_args = [arg for arg in input_args if arg not in ('seed', 'offset')]
+        return f"get_device({', '.join(input_args)})"
+
     def _get_function_body(self, op_proto):
         """
         Get the function body for a given operator prototype.
@@ -242,9 +257,12 @@ class FunctionsGenerator(BaseGenerator):
         if getattr(op_proto.op_dispatch, 'internal_op_ascend') != 'None':
             create_op_str = self.create_internal_op_template.replace(class_name=op_proto.op_class.name)
 
+        get_device_str = self._get_device_expression(op_proto.op_name, input_args)
+
         function_body = self.FUNCTION_BODY_TEMPLATE.replace(op_name=op_proto.op_name,
                                                    class_name=op_proto.op_class.name,
                                                    create_op=create_op_str,
+                                                   get_device=get_device_str,
                                                    input_args=input_args,
                                                    clone_func=clone_func_str,
                                                    input_args_with_type=input_args_with_type,

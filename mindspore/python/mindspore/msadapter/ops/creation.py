@@ -96,17 +96,13 @@ def zeros(*size, dtype=None, device=None, requires_grad=False, **kwargs):
             size = ((),)
     if isinstance(size[0], (tuple, list, mindspore.Tensor)):
         size = size[0]
-    if device is not None and standardize_device(device) == 'meta':
-        # An explicit meta request must not be lost when the real-device implementation below
-        # falls back to a legacy op that does not accept a device argument.
-        tensor = mindspore.mint.zeros(size, dtype=dtype, device='meta')
-    elif device is not None and standardize_device(device) == 'CPU' and not _creation_target_is_cpu():
-        tensor = mindspore.Tensor(np.zeros(size), dtype=dtype, device='CPU')
-    elif (use_mint_pynative() or use_pyboost()) and has_zeros:
-        tensor = mindspore.mint.zeros(size, dtype=dtype)
-    else:
-        size = tuple(size)
-        tensor = _zeros(size, dtype)
+    with msadapter.device(device) if device is not None else nullcontext():
+        if device is not None and standardize_device(device) == 'meta':
+            tensor = mindspore.mint.zeros(size, dtype=dtype, device='meta')
+        elif (use_mint_pynative() or use_pyboost()) and has_zeros:
+            tensor = mindspore.mint.zeros(size, dtype=dtype)
+        else:
+            tensor = _zeros(tuple(size), dtype)
     tensor.requires_grad = requires_grad
     return tensor
 
@@ -171,12 +167,13 @@ def ones(*size, dtype=None, device=None, requires_grad=False, **kwargs):
         dtype = get_default_dtype()
     if dtype == bool:
         dtype = mindspore.bool_
-    if device is not None and standardize_device(device) == 'meta':
-        tensor = mindspore.mint.ones(size, dtype=dtype, device='meta')
-    elif (use_mint_pynative() or use_pyboost()) and has_ones:
-        tensor = mindspore.mint.ones(size, dtype=dtype)
-    else:
-        tensor = _ones(size, dtype)
+    with msadapter.device(device) if device is not None else nullcontext():
+        if device is not None and standardize_device(device) == 'meta':
+            tensor = mindspore.mint.ones(size, dtype=dtype, device='meta')
+        elif (use_mint_pynative() or use_pyboost()) and has_ones:
+            tensor = mindspore.mint.ones(size, dtype=dtype)
+        else:
+            tensor = _ones(size, dtype)
     tensor.requires_grad = requires_grad
     return tensor
 
@@ -259,15 +256,16 @@ def linspace(start, end, steps, *, out=None, dtype=None, layout=msadapter.stride
     """Return the requested number of evenly spaced values from start to end."""
     if dtype is None:
         dtype = mindspore.float32
-    if device is not None and standardize_device(device) == 'meta':
-        steps = steps.item() if isinstance(steps, mindspore.Tensor) else steps
-        tensor = mindspore.mint.linspace(start, end, steps, dtype=dtype, device='meta')
-    elif use_pyboost() and has_linspace:
-        if isinstance(steps, mindspore.Tensor):
-            steps = steps.item()
-        tensor = mindspore.mint.linspace(start, end, steps, dtype=dtype)
-    else:
-        tensor = ops.linspace(start, end, steps).to(dtype)
+    with msadapter.device(device) if device is not None else nullcontext():
+        if device is not None and standardize_device(device) == 'meta':
+            steps = steps.item() if isinstance(steps, mindspore.Tensor) else steps
+            tensor = mindspore.mint.linspace(start, end, steps, dtype=dtype, device='meta')
+        elif use_pyboost() and has_linspace:
+            if isinstance(steps, mindspore.Tensor):
+                steps = steps.item()
+            tensor = mindspore.mint.linspace(start, end, steps, dtype=dtype)
+        else:
+            tensor = ops.linspace(start, end, steps).to(dtype)
     tensor.requires_grad = requires_grad
     return tensor
 

@@ -95,10 +95,14 @@ def _apply_fused_adamw(torch, data, *, lr=_LR, amsgrad=False, maximize=False, **
     )
 
 
+def _ascend_tensor(value, dtype):
+    return ms.Tensor(value, dtype).move_to("Ascend")
+
+
 def _make_states(dtype):
     values = (np.array([1.0, 2.0]), np.array([3.0, 4.0, 5.0]))
-    params = [ms.Parameter(ms.Tensor(value, dtype)) for value in values]
-    moments = [[ms.Parameter(ms.Tensor(np.zeros_like(value), dtype)) for value in values] for _ in range(3)]
+    params = [ms.Parameter(_ascend_tensor(value, dtype)) for value in values]
+    moments = [[ms.Parameter(_ascend_tensor(np.zeros_like(value), dtype)) for value in values] for _ in range(3)]
     return values, params, moments
 
 
@@ -130,11 +134,11 @@ def test_ascend_fused_adamw_multiple_steps(ascend_torch, amsgrad, maximize, tens
     values, params, (exp_avgs, exp_avg_sqs, max_exp_avg_sqs) = _make_states(ms.float32)
     ref_params = list(values)
     ref_moments = [tuple(np.zeros_like(value) for _ in range(3)) for value in values]
-    lr = ms.Tensor(_LR, ms.float32) if tensor_lr else _LR
+    lr = _ascend_tensor(_LR, ms.float32) if tensor_lr else _LR
     for step in (1, 2):
         grads = [np.array([0.1, -0.4]) * step, np.array([-0.7, 0.2, 0.3]) / step]
-        grad_tensors = [ms.Tensor(grad, ms.float32) for grad in grads]
-        state_steps = [ms.Tensor(float(step), ms.float32) for _ in params]
+        grad_tensors = [_ascend_tensor(grad, ms.float32) for grad in grads]
+        state_steps = [_ascend_tensor(float(step), ms.float32) for _ in params]
         max_states = max_exp_avg_sqs if amsgrad else []
         _apply_fused_adamw(
             ascend_torch, (params, grad_tensors, exp_avgs, exp_avg_sqs, max_states, state_steps),
@@ -161,9 +165,9 @@ def test_ascend_fused_adamw_low_precision(ascend_torch, dtype):
     """
     dtype = getattr(ms, dtype)
     values, params, (exp_avgs, exp_avg_sqs, _) = _make_states(dtype)
-    grads = [ms.Tensor(value * 0.02, dtype) for value in values]
+    grads = [_ascend_tensor(value * 0.02, dtype) for value in values]
     original_grads = [grad.astype(ms.float32).asnumpy().copy() for grad in grads]
-    state_steps = [ms.Tensor(1.0, ms.float32) for _ in params]
+    state_steps = [_ascend_tensor(1.0, ms.float32) for _ in params]
 
     _apply_fused_adamw(ascend_torch, (params, [grads[0], None], exp_avgs, exp_avg_sqs, [], state_steps))
     reference_param, (reference_exp_avg, reference_exp_avg_sq, _) = _reference_adamw(

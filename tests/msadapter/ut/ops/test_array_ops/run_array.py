@@ -1,3 +1,5 @@
+"""Check MSAdapter indexing, reshaping and joining functions."""
+
 import os
 import argparse
 import torch
@@ -8,6 +10,7 @@ from torch.testing._internal.common_utils import seed_all
 
 
 class TestCat(TestCase):
+    """Check concatenation along a selected dimension."""
 
     def test_api_completeness(self):
         """
@@ -31,6 +34,7 @@ class TestCat(TestCase):
 
 
 class TestChunk(TestCase):
+    """Check splitting a tensor into chunks along a dimension."""
 
     def test_api_completeness(self):
         """
@@ -50,6 +54,7 @@ class TestChunk(TestCase):
 
 
 class TestGather(TestCase):
+    """Check element selection with a tensor of indices."""
 
     def test_api_completeness(self):
         """
@@ -57,15 +62,15 @@ class TestGather(TestCase):
         Description: Exercise the configured operator shapes, dtypes and arguments.
         Expectation: Calls complete and the output shapes and values satisfy the assertions.
         """
-        x = torch.randn(3, 4)
+        x = torch.randn(3, 4, device="npu")
         dim = 0
-        index = torch.tensor([[0, 0], [1, 1]])
+        index = torch.tensor([[0, 0], [1, 1]], device="npu")
         y = torch.gather(x, dim, index)
         print(y)
 
-        x = torch.randn(3, 4)
+        x = torch.randn(3, 4, device="npu")
         dim = 1
-        index = torch.tensor([[0, 0], [1, 1]])
+        index = torch.tensor([[0, 0], [1, 1]], device="npu")
         y = torch.gather(x, dim, index)
         print(y)
 
@@ -73,6 +78,7 @@ class TestGather(TestCase):
 
 
 class TestNonzero(TestCase):
+    """Check the indices of nonzero elements."""
 
     def test_api_completeness(self):
         """
@@ -105,6 +111,7 @@ class TestNonzero(TestCase):
 
 
 class TestScatter(TestCase):
+    """Check writes to positions selected by an index tensor."""
 
     def test_api_completeness(self):
         """
@@ -113,15 +120,15 @@ class TestScatter(TestCase):
         Expectation: Calls complete and the output shapes and values satisfy the assertions.
         """
         dim = 0
-        index = torch.tensor([[0, 1, 2, 0]])
+        index = torch.tensor([[0, 1, 2, 0]], device="npu")
         src = torch.arange(1, 11).reshape((2, 5))
         x = torch.zeros(3, 5, dtype=src.dtype)
         y = torch.scatter(x, dim, index, src)
         print(y)
 
         dim = 1
-        index = torch.tensor([[0, 2, 4], [0, 2, 4], [0, 2, 4]])
-        src = torch.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]], dtype=torch.bfloat16)
+        index = torch.tensor([[0, 2, 4], [0, 2, 4], [0, 2, 4]], device="npu")
+        src = torch.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]], dtype=torch.bfloat16, device="npu")
         x = torch.zeros(5, 5, dtype=src.dtype)
         y = torch.scatter(x, dim, index, src)
         print(y)
@@ -130,11 +137,12 @@ class TestScatter(TestCase):
                                         [4., 0., 5., 0., 6.],
                                         [7., 0., 8., 0., 9.],
                                         [0., 0., 0., 0., 0.],
-                                        [0., 0., 0., 0., 0.]], dtype=torch.bfloat16)
+                                        [0., 0., 0., 0., 0.]], dtype=torch.bfloat16, device="npu")
         assert torch.equal(y, expected_result)
 
 
 class TestSplit(TestCase):
+    """Check splits specified by chunk size or section lengths."""
 
     def test_api_completeness(self):
         """
@@ -153,6 +161,7 @@ class TestSplit(TestCase):
 
 
 class TestStack(TestCase):
+    """Check joining tensors along a new dimension."""
 
     def test_api_completeness(self):
         """
@@ -171,6 +180,7 @@ class TestStack(TestCase):
 
 
 class TestWhere(TestCase):
+    """Check conditional selection with tensor and scalar operands."""
 
     def test_api_completeness(self):
         """
@@ -191,11 +201,12 @@ class TestWhere(TestCase):
         y = torch.where(x > 4, x, 0)
         expected_result = torch.tensor([[0, 0, 0],
                                         [0, 0, 5],
-                                        [6, 7, 8]])
+                                        [6, 7, 8]], device="npu")
         assert torch.equal(y, expected_result)
 
 
 class TestConcat(TestCase):
+    """Check joining tensors through the concat alias."""
 
     def test_api_completeness(self):
         """
@@ -215,6 +226,7 @@ class TestConcat(TestCase):
 
 
 class TestUnbind(TestCase):
+    """Check the slices returned when removing a dimension."""
 
     def test_api_completeness(self):
         """
@@ -244,6 +256,7 @@ class TestUnbind(TestCase):
 
 
 class TestUnsqueeze(TestCase):
+    """Check insertion of a singleton dimension."""
 
     def test_api_completeness(self):
         """

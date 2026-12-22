@@ -54,7 +54,7 @@ class TestTril(TestCase):
         benchmark = torch.tensor([[0, 1, 0, 0],
                                   [4, 5, 6, 0],
                                   [8, 9, 10, 11],
-                                  [12, 13, 14, 15]])
+                                  [12, 13, 14, 15]], device=y.device)
         assert torch.equal(y, benchmark)
 
 
@@ -95,7 +95,7 @@ class TestTriu(TestCase):
         benchmark = torch.tensor([[0, 1, 2, 3],
                                   [0, 0, 6, 7],
                                   [0, 0, 0, 11],
-                                  [0, 0, 0, 0]])
+                                  [0, 0, 0, 0]], device=y.device)
         assert torch.equal(y, benchmark)
 
 

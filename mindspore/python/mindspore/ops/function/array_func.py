@@ -5804,8 +5804,8 @@ def one_hot_ext(tensor, num_classes):
         [0. 1. 0.]
         [0. 0. 1.]]
     """
-    on_value = Tensor(1, dtype=tensor.dtype)
-    off_value = Tensor(0, dtype=tensor.dtype)
+    on_value = new_ones(tensor, ())
+    off_value = new_zeros(tensor, ())
     return one_hot_ext_impl(tensor, num_classes, on_value, off_value, -1)
 
 

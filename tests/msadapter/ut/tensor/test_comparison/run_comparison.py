@@ -1,16 +1,15 @@
+"""Exercise tensor comparisons, sorting and top-k selection."""
+
 import os
-import copy
 import time
 import random
 import argparse
 import unittest
 
 import torch
-import torch.nn as nn
-import torch.nn.functional as F
 import torch_npu
 
-from torch_npu.testing.testcase import TestCase, run_tests
+from torch_npu.testing.testcase import TestCase
 
 import numpy as np
 
@@ -31,6 +30,7 @@ def seed_all(seed=1234):
 
 
 class TestIsNan(TestCase):
+    """Check elementwise detection of NaNs."""
 
     def test_api_completeness(self):
         """
@@ -44,6 +44,7 @@ class TestIsNan(TestCase):
         assert torch.equal(y, expected), f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check isnan on empty inputs and inputs containing infinities or NaNs."""
         if backend == 'torch':
             x = torch.tensor([-1.9696293, float('nan'), float('inf')]).npu()
             y = x.isnan()
@@ -101,7 +102,7 @@ class TestIsNan(TestCase):
             for i in range(repeat_times + 1):
                 torch.npu.reset_max_memory_allocated()
                 forward_start_time = time.time()
-                y = x1.isnan()
+                _ = x1.isnan()
                 forward_cost_time += (time.time() - forward_start_time)
 
                 max_memory += torch.npu.max_memory_allocated()
@@ -126,7 +127,7 @@ class TestIsNan(TestCase):
 
                 # forward
                 forward_start_time = time.time()
-                y = x1.isnan()
+                _ = x1.isnan()
                 forward_cost_time += (time.time() - forward_start_time)
 
                 max_memory += ms.runtime.max_memory_allocated()
@@ -143,12 +144,15 @@ class TestIsNan(TestCase):
             print(f'isnan shape {shape} single forward cost time {forward_cost_time} ms')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.7:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.7), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.7), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
 
 class TestNe(TestCase):
+    """Check elementwise inequality."""
+
     # ne: not equal
     def test_api_completeness(self):
         # fp32 vs fp32
@@ -185,6 +189,7 @@ class TestNe(TestCase):
         assert torch.equal(out, expected), f"expected: {expected}, but got {out}"
 
     def test_api_outlier(self, backend):
+        """Check ne on empty inputs and inputs containing infinities or NaNs."""
         if backend == 'torch':
             # nan
             x = torch.tensor([-1.96962931, float('nan'), float('nan'), -1.96962931]).npu()
@@ -259,7 +264,7 @@ class TestNe(TestCase):
 
             for i in range(repeat_times + 1):
                 forward_start_time = time.time()
-                y = x1.ne(x2)
+                _ = x1.ne(x2)
                 forward_cost_time += (time.time() - forward_start_time)
 
                 max_memory += torch.npu.max_memory_allocated()
@@ -285,7 +290,7 @@ class TestNe(TestCase):
 
                 # forward
                 forward_start_time = time.time()
-                y = x1.ne(x2)
+                _ = x1.ne(x2)
                 forward_cost_time += (time.time() - forward_start_time)
 
                 max_memory += ms.runtime.max_memory_allocated()
@@ -298,12 +303,15 @@ class TestNe(TestCase):
             print(f'ne shape {shape} single forward cost time {forward_cost_time} ms')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.07: # runtime problem
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.7), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.7), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
 
 class TestSort(TestCase):
+    """Check the values and indices returned by sorting."""
+
     def test_api_completeness(self):
         # fp32
         """
@@ -338,6 +346,7 @@ class TestSort(TestCase):
         assert torch.equal(index, expected_index), f"expected: {expected_index}, but got {index}"
 
     def test_api_outlier(self, backend):
+        """Check sort on inputs containing infinities or NaNs."""
         if backend == 'torch':
             # nan
             x = torch.tensor([[8, 2, 1], [float('nan'), 9, 3], [4, 6, 7]], dtype=torch.float32).npu()
@@ -406,7 +415,7 @@ class TestSort(TestCase):
                 torch.npu.reset_max_memory_allocated()
 
                 forward_start_time = time.time()
-                out, _ = x.sort()
+                _ = x.sort()
                 forward_cost_time += (time.time() - forward_start_time)
 
                 max_memory += torch.npu.max_memory_allocated()
@@ -431,7 +440,7 @@ class TestSort(TestCase):
 
                 # forward
                 forward_start_time = time.time()
-                out, _ = x.sort()
+                _ = x.sort()
                 forward_cost_time += (time.time() - forward_start_time)
 
                 max_memory += ms.runtime.max_memory_allocated()
@@ -448,12 +457,15 @@ class TestSort(TestCase):
                   f'single pt max memory {pt_max_memory[shape]}')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.7:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.7), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.7), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
 
 class TestTopk(unittest.TestCase):
+    """Check selection of the largest or smallest values along a dimension."""
+
     ops_name = "topk"
 
     def test_api_completeness(self):
@@ -474,11 +486,11 @@ class TestTopk(unittest.TestCase):
         y = x.topk(k, dim=dim, largest=largest, sorted=False)
         print("topk: ", y)
 
-        benchmark = torch.tensor([[1., 2., 3.], [4., 5., 6., ]], dtype=torch.bfloat16)
+        benchmark = torch.tensor([[1., 2., 3.], [4., 5., 6., ]], dtype=torch.bfloat16, device=y[0].device)
         assert torch.equal(y[0], benchmark)
 
     def test_api_outlier(self, backend):
-
+        """Check topk on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'inf': (torch.full((2, 3), float('inf')),
                     torch.tensor([[0, 1, 2], [0, 1, 2]])),
@@ -630,6 +642,7 @@ class TestTopk(unittest.TestCase):
                                  f'ms max memory {max_memory} Byte, and pt max memory {pt_max_memory[shape]} Byte.')
 
     def test_precision_pt(self, dtype):
+        """Save the PyTorch topk output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -664,7 +677,7 @@ class TestTopk(unittest.TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
-
+        """Compare the topk output and input gradient with the saved PyTorch reference."""
         # pt_data = torch.load(f".tmp/{ckpt_name}.pt", map_location="cpu")
         pt_data = torch.load(os.path.join(test_path, f"{ckpt_name}.pt"), map_location="cpu")
 
