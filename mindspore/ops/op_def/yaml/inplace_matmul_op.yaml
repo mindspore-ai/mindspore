@@ -1,0 +1,22 @@
+#operator inplace_matmul
+inplace_matmul:
+  args:
+    input:
+      dtype: tensor
+    mat1:
+      dtype: tensor
+    mat2:
+      dtype: tensor
+  args_signature:
+    rw_write: input
+  labels:
+    side_effect_mem: True
+  returns:
+    output:
+      dtype: tensor
+      inplace: input
+  dispatch:
+    enable: True
+    Ascend: InplaceMatmulAscend
+  function:
+    disable: True
