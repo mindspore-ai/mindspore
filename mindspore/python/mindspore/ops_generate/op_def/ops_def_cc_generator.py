@@ -294,8 +294,8 @@ def process_input_args(op_proto: OpProto):
             )
         )
 
-        # default: None is regarded as an optional argument.
-        is_optional_str = "true" if op_arg.default == "None" else "false"
+        # This flag accepts an explicit None; default dictionaries control omission.
+        is_optional_str = "true" if op_arg.nullable else "false"
 
         input_args_str += (
             f"""\n    {{/*.arg_name_=*/"{arg_name}", /*.arg_dtype_=*/{cc_dtype_str}, """

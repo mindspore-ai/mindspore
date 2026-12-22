@@ -101,10 +101,10 @@ class CustomOpPrimPyGenerator(BaseOpPrimPyGenerator):
         init_code_str = ""
         init_code = "\n        self.custom_op_func = op_func"
         init_code = self._get_init_code(init_code, op_proto)
-        init_code_str += f"    @prim_arg_register\n"
-        init_code_str += f"    def __init__(self, op_func):\n"
+        init_code_str += "    @prim_arg_register\n"
+        init_code_str += "    def __init__(self, op_func):\n"
         init_code_str += f"{init_code}\n"
-        init_code_str += f"\n"
+        init_code_str += "\n"
         return init_code_str
 
     def _get_call_method_body_str(self, args_handlers, init_args, inputs_args, inputs_default, op_proto: OpProto):
@@ -121,12 +121,13 @@ class CustomOpPrimPyGenerator(BaseOpPrimPyGenerator):
         Returns:
             str: A string containing the body of the call method.
         """
+        nullable_args = {item.arg_name for item in op_proto.op_args if item.nullable}
         call_args_list_str = ""
         if inputs_args:
             args_with_handler = []
             for arg in inputs_args:
                 if arg in args_handlers:
-                    is_optional = inputs_default.get(arg) == "None"
+                    is_optional = arg in nullable_args
                     args_with_handler.append(
                         _generate_arg_handler(op_proto.op_class.name, arg, args_handlers[arg], is_optional))
                 else:

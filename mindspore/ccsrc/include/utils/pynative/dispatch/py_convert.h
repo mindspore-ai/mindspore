@@ -115,6 +115,13 @@ inline py::object PackValue(const BoolImmPtr &imm) {
   return py::cast(imm->value());
 }
 
+inline py::object PackValue(const std::optional<BoolImmPtr> &opt_imm) {
+  if (!opt_imm.has_value() || opt_imm.value() == nullptr) {
+    return py::none();
+  }
+  return py::cast(opt_imm.value()->value());
+}
+
 inline py::object PackValue(const FP32ImmPtr &imm) {
   if (imm == nullptr) {
     return py::none();
@@ -382,6 +389,14 @@ inline BoolImmPtr UnpackValue<BoolImmPtr>(const py::object &obj) {
   }
   auto value = obj.cast<bool>();
   return std::make_shared<BoolImm>(value);
+}
+
+template <>
+inline std::optional<BoolImmPtr> UnpackValue<std::optional<BoolImmPtr>>(const py::object &obj) {
+  if (obj.is_none()) {
+    return std::nullopt;
+  }
+  return UnpackValue<BoolImmPtr>(obj);
 }
 
 template <>
