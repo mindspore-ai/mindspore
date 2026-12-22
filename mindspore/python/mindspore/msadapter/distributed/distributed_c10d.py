@@ -4896,11 +4896,46 @@ def new_subgroups_by_enumeration(
 
     return cur_subgroup, subgroups
 
-def destroy_process_group(group = None):  # pylint: disable=redefined-outer-name
-    if isinstance(group, ProcessGroup):
-        mindspore.mint.distributed.destroy_process_group(group.name())
-    else:
-        mindspore.mint.distributed.destroy_process_group(group)
+
+def _unregister_subgroup(pg: ProcessGroup) -> None:
+    """Remove one subgroup without invalidating other groups sharing its tags."""
+    _world.pg_map.pop(pg, None)
+    _world.pg_names.pop(pg, None)
+    _world.pg_group_ranks.pop(pg, None)
+    _world.pg_backend_config.pop(pg, None)
+    _world.pg_coalesce_state.pop(pg, None)
+    tag = _world.pg_to_tag.pop(pg, None)
+    for key in (tag, ""):
+        groups = _world.tags_to_pg.get(key)
+        if groups and pg in groups:
+            groups.remove(pg)
+            if not groups:
+                del _world.tags_to_pg[key]
+
+
+def destroy_process_group(group=None):  # pylint: disable=redefined-outer-name
+    """Validate group handles and clear registrations only after native destruction succeeds."""
+    pg = group if isinstance(group, ProcessGroup) else None
+    if pg is not None and pg not in _world.pg_map:
+        raise ValueError("Invalid process group specified or has been destroyed.")
+    group_name = pg.name() if pg is not None else group
+    destroy_world = group_name is None or group_name == GlobalComm.WORLD_COMM_GROUP
+    if not destroy_world and pg is None:
+        pg = next((registered for registered, name in _world.pg_names.items() if name == group_name), None)
+    mindspore.mint.distributed.destroy_process_group(group_name)
+    if destroy_world:
+        _update_default_pg(None)
+        _world.pg_map.clear()
+        _world.pg_names.clear()
+        _world.pg_group_ranks.clear()
+        _world.pg_backend_config.clear()
+        _world.pg_to_tag.clear()
+        _world.tags_to_pg.clear()
+        _world.pg_coalesce_state.clear()
+        _world.group_count = 0
+    elif pg is not None:
+        _unregister_subgroup(pg)
+
 
 def _find_pg_by_ranks_and_tag(tag: str, ranks: List[int]) -> Optional[ProcessGroup]:
     """Look up a process group by matching its tag and member ranks."""
