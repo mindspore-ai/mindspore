@@ -74,6 +74,9 @@ def _setup_package_imports():
 
     package_root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
     compatibility_path = os.path.join(package_root, "msa_thirdparty")
+    # The wheel's top-level msadapter alias shares MindSpore's compatibility packages.
+    if not os.path.isdir(compatibility_path):
+        compatibility_path = os.path.join(os.path.dirname(os.path.realpath(mindspore.__file__)), "msa_thirdparty")
     torch_module = sys.modules.get("torch")
     if torch_module is not None:
         torch_file = getattr(torch_module, "__file__", None)
