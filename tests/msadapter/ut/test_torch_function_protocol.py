@@ -412,6 +412,51 @@ def test_entrypoints_dispatch_with_real_unwrap_delegation():
     assert [func.__name__ for func, _, _, _ in TorchFunctionTensor.calls] == ["linear", "split"]
 
 
+def test_diff_call_forms_match_reference():
+    """
+    Feature: ``diff`` call argument forms.
+    Description: Call ``msa.diff`` and ``Tensor.diff`` with default, positional and keyword args.
+    Expectation: All forms produce the same values, including scalar tensor n/dim arguments.
+    """
+    x = msa.tensor([1, 3, 2], dtype=msa.int64)
+    expected = np.array([2, -1])
+
+    np.testing.assert_array_equal(msa.diff(x).asnumpy(), expected)
+    np.testing.assert_array_equal(msa.diff(x, 1, -1).asnumpy(), expected)
+    np.testing.assert_array_equal(msa.diff(x, n=1, dim=-1).asnumpy(), expected)
+    np.testing.assert_array_equal(x.diff().asnumpy(), expected)
+    np.testing.assert_array_equal(x.diff(1, -1).asnumpy(), expected)
+    np.testing.assert_array_equal(x.diff(n=1, dim=-1).asnumpy(), expected)
+
+    result = msa.diff(x, n=msa.tensor(2, dtype=msa.int64), dim=msa.tensor(0, dtype=msa.int64))
+    np.testing.assert_array_equal(result.asnumpy(), [-3])
+
+
+def test_diff_dispatches_subclass_through_core_bridge():
+    """
+    Feature: ``diff`` subclass dispatch via the core protocol bridge.
+    Description: Call module-level ``diff`` and ``Tensor.diff`` on a ``__torch_function__`` subclass.
+    Expectation: The underlying core operations dispatch to the hook and outputs keep the subclass.
+    """
+    TorchFunctionTensor.calls.clear()
+    x = TorchFunctionTensor(msa.tensor([1, 3, 2], dtype=msa.int64))
+
+    result = msa.diff(x)
+    assert isinstance(result, TorchFunctionTensor)
+    np.testing.assert_array_equal(result._local_tensor.asnumpy(), [2, -1])
+    assert TorchFunctionTensor.calls
+    assert all(func is not msa.diff and func is not msa.Tensor.diff
+               for func, _, _, _ in TorchFunctionTensor.calls)
+
+    TorchFunctionTensor.calls.clear()
+    result = x.diff(n=1, dim=-1)
+    assert isinstance(result, TorchFunctionTensor)
+    np.testing.assert_array_equal(result._local_tensor.asnumpy(), [2, -1])
+    assert TorchFunctionTensor.calls
+    assert all(func is not msa.diff and func is not msa.Tensor.diff
+               for func, _, _, _ in TorchFunctionTensor.calls)
+
+
 def test_disable_subclass_context_keeps_dispatch_bridge():
     """
     Feature: Independence of the two disable mechanisms.

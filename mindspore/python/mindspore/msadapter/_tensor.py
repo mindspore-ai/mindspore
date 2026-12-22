@@ -38,6 +38,7 @@ from .ops import (transpose, mean, repeat_interleave, unsqueeze, pow, clamp,
                   matmul, mul, ne, absolute, amax, equal, nan_to_num, addcdiv,
                   addcmul, lerp, triu, as_strided, add as _add, unflatten as _unflatten,
                   unfold as _unfold, topk)
+from .ops.other import _diff_impl
 from .ops._promotion import normalize_scalar
 from .ops._inner import get_item, standardize_device
 from .ops.pointwise import real as _real, imag as _imag
@@ -492,47 +493,7 @@ def narrow(self, dim, start, length):
 @register_to_tensor
 def diff(self, n=1, dim=-1, prepend=None, append=None):
     """Compute the n-th discrete difference along a dimension."""
-    from numbers import Integral
-
-    if isinstance(n, bool) or not isinstance(n, Integral):
-        raise TypeError('n must be an integer')
-    if n < 0:
-        raise ValueError('n must be nonnegative')
-    if not self.ndim:
-        raise ValueError('diff requires at least one dimension')
-    if isinstance(dim, bool) or not isinstance(dim, Integral):
-        raise TypeError('dim must be an integer')
-    if not -self.ndim <= dim < self.ndim:
-        raise IndexError('diff dimension out of range')
-    dim %= self.ndim
-    if n == 0:
-        return self.clone()
-    parts = []
-    for extra in (prepend, append):
-        if extra is not None:
-            if extra.ndim != self.ndim or any(
-                extra.shape[d] != self.shape[d] for d in range(self.ndim) if d != dim
-            ):
-                raise ValueError('prepend/append must match input shape except along dim')
-            if extra.dtype != self.dtype or str(extra.device) != str(self.device):
-                raise NotImplementedError(
-                    'diff subset requires matching prepend/append dtype and device')
-    if prepend is not None:
-        parts.append(prepend)
-    parts.append(self)
-    if append is not None:
-        parts.append(append)
-    value = msadapter.cat(parts, dim=dim) if len(parts) > 1 else self
-    for _ in range(n):
-        if value.shape[dim] == 0:
-            break
-        left = [slice(None)] * value.ndim
-        right = list(left)
-        left[dim] = slice(None, -1)
-        right[dim] = slice(1, None)
-        before, after = value[tuple(left)], value[tuple(right)]
-        value = (after != before) if value.dtype == mindspore.bool_ else after - before
-    return value
+    return _diff_impl(self, n, dim, prepend, append)
 
 @register_to_tensor
 def __deepcopy__(self, memo):
