@@ -372,8 +372,7 @@ AnfNodeWeakPtrList SuccToGenUsers(const AnfNodePtr &node) {
       users = input->user_data<UserData>();
       MS_EXCEPTION_IF_NULL(users);
       MS_LOG(INFO) << "Already has user node, key: " << UserData::key << ", node: " << input << "/"
-                   << input->DebugString() << ", user size: " << users->nodes.size()
-                   << ", first user: " << users->nodes[0]->DebugString();
+                   << input->DebugString() << ", user size: " << users->nodes.size();
     } else {
       users = std::make_shared<UserData>();
     }
@@ -400,7 +399,14 @@ AnfNodePtrList GetUsers(const AnfNodePtr &node) {
     MS_LOG(DEBUG) << "The user of node " << node->DebugString() << " is none";
     return AnfNodePtrList();
   }
-  return user->nodes;
+  AnfNodePtrList users;
+  users.reserve(user->nodes.size());
+  for (const auto &weak_user : user->nodes) {
+    if (auto live_user = weak_user.lock()) {
+      users.emplace_back(std::move(live_user));
+    }
+  }
+  return users;
 }
 
 void Replace(const AnfNodePtr &old_node, const AnfNodePtr &new_node) {
