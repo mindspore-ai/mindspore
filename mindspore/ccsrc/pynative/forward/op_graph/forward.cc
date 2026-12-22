@@ -420,8 +420,7 @@ void ForwardExecutor::InitOpRunInfo(const FrontendOpRunInfoPtr &op_run_info) {
 
 void ForwardExecutor::ReInit() {
   device_target_ = device::GetDeviceTypeByName(MsContext::GetInstance()->get_param<std::string>(MS_CTX_DEVICE_TARGET));
-  bool sync_stream = runtime::RuntimeConf::GetInstance()->launch_blocking();
-  enable_async_ = !sync_stream;
+  enable_async_ = true;
 }
 
 void ForwardExecutor::Init() {
@@ -450,7 +449,7 @@ bool ForwardExecutor::enable_async() const {
 #if defined(ENABLE_TEST) || defined(__APPLE__)
   return false;
 #else
-  return enable_async_;
+  return enable_async_ && !runtime::RuntimeConf::GetInstance()->launch_blocking();
 #endif
 }
 
