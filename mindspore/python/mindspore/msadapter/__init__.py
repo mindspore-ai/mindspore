@@ -120,7 +120,7 @@ from mindspore.ops.function import nn_func
 from mindspore.ops import auto_generate as gen
 from mindspore._c_expression import run_backward
 from mindspore._c_expression.typing import Type as dtype
-from ._device import _device_target_and_index
+from ._device import _device_target_and_index, _parse_device
 from mindspore import Tensor, default_generator, Generator as msGenerator
 from mindspore.common.api import _pynative_executor
 from msadapter.configs import MS28
@@ -141,8 +141,9 @@ class Generator(msGenerator):
     """Torch-compatible generator initialized through the Core operator API."""
 
     def __init__(self, device='cpu'):  # pylint: disable=redefined-outer-name
-        target, index = _device_target_and_index(device)
-        super().__init__(f"{target}:{index}")
+        # Core resolves an omitted index from the execution context even before set_device().
+        target, index = _parse_device(device)
+        super().__init__(target if index is None else f"{target}:{index}")
         # Explicit torch generators start at c10::default_rng_seed_val, independently of manual_seed().
         self.manual_seed(67280421310721)
 
