@@ -463,7 +463,7 @@ def dim(self):
 
 @register_to_tensor
 def clone(self):
-    if _device_to_ms(self.device.type) == 'CPU' and not HAS_OP_PLUGIN:
+    if not HAS_OP_PLUGIN and _device_to_ms(self.device.type) == 'CPU':
         return self.copy()
     return mindspore.mint.clone(self)
 
