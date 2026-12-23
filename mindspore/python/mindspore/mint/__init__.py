@@ -15,6 +15,7 @@
 """mint module."""
 from __future__ import absolute_import
 import mindspore
+from mindspore.mint._fused_adamw import _fused_adamw_
 from mindspore import ops
 from mindspore.ops._utils.utils import create_meta_tensor, is_meta_creation
 from mindspore.ops.primitive import constexpr
@@ -23,6 +24,7 @@ from mindspore.common.sparse_tensor_factory import (
     sparse_coo_tensor, sparse_csr_tensor, strided, sparse_coo, sparse_csr)
 from mindspore.ops.function.array_func import gather_ext as gather
 from mindspore.ops.function.nn_func import conv2d_ext as conv2d
+from mindspore.ops.function.nn_func import layer_norm_ext as layer_norm
 from mindspore.mint.nn.functional import sigmoid
 from mindspore.mint.nn import functional
 from mindspore.mint import npu
@@ -38,6 +40,8 @@ from mindspore.ops.function.array_func import zeros_like_ext as zeros_like
 from mindspore.ops.function.array_func import unique_ext as unique
 from mindspore.ops.function.array_func import chunk_view as chunk
 from mindspore.ops.functional_overload import empty
+from mindspore.ops.functional_overload import empty_strided
+from mindspore.ops.functional_overload import empty_permuted
 from mindspore.ops.functional_overload import empty_like
 from mindspore.ops.function.math_func import isclose
 from mindspore.ops.auto_generate import abs
@@ -76,6 +80,7 @@ from mindspore.ops.auto_generate import stack_ext as stack
 from mindspore.ops.function.array_func import unsqueeze_view as unsqueeze
 # 8
 from mindspore.ops.auto_generate import transpose_ext_view as transpose
+from mindspore.ops.functional_overload import as_strided
 from mindspore.ops.auto_generate import batch_norm_elemt
 from mindspore.ops.auto_generate import batch_norm_gather_stats_with_counts
 from mindspore.ops.auto_generate import batch_norm_stats
@@ -476,6 +481,7 @@ from mindspore.ops.functional_overload import add
 
 # 720
 from mindspore.ops.functional_overload import sub
+from mindspore.ops.functional_overload import rsub
 
 # 739
 
@@ -1607,6 +1613,9 @@ def t(input):
 
 
 __all__ = [
+    '_fused_adamw_',
+    'as_strided',
+    "layer_norm",
     'conv2d',
     'full',
     'ones_like',
@@ -1617,6 +1626,8 @@ __all__ = [
     'where',
     'isclose',
     'empty',
+    'empty_strided',
+    'empty_permuted',
     'empty_like',
     'full_like',
     # 1
@@ -1699,6 +1710,7 @@ __all__ = [
     'cummin',
     'einsum',
     'sub',
+    'rsub',
     # 33
     'split',
     # 34

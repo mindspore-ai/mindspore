@@ -44,10 +44,10 @@ BaseShapePtr LayerNormGradExtFuncImpl::InferShape(const PrimitivePtr &primitive,
 TypePtr LayerNormGradExtFuncImpl::InferType(const PrimitivePtr &primitive,
                                             const std::vector<AbstractBasePtr> &input_args) const {
   auto x_type = input_args[kInputIndex1]->GetType();
-  auto gamma_type = input_args[kInputIndex5]->GetType();
-  auto beta_type = input_args[kInputIndex6]->GetType();
+  // ACLNN and upstream retain affine gradients in FP32 before the public parameter cast.
+  auto affine_grad_type = std::make_shared<TensorType>(kFloat32);
   std::vector<TypePtr> types_list;
-  types_list = {x_type, gamma_type, beta_type};
+  types_list = {x_type, affine_grad_type, affine_grad_type};
   return std::make_shared<Tuple>(types_list);
 }
 

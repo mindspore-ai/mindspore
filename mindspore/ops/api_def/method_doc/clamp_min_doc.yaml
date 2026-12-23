@@ -1,0 +1,44 @@
+clamp_min:
+  description: |
+    clamp_min(min) -> Tensor
+
+    Clamps each element of this tensor to a lower bound.
+
+    The result is ``self`` where ``self >= min`` and ``min`` otherwise. A Tensor
+    lower bound is broadcast with this tensor. NaN values propagate to the result.
+    This operation does not modify either input.
+
+    Note:
+        Supported in PyNative mode on Ascend. This tensor supports uint8, int8,
+        int16, int32, int64, float16, bfloat16, float32 and float64. Bool and complex
+        input tensors are not supported. A bool Tensor lower bound is supported for the
+        listed input dtypes. At equal values the gradient is assigned
+        to this tensor, rather than to the lower bound.
+
+    Args:
+        min (Union[Tensor, number]): Required lower bound. A Tensor must be broadcastable
+            with this tensor. A scalar may be an int, float or bool.
+
+    Returns:
+        Tensor, with the broadcast shape of the inputs, or the shape of this tensor
+        for a scalar lower bound. The output dtype follows type promotion. For example,
+        an integer tensor with a floating-point scalar lower bound produces float32;
+        a float16 tensor with a scalar lower bound retains float16.
+
+    Raises:
+        TypeError: If `min` is omitted, None, or is neither a Tensor nor a supported scalar.
+        RuntimeError: If the input shapes cannot be broadcast together.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> from mindspore import Tensor
+        >>> x = Tensor([-2., 0., 2.], ms.float32)
+        >>> print(x.clamp_min(min=0.5))
+        [0.5 0.5 2. ]
+        >>> lower = Tensor([[0.], [1.]], ms.float32)
+        >>> print(x.clamp_min(lower))
+        [[0. 0. 2.]
+         [1. 1. 2.]]

@@ -1,0 +1,5 @@
+fused_adamw_inplace:
+  description: |
+    Updates all parameter and optimizer-state tensors in place using fused AdamW.
+
+    The public interface is :func:`mindspore.mint._fused_adamw_`.

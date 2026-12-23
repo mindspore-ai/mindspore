@@ -1,0 +1,17 @@
+# operator rsub_scalar
+rsub_scalar:
+  args:
+    input:
+      dtype: tensor
+    other:
+      dtype: number
+      disable_tensor_to_scalar: True
+    alpha:
+      dtype: number
+      default: 1
+  returns:
+    output:
+      dtype: tensor
+  dispatch:
+    enable: True
+    Ascend: RsubScalarAscend

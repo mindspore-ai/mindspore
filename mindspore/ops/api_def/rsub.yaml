@@ -1,0 +1,16 @@
+rsub:
+  - op_yaml: rsub_scalar_op.yaml
+    py_method: tensor_rsub_scalar
+    Ascend: pyboost
+    CPU: py_method
+    GPU: py_method
+    disable_scalar_tensor: other
+    interface: function
+
+  - op_yaml: rsub_tensor_op.yaml
+    py_method: tensor_rsub_tensor
+    kwonlyargs: alpha
+    Ascend: pyboost
+    CPU: py_method
+    GPU: py_method
+    interface: function

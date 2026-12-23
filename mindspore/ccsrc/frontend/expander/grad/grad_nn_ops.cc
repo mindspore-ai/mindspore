@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include "frontend/expander/bprop/bprop_irbuilder.h"
@@ -870,15 +871,38 @@ REG_BPROP_BUILDER("Embedding").FreeUselessValues_IO({i1, i3, i4}, {}).SetBody(BO
   const auto &padding_idx = ib->GetInput(i2);
   const auto &norm_type = ib->GetInput(i4);
   const auto &scale_grad_by_freq = ib->GetInput(i5);
-
-  const auto &dout = ib->GetInput(i7);
-
+  const auto &sparse = ib->GetInput(i6);
+  const auto &dout = ib->GetInput(i8);
   auto weight_shape = ib->Shape(weight);
   auto num_weights = ib->TupleGetItem(weight_shape, 0);
   auto dx = ib->EmbeddingDenseBackward(dout, input, num_weights, padding_idx, scale_grad_by_freq);
   return {ib->OutZeros(input),       dx,
           ib->OutZeros(padding_idx), ib->OutZeros(norm_type),
-          ib->OutZeros(norm_type),   ib->OutZeros(scale_grad_by_freq)};
+          ib->OutZeros(norm_type),   ib->OutZeros(scale_grad_by_freq),
+          ib->OutZeros(sparse)};
+});
+
+REG_BPROP_BUILDER("EmbeddingDenseBackward").FreeUselessValues_IO({i0}, {}).SetBody(BODYFUNC(ib) {
+  if (ib->IsGraphMode()) {
+    MS_EXCEPTION(RuntimeError)
+      << "EmbeddingDenseBackward higher derivatives are currently supported only in PyNative mode";
+  }
+  const auto &indices = ib->GetInput(i1);
+  const auto &num_weights = ib->GetInput(i2);
+  const auto &padding_idx = ib->GetInput(i3);
+  const auto &scale_grad_by_freq = ib->GetInput(i4);
+  const auto &dout = ib->GetInput(i6);
+  auto dgrad = ib->Gather(dout, indices, 0);
+  auto padding = GetScalarValue<int64_t>(padding_idx->BuildValue());
+  if (padding.has_value()) {
+    auto rows = GetScalarValue<int64_t>(num_weights->BuildValue()).value();
+    auto normalized_padding = padding.value() < 0 ? padding.value() + rows : padding.value();
+    auto mask = ib->NotEqual(indices, ib->Tensor(normalized_padding, ib->GetDtype(indices)));
+    dgrad = ib->Select(ib->ExpandDims(mask, -1), dgrad, ib->ZerosLike(dgrad));
+  }
+  // ATen embedding_dense_double_backward has no scale_grad_by_freq argument.
+  return {dgrad, ib->OutZeros(indices), ib->OutZeros(num_weights), ib->OutZeros(padding_idx),
+          ib->OutZeros(scale_grad_by_freq)};
 });
 
 REG_BPROP_BUILDER("BiasAdd").SetUnusedInputs({i0, i1, i3}).SetBody(BODYFUNC(ib) {
@@ -1559,18 +1583,157 @@ REG_BPROP_BUILDER("LayerNormExt").FreeUselessValues_IO({i4}, {i0}).SetBody(BODYF
   const auto &eps = ib->GetInput(i4);
   const auto &out = ib->GetInput(i5);
   const auto &dout = ib->GetInput(i6);
-  auto normalized_shape_ptr = normalized_shape->BuildValue();
-  std::vector<int64_t> output_mask_vec = {x->need_compute_grad_out(), gamma->need_compute_grad_out(),
-                                          beta->need_compute_grad_out()};
+  const bool gamma_is_none = ib->GetDtype(gamma)->isa<TypeNone>();
+  const bool beta_is_none = ib->GetDtype(beta)->isa<TypeNone>();
+  const auto dtype = ib->Value(static_cast<int64_t>(ib->GetDtypeId(x)));
+  const auto gamma_refined = gamma_is_none ? ib->Ones(normalized_shape, dtype) : gamma;
+  const auto beta_refined = beta_is_none ? ib->Zeros(normalized_shape, dtype) : beta;
+  std::vector<int64_t> output_mask_vec = {x->need_compute_grad_out(), !gamma_is_none && gamma->need_compute_grad_out(),
+                                          !beta_is_none && beta->need_compute_grad_out()};
   auto output_mask = ib->EmitValue(MakeValue(output_mask_vec));
-  auto result = ib->LayerNormGradExt(ib->TupleGetItem(dout, 0), x, normalized_shape, ib->TupleGetItem(out, 1),
-                                     ib->TupleGetItem(out, 2), gamma, beta, output_mask);
+  auto mean = ib->TupleGetItem(out, 1);
+  auto rstd = ib->TupleGetItem(out, 2);
+  const auto shape_value = normalized_shape->BuildValue()->cast<ValueSequencePtr>();
+  MS_EXCEPTION_IF_NULL(shape_value);
+  auto stats_shape = ib->GetShape(x);
+  if (!IsDynamic(stats_shape) && stats_shape.size() >= shape_value->size()) {
+    std::fill(stats_shape.end() - shape_value->size(), stats_shape.end(), 1);
+    if (ib->GetShape(mean) != stats_shape) {
+      mean = ib->Reshape(mean, stats_shape);
+    }
+    if (ib->GetShape(rstd) != stats_shape) {
+      rstd = ib->Reshape(rstd, stats_shape);
+    }
+  }
+  auto result = ib->LayerNormGradExt(ib->TupleGetItem(dout, 0), x, normalized_shape, mean, rstd, gamma_refined,
+                                     beta_refined, output_mask);
   auto d_x = ib->TupleGetItem(result, 0);
-  auto d_gamma = ib->TupleGetItem(result, 1);
-  auto d_beta = ib->TupleGetItem(result, 2);
+  auto d_gamma = gamma_is_none || !gamma->need_compute_grad_out()
+                   ? ib->OutZeros(gamma)
+                   : ib->Cast(ib->TupleGetItem(result, 1), ib->GetDtype(gamma));
+  auto d_beta = beta_is_none || !beta->need_compute_grad_out()
+                  ? ib->OutZeros(beta)
+                  : ib->Cast(ib->TupleGetItem(result, 2), ib->GetDtype(beta));
   auto grad_normalized_shape = ib->OutZeros(normalized_shape);
   auto grad_eps = ib->OutZeros(eps);
   return {d_x, grad_normalized_shape, d_gamma, d_beta, grad_eps};
+});
+DEF_PURE_SHAPE_CALC(g_layer_norm_double_grad)
+  .SetCalc([](const ShapeArray &inputs) -> ShapeArray {
+    const auto &shape = inputs.at(0);
+    const auto axis = shape.size() - inputs.at(1).size();
+    int64_t m = 1;
+    int64_t n = 1;
+    for (size_t i = 0; i < shape.size(); ++i) {
+      if (i < axis) {
+        m *= shape[i];
+      } else {
+        n *= shape[i];
+      }
+    }
+    return {{m, n}, {1, n}, {m, 1}};
+  })
+  .SetInfer([](const ShapeArray &, const HashSet<size_t> &) -> std::vector<int64_t> { return {2, 2, 2}; });
+
+REG_BPROP_BUILDER("LayerNormGradExt").FreeUselessValues_IO({i6}, {i0, i1, i2}).SetBody(BODYFUNC(ib) {
+  const auto &dy = ib->GetInput(i0);
+  const auto &x = ib->GetInput(i1);
+  const auto &normalized_shape = ib->GetInput(i2);
+  const auto &mean = ib->GetInput(i3);
+  const auto &rstd = ib->GetInput(i4);
+  const auto &gamma = ib->GetInput(i5);
+  const auto &beta = ib->GetInput(i6);
+  const auto &output_mask = ib->GetInput(i7);
+  const auto &dout = ib->GetInput(i9);
+  const auto norm = GetValue<ShapeVector>(normalized_shape->BuildValue());
+  const auto mask = GetValue<ShapeVector>(output_mask->BuildValue());
+  int64_t n = 1;
+  for (auto dim : norm) {
+    n *= dim;
+  }
+  const auto shapes = ib->ShapeCalc(g_layer_norm_double_grad, {x, normalized_shape}, {1});
+  const auto input = ib->Reshape(x, shapes[0]);
+  const auto go = ib->Reshape(dy, shapes[0]);
+  const auto weight = ib->Reshape(gamma, shapes[1]);
+  const auto grad_input = ib->TupleGetItem(dout, i0);
+  const auto grad_weight = ib->TupleGetItem(dout, i1);
+  const auto grad_bias = ib->TupleGetItem(dout, i2);
+  const bool has_a = mask[i0] && !grad_input->BuildValue()->isa<None>();
+  const bool has_b = mask[i1] && !grad_weight->BuildValue()->isa<None>();
+  const bool has_c = mask[i2] && !grad_bias->BuildValue()->isa<None>();
+  const auto a = has_a ? ib->Reshape(grad_input, shapes[0]) : nullptr;
+  const auto b = has_b ? ib->Reshape(grad_weight, shapes[1]) : nullptr;
+  const auto c = has_c ? ib->Reshape(grad_bias, shapes[1]) : nullptr;
+  if (!has_a && !has_b) {
+    // An unused first-gradient output remains None until emitted. Do not materialize it:
+    // zero sensitivities would otherwise introduce 0 * inf for zero-variance inputs.
+    const auto d_dy = has_c ? ib->BroadcastTo(c, go) : ib->OutZeros(go);
+    return {has_c ? ib->Reshape(ib->Cast(d_dy, ib->GetDtype(dy)), ib->Shape(dy)) : ib->OutZeros(dy),
+            ib->OutZeros(x),
+            ib->OutZeros(normalized_shape),
+            ib->OutZeros(mean),
+            ib->OutZeros(rstd),
+            ib->OutZeros(gamma),
+            ib->OutZeros(beta),
+            ib->OutZeros(output_mask)};
+  }
+  // Match upstream double backward: saved FP32 statistics are cast to the input type,
+  // and each arithmetic operation and reduction retains its original rounding order.
+  const auto u = ib->Sub(input, ib->Cast(ib->Reshape(mean, shapes[2]), ib->GetDtype(x)));
+  const auto r = ib->Cast(ib->Reshape(rstd, shapes[2]), ib->GetDtype(x));
+  const auto r2 = ib->PowTensorScalar(r, ib->Value<int64_t>(2));
+  const auto r3 = ib->PowTensorScalar(r, ib->Value<int64_t>(3));
+  const auto ur3 = ib->Mul(u, r3);
+  auto sum = [&](const NodePtr &value) {
+    return ib->SumExt(value, ib->Value<ShapeVector>({1}), ib->Value(true), ib->EmitValue(kNone));
+  };
+  auto first_backward = [&](const NodePtr &weight_local) {
+    const auto h0 = ib->Divs(ib->Mul(weight_local, r), ib->Value(n));
+    const auto h1 = ib->Sub(ib->Sub(ib->Muls(a, ib->Value(n)), sum(a)), ib->Mul(ib->Mul(u, r2), sum(ib->Mul(a, u))));
+    return ib->Mul(h0, h1);
+  };
+  NodePtr d_x = nullptr;
+  NodePtr d_dy = nullptr;
+  auto d_gamma = ib->OutZeros(gamma);
+  if (has_a) {
+    const auto gxhat = ib->Mul(go, weight);
+    const auto sxu = sum(ib->Mul(gxhat, u));
+    const auto sx = sum(gxhat);
+    const auto sa = sum(a);
+    const auto sau = sum(ib->Mul(a, u));
+    const auto all_sub = ib->Add(ib->Sub(ib->Divs(ib->Mul(sa, sx), ib->Value(n)), sum(ib->Mul(a, gxhat))),
+                                 ib->Muls(ib->Mul(ib->Mul(r2, sxu), sau), ib->Value(3.0 / static_cast<double>(n))));
+    const auto g0 = ib->Divs(ib->Mul(ur3, all_sub), ib->Value(n));
+    const auto g1 = ib->Mul(ib->Divs(ib->Mul(sau, r3), ib->Value(n)), ib->Sub(ib->Divs(sx, ib->Value(n)), gxhat));
+    const auto g2 = ib->Mul(ib->Divs(ib->Mul(sxu, r3), ib->Value(n)), ib->Sub(ib->Divs(sa, ib->Value(n)), a));
+    d_x = ib->Add(ib->Add(g0, g1), g2);
+    d_dy = first_backward(weight);
+    const auto g_gamma = ib->SumExt(ib->Mul(go, first_backward(ib->OnesLike(r))), ib->Value<ShapeVector>({0}),
+                                    ib->Value(false), ib->EmitValue(kNone));
+    d_gamma = ib->Reshape(g_gamma, ib->Shape(gamma));
+  }
+  if (has_b) {
+    const auto gob = ib->Mul(go, b);
+    const auto t0 = ib->Mul(gob, r);
+    const auto t1 = ib->Divs(ib->Mul(r, sum(gob)), ib->Value(-n));
+    const auto t2 = ib->Divs(ib->Mul(ur3, sum(ib->Mul(gob, u))), ib->Value(-n));
+    const auto gamma_term = ib->Add(ib->Add(t0, t1), t2);
+    d_x = has_a ? ib->Add(d_x, gamma_term) : gamma_term;
+    const auto dy_gamma_term = ib->Mul(ib->Mul(b, u), r);
+    d_dy = has_a ? ib->Cast(ib->Add(d_dy, dy_gamma_term), ib->GetDtype(d_dy)) : dy_gamma_term;
+  }
+  if (has_c) {
+    // Upstream add_ retains the left-hand dtype after each affine contribution.
+    d_dy = ib->Cast(ib->Add(d_dy, c), ib->GetDtype(d_dy));
+  }
+  return {ib->Reshape(ib->Cast(d_dy, ib->GetDtype(dy)), ib->Shape(dy)),
+          ib->Reshape(ib->Cast(d_x, ib->GetDtype(x)), ib->Shape(x)),
+          ib->OutZeros(normalized_shape),
+          ib->OutZeros(mean),
+          ib->OutZeros(rstd),
+          ib->Cast(d_gamma, ib->GetDtype(gamma)),
+          ib->OutZeros(beta),
+          ib->OutZeros(output_mask)};
 });
 
 REG_BPROP_BUILDER("LayerNorm").FreeUselessValues_IO({i2, i5}, {i0}).SetBody(BODYFUNC(ib) {

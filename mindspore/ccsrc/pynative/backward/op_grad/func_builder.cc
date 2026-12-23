@@ -874,8 +874,9 @@ NodePtr FuncBuilder::OnesLikeExt(const NodePtr &input, const NodePtr &dtype) {
 }
 
 NodePtr FuncBuilder::Embedding(const NodePtr &input, const NodePtr &weight, const NodePtr &padding_idx,
-                               const NodePtr &max_norm, const NodePtr &norm_type, const NodePtr &scale_grad_by_freq) {
-  return NativeFunc::Embedding(input, weight, padding_idx, max_norm, norm_type, scale_grad_by_freq);
+                               const NodePtr &max_norm, const NodePtr &norm_type, const NodePtr &scale_grad_by_freq,
+                               const NodePtr &sparse) {
+  return NativeFunc::Embedding(input, weight, padding_idx, max_norm, norm_type, scale_grad_by_freq, sparse);
 }
 
 NodePtr FuncBuilder::SoftplusExt(const NodePtr &input, const NodePtr &beta, const NodePtr &threshold) {

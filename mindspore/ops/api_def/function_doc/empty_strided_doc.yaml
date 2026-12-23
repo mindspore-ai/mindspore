@@ -1,0 +1,55 @@
+empty_strided:
+  description: |
+    empty_strided(size, stride, *, dtype=None, device=None, pin_memory=False) -> Tensor
+
+    Creates a tensor with uninitialized data and the specified shape and strides.
+
+    .. versionadded:: 3.0
+
+    The storage contains zero elements if any dimension is zero. Otherwise, its size in elements is
+    :math:`1 + \sum_i (size_i - 1) \times stride_i`. Overlapping layouts are allowed. Operations on
+    overlapping elements have undefined behavior. The contents of the returned tensor are unspecified.
+
+    Note:
+        Only PyNative mode is supported. Negative strides are rejected. The logical element count, every
+        prefix product of the shape, and the storage size in bytes must fit in signed 64-bit integers.
+        The target PTA version may underallocate negative-stride or overflowing requests; these requests
+        are rejected here before allocating storage.
+
+        Device selection follows the current MindSpore device when
+        `device` is ``None``. Device objects and strings containing a device index are not supported.
+
+    Args:
+        size (Union[tuple[int], list[int]]): The shape of the output tensor. Entries must be non-negative.
+        stride (Union[tuple[int], list[int]]): The strides in elements. Entries must be non-negative.
+            Must have the same length as `size`.
+
+    Keyword Args:
+        dtype (:class:`mindspore.dtype`, optional): The fixed-width numeric or boolean output dtype.
+            Default: ``None``, using :class:`mindspore.float32`.
+        device (str, optional): The output device. Supports ``"Ascend"``, ``"npu"``, ``"CPU"``, ``"cpu"``
+            and ``"meta"``. Default: ``None``.
+        pin_memory (Union[bool, None], optional): If ``True``, allocates pinned host memory. Only supported when
+            `device` is ``"CPU"`` or ``"cpu"``. ``None`` is equivalent to ``False``. Meta tensors do not
+            allocate storage and ignore this flag. Default: ``False``.
+
+    Returns:
+        Tensor, with shape `size`, strides `stride` and the specified dtype and device.
+
+    Raises:
+        TypeError: If `size` or `stride` is not a tuple or list of integers, or `dtype` is not a fixed-width
+            numeric or boolean type.
+        ValueError: If the lengths differ, an entry is negative, or the storage size overflows.
+        RuntimeError: If `pin_memory` is ``True`` and the output device is neither CPU nor Meta.
+
+    Supported Platforms:
+        ``Ascend`` ``CPU``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> from mindspore import mint
+        >>> output = mint.empty_strided((2, 3), (1, 2), dtype=ms.float32)
+        >>> print(output.shape)
+        (2, 3)
+        >>> print(output.stride())
+        [1, 2]

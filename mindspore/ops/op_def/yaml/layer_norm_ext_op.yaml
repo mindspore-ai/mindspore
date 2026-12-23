@@ -14,6 +14,7 @@ layer_norm_ext:
       default: None
     eps:
       dtype: float
+      type_cast: int, bool
       default: 1e-5
   returns:
     output_x:

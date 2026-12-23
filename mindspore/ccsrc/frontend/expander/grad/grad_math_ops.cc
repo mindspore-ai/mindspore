@@ -15,6 +15,7 @@
  */
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -41,24 +42,41 @@
 
 namespace mindspore::expander::bprop {
 namespace {
+bool RsubAlphaIsOne(const ValuePtr &value) {
+  const auto scalar = value->cast<ScalarPtr>();
+  if (scalar == nullptr) {
+    return false;
+  }
+  const auto alpha = ops::FetchRealScalar(scalar);
+  if (alpha->isa<FP64Imm>()) {
+    return GetValue<double>(alpha) == 1.0;
+  }
+  if (alpha->isa<Int64Imm>()) {
+    return GetValue<int64_t>(alpha) == 1;
+  }
+  return alpha->isa<BoolImm>() && GetValue<bool>(alpha);
+}
+
 double PowFetchScalarValue(const ValuePtr &value_ptr, const std::string &arg_name, const std::string &op_name) {
   using value_func = std::function<double(const ValuePtr &value_ptr)>;
-  const std::unordered_map<TypeId, value_func> func_map{{kNumberTypeBool,
-                                                         [](const ValuePtr &value_ptr) -> double {
-                                                           auto value_opt = mindspore::GetScalarValue<bool>(value_ptr);
-                                                           return static_cast<double>(value_opt.value());
-                                                         }},
-                                                        {kNumberTypeInt64,
-                                                         [](const ValuePtr &value_ptr) -> double {
-                                                           auto value_opt =
-                                                             mindspore::GetScalarValue<int64_t>(value_ptr);
-                                                           return static_cast<double>(value_opt.value());
-                                                         }},
-                                                        {kNumberTypeFloat32, [](const ValuePtr &value_ptr) -> double {
-                                                           auto fp32imm_ptr = value_ptr->cast<FP32ImmPtr>();
-                                                           MS_EXCEPTION_IF_NULL(fp32imm_ptr);
-                                                           return ops::GetDoubleValueFromScalar(fp32imm_ptr);
-                                                         }}};
+  const std::unordered_map<TypeId, value_func> func_map{
+    {kNumberTypeBool,
+     [](const ValuePtr &value_ptr) -> double {
+       auto value_opt = mindspore::GetScalarValue<bool>(value_ptr);
+       return static_cast<double>(value_opt.value());
+     }},
+    {kNumberTypeInt64,
+     [](const ValuePtr &value_ptr) -> double {
+       auto value_opt = mindspore::GetScalarValue<int64_t>(value_ptr);
+       return static_cast<double>(value_opt.value());
+     }},
+    {kNumberTypeFloat64,
+     [](const ValuePtr &value_ptr) -> double { return mindspore::GetScalarValue<double>(value_ptr).value(); }},
+    {kNumberTypeFloat32, [](const ValuePtr &value_ptr) -> double {
+       auto fp32imm_ptr = value_ptr->cast<FP32ImmPtr>();
+       MS_EXCEPTION_IF_NULL(fp32imm_ptr);
+       return ops::GetDoubleValueFromScalar(fp32imm_ptr);
+     }}};
 
   auto type_id = value_ptr->type()->type_id();
   auto it = func_map.find(type_id);
@@ -1926,6 +1944,68 @@ REG_BPROP_BUILDER("InplaceMuls").SetUnusedInputs({i0, i2}).SetBody(BODYFUNC(ib) 
   return {dx, ib->OutZeros(y)};
 });
 
+REG_BPROP_BUILDER("RsubScalar").FreeUselessValues_IO({i0, i1}, {}).SetBody(BODYFUNC(ib) {
+  const auto &input = ib->GetInput(i0);
+  const auto &other = ib->GetInput(i1);
+  const auto &alpha = ib->GetInput(i2);
+  const auto &dout = ib->GetInput(i4);
+  auto alpha_conj = alpha;
+  const auto alpha_value = alpha->BuildValue();
+  if (alpha_value->isa<Complex64Imm>()) {
+    alpha_conj = ib->Value(std::conj(GetValue<std::complex<float>>(alpha_value)));
+  } else if (alpha_value->isa<Complex128Imm>()) {
+    alpha_conj = ib->Value(std::conj(GetValue<std::complex<double>>(alpha_value)));
+  }
+  auto dx = ib->Neg(dout);
+  if (!RsubAlphaIsOne(alpha_value)) {
+    dx = ib->Muls(dx, alpha_conj);
+  }
+  if (!IsComplexType(ib->GetDtypeId(input)) && IsComplexType(ib->GetDtypeId(dx))) {
+    dx = ib->Real(dx);
+  }
+  return {ib->Cast(dx, ib->GetDtype(input)), ib->OutZeros(other), ib->OutZeros(alpha)};
+});
+
+REG_BPROP_BUILDER("RsubTensor").FreeUselessValues_IO({i0, i1}, {}).SetBody(BODYFUNC(ib) {
+  const auto &input = ib->GetInput(i0);
+  const auto &other = ib->GetInput(i1);
+  const auto &alpha = ib->GetInput(i2);
+  const auto &dout = ib->GetInput(i4);
+  auto alpha_conj = alpha;
+  const auto alpha_value = alpha->BuildValue();
+  if (alpha_value->isa<Complex64Imm>()) {
+    alpha_conj = ib->Value(std::conj(GetValue<std::complex<float>>(alpha_value)));
+  } else if (alpha_value->isa<Complex128Imm>()) {
+    alpha_conj = ib->Value(std::conj(GetValue<std::complex<double>>(alpha_value)));
+  }
+  NodePtr dx = nullptr;
+  if (input->need_compute_grad_out()) {
+    dx = ib->Neg(dout);
+    if (!RsubAlphaIsOne(alpha_value)) {
+      dx = ib->Muls(dx, alpha_conj);
+    }
+  }
+  NodePtr dy = other->need_compute_grad_out() ? dout : nullptr;
+  auto grads = BinopGradCommon(ib, input, other, dx, dy);
+  if (input->need_compute_grad_out()) {
+    if (!IsComplexType(ib->GetDtypeId(input)) && IsComplexType(ib->GetDtypeId(grads[i0]))) {
+      grads[i0] = ib->Real(grads[i0]);
+    }
+    grads[i0] = ib->Cast(grads[i0], ib->GetDtype(input));
+  } else {
+    grads[i0] = ib->OutZeros(input);
+  }
+  if (other->need_compute_grad_out()) {
+    if (!IsComplexType(ib->GetDtypeId(other)) && IsComplexType(ib->GetDtypeId(grads[i1]))) {
+      grads[i1] = ib->Real(grads[i1]);
+    }
+    grads[i1] = ib->Cast(grads[i1], ib->GetDtype(other));
+  } else {
+    grads[i1] = ib->OutZeros(other);
+  }
+  return {grads[i0], grads[i1], ib->OutZeros(alpha)};
+});
+
 REG_BPROP_BUILDER("SubScalar").SetUnusedInputs({i0, i3}).SetBody(BODYFUNC(ib) {
   const auto &input = ib->GetInput(i0);
   const auto &other = ib->GetInput(i1);
@@ -1980,17 +2060,13 @@ REG_BPROP_BUILDER("Mul").FreeUselessValues(FreeTensorsOfMul).SetBody(BODYFUNC(ib
   const auto &x = ib->GetInput(i0);
   const auto &y = ib->GetInput(i1);
   const auto &dout = ib->GetInput(i3);
-  auto x_dtype_id = ib->GetDtypeId(x);
-  if (x_dtype_id == kNumberTypeComplex64 || x_dtype_id == kNumberTypeComplex128) {
-    MS_EXCEPTION(TypeError) << "For 'Mul', gradient not support for complex type currently.";
-  }
   NodePtr bc_dx = nullptr;
   NodePtr bc_dy = nullptr;
   if (x->need_compute_grad_out()) {
-    bc_dx = ib->Emit("Mul", {y, dout});
+    bc_dx = ib->Emit("Mul", {ib->Conj(y), dout});
   }
   if (y->need_compute_grad_out()) {
-    bc_dy = ib->Emit("Mul", {x, dout});
+    bc_dy = ib->Emit("Mul", {ib->Conj(x), dout});
   }
   auto ret = BinopGradCommon(ib, x, y, bc_dx, bc_dy);
   auto dx = ret[i0];
@@ -2016,9 +2092,17 @@ REG_BPROP_BUILDER("Muls").SetUnusedInputs({i0, i2}).SetBody(BODYFUNC(ib) {
   const auto &dout = ib->GetInput(i3);
   auto x_dtype = ib->GetDtype(x);
 
-  NodePtr bc_dx = nullptr;
-  bc_dx = ib->Muls(dout, alpha);
-  auto dx = bc_dx;
+  auto alpha_conj = alpha;
+  const auto alpha_value = alpha->BuildValue();
+  if (alpha_value->isa<Complex64Imm>()) {
+    alpha_conj = ib->Value(std::conj(GetValue<std::complex<float>>(alpha_value)));
+  } else if (alpha_value->isa<Complex128Imm>()) {
+    alpha_conj = ib->Value(std::conj(GetValue<std::complex<double>>(alpha_value)));
+  }
+  auto dx = ib->Muls(dout, alpha_conj);
+  if (!IsComplexType(ib->GetDtypeId(x)) && IsComplexType(ib->GetDtypeId(dx))) {
+    dx = ib->Real(dx);
+  }
   if (ib->GetDtypeId(dx) != x_dtype->type_id()) {
     dx = ib->Cast(dx, x_dtype);
   }
@@ -2197,17 +2281,12 @@ REG_BPROP_BUILDER("Div").FreeUselessValues(FreeTensorsOfDiv).SetBody(BODYFUNC(ib
   NodePtr bc_dy = nullptr;
   auto x_dtype_id = ib->GetDtypeId(x);
   if (x->need_compute_grad_out()) {
-    bc_dx = ib->Emit("Div", {dout, y});
+    bc_dx = ib->Emit("Div", {dout, ib->Conj(y)});
   }
   if (y->need_compute_grad_out()) {
-    bc_dy = -dout * ib->Emit("Div", {out, y});
+    bc_dy = -dout * ib->Conj(ib->Emit("Div", {out, y}));
   }
   auto result = BinopGradCommon(ib, x, y, bc_dx, bc_dy);
-  bool is_complex = (x_dtype_id == kNumberTypeComplex64 || x_dtype_id == kNumberTypeComplex128);
-  if (is_complex) {
-    result[i0] = ib->Conj(result[i0]);
-    result[i1] = y->need_compute_grad_out() ? ib->Conj(result[i1]) : ib->OutZeros(y);
-  }
 
   if (x->need_compute_grad_out() && ib->GetDtypeId(result[i0]) != x_dtype_id) {
     result[i0] = ib->Cast(result[i0], x_dtype_id);
@@ -3625,6 +3704,17 @@ REG_BPROP_BUILDER("Sqrt").SetUnusedInputs({i0}).SetBody(BODYFUNC(ib) {
   return {dx};
 });
 
+REG_BPROP_BUILDER("InplaceSqrt").FreeUselessValues_I({i0}).SetBody(BODYFUNC(ib) {
+  auto out = ib->GetInput(i1);
+  const auto &dout = ib->GetInput(i2);
+  const auto dtype = ib->GetDtypeId(out);
+  if (dtype == kNumberTypeComplex64 || dtype == kNumberTypeComplex128) {
+    out = ib->Conj(out);
+  }
+  auto denominator = ib->Mul(out, ib->Tensor(2.0, ib->GetDtype(out)));
+  return {ib->Div(dout, denominator)};
+});
+
 REG_BPROP_BUILDER("SqrtGrad").SetUnusedInputs({i1}).SetBody(BODYFUNC(ib) {
   const auto &y = ib->GetInput(i0);
   const auto &grad = ib->GetInput(i1);
@@ -3726,6 +3816,14 @@ REG_BPROP_BUILDER("Square").SetUnusedInputs({i1}).SetBody(BODYFUNC(ib) {
   const auto &dout = ib->GetInput(i2);
   auto dx = dout * ib->Muls(ib->PowTensorScalar(x, ib->Value<int64_t>(1)), ib->Value<int64_t>(2));
   return {dx};
+});
+
+REG_BPROP_BUILDER("InplaceSquare").SetUnusedInputs({i1}).CloneInplaceInput().SetBody(BODYFUNC(ib) {
+  const auto &x = ib->GetInput(i0);
+  const auto &dout = ib->GetInput(i2);
+  auto original = IsComplexType(ib->GetDtypeId(x)) ? ib->Conj(x) : x;
+  auto dx = ib->Mul(dout, ib->Muls(original, ib->Value<int64_t>(2)));
+  return {ib->Cast(dx, ib->GetDtype(x))};
 });
 
 REG_BPROP_BUILDER("SquaredDifference").SetUnusedInputs({i2}).SetBody(BODYFUNC(ib) {

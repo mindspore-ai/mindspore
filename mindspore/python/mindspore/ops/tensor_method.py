@@ -19,6 +19,7 @@
 from mindspore import _checkparam as validator
 from mindspore import log as logger
 from mindspore import ops
+from mindspore import context
 from mindspore.ops import operations as P
 from mindspore.ops import functional as F
 from mindspore.ops.composite.multitype_ops import _compile_utils as utils
@@ -30,9 +31,9 @@ from mindspore.ops.auto_generate.gen_ops_prim import (
     inplace_scatter_src_op, inplace_scatter_src_reduce_op, inplace_scatter_value_op, inplace_scatter_value_reduce_op
 )
 from mindspore.ops.auto_generate.gen_ops_prim import (
-    floor_div_op, floor_div_scalar_op
+    floor_div_op, floor_div_scalar_op, inplace_square_op
 )
-from mindspore.ops.auto_generate import (mul, muls)
+from mindspore.ops.auto_generate import (mul, muls, rsub_scalar, rsub_tensor, unflatten)
 # 1 common import
 
 # 2 common import
@@ -91,7 +92,7 @@ from mindspore.ops.function.math_func import ceil
 # 20 chunk
 from mindspore.ops.function.array_func import chunk
 # 21 clamp
-from mindspore.ops.auto_generate import clamp_tensor, clamp_scalar
+from mindspore.ops.auto_generate import clamp_tensor, clamp_scalar, clamp_min, clamp_min_tensor
 # 22 clip
 
 # 23 cos
@@ -439,7 +440,7 @@ from mindspore._checkparam import check_is_number
 from mindspore.ops.function.math_func import var_ext
 
 # 1029 exp_
-from mindspore.ops.auto_generate.gen_ops_prim import inplace_exp_op
+from mindspore.ops.auto_generate.gen_ops_prim import inplace_exp_op, inplace_sqrt_op
 
 # 1030 log_
 from mindspore.ops.auto_generate.gen_ops_prim import inplace_log_op
@@ -589,6 +590,14 @@ def tensor_clamp_scalar(input, min=None, max=None):
     return clamp_scalar(input, min, max)
 
 
+def tensor_clamp_min_tensor(input, min):
+    return clamp_min_tensor(input, min)
+
+
+def tensor_clamp_min_scalar(input, min):
+    return clamp_min(input, min)
+
+
 # 22 clip
 
 # 23 cos
@@ -669,6 +678,10 @@ def deprecated_tensor_flatten(input, order='C', *, start_dim=0, end_dim=-1):
 
 def tensor_flatten(input, start_dim=0, end_dim=-1):
     return flatten(input, start_dim=start_dim, end_dim=end_dim)
+
+
+def tensor_unflatten(input, dim, sizes):
+    return unflatten(input, dim, sizes)
 
 
 # 35 flip
@@ -1124,6 +1137,16 @@ def deprecated_tensor_std(self, axis=None, ddof=0, keepdims=False):
 
 
 # 103 sub
+def tensor_rsub_scalar(input, other, alpha=1):
+    """For details, please refer to :func:`mindspore.mint.rsub`."""
+    return rsub_scalar(input, other, alpha)
+
+
+def tensor_rsub_tensor(input, other, *, alpha=1):
+    """For details, please refer to :func:`mindspore.mint.rsub`."""
+    return rsub_tensor(input, other, alpha)
+
+
 def tensor_sub_ext(input, other, *, alpha=1):
     return sub_ext(input, other, alpha=alpha)
 
@@ -1578,6 +1601,11 @@ def tensor_empty(*size, dtype=None, device=None, pin_memory=False):
     """
     logger.error(
         "This is a function for empty not should be called. Please check the implementation.")
+
+
+def tensor_empty_strided(size, stride, *, dtype=None, device=None, pin_memory=False):
+    """For details, please refer to :func:`mindspore.mint.empty_strided`."""
+    raise NotImplementedError("empty_strided only supports the generated PyNative entry.")
 
 
 def tensor_empty_like(input, *, dtype=None, device=None, pin_memory=False):
@@ -2200,3 +2228,26 @@ def functional_foreach_lerp__scalar(*args, **kwargs):
 def functional_foreach_lerp__list(*args, **kwargs):
     """Placeholder for unsupported devices: _foreach_lerp_ (tensor-list weight)."""
     raise RuntimeError("'_foreach_lerp_' is only supported on Ascend PyNative.")
+
+
+def tensor_square_(input):
+    """Run native inplace square while preserving the public Tensor object."""
+    if context.get_context("device_target") != "Ascend":
+        raise RuntimeError("'square_' is only supported on Ascend.")
+    inplace_square_op(input)
+    return input
+
+
+def tensor_sqrt_(input):
+    """Preserve Python object identity for the native in-place square root."""
+    inplace_sqrt_op(input)
+    return input
+
+
+def tensor_as_strided(input, size, stride, storage_offset=None):
+    return ops.auto_generate.as_strided(input, size, stride, storage_offset)
+
+
+def mint_empty_permuted(size, physical_layout, *, dtype=None, device=None, pin_memory=False):
+    """PyNative-only fallback for the generated empty_permuted API."""
+    raise NotImplementedError("mint.empty_permuted currently supports PyNative mode only.")

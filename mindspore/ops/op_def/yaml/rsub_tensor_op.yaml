@@ -1,0 +1,16 @@
+# operator rsub_tensor
+rsub_tensor:
+  args:
+    input:
+      dtype: tensor
+    other:
+      dtype: tensor
+    alpha:
+      dtype: number
+      default: 1
+  returns:
+    output:
+      dtype: tensor
+  dispatch:
+    enable: True
+    Ascend: RsubTensorAscend

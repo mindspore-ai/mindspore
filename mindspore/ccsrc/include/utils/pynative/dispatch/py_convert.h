@@ -115,6 +115,13 @@ inline py::object PackValue(const BoolImmPtr &imm) {
   return py::cast(imm->value());
 }
 
+inline py::object PackValue(const std::optional<BoolImmPtr> &opt_imm) {
+  if (!opt_imm.has_value() || opt_imm.value() == nullptr) {
+    return py::none();
+  }
+  return py::cast(opt_imm.value()->value());
+}
+
 inline py::object PackValue(const FP32ImmPtr &imm) {
   if (imm == nullptr) {
     return py::none();
@@ -192,6 +199,13 @@ inline py::object PackValue(const std::optional<ValueTuplePtr> &opt_tuple) {
 }
 
 inline py::object PackValue(int64_t value) { return py::cast(value); }
+
+inline py::object PackValue(const std::optional<int64_t> &value) {
+  if (!value.has_value()) {
+    return py::none();
+  }
+  return PackValue(value.value());
+}
 
 inline py::object PackValue(const std::vector<int64_t> &values) {
   py::list result;
@@ -385,6 +399,14 @@ inline BoolImmPtr UnpackValue<BoolImmPtr>(const py::object &obj) {
 }
 
 template <>
+inline std::optional<BoolImmPtr> UnpackValue<std::optional<BoolImmPtr>>(const py::object &obj) {
+  if (obj.is_none()) {
+    return std::nullopt;
+  }
+  return UnpackValue<BoolImmPtr>(obj);
+}
+
+template <>
 inline FP32ImmPtr UnpackValue<FP32ImmPtr>(const py::object &obj) {
   if (obj.is_none()) {
     return nullptr;
@@ -492,6 +514,14 @@ inline std::optional<ValueTuplePtr> UnpackValue<std::optional<ValueTuplePtr>>(co
 template <>
 inline int64_t UnpackValue<int64_t>(const py::object &obj) {
   return py::cast<int64_t>(obj);
+}
+
+template <>
+inline std::optional<int64_t> UnpackValue<std::optional<int64_t>>(const py::object &obj) {
+  if (obj.is_none()) {
+    return std::nullopt;
+  }
+  return UnpackValue<int64_t>(obj);
 }
 
 template <>

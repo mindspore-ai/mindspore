@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 #include "include/pynative/forward/pyboost/converter.h"
+#include <complex>
 #include <vector>
 #include <utility>
 #include <string>
@@ -116,6 +117,19 @@ FP32ImmPtr ConvertFloat(PyObject *obj) {
 }
 
 ScalarPtr ConvertNumber(PyObject *obj) {
+  if (PyComplex_Check(obj)) {
+    auto value = PyComplex_AsCComplex(obj);
+    return std::make_shared<Complex128Imm>(std::complex<double>(value.real, value.imag));
+  }
+  const auto tensor = py_parse::ConvertPyObjectTensorValue(obj);
+  if (tensor != nullptr && tensor->shape().empty() &&
+      (tensor->data_type() == kNumberTypeComplex64 || tensor->data_type() == kNumberTypeComplex128)) {
+    const auto converter = py_parse::GetConverterByType(ops::DT_NUMBER);
+    MS_EXCEPTION_IF_NULL(converter);
+    const auto value = converter(py::reinterpret_borrow<py::object>(obj));
+    MS_EXCEPTION_IF_NULL(value);
+    return value->cast<ScalarPtr>();
+  }
   if (py_parse::ParseUtilsCheckFloat(obj)) {
     auto val = py_parse::ParseUtilsConvertFloat(obj);
     if (val.has_value()) {
@@ -1247,6 +1261,10 @@ FunctionParameter::FunctionParameter(const std::string &fmt, bool is_kw_only) {
       continue;
     }
 
+    if (!substring.empty() && substring.back() == '?') {
+      allow_none_ = true;
+      substring.pop_back();
+    }
     if (first_type) {
       type_ = GetOpDtype(substring);
       first_valid_type_str = substring;
@@ -1771,7 +1789,7 @@ std::vector<std::string> ParamMatchInfo(PyObject *args, PyObject *kwargs,
       // borrow reference
       obj = PyTuple_GetItem(args, argpos);
     }
-    if (!obj || obj == Py_None) {
+    if (!obj || (obj == Py_None && !params[argpos].allow_none_)) {
       if (!params[argpos].optional_) {
         return {"    missing required argument: " + params[argpos].name_};
       }
@@ -1784,7 +1802,7 @@ std::vector<std::string> ParamMatchInfo(PyObject *args, PyObject *kwargs,
       ConvertPair convert_type({params[argpos].type_, params[argpos].type_});
       int error_idx = 0;
       if ((!is_kwd && params[argpos].kw_only_) || (obj == Py_None && !params[argpos].allow_none_) ||
-          !params[argpos].Check(obj, convert_type, error_idx)) {
+          (obj != Py_None && !params[argpos].Check(obj, convert_type, error_idx))) {
         guide_line += std::string(input_type_str.size(), '~');
       } else {
         guide_line += std::string(input_type_str.size(), ' ');

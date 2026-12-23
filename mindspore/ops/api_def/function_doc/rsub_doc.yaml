@@ -1,0 +1,44 @@
+rsub:
+  description: |
+    rsub(input, other, *, alpha=1) -> Tensor
+
+    Subtracts the scaled input from other element-wise.
+
+    Computes :math:`output = other - alpha \times input`. Supports broadcasting and
+    type promotion. When `other` is a number, its type category promotes integral
+    inputs to float32 for floating-point numbers, while floating-point inputs keep
+    their dtype. Tensor inputs follow tensor type promotion.
+
+    Note:
+        This interface supports Ascend PyNative mode. Boolean tensor inputs are not
+        supported. Float16 input with a complex scalar `other` would require complex32
+        and is not supported. For Tensor operands, combining a non-scalar float16 Tensor
+        with a zero-dimensional complex Tensor also requires complex32 and is not supported.
+        This includes CPU and Ascend zero-dimensional Tensor operands.
+        The `out` parameter of ``torch.rsub`` is not supported.
+
+    Args:
+        input (Tensor): The input tensor. Supported dtypes are uint8, int8, int16,
+            int32, int64, float16, bfloat16, float32, float64, complex64 and complex128.
+        other (Union[Tensor, number]): The tensor or number to subtract from. Tensor
+            shapes must be broadcastable with `input`.
+        alpha (number, optional): The multiplier for `input`. Default: ``1``.
+            Must be passed by keyword when `other` is a Tensor.
+
+    Returns:
+        Tensor, the broadcasted result with the promoted dtype.
+
+    Raises:
+        TypeError: If `input` is not a Tensor or `other` is not a Tensor or number.
+        TypeError: If the result would require complex32.
+        RuntimeError: If standard graph inference is requested.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> from mindspore import Tensor, mint
+        >>> input = Tensor([1., 2., 3.], ms.float32)
+        >>> print(mint.rsub(input, 5., alpha=2))
+        [ 3.  1. -1.]

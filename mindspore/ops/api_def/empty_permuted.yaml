@@ -1,0 +1,8 @@
+empty_permuted:
+  op_yaml: empty_permuted_op.yaml
+  py_method: mint_empty_permuted
+  kwonlyargs: dtype, device, pin_memory
+  Ascend: pyboost
+  CPU: pyboost
+  GPU: py_method
+  interface: function

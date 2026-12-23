@@ -15,13 +15,17 @@ embedding:
                 if the result is larger then `max_norm`, update the `weight` with :math:`\frac{max\_norm}{result+1e^{-7}}` in-place. Default ``None``.
             norm_type (float, optional): Indicates the value of p in p-norm. Default ``2.0``.
             scale_grad_by_freq (bool, optional): If ``True`` the gradients will be scaled by the inverse of frequency of the index in `input`. Default ``False``.
+            sparse (bool, optional): Only ``False`` is supported. Setting this parameter to ``True`` raises
+                a ``RuntimeError`` during forward lookup. Default ``False``.
 
         Returns:
             Tensor, has the same data type as `weight`, the shape is :math:`(*input.shape, weight.shape[1])`.
 
         Raises:
             ValueError: If `padding_idx` is out of valid range.
-            ValueError: If the shape of `weight` is invalid.
+            IndexError: If `weight` has no dimensions.
+            RuntimeError: If `weight` is not 2D and has at least one dimension.
+            RuntimeError: If `sparse` is ``True``.
 
         Supported Platforms:
             ``Ascend``
@@ -29,16 +33,10 @@ embedding:
         Examples:
             >>> import mindspore
             >>> import numpy as np
-            >>> from mindspore import Tensor, Parameter, ops
-            >>> input = Tensor([[1, 0, 1, 1], [0, 0, 1, 0]])
-            >>> weight = Parameter(np.random.randn(3, 3).astype(np.float32))
-            >>> output = ops.auto_generate.Embedding()(input, weight, max_norm=0.4)
+            >>> from mindspore import Tensor, ops
+            >>> input = Tensor([1, 0], mindspore.int64)
+            >>> weight = Tensor(np.array([[1., 2.], [3., 4.]], dtype=np.float32))
+            >>> output = ops.auto_generate.Embedding()(input, weight)
             >>> print(output)
-            [[[ 5.49015924e-02,  3.47811311e-01, -1.89771220e-01],
-              [ 2.09307984e-01, -2.24846993e-02,  3.40124398e-01],
-              [ 5.49015924e-02,  3.47811311e-01, -1.89771220e-01],
-              [ 5.49015924e-02,  3.47811311e-01, -1.89771220e-01]],
-             [[ 2.09307984e-01, -2.24846993e-02,  3.40124398e-01],
-              [ 2.09307984e-01, -2.24846993e-02,  3.40124398e-01],
-              [ 5.49015924e-02,  3.47811311e-01, -1.89771220e-01],
-              [ 2.09307984e-01, -2.24846993e-02,  3.40124398e-01]]]
+            [[3. 4.]
+             [1. 2.]]

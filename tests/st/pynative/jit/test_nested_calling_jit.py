@@ -14,6 +14,7 @@
 # ============================================================================
 
 #!/usr/bin/env python3
+"""Nested JIT calls, argument specialization and gradients in PyNative mode."""
 
 import numpy as np
 
@@ -129,3 +130,22 @@ def test_jit_nested_grad():
     assert np.allclose(out[0].asnumpy(), exp2[0].asnumpy(), 0.0001, 0.0001)
     out = jit(jit(ops.grad(ops.grad(f))))(x)
     assert np.allclose(out[0].asnumpy(), exp2[0].asnumpy(), 0.0001, 0.0001)
+
+
+@arg_mark(plat_marks=['cpu_linux'], level_mark='level0', card_mark='onecard')
+def test_jit_nested_default_argument_users():
+    """
+    Feature: User tracking during graph specialization.
+    Description: A nested function uses a default argument twice and captures the outer input.
+    Expectation: Both uses are replaced and the captured input contributes to the gradient.
+    """
+    @jit
+    def net(x):
+        def inner(value, scale=3):
+            return value * scale + x * scale
+
+        return inner(x) + inner(x + x)
+
+    value = Tensor([4], dtype=mstype.float32)
+    np.testing.assert_array_equal(net(value).asnumpy(), [60])
+    np.testing.assert_array_equal(ops.grad(net)(value).asnumpy(), [15])

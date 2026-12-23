@@ -5,17 +5,16 @@ as_strided:
             dtype: tensor
         size:
             dtype: tuple[int]
+            type_cast: list[int]
         stride:
             dtype: tuple[int]
+            type_cast: list[int]
         storage_offset:
             dtype: int
-            default: 0
+            default: None
     returns:
         output:
             dtype: tensor
     view: True
     dispatch:
         enable: True
-
-
-

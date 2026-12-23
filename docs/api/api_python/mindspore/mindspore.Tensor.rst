@@ -95,6 +95,7 @@ mindspore.Tensor
     mindspore.Tensor.chunk
     mindspore.Tensor.clamp
     mindspore.Tensor.clamp_
+    mindspore.Tensor.clamp_min
     mindspore.Tensor.clip
     mindspore.Tensor.clone
     mindspore.Tensor.conj
@@ -144,6 +145,7 @@ mindspore.Tensor
     mindspore.Tensor.fill_diagonal
     mindspore.Tensor.fill_diagonal_
     mindspore.Tensor.flatten
+    mindspore.Tensor.unflatten
     mindspore.Tensor.flip
     mindspore.Tensor.fliplr
     mindspore.Tensor.flipud
@@ -346,7 +348,9 @@ mindspore.Tensor
     mindspore.Tensor.sort
     mindspore.Tensor.split
     mindspore.Tensor.sqrt
+    mindspore.Tensor.sqrt_
     mindspore.Tensor.square
+    mindspore.Tensor.square_
     mindspore.Tensor.squeeze
     mindspore.Tensor.std
     mindspore.Tensor.storage

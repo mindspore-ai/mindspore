@@ -33,9 +33,7 @@ def get_pyboost_arg_handlers_black_list():
 
 
 def is_optional_param(op_arg):
-    if op_arg.as_init_arg and str(op_arg.default) == 'None':
-        return True
-    return False
+    return op_arg.nullable
 
 
 def is_tensor(op_arg):
@@ -102,6 +100,7 @@ def get_convert_type_str(dtype: str, optional, use_basic_type=False):
         'type': 'ToDtype',
     }
     optional_type_convert = {
+        'bool': 'ToBoolOptional',
         'int': 'ToIntOptional',
         'float': 'ToFloatOptional',
         'number': 'ToScalarOptional',
@@ -165,6 +164,7 @@ def get_input_args_type_str(dtype: str, optional, use_basic_type=False):
         'type': 'Int64ImmPtr',
     }
     optional_type = {
+        'bool': 'std::optional<BoolImmPtr>',
         'int': 'std::optional<Int64ImmPtr>',
         'float': 'std::optional<FP32ImmPtr>',
         'number': 'std::optional<ScalarPtr>',
@@ -252,6 +252,7 @@ def get_value_convert_type_str(dtype: str, optional, use_basic_type=False):
         'list[tensor]': 'ToValueTuple'
     }
     optional_type_convert = {
+        'bool': 'ToBoolOptional',
         'int': 'ToIntOptional',
         'float': 'ToFloatOptional',
         'number': 'ToScalarOptional',

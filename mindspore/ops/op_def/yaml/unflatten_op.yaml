@@ -1,0 +1,16 @@
+# operator unflatten
+unflatten:
+  args:
+    input:
+      dtype: tensor
+    dim:
+      dtype: int
+    sizes:
+      dtype: tuple[int]
+      type_cast: list[int]
+  returns:
+    output:
+      dtype: tensor
+  view: True
+  dispatch:
+    enable: True
