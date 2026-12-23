@@ -2,7 +2,6 @@
 
 import logging
 from enum import Enum
-from numbers import Integral
 from typing import List, Optional, Any
 
 import msadapter
@@ -11,7 +10,7 @@ from msadapter.autograd.grad_mode import no_grad
 from mindspore.communication.comm_func import reduce, _is_split_sizes_empty
 from mindspore.mint.distributed.distributed import _get_all_to_all_single_numel_list
 from mindspore.communication import get_group_size
-from .types import ReduceOp
+from .types import _reduce_op_to_native
 try:
     from mindspore.ops.auto_generate.gen_ops_prim import (dist_comm_all_reduce_op, dist_comm_all_gather_op,
                                                         dist_comm_all_gather_into_tensor_op,
@@ -22,21 +21,6 @@ try:
                                                         dist_comm_isend_op, dist_comm_all_to_all_v_single_op)
 except ImportError as err:
     logging.warning("%s, some modules may be unavailable", err)
-
-
-def _reduce_op_to_native(op):
-    """Normalize Adapter reduction values without changing their public representation."""
-    if isinstance(op, ReduceOp):
-        op = op.op
-    if isinstance(op, Integral) and not isinstance(op, bool):
-        if op == ReduceOp.AVG:
-            return 'avg'
-        raise ValueError(f"Unsupported reduction operation: {op}")
-    if not isinstance(op, str):
-        raise TypeError("Reduction operation must be a ReduceOp or a supported reduction value")
-    if op not in ('sum', 'avg', 'prod', 'min', 'max'):
-        raise ValueError(f"Unsupported reduction operation: {op}")
-    return op
 
 
 class BackendType(Enum):

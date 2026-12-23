@@ -1,7 +1,11 @@
-import msadapter
-from msadapter import Tensor
-from typing import Optional, List
+"""Define option types and reduction operators for distributed collectives."""
+
 from datetime import timedelta
+from enum import IntEnum
+from numbers import Integral
+from typing import Optional
+
+from msadapter import Tensor
 
 
 class _SupplementBase:
@@ -10,6 +14,8 @@ class _SupplementBase:
 
 
 class NCCLPreMulSumSupplement(_SupplementBase):
+    """Store the scalar or tensor factor for a premultiplied sum."""
+
     def __init__(self, factor):
         if isinstance(factor, float):
             self.double_factor = factor
@@ -23,6 +29,21 @@ class NCCLPreMulSumSupplement(_SupplementBase):
 
 
 class ReduceOp:
+    """Represent a collective reduction operation and expose its PyTorch enum."""
+
+    class RedOpType(IntEnum):
+        """Reduction operation values exposed by PyTorch's c10d API."""
+
+        SUM = 0
+        AVG = 1
+        PRODUCT = 2
+        MIN = 3
+        MAX = 4
+        BAND = 5
+        BOR = 6
+        BXOR = 7
+        PREMUL_SUM = 8
+
     SUM = 'sum'
     AVG = 1
     PRODUCT = 'prod'
@@ -41,7 +62,7 @@ class ReduceOp:
             if op == self.PREMUL_SUM:
                 raise ValueError("Use `make_ncc_premul_sum` to create an instance of ReduceOp with PREMUL_SUM")
             self.op = op
-        
+
         if supplement:
             self.supplement = supplement
         else:
@@ -50,12 +71,48 @@ class ReduceOp:
     def __eq__(self, other):
         if isinstance(other, int):
             return self.op == other
-        elif isinstance(other, ReduceOp):
+        if isinstance(other, ReduceOp):
             return self.op == other.op
         return False
 
     def __int__(self):
         return self.op
+
+
+_RED_OP_TYPE_TO_PUBLIC = {
+    ReduceOp.RedOpType.SUM: ReduceOp.SUM,
+    ReduceOp.RedOpType.AVG: ReduceOp.AVG,
+    ReduceOp.RedOpType.PRODUCT: ReduceOp.PRODUCT,
+    ReduceOp.RedOpType.MIN: ReduceOp.MIN,
+    ReduceOp.RedOpType.MAX: ReduceOp.MAX,
+    ReduceOp.RedOpType.BAND: ReduceOp.BAND,
+    ReduceOp.RedOpType.BOR: ReduceOp.BOR,
+    ReduceOp.RedOpType.BXOR: ReduceOp.BXOR,
+    ReduceOp.RedOpType.PREMUL_SUM: ReduceOp.PREMUL_SUM,
+}
+
+
+def _normalize_reduce_op(op):
+    """Unwrap ReduceOp and map RedOpType values to the existing public values."""
+    if isinstance(op, ReduceOp):
+        op = op.op
+    if isinstance(op, ReduceOp.RedOpType):
+        return _RED_OP_TYPE_TO_PUBLIC[op]
+    return op
+
+
+def _reduce_op_to_native(op):
+    """Convert supported reduction values to MindSpore collective names."""
+    op = _normalize_reduce_op(op)
+    if isinstance(op, Integral) and not isinstance(op, bool):
+        if op == ReduceOp.AVG:
+            return 'avg'
+        raise ValueError(f"Unsupported reduction operation: {op}")
+    if not isinstance(op, str):
+        raise TypeError("Reduction operation must be a ReduceOp or a supported reduction value")
+    if op not in ('sum', 'avg', 'prod', 'min', 'max'):
+        raise ValueError(f"Unsupported reduction operation: {op}")
+    return op
 
 
 def make_ncc_premul_sum(factor):

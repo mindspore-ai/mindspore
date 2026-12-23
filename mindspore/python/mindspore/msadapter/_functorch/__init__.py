@@ -13,3 +13,7 @@
 # limitations under the License.
 # ============================================================================
 """Import compatibility for eager callers of torch._functorch."""
+
+from . import compile_utils
+
+__all__ = ["compile_utils"]

@@ -14,6 +14,7 @@ from .other import *
 from .tensor import *
 from .spectral import *
 from ._inner import *
+from ._promotion import promote_types
 from .comm_func import *
 
 
@@ -61,7 +62,7 @@ class _AtenNamespace:
 aten = _AtenNamespace()
 
 
-__all__ = []
+__all__ = ['promote_types']
 __all__.extend(_inner.__all__)
 __all__.extend(array.__all__)
 __all__.extend(blas.__all__)
