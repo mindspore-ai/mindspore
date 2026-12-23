@@ -1,4 +1,7 @@
+"""Runtime configuration helpers for MSAdapter."""
+
 import logging
+import re
 from packaging import version
 import mindspore
 from mindspore._c_expression import MSContext # pylint: disable=no-name-in-module, import-error
@@ -13,6 +16,7 @@ MS27 = _MS_VERSION >= version.parse('2.7')
 MS271 = _MS_VERSION >= version.parse('2.7.1')
 MS272 = _MS_VERSION >= version.parse('2.7.2')
 MS28 = _MS_VERSION >= version.parse('2.8')
+_SOC_950 = 950
 
 def _is_op_plugin_enabled():
     """Use the loaded built-in plugin, retaining the legacy standalone package."""
@@ -33,9 +37,15 @@ def soc_version():
         soc_version.soc = MSContext.get_instance().get_ascend_soc_version()
     return soc_version.soc
 
+def _soc_number(soc):
+    """Return the numeric generation of an Ascend SoC version, or 0 if unknown."""
+    match = re.match(r"ascend(\d+)", (soc or "").lower())
+    return int(match.group(1)) if match else 0
+
 def support_bf16():
     if not hasattr(support_bf16, 'flag'):
-        support_bf16.flag = soc_version() in ["ascend910b", "ascend910_93"]
+        soc = soc_version()
+        support_bf16.flag = soc in ["ascend910b", "ascend910_93"] or _soc_number(soc) >= _SOC_950
     return support_bf16.flag
 
 def on_orange_pi():
