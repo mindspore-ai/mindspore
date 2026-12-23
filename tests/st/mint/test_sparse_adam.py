@@ -8,17 +8,18 @@ import numpy as np
 import pytest
 import torch
 import mindspore as ms
-from mindspore import mint
+from mindspore import _op_plugin, mint
 from tests.mark_utils import arg_mark
 
-mark = arg_mark(plat_marks=['cpu_linux'], level_mark='level1', card_mark='onecard')
+mark = arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=1024)
 
 
 @pytest.fixture(autouse=True)
 def cpu_pynative():
-    """The unified sparse runtime currently supports CPU PyNative."""
-    ms.set_context(mode=ms.PYNATIVE_MODE)
-    ms.set_device('CPU')
+    """Run CPU PyNative with the sparse plugin bundled in the 910B wheel."""
+    if not _op_plugin.initialize():
+        raise RuntimeError("SparseAdam tests require the CPU operator plugin from the unified wheel.")
+    ms.set_context(mode=ms.PYNATIVE_MODE, device_target="CPU")
 
 
 def gradient_pair(indices, values, shape, dtype):

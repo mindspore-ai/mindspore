@@ -18,15 +18,16 @@ import math
 import numpy as np
 import pytest
 import mindspore as ms
-from mindspore import mint
+from mindspore import _op_plugin, mint
 from tests.mark_utils import arg_mark
 
 
 @pytest.fixture(autouse=True)
 def cpu_pynative():
-    """Use the unified sparse CPU implementation."""
-    ms.set_device('CPU')
-    ms.set_context(mode=ms.PYNATIVE_MODE)
+    """Run CPU PyNative with the sparse plugin bundled in the 910B wheel."""
+    if not _op_plugin.initialize():
+        raise RuntimeError("SparseAdam tests require the CPU operator plugin from the unified wheel.")
+    ms.set_context(mode=ms.PYNATIVE_MODE, device_target="CPU")
 
 
 def _sparse(indices, values, shape=(4, 2), dtype=ms.float32):
@@ -34,14 +35,13 @@ def _sparse(indices, values, shape=(4, 2), dtype=ms.float32):
                                ms.Tensor(np.asarray(values).reshape(-1, shape[1]), dtype), shape)
 
 
-@arg_mark(plat_marks=['cpu_linux'], level_mark='level0', card_mark='onecard', mem_peak=1024)
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=1024)
 def test_sparse_adam_validation():
     """
     Feature: SparseAdam contract validation.
     Description: Constructor rejects invalid hyperparameters, complex parameters and empty parameters.
     Expectation: Invalid inputs fail and a dense gradient is rejected without allocating state.
     """
-    ms.set_context(mode=ms.PYNATIVE_MODE)
     parameter = ms.Parameter(ms.Tensor(np.ones((4, 2)), ms.float32))
     for kwargs in [{'lr': 0.}, {'eps': 0.}, {'betas': (1., .9)}, {'lr': ms.Tensor([1., 2.])},
                    {'lr': float('nan')}, {'eps': float('nan')}]:
@@ -73,14 +73,13 @@ def test_sparse_adam_validation():
     assert not optimizer.state
 
 
-@arg_mark(plat_marks=['cpu_linux'], level_mark='level0', card_mark='onecard', mem_peak=1024)
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=1024)
 def test_sparse_adam_fp16_update_order():
     """
     Feature: SparseAdam low-precision update order.
     Description: A small learning rate must be multiplied after dividing the moments.
     Expectation: A valid FP16 update remains nonzero rather than underflowing early.
     """
-    ms.set_context(mode=ms.PYNATIVE_MODE)
     parameter = ms.Parameter(ms.Tensor(np.zeros((2, 1)), ms.float16))
     optimizer = mint.optim.SparseAdam([parameter], lr=1e-5, betas=(0., 0.), eps=1e-4)
     gradient = ms.sparse_coo_tensor(ms.Tensor([[1]], ms.int64), ms.Tensor([[1e-3]], ms.float16), (2, 1))
@@ -88,7 +87,7 @@ def test_sparse_adam_fp16_update_order():
     np.testing.assert_allclose(parameter.asnumpy()[1, 0], -9.059906e-6, rtol=0, atol=6e-8)
 
 
-@arg_mark(plat_marks=['cpu_linux'], level_mark='level0', card_mark='onecard', mem_peak=1024)
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=1024)
 @pytest.mark.parametrize('case', ['same_group_dense', 'cross_group_dense', 'missing_moment'])
 def test_sparse_adam_group_error_order(case):
     """
@@ -96,7 +95,6 @@ def test_sparse_adam_group_error_order(case):
     Description: Collect the entire group before computing updates and keep prior groups' completed updates.
     Expectation: Step initialization and parameter/moment side effects match the fixed upstream order.
     """
-    ms.set_context(mode=ms.PYNATIVE_MODE)
     first = ms.Parameter(ms.Tensor(np.ones((4, 2)), ms.float32), name='error_first')
     second = ms.Parameter(ms.Tensor(np.ones((4, 2)), ms.float32), name='error_second')
     groups = [{'params': [first]}, {'params': [second]}] if case == 'cross_group_dense' else [first, second]
@@ -134,14 +132,13 @@ def test_sparse_adam_group_error_order(case):
         assert second not in optimizer.state
 
 
-@arg_mark(plat_marks=['cpu_linux'], level_mark='level0', card_mark='onecard', mem_peak=1024)
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=1024)
 def test_sparse_adam_duplicate_parameter_steps():
     """
     Feature: SparseAdam duplicate parameter step snapshots.
     Description: The same parameter occurs twice in a group, sharing moments but using steps one and two.
     Expectation: Two bias-corrected updates are applied with distinct step snapshots.
     """
-    ms.set_context(mode=ms.PYNATIVE_MODE)
     parameter = ms.Parameter(ms.Tensor(np.ones((4, 2)), ms.float32))
     optimizer = mint.optim.SparseAdam([parameter, parameter], lr=0.1, betas=(0.5, 0.75))
     gradient = _sparse([1], [[1., -1.]])
@@ -152,14 +149,13 @@ def test_sparse_adam_duplicate_parameter_steps():
     assert optimizer.state[parameter]['step'] == 2
 
 
-@arg_mark(plat_marks=['cpu_linux'], level_mark='level0', card_mark='onecard', mem_peak=1024)
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=1024)
 def test_sparse_adam_named_groups_and_loaded_metadata():
     """
     Feature: SparseAdam named parameter groups and state metadata.
     Description: Preserve names when the saved state omits them, replace group objects and discard stale fields.
     Expectation: Loaded legacy maximize defaults to False and parameter aliases remain intact.
     """
-    ms.set_context(mode=ms.PYNATIVE_MODE)
     parameter = ms.Parameter(ms.Tensor(np.ones((4, 2)), ms.float32), name='named_weight')
     optimizer = mint.optim.SparseAdam([('weight', parameter)], lr=0.1, maximize=True)
     assert optimizer.param_groups[0]['param_names'] == ['weight']
@@ -185,14 +181,13 @@ def test_sparse_adam_named_groups_and_loaded_metadata():
         ms.runtime.synchronize()
 
 
-@arg_mark(plat_marks=['cpu_linux'], level_mark='level0', card_mark='onecard', mem_peak=1024)
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=1024)
 def test_sparse_adam_tensor_lr_dtype():
     """
     Feature: SparseAdam Tensor learning-rate dtype semantics.
     Description: Use a one-element FP64 Tensor lr with FP16 parameters and seeded moments.
     Expectation: The public Tensor lr is retained and parameter updates match the fixed low-precision recurrence.
     """
-    ms.set_context(mode=ms.PYNATIVE_MODE)
     parameter = ms.Parameter(ms.Tensor(np.ones((3, 2)), ms.float16))
     rate = ms.Tensor([0.1], ms.float64)
     optimizer = mint.optim.SparseAdam([parameter], lr=rate)
@@ -205,14 +200,13 @@ def test_sparse_adam_tensor_lr_dtype():
     np.testing.assert_allclose(parameter.asnumpy()[1], [0.9970703125, 1.0009765625], rtol=1e-3, atol=1e-3)
 
 
-@arg_mark(plat_marks=['cpu_linux'], level_mark='level0', card_mark='onecard', mem_peak=1024)
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=1024)
 def test_sparse_adam_loaded_shared_tensor_lr():
     """
     Feature: SparseAdam shared Tensor learning-rate state.
     Description: Two groups share the same Tensor lr before and after loading a state dictionary.
     Expectation: Loading clones the saved groups once and preserves their cross-group Tensor aliases.
     """
-    ms.set_context(mode=ms.PYNATIVE_MODE)
     first = ms.Parameter(ms.Tensor(np.ones((4, 2)), ms.float32), name='lr_first')
     second = ms.Parameter(ms.Tensor(np.ones((4, 2)), ms.float32), name='lr_second')
     rate = ms.Tensor(0.1, ms.float32)
