@@ -1,6 +1,7 @@
 """Torch-compatible ``_C`` namespace backed by MindSpore."""
 
 import msadapter
+from msadapter._C._vitals import read_vitals, set_vital, vitals_enabled  # pylint: disable=unused-import
 from msadapter.overrides import (  # pylint: disable=unused-import
     DisableTorchDispatch as _DisableTorchDispatch,
     DisableTorchFunction,

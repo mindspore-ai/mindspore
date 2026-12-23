@@ -137,6 +137,7 @@ def _run_python(tmp_path, code):
         capture_output=True, text=True, timeout=180, check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+    return result.stdout
 
 
 @arg_mark(plat_marks=["cpu_linux", "platform_ascend"], level_mark="level0", card_mark="onecard")
@@ -480,3 +481,56 @@ state._pin_memory = False
 state._try_get_data.side_effect = [(False, None), (True, [2, 3, 5])]
 assert iterator_type._get_data(state) == [2, 3, 5]
 """)
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend"], level_mark="level0", card_mark="onecard")
+def test_set_vital_disabled(tmp_path, monkeypatch):
+    """
+    Feature: Torch Vitals compatibility for torchdata.
+    Description: Call the StatefulDataLoader hook without enabling statistics.
+    Expectation: The call returns False, validates arguments and leaves no records.
+    """
+    monkeypatch.delenv("TORCH_VITAL", raising=False)
+    output = _run_python(tmp_path, """
+import os
+import pytest
+assert torch.set_vital is msa.set_vital is torch._C.set_vital
+assert torch.set_vital("Dataloader", "enabled", "True") is False
+os.environ["TORCH_VITAL"] = ""
+assert torch.vitals_enabled() is False
+assert torch.read_vitals() == ""
+with pytest.raises(TypeError):
+    torch.set_vital("Dataloader", "enabled", True)
+with pytest.raises(TypeError):
+    torch.set_vital("Dataloader", "enabled", value="True")
+""")
+    assert "[TORCH_VITAL]" not in output
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend"], level_mark="level0", card_mark="onecard")
+def test_set_vital_enabled(tmp_path, monkeypatch):
+    """
+    Feature: Torch Vitals collection and readback.
+    Description: Enable collection with a nonempty value and update one attribute twice.
+    Expectation: Both namespaces see the last value and report it once on process exit.
+    """
+    monkeypatch.delenv("TORCH_VITAL", raising=False)
+    output = _run_python(tmp_path, r"""
+import os
+from torch.utils.data import DataLoader
+assert torch.set_vital("Before", "enabled", "False") is False
+os.environ["TORCH_VITAL"] = "0"
+assert torch.vitals_enabled() is True
+assert torch._C.set_vital(b"Dataloader", "enabled", bytearray(b"False")) is True
+del os.environ["TORCH_VITAL"]
+assert torch._C.vitals_enabled() is True
+loader = DataLoader([1, 2], batch_size=None, num_workers=0)
+assert list(loader) == [1, 2]
+assert torch.set_vital("Dataloader", "count", "2") is True
+lines = torch.read_vitals().splitlines()
+assert torch._C.read_vitals() == torch.read_vitals()
+assert "[TORCH_VITAL] Dataloader.enabled\t\t True" in lines
+assert "[TORCH_VITAL] Dataloader.count\t\t 2" in lines
+assert not any("Before.enabled" in line or "Dataloader.enabled\t\t False" in line for line in lines)
+""")
+    assert output.count("[TORCH_VITAL] Dataloader.enabled\t\t True") == 1

@@ -446,7 +446,7 @@ class DataLoader(Generic[_T_co]):
         # #lizard forgives
         self.check_worker_number_rationality()
 
-        # msadapter.set_vital("Dataloader", "enabled", "True")  # type: ignore[attr-defined]
+        msadapter.set_vital("Dataloader", "enabled", "True")
 
     def _get_iterator(self) -> "_BaseDataLoaderIter":
         if self.num_workers == 0:
