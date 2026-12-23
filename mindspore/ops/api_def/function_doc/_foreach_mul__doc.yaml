@@ -1,0 +1,45 @@
+_foreach_mul_:
+  description: |
+    _foreach_mul_(self, scalar) -> Union[list[Tensor], tuple[Tensor]]
+
+    Multiplies each tensor in `self` in place by a scalar, a corresponding scalar
+    or tensor from a sequence, or a shared zero-dimensional tensor.
+
+    Note:
+        This interface supports Ascend PyNative mode. It returns the original
+        list or tuple containing the original modified tensors. An in-place
+        operation cannot change a destination tensor's shape or dtype.
+
+    Args:
+        self (Union[list[Tensor], tuple[Tensor]]): A nonempty tensor sequence.
+            Supported dtypes include float16, float32, bfloat16 and int32.
+        scalar (Union[int, float, bool]): The multiplier shared by all tensors.
+        scalars (Union[list[number], tuple[number]]): An alternative to `scalar`.
+            The sequence must have one multiplier per tensor in `self`.
+        other (Union[list[Tensor], tuple[Tensor], Tensor]): An alternative to `scalar`.
+            An equally long tensor sequence, or a shared zero-dimensional tensor.
+            Each tensor-list member may broadcast to its destination without
+            changing the destination shape. No overload accepts `alpha`.
+
+    Returns:
+        Union[list[Tensor], tuple[Tensor]], the original `self` container.
+
+    Raises:
+        TypeError: If the supplied arguments do not match an overload.
+        RuntimeError: If an input sequence is empty, sequence lengths differ,
+            or a shared tensor is not zero-dimensional.
+        RuntimeError: If in-place shape, dtype or gradient rules are violated.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+        >>> values = [Tensor([1., 2.], ms.float32)]
+        >>> output = mint._foreach_mul_(values, scalar=2.)
+        >>> print(output is values)
+        True
+        >>> print(values[0].asnumpy())
+        [2. 4.]

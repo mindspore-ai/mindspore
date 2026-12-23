@@ -1,0 +1,39 @@
+_foreach_norm:
+  description: |
+    _foreach_norm(self, ord=2, dtype=None) -> tuple[Tensor, ...]
+
+    Computes the vector norm of each tensor in a nonempty list or tuple.
+    All dimensions of each tensor are reduced to a scalar.
+
+    Note:
+        This interface supports Ascend PyNative mode.
+
+    Args:
+        self (Union[tuple[Tensor], list[Tensor]]): Input tensors. Supported dtypes are float16,
+            float32 and bfloat16. Tensors may have different shapes.
+        ord (Union[int, float], optional): Norm order. Supports zero, positive and negative finite
+            orders, and positive and negative infinity. Default: ``2``.
+        dtype (:class:`mindspore.dtype`, optional): Computation and output dtype. If specified,
+            each input must be convertible to this dtype without narrowing. Supported dtypes are
+            float16, float32 and bfloat16. If ``None``, each output has its input's dtype.
+            Default: ``None``.
+
+    Returns:
+        tuple[Tensor], one zero-dimensional tensor per input, in the same order.
+
+    Raises:
+        TypeError: If `self` is not a list or tuple of tensors, or `ord` is not a number.
+        RuntimeError: If `self` is empty, an input dtype is unsupported, or `dtype` would narrow an input.
+        RuntimeError: If `ord` is a bool or complex number.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+        >>> values = [Tensor([3., 4.], ms.float32), Tensor([5., 12.], ms.float32)]
+        >>> output = mint._foreach_norm(values)
+        >>> print([item.asnumpy().item() for item in output])
+        [5.0, 13.0]

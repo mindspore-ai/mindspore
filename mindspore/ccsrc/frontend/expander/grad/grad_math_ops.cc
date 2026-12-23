@@ -1882,6 +1882,124 @@ REG_BPROP_BUILDER("InplaceAddsExt").SetUnusedInputs({i0, i1, i2, i3}).SetBody(BO
   return {dx, ib->OutZeros(y), ib->OutZeros(alpha)};
 });
 
+REG_BPROP_BUILDER("ForeachAddScalar").SetUnusedInputs({i0, i1, i2}).SetBody(BODYFUNC(ib) {
+  const auto &inputs = ib->GetInput(i0);
+  const auto &dout = ib->GetInput(i3);
+  const auto sequence = inputs->abstract()->cast<abstract::AbstractSequencePtr>();
+  MS_EXCEPTION_IF_NULL(sequence);
+  NodePtrList dx;
+  for (size_t i = 0; i < sequence->elements().size(); ++i) {
+    const auto input = ib->TupleGetItem(inputs, SizeToLong(i));
+    dx.push_back(ib->Cast(ib->TupleGetItem(dout, SizeToLong(i)), ib->GetDtype(input)));
+  }
+  return {ib->MakeTuple(dx), ib->OutZeros(ib->GetInput(i1))};
+});
+
+REG_BPROP_BUILDER("ForeachAddScalarList").SetUnusedInputs({i0, i1, i2}).SetBody(BODYFUNC(ib) {
+  const auto &inputs = ib->GetInput(i0);
+  const auto &dout = ib->GetInput(i3);
+  const auto sequence = inputs->abstract()->cast<abstract::AbstractSequencePtr>();
+  MS_EXCEPTION_IF_NULL(sequence);
+  NodePtrList dx;
+  for (size_t i = 0; i < sequence->elements().size(); ++i) {
+    const auto input = ib->TupleGetItem(inputs, SizeToLong(i));
+    dx.push_back(ib->Cast(ib->TupleGetItem(dout, SizeToLong(i)), ib->GetDtype(input)));
+  }
+  return {ib->MakeTuple(dx), ib->OutZeros(ib->GetInput(i1))};
+});
+
+REG_BPROP_BUILDER("ForeachAddList").SetUnusedInputs({i0, i1, i3}).SetBody(BODYFUNC(ib) {
+  const auto &inputs = ib->GetInput(i0);
+  const auto &others = ib->GetInput(i1);
+  const auto &alpha = ib->GetInput(i2);
+  const auto &dout = ib->GetInput(i4);
+  const auto sequence = inputs->abstract()->cast<abstract::AbstractSequencePtr>();
+  MS_EXCEPTION_IF_NULL(sequence);
+  NodePtrList dx;
+  NodePtrList dy;
+  for (size_t i = 0; i < sequence->elements().size(); ++i) {
+    const auto input = ib->TupleGetItem(inputs, SizeToLong(i));
+    const auto other = ib->TupleGetItem(others, SizeToLong(i));
+    const auto sensitivity = ib->TupleGetItem(dout, SizeToLong(i));
+    const auto gradients = BinopGradCommon(ib, input, other, sensitivity, ib->Muls(sensitivity, alpha));
+    dx.push_back(ib->Cast(gradients[0], ib->GetDtype(input)));
+    dy.push_back(ib->Cast(gradients[1], ib->GetDtype(other)));
+    ib->MarkSharedGradTensor(dx.back(), dy.back());
+  }
+  return {ib->MakeTuple(dx), ib->MakeTuple(dy), ib->OutZeros(alpha)};
+});
+
+REG_BPROP_BUILDER("ForeachAddTensor").SetUnusedInputs({i0, i1, i3}).SetBody(BODYFUNC(ib) {
+  const auto &inputs = ib->GetInput(i0);
+  const auto &other = ib->GetInput(i1);
+  const auto &alpha = ib->GetInput(i2);
+  const auto &dout = ib->GetInput(i4);
+  const auto sequence = inputs->abstract()->cast<abstract::AbstractSequencePtr>();
+  MS_EXCEPTION_IF_NULL(sequence);
+  NodePtrList dx;
+  NodePtr dy = nullptr;
+  for (size_t i = 0; i < sequence->elements().size(); ++i) {
+    const auto input = ib->TupleGetItem(inputs, SizeToLong(i));
+    const auto sensitivity = ib->TupleGetItem(dout, SizeToLong(i));
+    const auto gradients = BinopGradCommon(ib, input, other, sensitivity, ib->Muls(sensitivity, alpha));
+    dx.push_back(ib->Cast(gradients[0], ib->GetDtype(input)));
+    const auto contribution = ib->Cast(gradients[1], ib->GetDtype(other));
+    ib->MarkSharedGradTensor(dx.back(), contribution);
+    dy = dy == nullptr ? contribution : ib->Add(dy, contribution);
+  }
+  return {ib->MakeTuple(dx), dy, ib->OutZeros(alpha)};
+});
+
+REG_BPROP_BUILDER("ForeachInplaceAddScalar").SetUnusedInputs({i0, i1, i2}).SetBody(BODYFUNC(ib) {
+  return {ib->GetInput(i3), ib->OutZeros(ib->GetInput(i1))};
+});
+
+REG_BPROP_BUILDER("ForeachInplaceAddScalarList").SetUnusedInputs({i0, i1, i2}).SetBody(BODYFUNC(ib) {
+  return {ib->GetInput(i3), ib->OutZeros(ib->GetInput(i1))};
+});
+
+REG_BPROP_BUILDER("ForeachInplaceAddList").SetUnusedInputs({i0, i1, i3}).SetBody(BODYFUNC(ib) {
+  const auto &inputs = ib->GetInput(i0);
+  const auto &others = ib->GetInput(i1);
+  const auto &alpha = ib->GetInput(i2);
+  const auto &dout = ib->GetInput(i4);
+  const auto sequence = inputs->abstract()->cast<abstract::AbstractSequencePtr>();
+  MS_EXCEPTION_IF_NULL(sequence);
+  NodePtrList dx;
+  NodePtrList dy;
+  for (size_t i = 0; i < sequence->elements().size(); ++i) {
+    const auto input = ib->TupleGetItem(inputs, SizeToLong(i));
+    const auto other = ib->TupleGetItem(others, SizeToLong(i));
+    const auto sensitivity = ib->TupleGetItem(dout, SizeToLong(i));
+    const auto gradients = BinopGradCommon(ib, input, other, sensitivity, ib->Muls(sensitivity, alpha));
+    dx.push_back(ib->Cast(gradients[0], ib->GetDtype(input)));
+    dy.push_back(ib->Cast(gradients[1], ib->GetDtype(other)));
+    ib->MarkSharedGradTensor(dx.back(), dy.back());
+  }
+  return {ib->MakeTuple(dx), ib->MakeTuple(dy), ib->OutZeros(alpha)};
+});
+
+REG_BPROP_BUILDER("ForeachInplaceAddTensor").SetUnusedInputs({i0, i1, i3}).SetBody(BODYFUNC(ib) {
+  const auto &inputs = ib->GetInput(i0);
+  const auto &other = ib->GetInput(i1);
+  const auto &alpha = ib->GetInput(i2);
+  const auto &dout = ib->GetInput(i4);
+  const auto sequence = inputs->abstract()->cast<abstract::AbstractSequencePtr>();
+  MS_EXCEPTION_IF_NULL(sequence);
+  NodePtrList dx;
+  NodePtr dy = nullptr;
+  for (size_t i = 0; i < sequence->elements().size(); ++i) {
+    const auto input = ib->TupleGetItem(inputs, SizeToLong(i));
+    const auto sensitivity = ib->TupleGetItem(dout, SizeToLong(i));
+    const auto gradients = BinopGradCommon(ib, input, other, sensitivity, ib->Muls(sensitivity, alpha));
+    dx.push_back(ib->Cast(gradients[0], ib->GetDtype(input)));
+    const auto contribution = ib->Cast(gradients[1], ib->GetDtype(other));
+    ib->MarkSharedGradTensor(dx.back(), contribution);
+    dy = dy == nullptr ? contribution : ib->Add(dy, contribution);
+  }
+  return {ib->MakeTuple(dx), dy, ib->OutZeros(alpha)};
+});
+
 REG_BPROP_BUILDER("InplaceAddExt").SetUnusedInputs({i0, i1, i3}).SetBody(BODYFUNC(ib) {
   const auto &x = ib->GetInput(i0);
   const auto &y = ib->GetInput(i1);
@@ -1910,6 +2028,131 @@ REG_BPROP_BUILDER("InplaceAddExt").SetUnusedInputs({i0, i1, i3}).SetBody(BODYFUN
   auto other_cast = y->need_compute_grad_out() ? ib->Cast(ret[1], ib->GetDtype(y)) : ib->OutZeros(y);
   ib->MarkSharedGradTensor(input_cast, other_cast);
   return {input_cast, other_cast, ib->OutZeros(alpha)};
+});
+
+REG_BPROP_BUILDER("ForeachInplaceMulScalar").SetUnusedInputs({i0, i2}).SetBody(BODYFUNC(ib) {
+  const auto &inputs = ib->GetInput(i0);
+  const auto &scalar = ib->GetInput(i1);
+  const auto &dout = ib->GetInput(i3);
+  const auto sequence = inputs->abstract()->cast<abstract::AbstractSequencePtr>();
+  MS_EXCEPTION_IF_NULL(sequence);
+  NodePtrList dx;
+  for (size_t i = 0; i < sequence->elements().size(); ++i) {
+    const auto input = ib->TupleGetItem(inputs, SizeToLong(i));
+    dx.push_back(ib->Cast(ib->Muls(ib->TupleGetItem(dout, SizeToLong(i)), scalar), ib->GetDtype(input)));
+  }
+  return {ib->MakeTuple(dx), ib->OutZeros(scalar)};
+});
+
+REG_BPROP_BUILDER("ForeachInplaceMulScalarList").SetUnusedInputs({i0, i2}).SetBody(BODYFUNC(ib) {
+  const auto &inputs = ib->GetInput(i0);
+  const auto &scalars = ib->GetInput(i1);
+  const auto &dout = ib->GetInput(i3);
+  const auto sequence = inputs->abstract()->cast<abstract::AbstractSequencePtr>();
+  MS_EXCEPTION_IF_NULL(sequence);
+  NodePtrList dx;
+  for (size_t i = 0; i < sequence->elements().size(); ++i) {
+    const auto input = ib->TupleGetItem(inputs, SizeToLong(i));
+    const auto scalar = ib->TupleGetItem(scalars, SizeToLong(i));
+    dx.push_back(ib->Cast(ib->Muls(ib->TupleGetItem(dout, SizeToLong(i)), scalar), ib->GetDtype(input)));
+  }
+  return {ib->MakeTuple(dx), ib->OutZeros(scalars)};
+});
+
+// Match InplaceMul's metadata-only saving for values not needed by a gradient.
+// The generic callback already handles TensorList values recursively.
+void FreeTensorsOfForeachInplaceMul(const PynativeCallback &cb) {
+  if (cb.IsNotRequiresGrad(i1)) {
+    cb.FreeInputDeviceAddress({i0});
+  }
+  if (cb.IsNotRequiresGrad(i0)) {
+    cb.FreeInputDeviceAddress({i1});
+  }
+}
+
+REG_BPROP_BUILDER("ForeachInplaceMulList")
+  .CloneInplaceInput(CloneInplaceInputFuncForInplaceMul)
+  .FreeUselessValues(FreeTensorsOfForeachInplaceMul)
+  .SetUnusedInputs({i2})
+  .SetBody(BODYFUNC(ib) {
+    const auto &inputs = ib->GetInput(i0);
+    const auto &others = ib->GetInput(i1);
+    const auto &dout = ib->GetInput(i3);
+    const auto sequence = inputs->abstract()->cast<abstract::AbstractSequencePtr>();
+    MS_EXCEPTION_IF_NULL(sequence);
+    const bool need_self = inputs->need_compute_grad_out();
+    const bool need_other = others->need_compute_grad_out();
+    NodePtrList dx;
+    NodePtrList dy;
+    for (size_t i = 0; i < sequence->elements().size(); ++i) {
+      const auto input = ib->TupleGetItem(inputs, SizeToLong(i));
+      const auto other = ib->TupleGetItem(others, SizeToLong(i));
+      const auto sensitivity = ib->TupleGetItem(dout, SizeToLong(i));
+      NodePtr dx_value = nullptr;
+      NodePtr dy_value = nullptr;
+      if (need_self) {
+        const auto other_conj = IsComplexType(ib->GetDtypeId(other)) ? ib->Conj(other) : other;
+        dx_value = ib->Mul(sensitivity, other_conj);
+      }
+      if (need_other) {
+        const auto input_conj = IsComplexType(ib->GetDtypeId(input)) ? ib->Conj(input) : input;
+        dy_value = ib->Mul(sensitivity, input_conj);
+      }
+      const auto gradients = BinopGradCommon(ib, input, other, dx_value, dy_value);
+      if (need_self) {
+        dx.push_back(ib->Cast(gradients[0], ib->GetDtype(input)));
+      }
+      if (need_other) {
+        dy.push_back(ib->Cast(gradients[1], ib->GetDtype(other)));
+      }
+    }
+    return {need_self ? ib->MakeTuple(dx) : ib->OutZeros(inputs),
+            need_other ? ib->MakeTuple(dy) : ib->OutZeros(others)};
+  });
+
+REG_BPROP_BUILDER("ForeachInplaceMulTensor")
+  .CloneInplaceInput(CloneInplaceInputFuncForInplaceMul)
+  .FreeUselessValues(FreeTensorsOfForeachInplaceMul)
+  .SetUnusedInputs({i2})
+  .SetBody(BODYFUNC(ib) {
+    const auto &inputs = ib->GetInput(i0);
+    const auto &other = ib->GetInput(i1);
+    const auto &dout = ib->GetInput(i3);
+    const auto sequence = inputs->abstract()->cast<abstract::AbstractSequencePtr>();
+    MS_EXCEPTION_IF_NULL(sequence);
+    const bool need_self = inputs->need_compute_grad_out();
+    const bool need_other = other->need_compute_grad_out();
+    NodePtrList dx;
+    NodePtr dy = nullptr;
+    for (size_t i = 0; i < sequence->elements().size(); ++i) {
+      const auto input = ib->TupleGetItem(inputs, SizeToLong(i));
+      const auto sensitivity = ib->TupleGetItem(dout, SizeToLong(i));
+      NodePtr dx_value = nullptr;
+      NodePtr dy_value = nullptr;
+      if (need_self) {
+        const auto other_conj = IsComplexType(ib->GetDtypeId(other)) ? ib->Conj(other) : other;
+        dx_value = ib->Mul(sensitivity, other_conj);
+      }
+      if (need_other) {
+        const auto input_conj = IsComplexType(ib->GetDtypeId(input)) ? ib->Conj(input) : input;
+        dy_value = ib->Mul(sensitivity, input_conj);
+      }
+      const auto gradients = BinopGradCommon(ib, input, other, dx_value, dy_value);
+      if (need_self) {
+        dx.push_back(ib->Cast(gradients[0], ib->GetDtype(input)));
+      }
+      if (need_other) {
+        const auto contribution = ib->Cast(gradients[1], ib->GetDtype(other));
+        dy = dy == nullptr ? contribution : ib->Add(dy, contribution);
+      }
+    }
+    return {need_self ? ib->MakeTuple(dx) : ib->OutZeros(inputs), need_other ? dy : ib->OutZeros(other)};
+  });
+
+REG_BPROP_BUILDER("ForeachInplaceCopy").SetUnusedInputs({i0, i1, i2, i3}).SetBody(BODYFUNC(ib) {
+  (void)ib;
+  MS_EXCEPTION(RuntimeError) << "derivative for _foreach_copy_ is not implemented";
+  return {};
 });
 
 REG_BPROP_BUILDER("InplaceMul")
@@ -4575,6 +4818,32 @@ REG_BPROP_BUILDER("NextAfter").SetUnusedInputs({i2}).SetBody(BODYFUNC(ib) {
   auto dx1 = ib->Reshape(ib->Mul(partial_x1, dout), s_x1);
   auto dx2 = ib->Reshape(ib->Mul(partial_x2, dout), s_x2);
   return {ib->Cast(dx1, dout_type), ib->Cast(dx2, dout_type)};
+});
+
+REG_BPROP_BUILDER("ForeachNorm").SetBody(BODYFUNC(ib) {
+  const auto &inputs = ib->GetInput(i0);
+  const auto &ord = ib->GetInput(i1);
+  const auto &dtype = ib->GetInput(i2);
+  const auto &outputs = ib->GetInput(i3);
+  const auto &dout = ib->GetInput(i4);
+  const auto sequence = inputs->abstract()->cast<abstract::AbstractSequencePtr>();
+  MS_EXCEPTION_IF_NULL(sequence);
+  const auto order_value = ord->BuildValue();
+  if (order_value->ContainsValueAny()) {
+    MS_EXCEPTION(ValueError) << "For gradient of `ForeachNorm`, `ord` must be constant!";
+  }
+  // VectorNormGrad consumes the order at expansion time, rather than as a runtime scalar kernel.
+  const auto order = ib->Value(GetScalarCastValue<float>("ForeachNorm", order_value));
+  NodePtrList gradients;
+  for (size_t i = 0; i < sequence->elements().size(); ++i) {
+    const auto input = ib->TupleGetItem(inputs, SizeToLong(i));
+    const auto output = ib->TupleGetItem(outputs, SizeToLong(i));
+    const auto sensitivity = ib->TupleGetItem(dout, SizeToLong(i));
+    // Higher derivatives need the saved division/power results before masking.
+    auto grad = VectorNormGrad(ib, input, order, ib->EmitValue(kNone), ib->Value(false), output, sensitivity, false);
+    gradients.push_back(ib->Cast(grad, ib->GetDtype(input)));
+  }
+  return {ib->MakeTuple(gradients), ib->OutZeros(ord), ib->OutZeros(dtype)};
 });
 
 REG_BPROP_BUILDER("LinalgVectorNorm").SetBody(BODYFUNC(ib) {

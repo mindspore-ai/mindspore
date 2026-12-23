@@ -30,7 +30,7 @@ from common.op_proto import OpProto
 from common.base_generator import BaseGenerator
 
 from .pyboost_utils import is_cube, AclnnUtils, get_return_type, merge_strings_by_chunk_size, is_op_multi_output, \
-    chunk_list
+    chunk_list, is_tensor_list
 from .op_template_parser import OpTemplateParser
 
 
@@ -393,7 +393,9 @@ must be provided for comm op {operator_name}")
         """Generate inplace check function call for the first inplace argument."""
         for arg in op_proto.op_returns:
             if arg.inplace != '':
-                return f'ThrowExpectionWhenInternalOverlap({arg.inplace}_tensor);'
+                input_arg = next(item for item in op_proto.op_args if item.arg_name == arg.inplace)
+                call_arg = OpTemplateParser.parse_original_call_args([input_arg])[0]
+                return f'ThrowExpectionWhenInternalOverlap({call_arg});'
         return ''
 
     def _generate_customize_standalone_call(self, is_ascend_comm_op, customize_func, call_args, op_proto):
@@ -1394,6 +1396,11 @@ def _generate_meta_inplace_process(op_proto):
         ])
     for index, result in enumerate(op_proto.op_returns):
         if result.inplace:
+            target = next(arg for arg in op_proto.op_args if arg.arg_name == result.inplace)
+            if is_tensor_list(target):
+                if len(op_proto.op_returns) != 1:
+                    raise TypeError('An inplace TensorList must be the only output.')
+                return f'outputs_ = ConvertValueTupleToVector<tensor::TensorPtr>({result.inplace}_tensor_list);'
             lines.append(f'outputs_[{index}] = {result.inplace}_tensor;')
     return '\n'.join(lines)
 
@@ -1411,6 +1418,20 @@ def _generate_inplace_process_cpp_code(op_proto):
     has_ref = False
     for index, return_obj in enumerate(op_proto.op_returns):
         if return_obj.inplace != '':
+            input_arg = next(item for item in op_proto.op_args if item.arg_name == return_obj.inplace)
+            if is_tensor_list(input_arg):
+                if len(op_proto.op_returns) != 1:
+                    raise TypeError('An inplace TensorList must be the only output.')
+                input_name = return_obj.inplace + '_tensor_list'
+                return (
+                    f'const auto &inplace_inputs = {input_name}->value();\n'
+                    'for (size_t i = 0; i < inplace_inputs.size(); ++i) {\n'
+                    '  const auto tensor = inplace_inputs[i]->cast<tensor::TensorPtr>();\n'
+                    '  outputs_[i]->set_device_address(tensor->device_address());\n'
+                    '  outputs_[i]->set_format(tensor->format());\n'
+                    '  outputs_[i]->set_storage_info(tensor->storage_info());\n'
+                    '}\n'
+                )
             inplace_process += f'outputs_[{index}]->set_device_address(' \
                                f'{return_obj.inplace}_tensor->device_address()); '\
                                f'outputs_[{index}]->set_format(' \

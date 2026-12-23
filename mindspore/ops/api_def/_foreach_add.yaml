@@ -1,0 +1,27 @@
+_foreach_add:
+- op_yaml: foreach_add_list_op.yaml
+  py_method: tensor_foreach_add_list
+  Ascend: pyboost
+  CPU: py_method
+  GPU: py_method
+  interface: function
+  kwonlyargs: alpha
+- op_yaml: foreach_add_scalar_list_op.yaml
+  py_method: tensor_foreach_add_scalar_list
+  Ascend: pyboost
+  CPU: py_method
+  GPU: py_method
+  interface: function
+- op_yaml: foreach_add_tensor_op.yaml
+  py_method: tensor_foreach_add_tensor
+  Ascend: pyboost
+  CPU: py_method
+  GPU: py_method
+  interface: function
+  kwonlyargs: alpha
+- op_yaml: foreach_add_scalar_op.yaml
+  py_method: tensor_foreach_add_scalar
+  Ascend: pyboost
+  CPU: py_method
+  GPU: py_method
+  interface: function

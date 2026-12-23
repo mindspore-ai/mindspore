@@ -42,6 +42,11 @@ from mindspore.ops.function.array_func import chunk_view as chunk
 from mindspore.ops.functional_overload import empty
 from mindspore.ops.functional_overload import empty_strided
 from mindspore.ops.functional_overload import empty_permuted
+from mindspore.ops.functional_overload import _foreach_norm
+from mindspore.ops.functional_overload import _foreach_add
+from mindspore.ops.functional_overload import _foreach_add_
+from mindspore.ops.functional_overload import _foreach_mul_
+from mindspore.ops.functional_overload import _foreach_copy_
 from mindspore.ops.functional_overload import empty_like
 from mindspore.ops.function.math_func import isclose
 from mindspore.ops.auto_generate import abs
@@ -1616,6 +1621,7 @@ __all__ = [
     '_fused_adamw_',
     'as_strided',
     "layer_norm",
+    "_foreach_add",
     'conv2d',
     'full',
     'ones_like',
@@ -2131,7 +2137,11 @@ __all__ = [
     # 1105
     'npu_gelu',
     # 1106
-    'vdot'
+    'vdot',
+    '_foreach_norm',
+    '_foreach_add_',
+    '_foreach_mul_',
+    '_foreach_copy_'
 ]
 
 __all__.extend(functional.__all__)

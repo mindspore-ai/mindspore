@@ -139,7 +139,8 @@ NodePtr MatrixTranspose(BpropBuilder *ib, const NodePtr &x);
 NodePtr MatrixTransposeExt(BpropBuilder *ib, const NodePtr &x);
 NodePtr Adjoint(BpropBuilder *ib, const NodePtr &x);
 NodePtr VectorNormGrad(BpropBuilder *ib, const NodePtr &input_node, const NodePtr &p, const NodePtr &dim_node,
-                       const NodePtr &keepdim, const NodePtr &out_node, const NodePtr &dout_node);
+                       const NodePtr &keepdim, const NodePtr &out_node, const NodePtr &dout_node,
+                       bool inplace_masked_fill = true);
 std::optional<float> GetAlpha(const NodePtr &alpha);
 }  // namespace mindspore::expander::bprop
 #endif  // MINDSPORE_CCSRC_FRONTEND_EXPANDER_GRAD_GRAD_UTILS_H_

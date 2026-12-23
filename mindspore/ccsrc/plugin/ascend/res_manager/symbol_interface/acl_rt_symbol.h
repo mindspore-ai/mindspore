@@ -19,6 +19,10 @@
 #include "acl/acl_rt.h"
 #include "utils/dlopen_macro.h"
 
+#if __has_include("version/cann_version.h")
+#include "version/cann_version.h"
+#endif
+
 namespace mindspore::device::ascend {
 ORIGIN_METHOD_WITH_SIMU_CREATE(aclrtCreateContext, aclError, aclrtContext *, int32_t)
 ORIGIN_METHOD_WITH_SIMU_CREATE(aclrtCreateEventWithFlag, aclError, aclrtEvent *, uint32_t)
@@ -60,6 +64,12 @@ ORIGIN_METHOD_WITH_SIMU_CREATE(aclrtMallocAlign32, aclError, void **, size_t, ac
 ORIGIN_METHOD_WITH_SIMU_CREATE(aclrtMallocHost, aclError, void **, size_t)
 ORIGIN_METHOD_WITH_SIMU(aclrtMemcpy, aclError, void *, size_t, const void *, size_t, aclrtMemcpyKind)
 ORIGIN_METHOD_WITH_SIMU(aclrtMemcpyAsync, aclError, void *, size_t, const void *, size_t, aclrtMemcpyKind, aclrtStream)
+#if defined(CANN_VERSION_NUM) && CANN_VERSION_NUM >= 90200000
+ORIGIN_METHOD_WITH_SIMU(aclrtMemcpyBatch, aclError, void **, size_t *, void **, size_t *, size_t,
+                        aclrtMemcpyBatchAttr *, size_t *, size_t, size_t *)
+ORIGIN_METHOD_WITH_SIMU(aclrtMemcpyBatchAsync, aclError, void **, size_t *, void **, size_t *, size_t,
+                        aclrtMemcpyBatchAttr *, size_t *, size_t, size_t *, aclrtStream)
+#endif
 ORIGIN_METHOD_WITH_SIMU(aclrtMemset, aclError, void *, size_t, int32_t, size_t)
 ORIGIN_METHOD_WITH_SIMU(aclrtMemsetAsync, aclError, void *, size_t, int32_t, size_t, aclrtStream)
 ORIGIN_METHOD_WITH_SIMU(aclrtProcessReport, aclError, int32_t)

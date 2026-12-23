@@ -84,6 +84,8 @@ Tensor
     :nosignatures:
     :template: classtemplate.rst
 
+    mindspore.mint._foreach_mul_
+    mindspore.mint._foreach_copy_
     mindspore.mint.arange
     mindspore.mint.empty
     mindspore.mint.empty_strided
@@ -166,6 +168,8 @@ Tensor
     mindspore.mint.acos
     mindspore.mint.acosh
     mindspore.mint.add
+    mindspore.mint._foreach_add
+    mindspore.mint._foreach_add_
     mindspore.mint.arccos
     mindspore.mint.arccosh
     mindspore.mint.arcsin
@@ -254,6 +258,7 @@ Reduction运算
     mindspore.mint.argmax
     mindspore.mint.argmin
     mindspore.mint.count_nonzero
+    mindspore.mint._foreach_norm
     mindspore.mint.logsumexp
     mindspore.mint.max
     mindspore.mint.mean

@@ -2063,6 +2063,11 @@ def tensor_grouped_matmul_v5(x, weight, *, bias=None, scale=None, offset=None, a
 # pylint: enable=too-many-locals
 
 
+def tensor_foreach_norm(self, ord=2, dtype=None):
+    """For details, please refer to :func:`mindspore.mint._foreach_norm`."""
+    raise NotImplementedError('_foreach_norm only supports Ascend PyNative mode.')
+
+
 def tensor_grouped_dynamic_mx_quant(x, group_index, *, round_mode="rint", dst_type=23, blocksize=32,
                                     scale_alg=0, dst_type_max=0.0):
     r"""For details, please refer to :func:`mindspore.ops.auto_generate.grouped_dynamic_mx_quant`."""
@@ -2251,3 +2256,68 @@ def tensor_as_strided(input, size, stride, storage_offset=None):
 def mint_empty_permuted(size, physical_layout, *, dtype=None, device=None, pin_memory=False):
     """PyNative-only fallback for the generated empty_permuted API."""
     raise NotImplementedError("mint.empty_permuted currently supports PyNative mode only.")
+
+
+def tensor_foreach_add_scalar(self, scalar):
+    """For details, please refer to :func:`mindspore.mint._foreach_add`."""
+    raise NotImplementedError('_foreach_add only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_add_scalar_list(self, scalars):
+    """For details, please refer to :func:`mindspore.mint._foreach_add`."""
+    raise NotImplementedError('_foreach_add only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_add_list(self, other, *, alpha=1):
+    """For details, please refer to :func:`mindspore.mint._foreach_add`."""
+    raise NotImplementedError('_foreach_add only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_add_tensor(self, other, *, alpha=1):
+    """For details, please refer to :func:`mindspore.mint._foreach_add`."""
+    raise NotImplementedError('_foreach_add only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_inplace_add_scalar(self, scalar):
+    """For details, please refer to :func:`mindspore.mint._foreach_add_`."""
+    raise NotImplementedError('_foreach_add_ only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_inplace_add_scalar_list(self, scalars):
+    """For details, please refer to :func:`mindspore.mint._foreach_add_`."""
+    raise NotImplementedError('_foreach_add_ only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_inplace_add_list(self, other, *, alpha=1):
+    """For details, please refer to :func:`mindspore.mint._foreach_add_`."""
+    raise NotImplementedError('_foreach_add_ only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_inplace_add_tensor(self, other, *, alpha=1):
+    """For details, please refer to :func:`mindspore.mint._foreach_add_`."""
+    raise NotImplementedError('_foreach_add_ only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_inplace_mul_scalar(self, scalar):
+    """For details, please refer to :func:`mindspore.mint._foreach_mul_`."""
+    raise NotImplementedError('_foreach_mul_ only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_inplace_mul_scalar_list(self, scalars):
+    """For details, please refer to :func:`mindspore.mint._foreach_mul_`."""
+    raise NotImplementedError('_foreach_mul_ only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_inplace_mul_list(self, other):
+    """For details, please refer to :func:`mindspore.mint._foreach_mul_`."""
+    raise NotImplementedError('_foreach_mul_ only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_inplace_mul_tensor(self, other):
+    """For details, please refer to :func:`mindspore.mint._foreach_mul_`."""
+    raise NotImplementedError('_foreach_mul_ only supports Ascend PyNative mode.')
+
+
+def tensor_foreach_inplace_copy(self, src, non_blocking=False):
+    """For details, please refer to :func:`mindspore.mint._foreach_copy_`."""
+    raise NotImplementedError('_foreach_copy_ only supports Ascend PyNative mode.')

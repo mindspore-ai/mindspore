@@ -147,6 +147,8 @@ void GatherInfo(const ScalarPtr &scalar) {
   }
   // "s" for scalar
   MemcpyToBuf("s", 1);
+  const auto type = scalar->type()->type_id();
+  MemcpyToBuf(&type, sizeof(type));
   if (scalar->isa<BoolImm>()) {
     auto value = GetValue<bool>(scalar);
     MemcpyToBuf(&value, sizeof(bool));
@@ -191,6 +193,18 @@ void GatherInfo(const ScalarPtr &scalar) {
   } else if (scalar->isa<FP16Imm>()) {
     auto value = GetValue<float16>(scalar);
     MemcpyToBuf(&value, sizeof(float16));
+  } else if (scalar->isa<Complex64Imm>()) {
+    const auto value = GetValue<std::complex<float>>(scalar);
+    const auto real = value.real();
+    const auto imag = value.imag();
+    MemcpyToBuf(&real, sizeof(real));
+    MemcpyToBuf(&imag, sizeof(imag));
+  } else if (scalar->isa<Complex128Imm>()) {
+    const auto value = GetValue<std::complex<double>>(scalar);
+    const auto real = value.real();
+    const auto imag = value.imag();
+    MemcpyToBuf(&real, sizeof(real));
+    MemcpyToBuf(&imag, sizeof(imag));
   } else {
     MS_LOG(EXCEPTION) << "Currently not support value: " << scalar->ToString();
   }
@@ -201,6 +215,17 @@ void GatherInfo(const std::optional<ScalarPtr> &scalar) {
     GatherInfo(scalar.value());
   } else {
     MemcpyToBuf("None", 5);
+  }
+}
+
+void GatherInfo(const std::vector<ScalarPtr> &scalars) {
+  const auto size = scalars.size();
+  MemcpyToBuf(&size, sizeof(size));
+  for (const auto &scalar : scalars) {
+    MS_EXCEPTION_IF_NULL(scalar);
+    const auto type = scalar->type()->type_id();
+    MemcpyToBuf(&type, sizeof(type));
+    GatherInfo(scalar);
   }
 }
 
