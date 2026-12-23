@@ -120,8 +120,6 @@ from mindspore.ops.function import nn_func
 from mindspore.ops import auto_generate as gen
 from mindspore._c_expression import run_backward
 from mindspore._c_expression.typing import Type as dtype
-from mindspore.ops.operations._sequence_ops import TensorToScalar
-from mindspore.ops.operations._inner_ops import Generator as GeneratorOp
 from ._device import _device_target_and_index
 from mindspore import Tensor, default_generator, Generator as msGenerator
 from mindspore.common.api import _pynative_executor
@@ -142,16 +140,12 @@ from msadapter import overrides
 class Generator(msGenerator):
     """Torch-compatible generator initialized through the Core operator API."""
 
-    # Core versions expose different generator constructors; preserve the adapter's initialization.
-    def __init__(self, device='cpu'):  # pylint: disable=super-init-not-called,redefined-outer-name
-        self._seed = msadapter.nn.Parameter(Tensor(0, mindspore.int64), requires_grad=False)
-        self._offset = msadapter.nn.Parameter(Tensor(0, mindspore.int64), requires_grad=False)
-        try:
-            self._generator = GeneratorOp(self._seed, self._offset).set_device("CPU")
-        except TypeError:
-            self._generator = GeneratorOp().set_device("CPU")  # pylint: disable=no-value-for-parameter
-        self._generator.add_prim_attr("manual_seed", False)
-        self._to_scalar = TensorToScalar()
+    def __init__(self, device='cpu'):  # pylint: disable=redefined-outer-name
+        target, index = _device_target_and_index(device)
+        super().__init__(f"{target}:{index}")
+        # Explicit torch generators start at c10::default_rng_seed_val, independently of manual_seed().
+        self.manual_seed(67280421310721)
+
 
 dtype = Type
 Event = None
