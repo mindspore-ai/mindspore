@@ -185,9 +185,8 @@ def prepare_module(inputs, base):
         if destination.exists() and digest(destination) != digest(source):
             raise ValueError('Conflicting module file: ' + name)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, destination)
-        if source.is_relative_to(base['path']):
-            source.unlink()  # Migrate a flat unified wheel without leaving shared files.
+        # Both paths belong to this merge's private extraction tree. Reuse the unpacked files.
+        source.replace(destination)
     for old in ('_mindspore_torch_npu_path.py', 'mindspore_torch_npu.pth', '_mindspore_info.py'):
         (base['path'] / old).unlink(missing_ok=True)
     (base['path'] / '_mindspore_torch_npu_loader.py').write_text(TORCH_NPU_LOADER)
@@ -338,8 +337,9 @@ def preserve_plugin_licenses(package, info, metadata):
             shutil.copy2(info / existing, target)
         metadata.replace_header('Metadata-Version', '2.4')
     files = [(source / 'LICENSE', Path('ms-op-plugin/LICENSE'))]
+    # Keep License-File headers stable across work directories and filesystems.
     files.extend((file, Path('ms-op-plugin/torch') / file.relative_to(source / 'torch_licenses'))
-                 for file in (source / 'torch_licenses').rglob('*') if file.is_file())
+                 for file in sorted((source / 'torch_licenses').rglob('*')) if file.is_file())
     for source_file, name in files:
         destination = info / 'licenses' / name
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -468,9 +468,12 @@ def module_tags_match(base_tags, module_tags):
                and re.fullmatch(platform_pattern, tag.platform) for tag in module_tags)
 
 
-def merge(wheels, output_dir, module_wheel=None, requirements=(), op_plugin_dir=None):
+def merge(wheels, output_dir, module_wheel=None, requirements=(), op_plugin_dir=None, *, work_dir=None):
     """Merge compatible MindSpore wheels with a mandatory torch_npu provider."""
-    with tempfile.TemporaryDirectory(prefix='merge-wheel-') as temporary:
+    # Unpacked wheels and the CPU plugin can exceed the container's system temp quota.
+    work_dir = Path(work_dir or 'build').resolve()
+    work_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='merge-wheel-', dir=work_dir) as temporary:
         work = Path(temporary)
         inputs = [unpack(Path(wheel).resolve(), work / str(index)) for index, wheel in enumerate(wheels)]
         base = inputs[0]
@@ -505,7 +508,8 @@ if __name__ == '__main__':
                         help='Additional runtime requirement established by the build')
     parser.add_argument('--module-wheel', type=Path, help='Native torch_npu wheel or directory containing one wheel')
     parser.add_argument('--op-plugin-dir', type=Path, help='Staged built-in CPU operator plugin')
+    parser.add_argument('--work-dir', type=Path, help='Parent directory for unpacked wheels (default: ./build)')
     parser.add_argument('--output-dir', type=Path, default=Path('output'))
     parser.add_argument('wheels', nargs='+', type=Path)
     args = parser.parse_args()
-    merge(args.wheels, args.output_dir, args.module_wheel, args.require, args.op_plugin_dir)
+    merge(args.wheels, args.output_dir, args.module_wheel, args.require, args.op_plugin_dir, work_dir=args.work_dir)

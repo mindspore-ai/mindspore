@@ -119,7 +119,7 @@ class MergeWheelTest(unittest.TestCase):
                 info.external_attr = (0o100755 if path == 'torch_npu/bin/helper' else 0o100644) << 16
                 archive.writestr(info, data)
 
-    def run_merge(self, *wheels, succeeds=True, module=None, requirements=(), op_plugin=None):
+    def run_merge(self, *wheels, succeeds=True, module=None, requirements=(), op_plugin=None, work_dir=None):
         """Run the public merger and check its output or failure isolation."""
         expected_filename = wheels[0].name
         previous = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in self.output.glob('*.whl')}
@@ -127,6 +127,7 @@ class MergeWheelTest(unittest.TestCase):
         # A caller's unrelated build variables must not change artifact metadata.
         env['_GLIBCXX_USE_CXX11_ABI'] = 'wrong-host-abi'
         result = subprocess.run(['bash', str(COMMAND), '--output-dir', str(self.output),
+                                 *(['--work-dir', str(work_dir)] if work_dir else []),
                                  *map(str, wheels), *(['--module-wheel', str(module)] if module else []),
                                  *[arg for value in requirements for arg in ('--require', value)],
                                  *(['--op-plugin-dir', str(op_plugin)] if op_plugin else [])],
@@ -148,7 +149,24 @@ class MergeWheelTest(unittest.TestCase):
                          hashlib.sha256(wheel.read_bytes()).hexdigest())
         return wheel
 
+    def test_merge_workspace_location_and_cleanup(self):
+        """Stage inside the build tree or a custom directory and preserve other builds on exit."""
+        missing_version = self.wheel('incomplete', omit='mindspore/version.py')
+        valid = self.wheel('complete', torch_npu=True)
+        for option in (None, Path('custom build') / 'work'):
+            with self.subTest(work_dir=option):
+                parent = self.work / (option or 'build')
+                # Reading the missing file reports the actual extraction path.
+                message = self.run_merge(missing_version, succeeds=False, work_dir=option)
+                self.assertIn(str(parent.resolve() / 'merge-wheel-'), message)
+                self.assertEqual(list(parent.iterdir()), [])
+                existing = parent / 'merge-wheel-other'
+                existing.mkdir()
+                self.run_merge(valid, work_dir=option)
+                self.assertEqual(list(parent.iterdir()), [existing])
+
     def test_integrated_plugin_is_in_unified_wheel(self):
+        """Check the bundled plugin runtime and the ordering of its published licenses."""
         base = self.wheel('base')
         native = self.wheel('native', torch_npu=True, native=True)
         plugin = self.work / 'plugin'
@@ -162,6 +180,9 @@ class MergeWheelTest(unittest.TestCase):
         (plugin / 'LICENSE').write_text('Apache license')
         (plugin / 'torch_licenses').mkdir()
         (plugin / 'torch_licenses/LICENSE').write_text('Torch license')
+        for name in ('zlib', 'cpuinfo'):
+            (plugin / 'torch_licenses' / name).mkdir()
+            (plugin / 'torch_licenses' / name / 'LICENSE').write_text(name)
         (plugin / 'component.json').write_text(json.dumps({
             'version': '0.3.0', 'torch_version': '2.13.0+cpu', 'source_commit': 'abc',
             'cxx11_abi': 1, 'architecture': platform.machine(), 'libraries': libraries}))
@@ -178,6 +199,8 @@ class MergeWheelTest(unittest.TestCase):
             body = archive.read(metadata).decode()
             self.assertIn('License-File: ms-op-plugin/LICENSE', body)
             self.assertIn('License-File: ms-op-plugin/torch/LICENSE', body)
+            self.assertLess(body.index('License-File: ms-op-plugin/torch/cpuinfo/LICENSE'),
+                            body.index('License-File: ms-op-plugin/torch/zlib/LICENSE'))
 
     def test_torch_npu_in_base_with_multiple_gpu_versions_and_legacy_layout(self):
         """Merge legacy GPU layouts while preserving the base wheel's torch_npu payload."""

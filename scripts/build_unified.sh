@@ -2,6 +2,7 @@
 # Build MindSpore, build or download torch_npu, then merge the native wheels.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+build_dir="$root/build"
 python_command=${MS_PYTHON_EXECUTABLE:-python}
 torch_npu_args=()
 ms_args=()
@@ -92,7 +93,8 @@ if parse_wheel_filename(name)[0] != 'torch-npu':
 print(name)
 PY
     )
-    download_dir=$(mktemp -d "${TMPDIR:-/tmp}/mindspore-torch-npu.XXXXXX")
+    mkdir -p "$build_dir"
+    download_dir=$(mktemp -d "$build_dir/mindspore-torch-npu.XXXXXX")
     trap 'rm -rf -- "$download_dir"' EXIT
     curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' \
         --output "$download_dir/$wheel_name" "$torch_npu_url"
@@ -129,7 +131,7 @@ if [[ -z "$torch_npu_url" ]]; then
 fi
 # Build against the same installed CPU Torch used by torch_npu. Keep generated
 # registry, binaries and staged runtime in the build tree, never in the source.
-plugin_build_dir="$root/build/unified-op-plugin"
+plugin_build_dir="$build_dir/unified-op-plugin"
 plugin_payload_dir="$plugin_build_dir/payload"
 rm -rf -- "$plugin_payload_dir"
 bash op_plugin/build.sh --component --python "$python_command" \
@@ -141,4 +143,5 @@ if [[ $("$python_command" -c 'import numpy; print(numpy.__version__.split(".")[0
     requirements+=(--require 'numpy<2')
 fi
 "$python_command" scripts/packaging/merge_whl.py ${requirements[@]+"${requirements[@]}"} \
-    --module-wheel "${torch_npu_wheels[0]}" --op-plugin-dir "$plugin_payload_dir" --output-dir "$root/output" "${ms_wheels[0]}"
+    --module-wheel "${torch_npu_wheels[0]}" --op-plugin-dir "$plugin_payload_dir" \
+    --work-dir "$build_dir" --output-dir "$root/output" "${ms_wheels[0]}"

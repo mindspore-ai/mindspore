@@ -140,7 +140,7 @@ bash scripts/build_unified.sh --torch-npu-wheel="$TORCH_NPU_WHEEL_URL" -e ascend
 下载成功后才编译 MindSpore，最后复用同一个合包入口；下载失败直接退出，不回退到源码编译。
 此模式跳过 torch_npu 子模块初始化、编译和本地 PyTorch ABI 探测；不能同时传入 `--prepare-only`、
 `--clean` 或上述 torch_npu 构建选项。MindSpore 自身的构建依赖仍需满足。
-下载目录在退出时清理；最终产物仍位于 `output/`。
+下载文件保存在仓库的 `build/mindspore-torch-npu.*` 临时目录中，脚本退出时清理。最终产物位于 `output/`。
 运行时须使用与所选官方 wheel 匹配的 PyTorch、CANN 和系统运行库；例如 2.13.0 的
 `manylinux_2_28` wheel 要求 glibc ≥ 2.28，合包不会降低这一要求。
 GitCode 的 `v26.2.0-pytorch2.13.0` Release 当前注明配套 CANN 9.2.0；下载合包成功不代表
@@ -151,7 +151,8 @@ GitCode 的 `v26.2.0-pytorch2.13.0` Release 当前注明配套 CANN 9.2.0；下�
 
 原生 MindSpore wheel 先生成到 `output/`；合包完成后，以联合 wheel 替换同名原生包，并更新
 对应的 `.whl.sha256`，最终 `output/` 只保留联合 wheel，不另建 `unified/` 子目录。
-合包器在临时目录完成打包后才替换原生 wheel，避免打包失败提前丢失原生包。
+合包器在仓库的 `build/merge-wheel-*` 中解压 wheel、合并后端和 CPU 插件，成功或出错退出时清理本次临时目录。
+请为 `build/` 预留解压和复制组件所需的空间。合包器在 `output/` 内写完新 wheel 后才原子替换同名原生包。
 源码构建的 torch_npu wheel 仍位于 `third_party/torch_npu/dist/`。
 MindSpore 打包会重建 `output/`，再次构建前请保存历史产物。
 失败时以脚本退出码为准，不使用残留 wheel。使用 NumPy 1.x 构建时，脚本给最终包补充 `numpy<2` 运行依赖。
@@ -174,7 +175,8 @@ git add third_party/torch_npu
 
 合包工具只需 Python 3.10+ 及 setuptools、wheel、packaging；打包用 Python 无需匹配输入 wheel 的 Python 版本。
 不需要 PyTorch、CANN、编译器或源码子模块，也可单独拷贝脚本运行；默认输出到当前目录的 `output/`。
-先提供核心 MS wheel，再提供其他后端：
+单独合包默认使用当前目录的 `build/` 存放临时文件。可通过 `--work-dir /path/to/build` 指定空间充足的目录。
+第一个输入提供 MindSpore 核心，后续输入提供其他后端。
 
 ```bash
 python scripts/packaging/merge_whl.py ms-ascend/mindspore-*.whl \
