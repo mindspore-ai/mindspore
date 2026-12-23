@@ -53,6 +53,7 @@ assert '' not in sys.argv[1:], 'Unexpected empty argument'
 with open(os.environ['TRACE'], 'a') as f:
     f.write('merge ' + ' '.join(sys.argv[1:]) + '\\n')
 assert pathlib.Path(sys.argv[-1]).read_text() == 'native-ms'
+assert pathlib.Path(sys.argv[sys.argv.index('--work-dir') + 1]) == pathlib.Path.cwd() / 'build'
 assert pathlib.Path(sys.argv[sys.argv.index('--output-dir') + 1]) == pathlib.Path(sys.argv[-1]).parent
 assert pathlib.Path(sys.argv[sys.argv.index('--module-wheel') + 1]).read_text() == 'native-torch_npu'
 assert pathlib.Path(sys.argv[sys.argv.index('--op-plugin-dir') + 1]).is_dir()
@@ -139,7 +140,9 @@ destination.write_text('native-torch_npu')
         self.assertIn('mindspore -V 910b -e ascend -j4 ABI=0', trace)
         self.assertLess(trace.index('download '), trace.index('mindspore '))
         self.assertLess(trace.index('mindspore '), trace.index('merge '))
-        self.assertFalse(Path(trace.splitlines()[0].removeprefix('download ')).exists())
+        download_dir = Path(trace.splitlines()[0].removeprefix('download '))
+        self.assertEqual(download_dir.parent, self.root / 'build')
+        self.assertFalse(download_dir.exists())
 
     def test_prebuilt_failures_stop_and_clean_download(self):
         """A failed download or MindSpore build must never merge a stale wheel."""
