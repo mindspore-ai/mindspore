@@ -40,6 +40,8 @@ def run_generator_fallback(step, offset):
     library.GetAllRegisteredOps.restype = ctypes.POINTER(ctypes.c_char_p)
     names = library.GetAllRegisteredOps()
     registered = {names[index].decode() for index in range(library.GetRegisteredOpCount())}
+    assert "Concat" not in registered
+    assert "GeneratorSetState" not in registered
     assert "Generator" not in registered
     # This repository's mock LogicalAnd computes OR, unlike the native implementation.
     probe = mint.logical_and(ms.Tensor([True]), ms.Tensor([False]))
@@ -52,14 +54,19 @@ def run_generator_fallback(step, offset):
     state = ms.Tensor(backing)[offset:offset + expected.size * step:step]
     assert not state.is_contiguous(), "The regression requires a non-contiguous Tensor tuple element"
 
-    seed = ms.Tensor([9], ms.int64)
-    generator_offset = ms.Tensor([0], ms.int64)
-    # Use the generated primitive: common.Generator uses a legacy wrapper on some branches.
-    output_seed, output_offset, output_state = generator_op(3, (seed, generator_offset, state))
+    # Generator no longer takes a tensor tuple. Exercise tuple fallback with native Concat.
+    target = Generator().manual_seed(9)
+    initial = target.get_state()
+    combined = mint.cat((initial, state), dim=0)
+    np.testing.assert_array_equal(combined.asnumpy(), np.concatenate((initial.asnumpy(), expected)))
+
+    target.set_state(state)
+    output_seed, output_offset = generator_op(target, ms.Tensor(0, ms.int64))
+    output_state = target.get_state()
     np.testing.assert_array_equal(output_seed.asnumpy(), [1234567])
     np.testing.assert_array_equal(output_offset.asnumpy(), [0])
     np.testing.assert_array_equal(output_state.asnumpy(), expected)
-    np.testing.assert_array_equal(seed.asnumpy(), [1234567])
+    assert target.initial_seed() == 1234567
     np.testing.assert_array_equal(state.asnumpy(), expected)
 
 
@@ -68,7 +75,7 @@ def run_generator_fallback(step, offset):
 def test_native_cpu_fallback_noncontiguous_tensor_tuple(step, offset):
     """
     Feature: Native CPU fallback preparation of Tensor tuple inputs with a plugin loaded.
-    Description: Restore Generator state from a strided tuple element using the repository mock plugin.
+    Description: Concatenate a tuple containing a strided state and restore the generator from the same view.
     Expectation: Native Generator restores exact state bytes and seed without altering the source View.
     """
     library = configure_and_build_mock_plugin()
