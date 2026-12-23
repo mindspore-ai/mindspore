@@ -16,6 +16,7 @@
 import numpy as np
 import pytest
 import mindspore as ms
+from mindspore._c_expression import MSContext
 from tests.mark_utils import arg_mark
 
 
@@ -37,9 +38,11 @@ def test_python_double_scalar_recovery(minimum):
     assert multiplied.dtype == ms.float64
     np.testing.assert_array_equal(added.asnumpy(), np.zeros(2, np.float64) + minimum)
     np.testing.assert_array_equal(multiplied.asnumpy(), np.ones(2, np.float64) * minimum)
-    # Ascend PTA Muls normalizes both scalar zero signs to positive output zero.
+    # For positive FP64 inputs, Muls preserves the scalar zero sign on 910B but returns +0 on 950.
     if minimum == 0.:
-        np.testing.assert_array_equal(np.signbit(multiplied.asnumpy()), np.zeros(2, np.bool_))
+        soc = MSContext.get_instance().get_ascend_soc_version()
+        expected_sign = np.signbit(minimum) if soc == 'ascend910b' else False
+        np.testing.assert_array_equal(np.signbit(multiplied.asnumpy()), np.full(2, expected_sign, np.bool_))
     values = (np.array([minimum * 0.99999999, minimum * 1.00000001], np.float64)
               if np.isfinite(minimum) else np.array([-1., 1.], np.float64))
     np.testing.assert_array_equal(ms.mint.less(ms.Tensor(values), minimum).asnumpy(), np.less(values, minimum))
