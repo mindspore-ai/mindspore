@@ -240,6 +240,10 @@ class BACKEND_EXPORT DynamicMemPool {
 
   virtual std::string GetMemoryPoolType() const { return "Other"; }
 
+  // Publish under the same pool lock as enumeration so allocations cannot fall into a gap.
+  using VisitAllocation = std::function<void(const void *, size_t, uint32_t, bool, bool)>;
+  virtual bool SnapshotAllocations(const VisitAllocation &, const std::function<void()> &) { return false; }
+
   virtual const bool IsEnableEagerFree() const { return false; }
 
   virtual const bool IsEnableVmm() const { return false; }

@@ -589,7 +589,7 @@ void MallocForConstValue(const pynative::OpCompilerInfoPtr &op_compiler_info) {
 
 void TrackerACLMemory(const std::vector<kernel::KernelTensor *> &input_tensors,
                       const std::vector<kernel::KernelTensor *> &output_tensors) {
-  if (!device::tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+  if (!device::tracker::MemTrackerManager::IsEnabled()) {
     return;
   }
   for (auto &kernel_tensor : input_tensors) {
