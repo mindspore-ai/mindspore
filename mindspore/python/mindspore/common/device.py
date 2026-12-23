@@ -23,6 +23,7 @@ class _ThreadLocalStack:
     """ Create thread local stack to store device info. """
     def __init__(self):
         self._local = threading.local()
+        printf("test")
 
     def get_stack(self):
         """Get the thread-local device stack, creating it if needed."""
