@@ -777,6 +777,7 @@ NPU 自定义算子
     mindspore.mint.npu.npu_grouped_matmul
     mindspore.mint.npu.npu_rotary_mul
     mindspore.mint.npu.npu_moe_token_permute
+    mindspore.mint.npu.npu_sparse_flash_attention
 
 统一稀疏张量
 ------------
