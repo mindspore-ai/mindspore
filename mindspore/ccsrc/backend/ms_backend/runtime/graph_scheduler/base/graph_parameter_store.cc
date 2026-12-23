@@ -305,8 +305,8 @@ void GraphParameterStore::ReleaseData() {
   AddCopyDataCallBack(device_tensor_in_callback_);
   device_tensor_in_callback_.clear();
 
-  static bool sync_copy_input = runtime::IsEnableRuntimeConfig(runtime::kRuntimeSyncCopyInput) ||
-                                runtime::RuntimeConf::GetInstance()->launch_blocking();
+  static const bool force_sync_copy = runtime::IsEnableRuntimeConfig(runtime::kRuntimeSyncCopyInput);
+  const bool sync_copy_input = force_sync_copy || runtime::RuntimeConf::GetInstance()->launch_blocking();
 
   for (auto index : non_weight_ref_max_inputs_) {
     std::pair<size_t, size_t> position{index.first, index.second};

@@ -78,10 +78,16 @@ void CommonCommRunTask(const std::function<void(void)> &run_func) {
 }
 
 namespace {
+void SyncCommStreamsIfNeeded(const std::string &op_name) {
+  if (runtime::RuntimeConf::GetInstance()->launch_blocking() &&
+      !device::ascend::AscendStreamMng::GetInstance().SyncAllStreams()) {
+    MS_LOG(EXCEPTION) << "SyncStream failed for op " << op_name;
+  }
+}
+
 void DispatchCommLaunchTask(const std::shared_ptr<OpRunner> &op, const HcclComm &hccl_comm, size_t comm_stream_id,
                             const std::function<void(const HcclComm &, void *)> &launch_func,
                             const std::string &group_str, const TensorPtr &avg_div_tensor) {
-  static auto sync = runtime::RuntimeConf::GetInstance()->launch_blocking();
   const auto &op_name = op->primitive()->name();
   const auto &comm_handle = op->comm_handle();
   const auto *device_context = op->device_context();
@@ -101,11 +107,7 @@ void DispatchCommLaunchTask(const std::shared_ptr<OpRunner> &op, const HcclComm 
 
     if (launch_func) {
       launch_func(hccl_comm, comm_stream_ptr);
-      if (sync) {
-        if (!device::ascend::AscendStreamMng::GetInstance().SyncAllStreams()) {
-          MS_LOG(EXCEPTION) << "SyncStream failed for op " << op_name;
-        }
-      }
+      SyncCommStreamsIfNeeded(op_name);
     }
   };
 
@@ -136,7 +138,6 @@ void CommonCommAscendFunc(const std::shared_ptr<OpRunner> &op, const TensorPtr &
   const auto &hccl_comm = device::ascend::AscendCollectiveCommLib::GetInstance().GetHcomByGroup(group_str);
   auto comm_handle = op->comm_handle();
   auto device_context = op->device_context();
-  static auto sync = runtime::RuntimeConf::GetInstance()->launch_blocking();
 
   // Need to bind context if the comm_op is the first op launched in this thread.
   device_context->device_res_manager_->BindDeviceToCurrentThread(false);
@@ -180,11 +181,7 @@ void CommonCommAscendFunc(const std::shared_ptr<OpRunner> &op, const TensorPtr &
   }
   comm_handle->UpdateTaskId(comm_stream_id);
 
-  if (sync) {
-    if (!device::ascend::AscendStreamMng::GetInstance().SyncAllStreams()) {
-      MS_LOG(EXCEPTION) << "SyncStream failed for op " << op_name;
-    }
-  }
+  SyncCommStreamsIfNeeded(op_name);
   MS_LOG(DEBUG) << "Run device task " << op_name << " end";
 }
 

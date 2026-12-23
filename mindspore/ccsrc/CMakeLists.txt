@@ -119,7 +119,7 @@ else()
     target_link_libraries(_c_expression PRIVATE mindspore::pybind11_module)
 endif()
 
-target_link_libraries(_c_expression PRIVATE mindspore::glog)
+target_link_libraries(_c_expression PRIVATE mindspore_memory_pool mindspore::glog)
 if(ENABLE_CPU)
     if(CMAKE_SYSTEM_NAME MATCHES "Darwin")
         target_link_libraries(_c_expression PRIVATE mindspore_cpu)

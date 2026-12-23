@@ -120,94 +120,25 @@ class PYBOOST_API OpRunner : public std::enable_shared_from_this<OpRunner> {
     op->InferOutput(args...);
   }
 
-  void ProfileTrackerTask() {
-    static bool enable_trace_mem = device::tracker::MemTrackerManager::GetInstance().IsEnabled();
-    if (MS_UNLIKELY(enable_trace_mem || device::tracker::MemTrackerManager::GetInstance().enable_memory_debug_info())) {
-      PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([primitive = primitive_]() {
-        // wait for event
-        runtime::Pipeline::Get().launch_stage()->Wait();
-        device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddNestedTask, "PyNative", primitive->name(), "");
-      }));
-    }
-    if (MS_LIKELY(!enable_trace_mem)) {
-      return;
-    }
-    skip_tracker_ = false;
-  }
+  void ProfileTrackerTask() { skip_tracker_ = ProfileTracker::ProfileTrackerTask(primitive_); }
 
   template <typename... Args>
   void ProfileTrackerInput(const Args &...args) {
-    if (MS_UNLIKELY(mindspore::runtime::ProfilerAnalyzer::GetInstance().profiler_enable())) {
-      static auto ascend_profiler = mindspore::profiler::Profiler::GetInstance(kAscendDevice);
-      if (ascend_profiler != nullptr && ascend_profiler->EnableRecordShapes()) {
-        std::vector<tensor::TensorPtr> tensors;
-        (CollectTrackerTensor(args, &tensors), ...);
-        std::vector<ShapeVector> input_shapes;
-        std::vector<std::string> input_types;
-        for (const auto &tensor : tensors) {
-          input_shapes.emplace_back(tensor->shape_c());
-          input_types.emplace_back(tensor->Dtype()->ToString());
-        }
-        mindspore::runtime::ProfilerAnalyzer::GetInstance().RecordShapesData(primitive_->name(), input_shapes,
-                                                                             input_types);
-      }
-    }
-    if (MS_LIKELY(skip_tracker_)) {
-      return;
-    }
-    std::vector<tensor::TensorPtr> tensors;
-    (CollectTrackerTensor(args, &tensors), ...);
-
-    PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([primitive = primitive_, tensors]() {
-      for (const auto &tensor : tensors) {
-        MS_EXCEPTION_IF_NULL(tensor);
-        const auto &device_sync = tensor->device_address();
-        auto device_address = std::static_pointer_cast<device::DeviceAddress>(device_sync);
-        if (device_address == nullptr) {
-          MS_LOG(WARNING) << "Tracker: input tensor device address is nullptr, primitive: " << primitive->name();
-          continue;
-        }
-        MS_EXCEPTION_IF_NULL(device_address);
-        if (device_address->GetPtr() == nullptr) {
-          MS_LOG(WARNING) << "Tracker: input tensor device ptr is nullptr, primitive: " << primitive->name();
-          continue;
-        }
-        device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(
-          MarkTensorAsInput, "PyNative", device::GetDeviceNameByType(device_address->GetDeviceType()),
-          device_address->GetPtr(), tensor->data_type(), tensor->shape(), tensor->storage_info());
-      }
-    }));
+    ProfileTracker::ProfileTrackerInput(primitive_, skip_tracker_, args...);
   }
 
   template <typename... Args>
   void ProfileTrackerOutput(const std::tuple<Args...> &tuple) {
-    if (MS_LIKELY(skip_tracker_)) {
-      return;
-    }
-    std::vector<tensor::TensorPtr> tensors;
-    std::apply([this, &tensors](const Args &...args) { (CollectTrackerTensor(args, &tensors), ...); }, tuple);
-    TrackerOutputTensors(tensors);
+    ProfileTracker::ProfileTrackerOutput(primitive_, skip_tracker_, tuple);
   }
 
   template <typename T>
   void ProfileTrackerOutput(const std::vector<T> &vals) {
-    if (MS_LIKELY(skip_tracker_)) {
-      return;
-    }
-    std::vector<tensor::TensorPtr> tensors;
-    for (const auto &val : vals) {
-      CollectTrackerTensor(val, &tensors);
-    }
-    TrackerOutputTensors(tensors);
+    ProfileTracker::ProfileTrackerOutput(primitive_, skip_tracker_, vals);
   }
 
   void ProfileTrackerOutput(const ValuePtr &val) {
-    if (MS_LIKELY(skip_tracker_)) {
-      return;
-    }
-    std::vector<tensor::TensorPtr> tensors;
-    CollectTrackerTensor(val, &tensors);
-    TrackerOutputTensors(tensors);
+    ProfileTracker::ProfileTrackerOutput(primitive_, skip_tracker_, val);
   }
 
   void UpdateOutputShape(const TensorPtr &tensor, const ShapeVector &shape) { tensor->set_shape(shape); }
@@ -231,59 +162,6 @@ class PYBOOST_API OpRunner : public std::enable_shared_from_this<OpRunner> {
   ValueSimpleInfoPtr output_value_simple_info_;
   inline static pynative::AbstractConverter kAbstractConverter;
   bool skip_tracker_{true};
-
- private:
-  void CollectTrackerTensor(const ValuePtr &val, std::vector<tensor::TensorPtr> *tensors) {
-    auto tensor = std::dynamic_pointer_cast<tensor::Tensor>(val);
-    if (tensor != nullptr) {
-      tensors->emplace_back(tensor);
-    }
-  }
-
-  void CollectTrackerTensor(const tensor::TensorPtr &tensor, std::vector<tensor::TensorPtr> *tensors) {
-    if (tensor != nullptr) {
-      tensors->emplace_back(tensor);
-    }
-  }
-
-  void CollectTrackerTensor(const ValueTuplePtr &tensor_tuple, std::vector<tensor::TensorPtr> *tensors) {
-    for (const auto &val : tensor_tuple->value()) {
-      CollectTrackerTensor(val, tensors);
-    }
-  }
-
-  template <typename T>
-  void CollectTrackerTensor(const std::optional<T> &opt, std::vector<tensor::TensorPtr> *tensors) {
-    if (opt.has_value()) {
-      CollectTrackerTensor(opt.value(), tensors);
-    }
-  }
-
-  template <typename T>
-  void CollectTrackerTensor(const T &opt, std::vector<tensor::TensorPtr> *tensors) {
-    return;
-  }
-
-  void TrackerOutputTensors(const std::vector<tensor::TensorPtr> &tensors) {
-    PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([primitive = primitive_, tensors]() {
-      for (const auto &tensor : tensors) {
-        MS_EXCEPTION_IF_NULL(tensor);
-        const auto &device_address = tensor->device_address();
-        if (device_address == nullptr) {
-          MS_LOG(WARNING) << "Tracker: input tensor device address is nullptr, primitive: " << primitive->name();
-          continue;
-        }
-        if (device_address->GetPtr() == nullptr) {
-          MS_LOG(WARNING) << "Tracker: input tensor device ptr is nullptr, primitive: " << primitive->name();
-          continue;
-        }
-        device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(
-          MarkTensorAsOutput, "PyNative", device::GetDeviceNameByType(device_address->GetDeviceType()),
-          device_address->GetPtr(), tensor->data_type(), tensor->shape(), tensor->storage_info());
-      }
-      device::tracker::CALL_MEMORY_TRACKER(DelNestedTask);
-    }));
-  }
 };
 using OpPtr = std::shared_ptr<OpRunner>;
 }  // namespace pyboost

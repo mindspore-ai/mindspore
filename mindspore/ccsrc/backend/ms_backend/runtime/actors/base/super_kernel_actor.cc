@@ -1779,8 +1779,7 @@ bool SuperKernelActor::IsHighPerfModeAtComp() {
     debug_aid_ != nullptr,
     recorder_aid_ != nullptr,
     EnableExecuteOrderDump(),
-    device::tracker::MemTrackerManager::GetInstance().IsEnabled(),
-    mindspore::runtime::RuntimeConf::GetInstance()->launch_blocking(),
+    memory::mem_pool::IsEnableMemTrack(),
     common::GetEnv("MS_ENABLE_CKPT_D2H_ASYNC") == "1",
     memory::mem_pool::IsNeedProfilieMemoryLog(),
     is_tft_disable_hp_mode != nullptr && is_tft_disable_hp_mode(),
@@ -1796,7 +1795,9 @@ bool SuperKernelActor::IsHighPerfModeAtExec() {
   // These flags will be switched during execution.
   // For each step, SuperKernelActor should check this function's return value.
   std::vector<bool> conditions = {
-    device::tracker::MemTrackerManager::GetInstance().enable_memory_debug_info(),
+    mindspore::runtime::RuntimeConf::GetInstance()->launch_blocking(),
+    device::tracker::MemTrackerManager::IsDynamic(),
+    device::tracker::MemTrackerManager::Acquire()->enable_memory_debug_info(),
     mindspore::runtime::ProfilerAnalyzer::GetInstance().profiler_enable(),
     std::any_of(prof_instances_.begin(), prof_instances_.end(),
                 [](const auto &p) { return p->GetEnableFlag() || p->GetOpTimeFlag(); }),
