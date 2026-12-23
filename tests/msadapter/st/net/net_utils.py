@@ -1,0 +1,429 @@
+# Copyright 2026 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
+"""Run MSAdapter training in an isolated directory and compare per-step losses."""
+from collections import deque
+import importlib.util
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+NET_DIR = Path(__file__).resolve().parent
+DEFAULT_DATA = "/home/workspace/mindspore_dataset/msadapter/test_input/net"
+
+
+def _model_root(multimodal):
+    """Use the converted MindSpeed trees, allowing separate LLM and MM installations."""
+    tests = NET_DIR.parents[2]
+    networks = tests / "st/networks"
+    core = networks / "MindSpeed-Core-MS"
+    legacy = tests / "MindSpeed-Core-MS"
+    # Match scripts/msadapter/set_path.sh and set_path_mm.sh without sourcing them.
+    scripts = tests.parent / "scripts/MindSpeed-Core-MS"
+    kind = "MM" if multimodal else "LLM"
+    override = os.getenv(f"MS_{kind}_ROOT")
+    if override:
+        candidates = [Path(override)]
+    elif multimodal:
+        # Prefer dedicated MM trees to avoid using the LLM versions of Megatron and MindSpeed.
+        candidates = [core / kind, legacy / kind, networks / "scripts/MM", scripts / kind, core, legacy]
+    else:
+        candidates = [core / kind, legacy / kind, core, networks / "scripts/LLM", legacy, scripts]
+    model = "MindSpeed-MM" if multimodal else "MindSpeed-LLM"
+    diagnostics = []
+    for root in candidates:
+        missing = [name for name in (model, "MindSpeed", "Megatron-LM") if not (root / name).is_dir()]
+        if not missing:
+            return root.resolve()
+        diagnostics.append(f"{root} missing {', '.join(missing)}")
+    raise FileNotFoundError(
+        f"Set MS_{kind}_ROOT to the converted {model}, MindSpeed and Megatron-LM parent.\n"
+        + "\n".join(diagnostics))
+
+
+def _prepare_lora(package, local):
+    """Move Megatron's per-layer metadata together with LoRA base weights."""
+    helper = Path("tasks/finetune/lora/utils.py")
+    if not (package / helper).is_file():
+        return
+    source = (package / helper).read_text(encoding="utf-8")
+    if "def modify_keys_with_dict(" not in source or "_extra_state" in source:
+        return
+    marker = "    return modified_dict"
+    if source.count(marker) != 1:
+        raise RuntimeError(f"Unsupported MindSpeed-MM LoRA key mapping in {package / helper}")
+    if not local.exists():
+        shutil.copytree(package, local, ignore=shutil.ignore_patterns("__pycache__"))
+    # Only move metadata for weights that the original mapper actually renamed.
+    remap = """    for key in tuple(modified_dict):
+        if not key.endswith('._extra_state'):
+            continue
+        module = key[:-len('._extra_state')]
+        weight = module + '.weight'
+        if weight in dictionary and weight not in modified_dict and module + '.base_layer.weight' in modified_dict:
+            target = module + '.base_layer._extra_state'
+            if target in modified_dict:
+                raise ValueError(f'Duplicate LoRA metadata for {module}')
+            modified_dict[target] = modified_dict.pop(key)
+    return modified_dict"""
+    (local / helper).write_text(source.replace(marker, remap), encoding="utf-8")
+
+
+def _mm_entry(model, work):
+    """Adapt the MindSpeed-MM 2.1 entry in the test directory only."""
+    # The original loader resets every worker to Ascend:0 after CPU preprocessing.
+    # Use a scoped CPU context so each worker returns to its own device on exit.
+    package = model / "mindspeed_mm"
+    helper = Path("mindspore/data/datasets/utils.py")
+    if (package / helper).is_file():
+        source = (package / helper).read_text(encoding="utf-8")
+        if 'mindspore.set_context(device_target="CPU")' in source:
+            local = work / "mindspeed_mm"
+            shutil.copytree(package, local, ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copyfile(NET_DIR / "mm_device.py", local / helper)
+    _prepare_lora(package, work / "mindspeed_mm")
+
+    # Tensor.to in the bundled adapter expects a device object for a specific NPU.
+    entry = (model / "pretrain_vlm.py").read_text(encoding="utf-8")
+    entry = entry.replace("device=torch.cuda.current_device()",
+                          "device=torch.device('npu', torch.cuda.current_device())")
+    (work / "pretrain_vlm.py").write_text(entry, encoding="utf-8")
+
+
+def _prepare_mm(model, dataset, work):
+    """Keep both the Qwen2.5-VL data cache and the small model configs local to this run."""
+    _mm_entry(model, work)
+    configs = model / "examples/mindspore/qwen2.5vl"
+    data = json.loads((configs / "data_72b.json").read_text(encoding="utf-8"))
+    params = data["dataset_param"]
+    params["preprocess_parameters"]["model_name_or_path"] = str(dataset / "Qwen2.5-VL-72B-Instruct")
+    params["basic_parameters"].update(
+        dataset_dir=str(dataset / "datasets"),
+        dataset=str(dataset / "datasets/mllm_format_llava_instruct_data.json"),
+        cache_dir=str(work / "cache"), preprocessing_batch_size=100, preprocessing_num_workers=1, max_samples=100)
+    data["dataloader_param"]["shuffle"] = False
+    config = json.loads((configs / "model_72b.json").read_text(encoding="utf-8"))
+    config["image_encoder"]["vision_encoder"].update(num_layers=2, pipeline_num_layers=[2, 0])
+    config["text_decoder"].update(num_layers=2, pipeline_num_layers=[1, 1])
+    (work / "data.json").write_text(json.dumps(data), encoding="utf-8")
+    (work / "model.json").write_text(json.dumps(config), encoding="utf-8")
+
+
+def _adapt_schedule(path, source):
+    """Keep the model-specific loss code, including the LLM's MTP loss scaling."""
+    replacements = [
+        ("    if input_tensor[0] is None:\n        input_tensor[0] = num_tokens\n", ""),
+        ("        _pynative_executor.set_grad_flag(True)\n"
+         "        _pynative_executor.new_graph(forward_step_func, input_tensor[0])",
+         "        torch.set_grad_enabled(True)"),
+        ("    if not forward_only:\n"
+         "        _pynative_executor.end_graph(forward_step_func, output_tensor, input_tensor[0])\n", ""),
+    ]
+    if "_pynative_executor.grad(config.forward_step_func" in source:
+        # The gate's 21c1e1dd checkout and pre-converted installations use different executor signatures.
+        if "_pynative_executor.check_run(grad_, config.forward_step_func," in source:
+            calls = (
+                "    _pynative_executor.check_run(grad_, config.forward_step_func, None, None, "
+                "input_tensor[0], create_graph=False)\n"
+                "    _pynative_executor.grad(config.forward_step_func, grad_, None, None, "
+                "input_tensor[0], output_tensor_grad[0])"
+            )
+        else:
+            calls = (
+                "    _pynative_executor.check_run(config.forward_step_func, input_tensor[0], create_graph=False)\n"
+                "    _pynative_executor.grad(config.forward_step_func, grad_, None, None, False, "
+                "input_tensor[0], output_tensor_grad[0])"
+            )
+        replacements.append((
+            "    grad_ = C.GradOperation(True, True, True)\n" + calls,
+            "    torch.autograd.backward(output_tensor[0], grad_tensors=output_tensor_grad[0])",
+        ))
+    for original, replacement in replacements:
+        if source.count(original) != 1:
+            raise RuntimeError(f"Unsupported MindSpeed pipeline schedule in {path}")
+        source = source.replace(original, replacement)
+    # Autograd needs each stage's actual output until backward sends the input gradient.
+    for output in ("output_tensor", "output_tensor[0]"):
+        source = source.replace(f"deallocate_output_tensor({output}, config.deallocate_pipeline_outputs)",
+                                f"deallocate_output_tensor({output}, False)")
+    path.write_text(source, encoding="utf-8")
+
+
+def _prepare_checkpoint(path):
+    """Use Megatron's backward API, retaining the existing RNG and activation handling."""
+    source = path.read_text(encoding="utf-8")
+    call = "outputs, f_vjp = torch.autograd.vjp(ctx.run_function, *detached_inputs)"
+    if call not in source:
+        return
+    backward = "    grads = f_vjp(*args)\n    return (None, None) + grads"
+    if source.count(call) != 1 or source.count(backward) != 1:
+        raise RuntimeError(f"Unsupported MindSpeed checkpoint in {path}")
+    source = source.replace(call, "outputs = ctx.run_function(*detached_inputs)")
+    source = source.replace(backward, """    pairs = [(out, grad) for out, grad in zip(outputs, args)
+             if torch.is_tensor(out) and out.requires_grad]
+    if not pairs:
+        raise RuntimeError("No differentiable output from the recomputed layer")
+    tensors, gradients = zip(*pairs)
+    torch.autograd.backward(tensors, gradients)
+    grads = tuple(x.grad if torch.is_tensor(x) else None for x in detached_inputs)
+    return (None, None) + grads""")
+    path.write_text(source, encoding="utf-8")
+
+
+def _prepare_llm_batch(path):
+    """Move pretraining inputs to the source rank's NPU before tensor-parallel broadcasts."""
+    if not path.is_file():
+        return
+    source = path.read_text(encoding="utf-8")
+    # The MindSpore loader in a840be21 omits the transfers in the original LLM loader.
+    # Keep sequence-length processing and document metadata on the host.
+    marker = """        if args.pipeline_model_parallel_size == 1:
+            _broadcast(batch['tokens'])"""
+    transfer = """        for key in ('tokens', 'labels', 'loss_mask', 'attention_mask', 'position_ids'):
+            if batch[key] is not None and batch[key].is_cpu:
+                batch[key] = batch[key].cuda()
+"""
+    if transfer in source or 'data["tokens"].cuda(' in source:
+        return
+    if source.count(marker) != 1:
+        raise RuntimeError(f"Unsupported MindSpeed-LLM batch loader in {path}")
+    path.write_text(source.replace(marker, transfer + marker), encoding="utf-8")
+
+
+def _prepare_ds3_moe(package):
+    """Keep the legacy MoE permutation and expert exchange on the token device."""
+    permute = package / "core/transformer/moe/moe_utils.py"
+    mapping = package / "mindspore/core/tensor_parallel/mappings.py"
+    source = permute.read_text(encoding="utf-8")
+    # FloorDiv can promote the Python top-k to a CPU tensor under strict dispatch.
+    select = "    permuted_tokens = tokens.index_select(0, sorted_indices // topk)"
+    if source.count(select) != 1:
+        raise RuntimeError(f"Unsupported MindSpeed MoE permutation in {permute}")
+    source = source.replace(select, """    sorted_indices = sorted_indices.to(device=tokens.device)
+    token_indices = sorted_indices
+    if topk != 1:
+        divisor = torch.tensor(topk, dtype=sorted_indices.dtype, device=tokens.device)
+        token_indices = sorted_indices // divisor
+    permuted_tokens = tokens.index_select(0, token_indices)""")
+    permute.write_text(source, encoding="utf-8")
+
+    # The dispatcher supplies one tensor and one NumPy array. Backward swaps them.
+    # Convert both to integer counts before summing, without iterating over NPU scalars.
+    source = mapping.read_text(encoding="utf-8")
+    allocation = """        output = input.new_empty(
+            size=[int(sum(output_split_sizes))] + list(input.size()[1:]),
+            dtype=input.dtype,
+        )"""
+    if source.count(allocation) != 1:
+        raise RuntimeError(f"Unsupported MindSpeed AllToAll in {mapping}")
+    source = source.replace(allocation, """        output_split_sizes = [int(n) for n in output_split_sizes.tolist()]
+        input_split_sizes = [int(n) for n in input_split_sizes.tolist()]
+        shape = (sum(output_split_sizes), *input.shape[1:])
+        output = torch.empty(shape, dtype=input.dtype, device=input.device)""")
+    for name in ("input_split_sizes", "output_split_sizes"):
+        argument = f"{name}.tolist() if output_split_sizes is not None else None"
+        if source.count(argument) != 1:
+            raise RuntimeError(f"Unsupported MindSpeed {name} in {mapping}")
+        source = source.replace(argument, name)
+    mapping.write_text(source, encoding="utf-8")
+
+
+def _prepare_mindspeed(root, model, work):
+    """Adapt the legacy 21c1e1dd and a840be21 conversions in a private worker import directory."""
+    schedule = Path("mindspore/core/pipeline_parallel/schedules.py")
+    # MindSpeed-LLM registers its own forward_step over MindSpeed's implementation.
+    # Keep the two on the same autograd engine, including during recomputation.
+    for package in (root / "MindSpeed/mindspeed", model / "mindspeed_llm"):
+        if not (package / schedule).is_file():
+            continue
+        source = (package / schedule).read_text(encoding="utf-8")
+        if "_pynative_executor.new_graph(forward_step_func, input_tensor[0])" not in source:
+            continue
+        local = work / package.name
+        shutil.copytree(package, local, ignore=shutil.ignore_patterns("__pycache__"))
+        _adapt_schedule(local / schedule, source)
+        if package.name == "mindspeed_llm":
+            _prepare_llm_batch(local / "mindspore/training/utils.py")
+            # Prompt templates are resolved relative to the installed package.
+            if (model / "configs").is_dir():
+                (work / "configs").symlink_to(model / "configs", target_is_directory=True)
+            continue
+        adamw = local / "optimizer/adamw.py"
+        checkpoint = local / "mindspore/core/tensor_parallel/random.py"
+        if adamw.is_file():
+            _prepare_adamw(adamw)
+        if checkpoint.is_file():
+            _prepare_checkpoint(checkpoint)
+
+
+def _prepare_adamw(path):
+    """Keep the external optimizer's state layout and use MSAdapter's fused update."""
+    source = path.read_text(encoding="utf-8")
+    if "torch_npu.npu_apply_adam_w(" not in source:
+        return
+    start = source.index("        exp_avg_sq = exp_avg_sqs[i]") + len("        exp_avg_sq = exp_avg_sqs[i]\n")
+    end = source.index("\n\n\nclass FusedTorchAdamW", start)
+    update = """        torch._fused_adamw_(
+            [param], [grad], [exp_avg], [exp_avg_sq],
+            [max_exp_avg_sqs[i]] if amsgrad else [], [step],
+            amsgrad=amsgrad, lr=lr, beta1=beta1, beta2=beta2,
+            weight_decay=weight_decay, eps=eps, maximize=maximize
+        )"""
+    source = source[:start] + update + source[end:]
+    source = source.replace("step: int,", "step: Tensor,")
+    source = source.replace("group['step'] = 1\n",
+                            "group['step'] = torch.tensor(1, dtype=torch.int64, device=torch.cuda.current_device())\n")
+    source = source.replace("group['step'] += 1\n",
+                            "group['step'] += 1\n                if group['step'].is_cpu:\n"
+                            "                    group['step'] = group['step'].cuda()\n")
+    path.write_text(source, encoding="utf-8")
+
+
+def _training_env(case, work):
+    """Use the installed wheel's adapter without exposing mindspore/multiprocessing as a top-level module."""
+    mm = case.name.startswith("test_qwen25vl")
+    root = _model_root(mm)
+    model = root / ("MindSpeed-MM" if mm else "MindSpeed-LLM")
+    _prepare_mindspeed(root, model, work)
+    if case.name in ("test_ds3_pretrain", "test_ds3_sft") and (work / "mindspeed").is_dir():
+        _prepare_ds3_moe(work / "mindspeed")
+    spec = importlib.util.find_spec("mindspore")
+    if not spec or not spec.origin:
+        raise ImportError("Install the MindSpore wheel with MSAdapter before running network tests")
+    package = Path(spec.origin).resolve().parent
+    for name in ("msadapter", "msa_thirdparty"):
+        if not (package / name / "__init__.py").is_file():
+            raise FileNotFoundError(package / name)
+        (work / name).symlink_to(package / name, target_is_directory=True)
+
+    env = os.environ.copy()
+    data = Path(env.get("MS_DATASET_ROOT", DEFAULT_DATA)).resolve()
+    paths = [work, package / "msa_thirdparty", model, root / "Megatron-LM", root / "MindSpeed"]
+    paths.extend(path for path in (root / "transformers/src", root / "accelerate/src", root / "safetensors_dir")
+                 if path.is_dir())
+    paths.extend(filter(None, env.get("PYTHONPATH", "").split(os.pathsep)))
+    env.update(PYTHONPATH=os.pathsep.join(map(str, paths)), MS_DATASET_ROOT=str(data), PYTHONHASHSEED="42",
+               PYTHONUNBUFFERED="1",
+               HCCL_DETERMINISTIC="true", ASCEND_LAUNCH_BLOCKING="1", NCCL_DETERMINISTIC="1")
+    if mm:
+        # Both variants use the same tokenizer and image dataset.
+        _prepare_mm(model, data / "test_qwen25vl_sft_lora", work)
+        env.update(MindSpeed_MM_PATH=str(model), CLOSE_MATMUL_K_SHIFT="1", ASCEND_LAUNCH_BLOCKING="0")
+    else:
+        env["MindSpeed_LLM_PATH"] = str(model)
+    return env
+
+
+def _worker_logs(work):
+    """Collect only this invocation's msrun workers, excluding the scheduler."""
+    return sorted(path for name in ("msrun_log", "msrun_log_qwen_sft")
+                  for path in (work / name).glob("worker_[0-9]*.log"))
+
+
+def _report_training_failure(log):
+    """Keep worker errors visible in pytest even when the temporary logs are not archived."""
+    for path in [log, *_worker_logs(log.parent)]:
+        events = deque(maxlen=5)
+        frames = deque(maxlen=8)
+        tail = deque(maxlen=8)
+        with path.open(encoding="utf-8", errors="replace") as lines:
+            for line in lines:
+                if 'File "' in line and ', line ' in line:
+                    frames.append(line.strip()[-350:])
+                if re.search(r"load(?:ed|ing)? .*checkpoint|error:|exiting|training is done", line, re.I):
+                    events.append(line.strip()[-350:])
+                tail.append(line.strip()[-350:])
+        summary = "\n".join(dict.fromkeys([*frames, *events, *tail]))
+        print(f"Training diagnostics from {path.name}:\n{summary}")
+
+
+def train(case, work):
+    """Run msrun via the model-specific command, surfacing worker errors to pytest."""
+    env = _training_env(case, work)
+    suffix = "_ms.sh" if case.name.startswith("test_qwen25vl") else ".sh"
+    script = case / (case.name + suffix)
+    log = work / "ms_det.txt"
+    with log.open("w", encoding="utf-8") as output:
+        result = subprocess.run(["bash", str(script)], cwd=work, env=env, stdout=output,
+                                stderr=subprocess.STDOUT, check=False)
+    if result.returncode:
+        _report_training_failure(log)
+        raise RuntimeError(f"{script.name} exited with {result.returncode}, see {log}")
+    return log
+
+
+def _read_losses(log, losses):
+    """Read the primary loss, preserving duplicate and non-finite checks across workers."""
+    pattern = re.compile(r"\biteration\s+(\d+)\s*/\s*(\d+)\s*\|.*?\|\s*(?:lm )?loss:\s*([^\s|]+)")
+    with log.open(encoding="utf-8", errors="replace") as lines:
+        for line in lines:
+            assert not re.search(r"number of (?:skipped|nan) iterations:\s*[1-9]", line), line
+            match = pattern.search(line)
+            if match:
+                step, total, value = match.groups()
+                loss = float(value)
+                assert math.isfinite(loss), f"{log} iteration {step} has loss {value}"
+                assert int(total) == 10, f"{log} expected 10 training iterations, got {total}"
+                index = int(step)
+                assert 1 <= index <= 10, f"Invalid training iteration {step} in {log}"
+                if index in losses:
+                    assert losses[index] == loss, f"Conflicting losses at step {step} in {log}"
+                losses[index] = loss
+
+
+def parse_losses(log):
+    """Read completed worker files before falling back to msrun's asynchronous console output."""
+    losses = {}
+    if log.name == "ms_det.txt":
+        for worker in _worker_logs(log.parent):
+            _read_losses(worker, losses)
+    if not losses:
+        _read_losses(log, losses)
+    if not losses and log.name == "ms_det.txt":
+        _report_training_failure(log)
+    assert losses, f"No training loss found in {log}"
+    return losses
+
+
+def check_accuracy(test_file, work):
+    """Require every recorded PTA step, including the last step of a resumed LoRA run."""
+    case = Path(test_file).resolve().parent
+    expected = parse_losses(case / "pta_det.txt")
+    # The checked-in LoRA reference starts at iteration 2.
+    first = 2 if case.name == "test_qwen25vl_sft_lora" else 1
+    assert sorted(expected) == list(range(first, 11)), f"Incomplete PTA reference for {case.name}"
+    log = train(case, work)
+    actual = parse_losses(log)
+    missing = sorted(expected.keys() - actual.keys())
+    if missing:
+        _report_training_failure(log)
+        raise AssertionError(f"Missing steps {missing} in {log}")
+    for step, reference in expected.items():
+        diff = abs(actual[step] - reference)
+        print(f"iteration {step}, PTA {reference}, MindSpore {actual[step]}, absolute error {diff}")
+        assert diff < 0.01, f"{case.name} iteration {step} loss error {diff} >= 0.01, see {log}"
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as directory:
+        output_log = train(Path(sys.argv[1]).resolve(), Path(directory))
+        Path("ms_det.txt").write_bytes(output_log.read_bytes())
+        print(output_log.read_text(encoding="utf-8", errors="replace"))

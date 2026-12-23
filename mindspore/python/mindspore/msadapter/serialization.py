@@ -27,39 +27,45 @@ import warnings
 import tempfile
 import operator
 import struct
-import mmap
+import mmap as mmap_module
 import json
 import math
 import logging
 
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, contextmanager
 from enum import Enum
 from typing import Dict, Union, Optional, Any, OrderedDict
 from functools import reduce
 from dataclasses import dataclass
 
 import numpy as np
-import mindspore
-
-try:
-    from mindspore._c_expression import TensorPy as Tensor_
-except:
-    from mindspore._c_expression import Tensor as Tensor_
-
-from mindspore import Tensor
-from mindspore.common import np_dtype
-from mindspore.train.serialization import _exec_save, _parse_ckpt_proto, tensor_to_np_type, tensor_to_ms_type
-
 import safetensors
 import safetensors.numpy
 from safetensors import deserialize
 
+import msadapter
+import mindspore
+from mindspore import Tensor
+from mindspore.common import np_dtype
+from mindspore.train.serialization import _exec_save, _parse_ckpt_proto, tensor_to_np_type
+
+try:
+    from mindspore._c_expression import TensorPy as Tensor_
+except ImportError:
+    from mindspore._c_expression import Tensor as Tensor_
+
+from . import _weights_only
+from ._utils import _rebuild_tensor_v2
 from .configs import support_bf16
 from .nn import Module, Parameter
-import msadapter
 
 MAGIC_NUMBER = 0x1950a86a20f9469cfc6c
 PROTOCOL_VERSION = 1001
+
+add_safe_globals = _weights_only.add_safe_globals
+clear_safe_globals = _weights_only.clear_safe_globals
+get_safe_globals = _weights_only.get_safe_globals
+safe_globals = _weights_only.scoped_globals
 
 def _bf16():
     if not hasattr(_bf16, 'bf16'):
@@ -119,32 +125,26 @@ class PyTorchFileReader:
             zipfile.BadZipFile: If the file specified by the 'file' parameter is not a valid zip file.
             IndexError: If the zip file does not contain any files.
         """
-        
-        self.file = zipfile.ZipFile(file)
+
         if hasattr(file, 'offset'):
             file.seek(0)
-            bytes = file.read(file.len)
-            bytes = io.BytesIO(bytes)
-            self.file = zipfile.ZipFile(bytes)
+            file = io.BytesIO(file.read(file.len))
+        with ExitStack() as stack:
+            self.file = stack.enter_context(zipfile.ZipFile(file))
+            self.directory = self.file.namelist()[0].split('/')[0]
+            self.resources = stack.pop_all()
 
-        self.directory = self.file.namelist()[0].split('/')[0]
+    def close(self):
+        """Release the archive while leaving caller-owned buffers open."""
+        self.resources.close()
+
+    def get_data_offset(self, name):
+        """Opening a record positions the archive at the first byte of its data."""
+        with self.open_record(name):
+            return self.file.fp.tell()
 
     def open_record(self, name):
-        """
-        Opens a record file from the PyTorchFileReader directory.
-        
-        Args:
-            self (PyTorchFileReader): The instance of the PyTorchFileReader class.
-            name (str): The name of the record file to open.
-        
-        Returns:
-            None: If the specified record file does not exist in the PyTorchFileReader directory.
-        
-        Raises:
-            None.
-        
-        This method checks if the specified record file exists in the PyTorchFileReader directory. If it does, the file is opened and returned. If the file does not exist, None is returned.
-        """
+        """Open a record for reading, or return None if it is absent."""
         filename = f"{self.directory}/{name}"
         if filename in self.file.namelist():
             return self.file.open(filename)
@@ -191,54 +191,22 @@ class PyTorchFileReader:
     def get_all_records(
         self,
     ):
-        """
-        Retrieves a list of all records from the PyTorchFileReader object.
-        
-        Args:
-            self: The PyTorchFileReader object itself.
-        
-        Returns:
-            None. This method does not return any value.
-        
-        Raises:
-            None.
-        
-        This method iterates through the files in the PyTorchFileReader object's directory and retrieves the names of all records. The records are then returned as a list of file names.
-        
-        Note:
-            - The PyTorchFileReader object must be initialized with a valid directory.
-            - The list of file names returned only includes the names of the files, without the directory path.
-        """
+        """List the records relative to the archive directory."""
         files = [name.replace(self.directory + '/' , '')for name in self.file.namelist()]
         return files
 
     def get_record_offset(self, name):
-        """
-        Returns the header offset of a specified record in a PyTorch file.
-        
-        Args:
-            self (PyTorchFileReader): An instance of the PyTorchFileReader class.
-            name (str): The name of the record for which the header offset is to be retrieved.
-        
-        Returns:
-            None: If the specified record does not exist in the PyTorch file.
-        
-        Raises:
-            None.
-        
-        This method takes in the self parameter, which is an instance of the PyTorchFileReader class. It also takes a name parameter, which represents the name of the record for which the header offset is to
-be retrieved. The method checks if the specified record exists in the PyTorch file by creating the filename using the directory attribute of the PyTorchFileReader instance and the provided name. If the
-filename exists in the file's namelist, the method returns the header offset of the file info associated with the filename. Otherwise, it returns None, indicating that the specified record does not exist in
-the file.
-        """
+        """Return the local header offset of a record, or None if it is absent."""
         filename = f"{self.directory}/{name}"
         if filename in self.file.namelist():
             return self.file.getinfo(filename).header_offset
         return None
 
 class PyTorchFileWriter:
+    """Write the records of a tensor checkpoint to a ZIP archive."""
     def __init__(self, file):
-        self.zipfile = zipfile.ZipFile(file, mode='w')
+        self.resources = ExitStack()
+        self.zipfile = self.resources.enter_context(zipfile.ZipFile(file, mode='w'))
         self.written_records = set()
 
     def write_record(self, name, data, offset=0):
@@ -248,42 +216,14 @@ class PyTorchFileWriter:
         self.zipfile.writestr(name, data)
 
     def write_end_of_file(self):
-        pass
+        self.resources.close()
 
     def get_all_written_records(self):
         return self.written_records
 
 class LoadEndianness(Enum):
 
-    """
-    Represents an enumeration for specifying the byte order (endianness) of a data load.
-    
-    This class inherits from the built-in Enum class in Python and provides a set of pre-defined constants for different byte orders. The byte order determines the arrangement of bytes in a multi-byte data
-type, such as integers and floating-point numbers, when it is stored or transmitted.
-    
-    Attributes:
-        BIG_ENDIAN: Represents the big-endian byte order where the most significant byte is stored first.
-        LITTLE_ENDIAN: Represents the little-endian byte order where the least significant byte is stored first.
-        NATIVE: Represents the native byte order of the underlying platform.
-        NETWORK: Represents the byte order used in network byte order, which is big-endian.
-    
-    The LoadEndianness class allows you to easily specify the desired byte order when loading data, ensuring compatibility with the expected byte order. It provides a convenient and readable way to work with
-different byte orders without the need for manual byte swapping or conversion.
-    
-    Usage:
-        The LoadEndianness class can be used to specify the byte order when loading data from a file, network, or any other data source. Simply import the class and use the desired constant to set the byte
-order.
-    
-    Example:
-        >>> load_endianness = LoadEndianness.BIG_ENDIAN
-        >>> data = load_data(source_file, byte_order=load_endianness)
-        >>> print(data)
-    
-    Note:
-        It is important to ensure that the byte order specified matches the actual byte order of the data being loaded. Using the wrong byte order can lead to incorrect interpretation of the data and produce
-unexpected results.
-    
-    """
+    """Byte order for loading tensor data without a byte order record."""
     NATIVE = 1
     LITTLE = 2
     BIG = 3
@@ -451,32 +391,7 @@ def _is_torchscript_zip(zip_file):
 
 class _opener:
 
-    """
-    Class `_opener` represents a context manager for opening files in Python. It inherits from the built-in `object` class.
-    
-    This class provides a convenient way to work with file-like objects by allowing them to be used within a `with` statement. The `_opener` class implements the `__init__`, `__enter__`, and `__exit__` methods.
-    
-    __init__(self, file_like):
-        Initializes an instance of the `_opener` class.
-        
-        Parameters:
-            - file_like: A file-like object that will be used for reading or writing operations.
-            
-    __enter__(self):
-        Returns the file-like object passed during initialization.
-        
-        Returns:
-            The file-like object for use within the `with` statement.
-            
-    __exit__(self, *args):
-        Performs cleanup operations after the `with` statement block is executed.
-        
-        Parameters:
-            - *args: Any exception arguments passed by the Python interpreter.
-            
-        Note:
-            This method does not handle exceptions. It is designed to be used as a context manager and should be used in conjunction with a `try-except-finally` block to handle exceptions properly.
-    """
+    """Expose a file-like object through the context manager protocol."""
     def __init__(self, file_like):
         """
         Initializes an instance of the '_opener' class.
@@ -496,18 +411,7 @@ class _opener:
         self.file_like = file_like
 
     def __enter__(self):
-        """
-        The '__enter__' method is a special method in the '_opener' class that is used to set up the context for an object. It is called when using the 'with' statement in Python.
-        
-        Args:
-            self: An instance of the '_opener' class.
-        
-        Returns:
-            None. This method does not return any value.
-        
-        Raises:
-            This method does not raise any exceptions.
-        """
+        """Return the underlying file-like object."""
         return self.file_like
 
     def __exit__(self, *args):
@@ -530,68 +434,11 @@ class _opener:
         """
 
 
-class _open_file(_opener):
-
-    """
-    _open_file represents a class that inherits from _opener and provides methods for opening and closing files.
-    
-    This class initializes an instance of _open_file with the given name and mode and utilizes the super() function to call the __init__ method of the _opener class with the opened file.
-    
-    The __exit__ method is implemented to close the file-like object when the instance is exited.
-    
-    Attributes:
-        name (str): The name of the file to be opened.
-        mode (str): The mode in which the file should be opened.
-    
-    Methods:
-        __init__(name, mode):
-            Initializes an instance of _open_file with the given name and mode.
-    
-        __exit__(*args):
-            Closes the file-like object when the instance is exited.
-    """
-    def __init__(self, name, mode):
-        """
-        __init__
-        
-        Initializes an instance of the _open_file class.
-        
-        Args:
-            self: _open_file instance
-                The instance of the _open_file class.
-        
-            name: str
-                The name of the file to be opened.
-        
-            mode: str
-                The mode in which the file should be opened. It should be a string that represents the mode in which the file is opened. It can be 'r' for reading, 'w' for writing, or 'a' for appending. Other
-modes are also supported.
-        
-        Returns:
-            None
-            This method does not return any value.
-        
-        Raises:
-            OSError
-                If an error occurs while opening the file, an OSError is raised.
-        """
-        super().__init__(open(name, mode))
-
-    def __exit__(self, *args):
-        """
-        This method __exit__ is used in the class _open_file to handle the cleanup operations when exiting a context manager.
-        
-        Args:
-        - self (object): The instance of the _open_file class. Represents the context manager itself.
-        
-        Returns:
-        None. This method does not return any value explicitly.
-        
-        Raises:
-        This method does not raise any exceptions explicitly. However, it indirectly depends on the behavior of the 'close()' method of the file-like object it operates on, which may raise exceptions related
-to file I/O operations.
-        """
-        self.file_like.close()
+@contextmanager
+def _open_file(name, mode):
+    """Close files opened by path when the operation finishes."""
+    with open(name, mode, encoding=None if 'b' in mode else 'utf-8') as stream:
+        yield stream
 
 
 class _open_buffer_reader(_opener):
@@ -623,52 +470,7 @@ class _open_buffer_reader(_opener):
 
 class _open_buffer_writer(_opener):
 
-    """
-    _open_buffer_writer is a Python class that represents a buffered writer for file-like objects. This class inherits from the _opener class.
-    
-    Usage:
-        The _open_buffer_writer class provides a convenient way to write data to file-like objects with buffering capabilities.
-    
-    Attributes:
-        file_like (file-like object): The file-like object to which data will be written.
-    
-    Methods:
-        __init__(self, file_like):
-            Initializes a new instance of the _open_buffer_writer class.
-            
-            Args:
-                file_like (file-like object): The file-like object to which data will be written.
-        
-        write(self, data):
-            Writes the given data to the file-like object.
-            
-            Args:
-                data (str): The data to be written.
-                
-            Returns:
-                None
-                
-        flush(self):
-            Flushes the buffer and writes any remaining data to the file-like object.
-            
-            Returns:
-                None
-                
-        __enter__(self):
-            Enters the context manager and returns the _open_buffer_writer instance.
-            
-            Returns:
-                _open_buffer_writer: The current _open_buffer_writer instance.
-                
-        __exit__(self, *args):
-            Exits the context manager and performs necessary cleanup operations.
-            
-            Args:
-                *args: Variable length argument list.
-                
-            Returns:
-                None
-    """
+    """Flush a caller-owned buffer without closing it."""
     def __exit__(self, *args):
         """
         __exit__
@@ -688,17 +490,7 @@ class _open_buffer_writer(_opener):
 
 
 def _open_file_like(name_or_buffer, mode):
-    """
-    Args:
-        name_or_buffer (str or buffer): The name of the file or a buffer object to be opened. If a string, it represents the file path. If a buffer, it represents a memory buffer.
-        mode (str): The mode in which the file or buffer should be opened. It should be either 'r' for reading or 'w' for writing.
-    
-    Returns:
-        None: This function does not return a value.
-    
-    Raises:
-        RuntimeError: If the mode is not 'r' or 'w'.
-    """
+    """Open a path or wrap a readable or writable buffer."""
     if _is_path(name_or_buffer):
         return _open_file(name_or_buffer, mode)
     if 'w' in mode:
@@ -709,16 +501,7 @@ def _open_file_like(name_or_buffer, mode):
 
 class _open_zipfile_reader(_opener):
 
-    """
-    The _open_zipfile_reader class represents a reader for opening and reading zip files. 
-    It inherits from the _opener class and provides functionality for reading zip files.
-    
-    Attributes:
-        name_or_buffer: The name or buffer of the file to be opened.
-    
-    Methods:
-        __init__: Initializes the _open_zipfile_reader instance, using the specified name_or_buffer to open a PyTorchFileReader.
-    """
+    """Manage a checkpoint archive opened for reading."""
     def __init__(self, name_or_buffer) -> None:
         """
         Initializes the _open_zipfile_reader class.
@@ -738,7 +521,12 @@ class _open_zipfile_reader(_opener):
         """
         super().__init__(PyTorchFileReader(name_or_buffer))
 
+    def __exit__(self, *args):
+        self.file_like.close()
+
+
 class _open_zipfile_writer_file(_opener):
+    """Write a checkpoint to a file, including paths with non-ASCII characters."""
     def __init__(self, name):
         self.file_stream = None
         self.name = str(name)
@@ -756,6 +544,7 @@ class _open_zipfile_writer_file(_opener):
             self.file_stream.close()
 
 class _open_zipfile_writer_buffer(_opener):
+    """Write a checkpoint to a caller-owned buffer."""
     def __init__(self, buffer):
         if not callable(getattr(buffer, "write", None)):
             msg = f"Buffer of {str(type(buffer)).strip('<>')} has no callable attribute 'write'"
@@ -826,40 +615,7 @@ class FakeParameter:
 @dataclass
 class FakeStorage:
 
-    """
-    This class represents a fake storage system in Python.
-    
-    The 'FakeStorage' class is designed to mimic a real storage system but without any actual functionality. It serves as a placeholder or a testing tool for applications that require a storage system.
-    
-    Attributes:
-        None.
-    
-    Methods:
-        None.
-    
-    Inheritance:
-        This class does not inherit from any other class.
-    
-    Usage:
-        1. Instantiate the 'FakeStorage' class to create a fake storage object.
-        2. Use the object to simulate storage-related operations without actually interacting with a real storage system.
-        3. Since this class does not have any attributes or methods, its usefulness lies in its ability to stand in for a real storage system during testing or development.
-    
-    Note:
-        - This class is not intended for production use and should only be used for testing or development purposes.
-        - It is recommended to replace instances of 'FakeStorage' with a real storage system before deploying the application.
-    
-    Example:
-        from fake_storage import FakeStorage
-    
-        storage = FakeStorage()
-        storage.upload_file('file.txt')
-        storage.download_file('file.txt')
-        storage.delete_file('file.txt')
-    
-        The above example demonstrates how to use the 'FakeStorage' class to simulate storage operations. However, since this is a fake storage system, no files are actually uploaded, downloaded, or deleted.
-    
-    """
+    """Hold the array backing a legacy tensor storage."""
     storage: np.ndarray = None
 
 def _rebuild_tensor_legacy(storage, storage_offset, size, stride, requires_grad, backward_hooks, metadata=None):
@@ -884,18 +640,7 @@ def _rebuild_tensor_legacy(storage, storage_offset, size, stride, requires_grad,
     return FakeParameter(storage, storage_offset, size, stride, requires_grad)
 
 def _maybe_decode_ascii(bytes_str: Union[bytes, str]) -> str:
-    """
-    This function decodes a bytes string to ASCII if it is a bytes type, otherwise returns the input string.
-    
-    Args:
-        bytes_str (Union[bytes, str]): A bytes or string input to be decoded if it is a bytes type. If it is already a string, it will be returned as is.
-    
-    Returns:
-        str: The decoded ASCII string if the input is of bytes type, otherwise the original string.
-    
-    Raises:
-        None
-    """
+    """Decode internal keys from Python 2 checkpoints when loaded as bytes."""
     # When using encoding='bytes' in Py3, some **internal** keys stored as
     # strings in Py2 are loaded as bytes. This function decodes them with
     # ascii encoding, one that Py3 uses by default.
@@ -908,6 +653,7 @@ def _maybe_decode_ascii(bytes_str: Union[bytes, str]) -> str:
 
 
 def storage_to_dtype(storage):
+    """Return the NumPy dtype for a serialized storage type."""
     dtype_map = {
         "HalfStorage": np.float16,
         "FloatStorage": np.float32,
@@ -926,7 +672,7 @@ storage_map = {
     mindspore.int64: 'LongStorage',
     mindspore.int32: 'IntStorage',
     mindspore.uint8: 'ByteStorage',
-    mindspore.bool_: 'BoolStorage' 
+    mindspore.bool_: 'BoolStorage'
 }
 
 element_size_map = {
@@ -938,22 +684,25 @@ element_size_map = {
     'BoolStorage': 1
 }
 
-def load(f, map_location=None, pickle_module=pickle, *, weights_only=False, mmap=None, **pickle_load_args):
-    """
-    Load a file using pickle, optionally with memory mapping.
-    
+def load(f, map_location=None, pickle_module=None, *, weights_only=False, mmap=None, **pickle_load_args):
+    """Load a checkpoint from a path or a readable, seekable buffer.
+
     Args:
-        f (file-like object or str): The file to load from. If a string is provided, it should be the filename.
-        pickle_module (module): The module to use for pickling. Defaults to the standard 'pickle' module.
-    
+        f: Checkpoint filename or file-like object.
+        map_location: Accepted for compatibility.
+        pickle_module: Custom pickle reader for unrestricted loads only.
+        weights_only: Restrict globals to tensor rebuilders and explicitly trusted objects.
+        mmap: Map storage from a ZIP checkpoint specified by filename.
+        pickle_load_args: Additional arguments passed to the unpickler.
+
     Returns:
-        None: This function does not return any value.
-    
-    Raises:
-        ValueError: Raised if 'f' is not a string filename when using mmap argument, or if torchscript is detected in a zipfile.
-        RuntimeError: Raised if mmap argument is used without files saved with `msadapter.save(_use_new_zipfile_serialization=True)`.
+        The object stored in the checkpoint.
     """
-    if pickle_module is None:
+    if weights_only:
+        if pickle_module is not None:
+            raise RuntimeError("Cannot use weights_only=True with an explicit pickle_module")
+        pickle_module = _weights_only
+    elif pickle_module is None:
         pickle_module = pickle
 
     # make flipping default BC-compatible
@@ -991,7 +740,7 @@ def load(f, map_location=None, pickle_module=pickle, *, weights_only=False, mmap
 
 func_name_dict = {
     '_rebuild_from_type_v2': _rebuild_from_type_v2,
-    '_rebuild_tensor_v2': msadapter._utils._rebuild_tensor_v2,
+    '_rebuild_tensor_v2': _rebuild_tensor_v2,
     '_rebuild_parameter': _rebuild_parameter,
     '_rebuild_tensor_legacy': _rebuild_tensor_legacy
 }
@@ -1001,6 +750,31 @@ def get_func_by_name(name: str):
     if func is None:
         raise RuntimeError(f"load checkpoints failed, function name '{name}' is invalid.")
     return func
+
+
+def _weight_globals(legacy=False):
+    """Map the exact storage and rebuild names used by the two checkpoint formats."""
+    rebuild = _rebuild_tensor_legacy if legacy else func_name_dict['_rebuild_tensor_v2']
+
+    def rebuild_from_type(func, new_type, args, state):
+        # Tensor.__reduce_ex__ wraps the storage rebuilder. Only forward tensor rebuilds.
+        if func is not rebuild:
+            raise pickle.UnpicklingError("Unexpected tensor rebuild function")
+        return _rebuild_from_type_v2(func, new_type, args, state)
+
+    allowed = {f"torch.{name}": name for name in storage_map.values()}
+    # Megatron also stores dtype objects (e.g. args.params_dtype) outside tensors.
+    for dtype in storage_map:
+        dtype_class = type(dtype)
+        allowed[f"{dtype_class.__module__}.{dtype_class.__qualname__}"] = dtype_class
+    allowed["mindspore.common.tensor.Tensor"] = Tensor
+    allowed["msadapter.nn.parameter.Parameter"] = Parameter
+    for module in ("torch", "msadapter"):
+        allowed[f"{module}._tensor._rebuild_from_type_v2"] = rebuild_from_type
+        allowed[f"{module}._utils._rebuild_tensor_v2"] = rebuild
+        allowed[f"{module}._utils._rebuild_parameter"] = _rebuild_parameter
+        allowed[f"{module}.Tensor"] = Tensor
+    return allowed
 
 
 def _legacy_load(f, pickle_module, **pickle_load_args):
@@ -1022,6 +796,7 @@ def _legacy_load(f, pickle_module, **pickle_load_args):
     deserialized_objects: Dict[int, Any] = {}
 
     class UnpicklerWrapper(pickle_module.Unpickler):  # type: ignore[name-defined]
+        """Resolve legacy tensor rebuilders to their MSAdapter implementations."""
 
         def find_class(self, mod_name, name):
             if name == '_rebuild_tensor_v2':
@@ -1035,19 +810,8 @@ def _legacy_load(f, pickle_module, **pickle_load_args):
             return super().find_class(mod_name, name)
 
     def legacy_load(f):
-        deserialized_objects: Dict[int, Any] = {}
-
-        def persistent_load(saved_id):
-            if isinstance(saved_id, tuple):
-                # Ignore containers that don't have any sources saved
-                return saved_id[0]
-            return deserialized_objects[int(saved_id)]
-
-        with closing(tarfile.open(fileobj=f, mode='r:', format=tarfile.PAX_FORMAT)) as tar, \
-                mkdtemp() as tmpdir:
+        with tarfile.open(fileobj=f, mode='r:', format=tarfile.PAX_FORMAT):
             raise ValueError('do not support legacy load for MindSpore.')
-
-    deserialized_objects = {}
 
     def persistent_load(saved_id):
         assert isinstance(saved_id, tuple)
@@ -1097,7 +861,8 @@ def _legacy_load(f, pickle_module, **pickle_load_args):
 
     if not hasattr(f, 'readinto') and (3, 8, 0) <= sys.version_info < (3, 8, 2):
         raise RuntimeError(
-            "msadapter.load does not work with file-like objects that do not implement readinto on Python 3.8.0 and 3.8.1. "
+            "msadapter.load does not work with file-like objects that do not implement readinto "
+            "on Python 3.8.0 and 3.8.1. "
             f"Received object of type \"{type(f)}\". Please update to Python 3.8.2 or newer to restore this "
             "functionality.")
 
@@ -1108,8 +873,11 @@ def _legacy_load(f, pickle_module, **pickle_load_args):
     if protocol_version != PROTOCOL_VERSION:
         raise RuntimeError(f"Invalid protocol version: {protocol_version}")
 
-    _sys_info = pickle_module.load(f, **pickle_load_args)
-    unpickler = UnpicklerWrapper(f, **pickle_load_args)
+    pickle_module.load(f, **pickle_load_args)  # Consume the legacy system information record.
+    if pickle_module is _weights_only:
+        unpickler = _weights_only.Unpickler(f, tensor_globals=_weight_globals(legacy=True), **pickle_load_args)
+    else:
+        unpickler = UnpicklerWrapper(f, **pickle_load_args)
     unpickler.persistent_load = persistent_load
     result = unpickler.load()
     deserialized_storage_keys = pickle_module.load(f, **pickle_load_args)
@@ -1202,14 +970,15 @@ def _load(zip_file, pickle_module, overall_storage=None, pickle_file='data.pkl',
 
         assert typename == 'storage', \
             f"Unknown typename for persistent_load, expected 'storage' but got '{typename}'"
-        storage_type, key, location, numel = data
+        storage_type, key, _, numel = data
 
         name = f'data/{key}'
         if name in loaded_storages:
             return loaded_storages[name]
 
         if overall_storage is not None:
-            array = np.memmap(overall_storage, dtype=storage_to_dtype(storage_type), offset=zip_file.open_record(name)._fileobj.tell(), shape=(numel,))
+            array = np.memmap(overall_storage, dtype=storage_to_dtype(storage_type),
+                              offset=zip_file.get_data_offset(name), shape=(numel,))
         else:
             array = np.frombuffer(zip_file.read_record(name), storage_to_dtype(storage_type))
         loaded_storages[name] = array
@@ -1224,10 +993,12 @@ def _load(zip_file, pickle_module, overall_storage=None, pickle_file='data.pkl',
     # because it's marked readonly in pickle.
     # The type: ignore is because mypy can't statically determine the type of this class.
     class UnpicklerWrapper(pickle_module.Unpickler):  # type: ignore[name-defined]
+        """Resolve renamed modules and tensor rebuilders in ZIP checkpoints."""
         # from https://stackoverflow.com/questions/13398462/unpickling-python-objects-with-a-changed-module-path/13405732
         # Lets us override the imports that pickle uses when unpickling an object.
         # This is useful for maintaining BC if we change a module path that tensor instantiation relies on.
         def find_class(self, mod_name, name):
+            """Map saved tensor classes to MSAdapter before falling back to pickle."""
             if mod_name == 'msadapter._utils':
                 return get_func_by_name(name)
             if mod_name == "torch._utils":
@@ -1244,7 +1015,10 @@ def _load(zip_file, pickle_module, overall_storage=None, pickle_file='data.pkl',
     # Load the data (which may in turn use `persistent_load` to load tensors)
     data_file = zip_file.open_record(pickle_file)
 
-    unpickler = UnpicklerWrapper(data_file, **pickle_load_args)
+    if pickle_module is _weights_only:
+        unpickler = _weights_only.Unpickler(data_file, tensor_globals=_weight_globals(), **pickle_load_args)
+    else:
+        unpickler = UnpicklerWrapper(data_file, **pickle_load_args)
     unpickler.persistent_load = persistent_load
     result = unpickler.load()
     result = transform_str_dtype_to_ms_dtype(result)
@@ -1258,6 +1032,7 @@ DTYPE_MAP = {
 }
 
 def transform_str_dtype_to_ms_dtype(state):
+    """Convert dtype names in nested checkpoint dictionary keys to MindSpore dtypes."""
     if isinstance(state, dict):
         new_state_dict = {}
         for k, v in state.items():
@@ -1273,23 +1048,13 @@ def transform_str_dtype_to_ms_dtype(state):
                 new_key = tuple(new_key)
             new_state_dict[new_key] = v
         return new_state_dict
-    elif isinstance(state, list):
-        new_state_list = []
-        for member in state:
-            new_state_list.append(transform_str_dtype_to_ms_dtype(member))
-        return new_state_list
-    else:
-        return state
+    if isinstance(state, list):
+        return [transform_str_dtype_to_ms_dtype(member) for member in state]
+    return state
 
 
 def convert_torch_to_mindspore(pth_file):
     """convert torch checkpoint to mindspore"""
-    try:
-        import msadapter # pylint: disable=import-error
-    except Exception as exc:
-        raise ImportError("'import msadapter' failed, please install torch by "
-                        "`pip install torch` or instructions from 'https://pymsadapter.org'") \
-                        from exc
     if pth_file.endswith(".safetensors"):
         from safetensors.torch import load_file
         state_dict = load_file(pth_file)
@@ -1335,21 +1100,17 @@ def _check_save_filelike(f):
             "expected 'f' to be string, path, or a file-like object with "
             "a 'write' attribute")
 
-def save(obj, f, pickle_module = pickle, pickle_protocol = 2, _use_new_zipfile_serialization: bool = True, _disable_byteorder_record: bool = False):
+def save(obj, f, pickle_module=pickle, pickle_protocol=2, _use_new_zipfile_serialization: bool = True,
+         _disable_byteorder_record: bool = False):
+    """Save an object and its tensor storage to a ZIP checkpoint."""
     _check_save_filelike(f)
-    if _use_new_zipfile_serialization:
-        with _open_zipfile_writer(f) as opened_zipfile:
-            _save(
-                obj,
-                opened_zipfile,
-                pickle_module,
-                pickle_protocol,
-                _disable_byteorder_record,
-            )
-            return
-    else:
-        raise NotImplementedError("_use_new_zipfile_serialization=False is not supported yet. Please use the default value True.")
-    
+    if not _use_new_zipfile_serialization:
+        raise NotImplementedError(
+            "_use_new_zipfile_serialization=False is not supported yet. Please use the default value True.")
+    with _open_zipfile_writer(f) as opened_zipfile:
+        _save(obj, opened_zipfile, pickle_module, pickle_protocol, _disable_byteorder_record)
+
+
 def _save(
     obj,
     zip_file,
@@ -1357,14 +1118,9 @@ def _save(
     pickle_protocol,
     _disable_byteorder_record,
 ):
+    """Serialize the object graph and write each shared storage once."""
     serialized_storages = {}
     id_map: Dict[int, str] = {}
-
-    # Since loading storages that view the same data with different dtypes is
-    # not supported, we need to keep track of the dtype associated with each
-    # storage data_ptr and throw an error if the dtype is ever different.
-    # TODO: This feature could be added in the future
-    storage_dtypes = {}
 
     def persistent_id(obj):
         # FIXME: the docs say that persistent_id should only return a string
@@ -1375,7 +1131,7 @@ def _save(
 
         if isinstance(obj, Tensor_) and not isinstance(obj, mindspore.Tensor):
             storage_type = storage_map[obj.dtype]
-            storage_numel = obj._size
+            storage_numel = math.prod(obj.shape)
             storage_key = id_map.setdefault(id(obj), str(len(id_map)))
             serialized_storages[storage_key] = obj
             location = 'cpu'
@@ -1425,6 +1181,7 @@ _MS_TYPES = {
 }
 
 def str_to_np_types(dtype_str):
+    """Return the NumPy dtype for a SafeTensors dtype code."""
     np_types = {
         "F64": np.float64,
         "F32": np.float32,
@@ -1444,7 +1201,7 @@ def str_to_np_types(dtype_str):
 
 def legacy_safe_load_file(filename):
     """
-    This function safely loads a file containing state dictionary data and converts it into a dictionary of MindSpore Parameters.
+    Load a SafeTensors file into a dictionary of MindSpore tensors.
     
     Args:
         filename (str): The path to the file containing the state dictionary data to be loaded.
@@ -1472,7 +1229,7 @@ def legacy_safe_load_file(filename):
                 raise TypeError('Do not support bfloat16 on current device, use numpy as convert buffer to boost load.')
         return result
 
-    except Exception as e:
+    except (AttributeError, RuntimeError, TypeError, ValueError):
         for k, v in safeview:
             dtype = str_to_np_types(v["dtype"])
             arr = np.frombuffer(v["data"], dtype=dtype).reshape(v["shape"])
@@ -1486,7 +1243,7 @@ def legacy_safe_load_file(filename):
 
 def safe_load_file(filename, device=None):
     """
-    This function safely loads a file containing state dictionary data and converts it into a dictionary of MindSpore Parameters.
+    Load a SafeTensors file into a dictionary of MindSpore tensors.
     
     Args:
         filename (str): The path to the file containing the state dictionary data to be loaded.
@@ -1500,7 +1257,6 @@ def safe_load_file(filename, device=None):
     """
     def convert(info: dict[str, Any]):
         numpy_dtype = str_to_np_types(info['dtype'])
-        ms_dtype = _MS_TYPES[info['dtype']]
         shape: list[int] = info['shape']
         begin, end = info['data_offsets']
         assert 0 <= begin <= end <= len(byte_buf)
@@ -1516,7 +1272,7 @@ def safe_load_file(filename, device=None):
         header_size, = struct.unpack('<Q', fp.read(8))
         header: dict[str, dict[str, Any]] = json.loads(fp.read(header_size))
         # Use mmap for the actual data to avoid race conditions with the file offset.
-        mapped = memoryview(mmap.mmap(fp.fileno(), 0, access=mmap.ACCESS_READ))
+        mapped = memoryview(mmap_module.mmap(fp.fileno(), 0, access=mmap_module.ACCESS_READ))
         byte_buf = mapped[8 + header_size:]
 
         result = {name: convert(info) for (name, info) in header.items() if name != '__metadata__'}
@@ -1581,7 +1337,7 @@ def load_checkpoint(ckpt_file_name):
     """
     try:
         checkpoint_list = _parse_ckpt_proto(ckpt_file_name, None, None) # pylint: disable=no-value-for-parameter
-    except:
+    except TypeError:
         checkpoint_list = _parse_ckpt_proto(ckpt_file_name, None, None, None)
 
     parameter_dict = {}
@@ -1596,7 +1352,6 @@ def load_checkpoint(ckpt_file_name):
             data = element.tensor.tensor_content
             data_type = element.tensor.tensor_type
             np_type = tensor_to_np_type.get(data_type)
-            ms_type = tensor_to_ms_type[data_type]
             if data_type == 'str':
                 str_length = int(len(data) / 4)
                 np_type = np_type + str(str_length)
@@ -1628,8 +1383,7 @@ def load_checkpoint(ckpt_file_name):
                     parameter_dict[element.tag] = parameter
 
     except BaseException as e:
-        raise ValueError(e.__str__() + "\nFor 'load_checkpoint', "
-                                       "failed to load the checkpoint file {}.".format(ckpt_file_name)) from e
+        raise ValueError(f"{e}\nFor 'load_checkpoint', failed to load the checkpoint file {ckpt_file_name}.") from e
 
     if not parameter_dict:
         raise ValueError("The loaded parameter dict is empty after filter or specify, please check whether "

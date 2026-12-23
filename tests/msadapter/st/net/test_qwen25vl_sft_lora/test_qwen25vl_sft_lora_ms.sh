@@ -1,5 +1,6 @@
 #!/bin/bash
-source /usr/local/Ascend/ascend-toolkit/set_env.sh
+set -eo pipefail
+: "${MS_DATASET_ROOT:?Start this case with run_ms_determin.sh or pytest}"
 export CUDA_DEVICE_MAX_CONNECTIONS=1
 export ASCEND_SLOG_PRINT_TO_STDOUT=0
 export ASCEND_GLOBAL_LOG_LEVEL=3
@@ -8,28 +9,22 @@ export COMBINED_ENABLE=1
 export CPU_AFFINITY_CONF=1
 export HCCL_CONNECT_TIMEOUT=1200
 export NPU_ASD_ENABLE=0
-export ASCEND_LAUNCH_BLOCKING=0
 export ACLNN_CACHE_LIMIT=100000
 export PYTORCH_NPU_ALLOC_CONF="expandable_segments:True"
 
-source ../../../../scripts/set_path_mm.sh
-MindSpeed_MM_PATH=../../../../MindSpeed-Core-MS/MM/MindSpeed-MM
-
 NPUS_PER_NODE=8
 export MASTER_ADDR=localhost
-MASTER_PORT=6981
+MASTER_PORT=6982
 NNODES=1
 NODE_RANK=0
 WORLD_SIZE=$(($NPUS_PER_NODE*$NNODES))
 export LOCAL_WORLD_SIZE=$NPUS_PER_NODE
 
-
-MM_DATA="${MindSpeed_MM_PATH}/examples/mindspore/qwen2.5vl/data_72b.json"
-MM_MODEL="${MindSpeed_MM_PATH}/examples/mindspore/qwen2.5vl/model_72b.json"
+MM_DATA="$PWD/data.json"
+MM_MODEL="$PWD/model.json"
 MM_TOOL="${MindSpeed_MM_PATH}/mindspeed_mm/tools/tools.json"
-LOAD_BASE_MODEL_PATH="/home/workspace/mindspore_dataset/msadapter/test_input/net/test_qwen25vl_sft_lora/ckpt_base_model"
-LOAD_PATH="/home/workspace/mindspore_dataset/msadapter/test_input/net/test_qwen25vl_sft_lora/ckpt_lora_model"
-SAVE_PATH="/home/workspace/mindspore_dataset/msadapter/test_input/net/test_qwen25vl_sft_lora/ckpt_lora_model"
+LOAD_BASE_MODEL_PATH="${MS_DATASET_ROOT}/test_qwen25vl_sft_lora/ckpt_base_model"
+LOAD_PATH="${MS_DATASET_ROOT}/test_qwen25vl_sft_lora/ckpt_lora_model"
 
 TP=2
 PP=2
@@ -47,7 +42,7 @@ DISTRIBUTED_ARGS="
     --master_port $MASTER_PORT \
     --log_dir msrun_log \
     --bind_core=True \
-    --join=True 
+    --join=True
 "
 
 GPT_ARGS="
@@ -77,6 +72,7 @@ GPT_ARGS="
     --no-gradient-accumulation-fusion \
     --seed 42 \
     --bf16 \
+    --exit-on-missing-checkpoint \
     --load $LOAD_PATH \
     --load-base-model $LOAD_BASE_MODEL_PATH \
     --variable-seq-lengths \
@@ -107,17 +103,12 @@ OUTPUT_ARGS="
     --save-interval 10000 \
     --eval-interval 10000 \
     --eval-iters 5000 \
-    --ckpt-format torch \
 "
-    # --save $SAVE_PATH \
 
-logfile=train_$(date +%Y%m%d)_$(date +%H%M%S)
-mkdir -p logs
-msrun $DISTRIBUTED_ARGS ${MindSpeed_MM_PATH}/pretrain_vlm.py \
+msrun $DISTRIBUTED_ARGS "$(dirname "$0")/../run_deterministic.py" "$PWD/pretrain_vlm.py" \
     $GPT_ARGS \
     $LORA_ARGS \
     $MM_ARGS \
     $OUTPUT_ARGS \
     --distributed-backend nccl \
-    --ai-framework mindspore \
-    | tee qwen25vl_sft_lora.log
+    --ai-framework mindspore

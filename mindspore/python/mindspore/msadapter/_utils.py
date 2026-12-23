@@ -1,3 +1,5 @@
+"""Tensor reconstruction, device and exception utilities for MSAdapter."""
+
 import sys
 import traceback
 import functools
@@ -78,6 +80,7 @@ def _unflatten_dense_tensors(flat, tensors):
     return outputs
 
 def _is_contiguous_by_shape_stride(shape, stride):
+    """Check whether the shape and strides describe a contiguous tensor."""
     if len(shape) != len(stride):
         raise ValueError("shape and stride must have the same length.")
 
@@ -119,22 +122,21 @@ def _rebuild_tensor_v2(storage, storage_offset, size, stride, requires_grad, bac
         num_elemets = reduce(operator.mul, size)
 
     array = storage
+    if array.dtype == _bf16() and not support_bf16():
+        # ml_dtypes and MindSpore use the same BF16 bits. Casting to FP16
+        # here changes both the checkpoint dtype and its representable range.
+        array = array.view(np_dtype.bfloat16)
 
     if num_elemets == storage.size and _is_contiguous_by_shape_stride(size, stride):
-        if array.dtype == _bf16() and not support_bf16():
-            array = array.astype(np.float16)
         array = array.reshape(size)
         if isinstance(array, np.memmap):
             array = array.copy()
         return Tensor.from_numpy(array)
 
-    target_dtype = storage.dtype
-    if array.dtype == _bf16():
-        if support_bf16():
-            array = array.view(np.float16)
-        else:
-            array = array.astype(np.float16)
-            target_dtype = array.dtype
+    target_dtype = array.dtype
+    if target_dtype == np_dtype.bfloat16:
+        # Expose the raw storage through a dtype with a NumPy buffer format.
+        array = array.view(np.uint16)
 
     itemsize = array.dtype.itemsize
     np_offset = storage_offset * itemsize
@@ -173,14 +175,11 @@ def dtype_to_nptype(dtype):
         return np_dtype.bfloat16
     return dtype_nptype_dict[dtype]
 
-def _get_device_module(device_type: str):
-    pass
-
 class KeyErrorMessage(str):
     r"""str subclass that returns itself in repr"""
 
     def __repr__(self):
-        return self
+        return str(self)
 
 class ExceptionWrapper:
     r"""Wraps an exception plus traceback to communicate across threads"""

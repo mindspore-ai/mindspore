@@ -55,3 +55,11 @@ mistral_common[opencv]>=1.5.0        # for st test vllm
 compressed-tensors==0.9.1        # for st test vllm
 depyf==0.18.0        # for st test vllm
 peft==0.7.1        # for st test
+
+# MindSpeed-MM imports these packages when loading the Qwen2.5-VL training entry.
+av==14.2.0
+beautifulsoup4>=4.13.4
+beartype==0.23.1
+imageio>=2.37.2
+pandarallel==1.6.5
+qwen-vl-utils==0.0.10
