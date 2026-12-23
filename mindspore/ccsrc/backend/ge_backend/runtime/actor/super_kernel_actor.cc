@@ -559,7 +559,7 @@ void SuperKernelActor::SendMemoryFreeReq(OpContext<KernelTensor> *const context)
 }
 
 void SuperKernelActor::TrackInputMemory() {
-  if (!device::tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+  if (!device::tracker::MemTrackerManager::IsEnabled()) {
     return;
   }
 

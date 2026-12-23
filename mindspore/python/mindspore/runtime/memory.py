@@ -17,6 +17,10 @@
 import contextlib
 import ctypes
 import os
+import tempfile
+import threading
+from mindspore._c_expression import (_start_memory_tracker, _stop_memory_tracker,
+                                    _is_memory_tracker_enabled, _memory_tracker_rank)
 from mindspore._c_expression import RuntimeConf, DeviceManagerConf, _memory_stats, \
     _reset_max_mem_reserved, _reset_max_mem_allocated, DeviceContextManager, _empty_cache, _memory_replay
 try:
@@ -31,6 +35,144 @@ import mindspore as ms
 _MEMORY_PATTERN = r'[1-9][0-9]*(\.)?[0-9]*GB|0\.[0-9]*GB'
 _RESERVE_PATTERN = r'[0-9][0-9]*(\.)?[0-9]*GB|0\.[0-9]*GB'
 _device_context_mgr = DeviceContextManager.get_instance()
+_tracker_lock = threading.Lock()
+_tracker_session = (None, None)
+
+
+@contextlib.contextmanager
+def _tracker_switch_guard():
+    """Serialize main-thread transitions while the native call releases the GIL."""
+    if threading.current_thread() is not threading.main_thread():
+        raise RuntimeError("MemoryTracker must be started and stopped from the Python main thread")
+    if not _tracker_lock.acquire(blocking=False):
+        raise RuntimeError("MemoryTracker is switching state")
+    try:
+        yield
+    finally:
+        _tracker_lock.release()
+
+
+def _enable_tracker_blocking(restore):
+    """Drain once before the snapshot and undo only the settings changed by this window."""
+    from mindspore.graph.api import _pynative_executor
+
+    conf = RuntimeConf.get_instance()
+    host = conf.get_host_blocking()
+    if not conf.get_launch_blocking():
+        ms.runtime.launch_blocking()
+        restore.callback(conf.set_launch_blocking, False)
+        if not host:
+            # launch_blocking already drained the pipeline and streams.
+            conf.set_host_blocking(True)
+            restore.callback(conf.set_host_blocking, False)
+    elif not host:
+        ms.runtime.host_blocking()
+        restore.callback(conf.set_host_blocking, False)
+    else:
+        # The public switches skip synchronization when the setting is unchanged.
+        _pynative_executor.sync()
+
+
+def _finish_tracker_window(dump):
+    """Wait for all queues and device streams even when discarding the report."""
+    from mindspore.graph.api import _pynative_executor
+
+    try:
+        _pynative_executor.sync()
+    except BaseException:
+        _stop_memory_tracker(False)
+        raise
+    _stop_memory_tracker(dump)
+
+
+def is_memory_tracker_enabled():
+    """Return whether this process records memory events, including MS_ALLOC_CONF tracking."""
+    return _is_memory_tracker_enabled()
+
+
+def start_memory_tracker(output_dir="./memory_tracker"):
+    """Start a process-wide Ascend trace from the Python main thread.
+
+    Wait for pending host pipeline tasks (including backward tasks) and synchronize
+    the current device's streams before taking a snapshot of live allocations.
+    During the window, host tasks run on the submitting thread and device launches
+    block so that the tracker can record the Python call stack. This may slow down
+    training. Avoid changing the blocking settings during the window or submitting
+    work from other threads during a transition.
+
+    Args:
+        output_dir (str, PathLike): Root for per-rank, per-session reports.
+
+    Raises:
+        RuntimeError: Called outside the main thread, already tracking, or the device is unsupported.
+    """
+    global _tracker_session
+    path = os.fspath(output_dir)
+    if not isinstance(path, str):
+        raise TypeError("output_dir must be a string or a text path")
+    if not path.strip() or "\x00" in path:
+        raise ValueError("Invalid MemoryTracker output_dir")
+    with _tracker_switch_guard():
+        if is_memory_tracker_enabled():
+            raise RuntimeError(
+                "MemoryTracker already active. Check MS_ALLOC_CONF memory_tracker and memory_tracker_path"
+            )
+        root = os.path.join(os.path.abspath(path), f"rank_{_memory_tracker_rank()}")
+        os.makedirs(root, exist_ok=True)
+        directory = tempfile.mkdtemp(prefix=".session_", dir=root)
+        try:
+            with contextlib.ExitStack() as restore:
+                _enable_tracker_blocking(restore)
+                _start_memory_tracker(directory)
+                _tracker_session = (directory, restore.pop_all())
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.rmdir(directory)
+            raise
+
+
+def stop_memory_tracker(*, dump=True):
+    """Stop the current dynamic trace from the Python main thread.
+
+    Both modes drain the host pipeline (including backward tasks) and synchronize
+    device streams before restoring the host and launch blocking settings.
+    A wait failure discards the trace and propagates the error.
+
+    Args:
+        dump (bool): Export the report when True. False discards it after synchronization.
+
+    Returns:
+        str or None, the report directory, or None if inactive or discarded.
+
+    Raises:
+        RuntimeError: Called outside the main thread or tracking is controlled by MS_ALLOC_CONF.
+    """
+    global _tracker_session
+    if not isinstance(dump, bool):
+        raise TypeError("dump must be a bool")
+    with _tracker_switch_guard():
+        directory, restore = _tracker_session
+        if directory is None:
+            if is_memory_tracker_enabled():
+                raise RuntimeError("MemoryTracker is controlled by MS_ALLOC_CONF")
+            return None
+        _tracker_session = (None, None)
+        try:
+            # Restore directly after the boundary wait, including on failure.
+            with restore:
+                _finish_tracker_window(dump)
+        except BaseException:
+            # Keep partial reports for diagnosis and preserve the original error.
+            with contextlib.suppress(OSError):
+                os.rmdir(directory)
+            raise
+        if not dump:
+            os.rmdir(directory)
+            return None
+        root, name = os.path.split(directory)
+        final = os.path.join(root, name[1:])
+        os.rename(directory, final)
+        return final
 
 
 @args_type_check(

@@ -104,7 +104,7 @@ void MemTrackerInstanceClear() {
   if (DistributedMeta::GetInstance()->initialized()) {
     rank_id = DistributedMeta::GetInstance()->global_rank_id();
   }
-  device::tracker::MemTrackerManager::GetInstance().Dump(rank_id);
+  device::tracker::MemTrackerManager::Acquire()->Dump(rank_id);
 }
 }  // namespace
 
