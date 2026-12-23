@@ -35,14 +35,22 @@ class TestMultinomial(TestCase):
         x = torch.tensor([[0, 10, 3, 0], [0, 10, 3, 0]], dtype=torch.bfloat16)
         num_samples = 3
         g = torch.Generator(device='cuda')
-        assert g.initial_seed() == 67280421310721
-        y = torch.multinomial(x, num_samples, replacement=True, generator=g)
+        default_seed = 67280421310721
+        assert g.initial_seed() == default_seed
+        default_sample = torch.multinomial(x, num_samples, replacement=True, generator=g)
+        g.manual_seed(default_seed)
+        seeded_sample = torch.multinomial(x, num_samples, replacement=True, generator=g)
+        assert torch.equal(default_sample, seeded_sample)
 
+        # The original 910B reference used the old generator's initial seed and offset of zero.
+        g.manual_seed(0)
+        y = torch.multinomial(x, num_samples, replacement=True, generator=g)
         print("multinomial: ", y)
 
         # The same seed yields different sampling streams on Ascend 950 and 910B.
         if torch_npu.npu.get_device_name(0).startswith("Ascend950"):
-            benchmark = torch.tensor([[1, 1, 2], [1, 1, 2]])
+            assert torch.equal(default_sample, torch.tensor([[1, 1, 2], [1, 1, 2]]))
+            benchmark = torch.tensor([[1, 1, 1], [1, 2, 1]])
         else:
             benchmark = torch.tensor([[1, 2, 1], [1, 2, 1]])
         assert torch.equal(y, benchmark)
