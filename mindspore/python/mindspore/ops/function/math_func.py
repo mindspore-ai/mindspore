@@ -141,6 +141,7 @@ from mindspore.ops.operations.math_ops import (
     FFTWithSize,
 )
 from mindspore.common.tensor import Tensor
+from mindspore.common.type_promotion import promote_tensors
 from mindspore.ops._primitive_cache import _get_cache_prim
 from mindspore._c_expression import TensorPy as Tensor_
 import mindspore.ops.function as F
@@ -5587,42 +5588,106 @@ def diff(x, n=1, axis=-1, prepend=None, append=None):
 
 
 def _diff_is_scalar_or_scalar_tensor(value):
-    """judge the value"""
-    if isinstance(value, int):
+    """Return whether ``value`` is an integer or an integer scalar tensor."""
+    if isinstance(value, (bool, np.bool_)):
+        return False
+
+    if isinstance(value, numbers.Integral):
         return True
 
     if isinstance(value, ms.Tensor) and value.shape == ():
-        return True
+        return value.dtype in (mstype.int8, mstype.int16, mstype.int32, mstype.int64,
+                               mstype.uint8, mstype.uint16, mstype.uint32, mstype.uint64)
 
     return False
 
 
-def _diff_check(input_tensor, n, dim):
-    """judge the input n and dim"""
+def _diff_check(input_tensor, n, dim, prepend, append):
+    """Validate the tensor, order and dimension of ``diff`` like Torch."""
     if not isinstance(input_tensor, Tensor):
-        raise TypeError("For 'diff', 'input' must be a tensor")
+        raise TypeError(f"diff(): argument 'input' (position 1) must be Tensor, "
+                        f"not {type(input_tensor).__name__}")
 
     if not _diff_is_scalar_or_scalar_tensor(n):
         raise TypeError("For 'diff', 'n' must be a int scalar or int scalar tensor")
 
     if not _diff_is_scalar_or_scalar_tensor(dim):
-        raise TypeError("For 'diff', 'dim' must be a scalar or scalar tensor")
+        raise TypeError("For 'diff', 'dim' must be a int scalar or int scalar tensor")
 
-    if input_tensor.dtype in (mstype.complex64, mstype.complex128, mstype.float64, mstype.int16):
-        raise TypeError("For 'diff', 'input' do not support complex64/complex128/float64/int16")
+    for name, other in (("prepend", prepend), ("append", append)):
+        if other is not None and not isinstance(other, Tensor):
+            raise TypeError(f"diff(): argument '{name}' must be Tensor, not {type(other).__name__}")
+
+    input_shape = input_tensor.shape
+    if input_shape is not None and len(input_shape) < 1:
+        raise RuntimeError("diff expects input to be at least one-dimensional")
+
+    n = int(n)
+    dim = int(dim)
+    if n < 0:
+        raise RuntimeError(f"order must be non-negative but got {n}")
+    return n, dim
 
 
-def _diff_helper(input, n, dim):
-    """calculate the forward difference"""
-    out_len = input.shape[dim] - 1
-    is_bool = input.dtype == mstype.bool_
-    result = input
+def _diff_wrap_dim(dim, ndim):
+    """Validate and normalize ``dim`` like Torch's ``maybe_wrap_dim``."""
+    if ndim is None:
+        return dim
+    if dim < -ndim or dim >= ndim:
+        raise IndexError(f"Dimension out of range (expected to be in range of [{-ndim}, {ndim - 1}], "
+                         f"but got {dim})")
+    return dim % ndim
+
+
+def _diff_check_compatible_shape(input_tensor, other, dim):
+    """Validate the shape of ``prepend``/``append`` like Torch."""
+    if other is None:
+        return
+
+    input_shape = input_tensor.shape
+    other_shape = other.shape
+    if input_shape is None or other_shape is None:
+        return
+
+    if len(other_shape) != len(input_shape):
+        raise RuntimeError("diff expects prepend or append to be the same dimension as input")
+
+    for axis in range(len(other_shape)):
+        if axis == dim:
+            continue
+        if isinstance(input_shape[axis], int) and isinstance(other_shape[axis], int) \
+                and other_shape[axis] != input_shape[axis]:
+            raise RuntimeError(
+                "diff expects the shape of tensor to prepend or append to match that of "
+                "input except along the differencing dimension; "
+                f"input.size({axis}) = {input_shape[axis]}, but got "
+                f"tensor.size({axis}) = {other_shape[axis]}")
+
+
+def _diff_helper(input_tensor, n, dim):
+    """Calculate the n-th forward difference like Torch."""
+    if n == 0:
+        return input_tensor.copy()
+
+    size = input_tensor.shape[dim]
+    if isinstance(size, int) and size == 0:
+        return input_tensor
+    out_len = size - 1
+
+    is_bool = input_tensor.dtype == mstype.bool_
+    use_ext = input_tensor.dtype not in (
+        mstype.complex64, mstype.complex128, mstype.float64, mstype.int16)
+    result = input_tensor
 
     for _ in range(n):  # pylint: disable=unused-variable
+        after = narrow(result, dim, 1, out_len)
+        before = narrow(result, dim, 0, out_len)
         if is_bool:
-            result = logical_xor(narrow(result, dim, 1, out_len), narrow(result, dim, 0, out_len))
+            result = logical_xor(after, before)
+        elif use_ext:
+            result = sub_ext(after, before)
         else:
-            result = sub_ext(narrow(result, dim, 1, out_len), narrow(result, dim, 0, out_len))
+            result = sub(after, before)
 
         if out_len == 0:
             break
@@ -5631,15 +5696,11 @@ def _diff_helper(input, n, dim):
     return result
 
 
-def _diff_prepend_append_on_dim(input, prepend, append, dim):
-    """append tensor on dim"""
-    if prepend is not None and append is None:
-        return cat((prepend, input), dim)
-
-    if prepend is None and append is not None:
-        return cat((input, append), dim)
-
-    return cat((prepend, input, append), dim)
+def _diff_prepend_append_on_dim(input_tensor, prepend, append, dim):
+    """Concatenate ``prepend``/``input``/``append`` with Torch dtype promotion."""
+    tensors = tuple(tensor for tensor in (prepend, input_tensor, append) if tensor is not None)
+    tensors = promote_tensors(*tensors)
+    return cat(tensors, dim)
 
 
 def diff_ext(input, n=1, dim=-1, prepend=None, append=None):
@@ -5670,9 +5731,13 @@ def diff_ext(input, n=1, dim=-1, prepend=None, append=None):
 
     Raises:
         TypeError: If `input` is not a tensor.
-        TypeError: If `n` is not a scalar or scalar tensor.
-        TypeError: If `dim` is not a scalar or scalar tensor.
-        TypeError: If `input` type is complex64, complex128, float64, int16.
+        TypeError: If `n` is not an int scalar or int scalar tensor.
+        TypeError: If `dim` is not an int scalar or int scalar tensor.
+        TypeError: If `prepend` or `append` is not a tensor.
+        RuntimeError: If `input` is not at least one-dimensional.
+        RuntimeError: If `n` is negative.
+        RuntimeError: If the shape of `prepend` or `append` does not match `input`.
+        IndexError: If `dim` is out of range.
 
     Supported Platforms:
         ``Ascend``
@@ -5684,12 +5749,21 @@ def diff_ext(input, n=1, dim=-1, prepend=None, append=None):
         >>> print(out.asnumpy())
         [ 2 -4  1  4]
     """
-    _diff_check(input, n, dim)
+    n, dim = _diff_check(input, n, dim, prepend, append)
 
-    if (prepend is None and append is None) or n == 0:
-        return _diff_helper(input, n, dim)
+    has_prepend_or_append = prepend is not None or append is not None
+    if n == 0 and not has_prepend_or_append:
+        return input.copy()
 
-    input = _diff_prepend_append_on_dim(input, prepend, append, dim)
+    ndim = None if input.shape is None else len(input.shape)
+    dim = _diff_wrap_dim(dim, ndim)
+
+    if has_prepend_or_append:
+        _diff_check_compatible_shape(input, prepend, dim)
+        _diff_check_compatible_shape(input, append, dim)
+        if n == 0:
+            return input.copy()
+        input = _diff_prepend_append_on_dim(input, prepend, append, dim)
     return _diff_helper(input, n, dim)
 
 
