@@ -1688,6 +1688,12 @@ class Module:
     def _get_name(self):
         return self.__class__.__name__
 
+    def to_empty(self, *, device, recurse=True):
+        """Move parameters and buffers to device without copying their contents."""
+        # empty_like normalizes the device type; keep the requested index active as well.
+        with msadapter.device(device):
+            return self._apply(lambda tensor: msadapter.empty_like(tensor, device=device), recurse=recurse)
+
     def to(self, *args, **kwargs):
         r"""Move and/or cast the module's parameters and buffers.
 
