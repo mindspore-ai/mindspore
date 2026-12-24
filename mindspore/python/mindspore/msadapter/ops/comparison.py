@@ -2,6 +2,7 @@
 import numpy as np
 import mindspore
 from mindspore import ops
+from msadapter._ops import OpOverload, _dispatch_mode, _mode_stack
 from ..configs import use_pyboost, HAS_OP_PLUGIN
 
 from ._inner import call_ms_func
@@ -195,12 +196,33 @@ class _TopkResult(tuple):
         return self[1]
 
 
-def topk(input, k, dim=-1, largest=True, sorted=True):
+def _topk_impl(input, k, dim=-1, largest=True, sorted=True):
     if use_pyboost() and has_topk:
         result = mindspore.mint.topk(input, k, dim, largest, sorted)
     else:
         result = ops.topk(input, k, dim, largest, sorted)
-    return _TopkResult(result)
+    return tuple(result)
+
+
+class _TopkOp(OpOverload):
+    """Use a single overload identity for policy lookup and redispatch."""
+
+    @property
+    def default(self):
+        """Return the default TopK overload."""
+        return self
+
+    def __call__(self, *args, **kwargs):
+        return _dispatch_mode(self, args, kwargs)
+
+
+_topk_op = _TopkOp("aten.topk.default", _topk_impl)
+
+
+def topk(input, k, dim=-1, largest=True, sorted=True):
+    """Return the selected values and indices, respecting active modes."""
+    op = _topk_op if _mode_stack.get() else _topk_impl
+    return _TopkResult(op(input, k, dim, largest, sorted))
 
 # msort
 def msort(input):
