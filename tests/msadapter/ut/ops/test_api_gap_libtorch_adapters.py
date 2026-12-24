@@ -116,6 +116,22 @@ def test_tensor_clone_keeps_cpu_fallback_without_plugin():
     clone_op.assert_called_once_with(npu)
 
 
+def test_equal_cpu_returns_bool():
+    """
+    Feature: MSAdapter CPU tensor equality.
+    Description: Compare half-precision and boolean tensors in both PyBoost modes.
+    Expectation: Values and shapes determine a Python bool on either path.
+    """
+    def run():
+        for dtype in (torch.float16, torch.bfloat16, torch.bool):
+            value = torch.tensor([1, 0], dtype=dtype, device="cpu")
+            assert torch.equal(value, torch.tensor([1, 0], dtype=dtype, device="cpu")) is True
+            assert torch.equal(value, torch.tensor([1, 1], dtype=dtype, device="cpu")) is False
+            assert torch.equal(value, torch.tensor([[1, 0]], dtype=dtype, device="cpu")) is False
+
+    _run_in_both_pyboost_modes(run)
+
+
 def test_api_gap_tensor_semantics():
     """
     Feature: api gap libtorch adapters.
@@ -208,6 +224,7 @@ def test_api_gap_composite_apis():
             torch.tensor([3], dtype=torch.bfloat16),
         ]
         padded = torch.nn.utils.rnn.pad_sequence(sequences, batch_first=True)
+        assert padded.device == sequences[0].device
         assert padded.dtype == mindspore.bfloat16
         assert padded.shape == (2, 2)
         np.testing.assert_allclose(padded.astype(torch.float32).asnumpy(), [[1, 2], [3, 0]])

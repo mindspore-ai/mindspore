@@ -31,17 +31,11 @@ def eq(input, other, *, out=None):
 has_equal = hasattr(mindspore.mint, 'equal')
 def equal(input, other):
     """Return whether the tensors have the same shape and element values."""
-    # Use elementwise comparison for dtypes unsupported by the CPU Equal kernel.
-    unsupported = (mindspore.bool_, mindspore.bfloat16)
-    if (input.device.type == other.device.type == 'cpu'
-            and (input.dtype in unsupported or other.dtype in unsupported)):
-        return input.shape == other.shape and bool(eq(input, other).all().item())
-    if use_pyboost() and has_equal:
+    if has_equal and (use_pyboost() or (HAS_OP_PLUGIN and input.device.type == other.device.type == 'cpu')):
         return mindspore.mint.equal(input, other)
     if input.shape != other.shape:
         return False
-    out = eq(input, other)
-    return out.all()
+    return bool(eq(input, other).all().item())
 
 # ge
 def ge(input, other):

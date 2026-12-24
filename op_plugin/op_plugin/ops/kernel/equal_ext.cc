@@ -28,7 +28,7 @@ extern "C" int EqualExt(int nparam, void **params, int *ndims, int64_t **shapes,
   auto other = tensors[1];
   auto at_output = tensors[2];
   bool equal_result = at::equal(input, other);
-  at_output.copy_(at::tensor(equal_result, input.options()));
+  at_output.fill_(equal_result);
   return 0;
 }
 }  // namespace aten_op

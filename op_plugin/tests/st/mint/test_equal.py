@@ -531,8 +531,6 @@ def test_equal_bf16(mode):
         context.set_context(mode=ms.PYNATIVE_MODE)
     else:
         context.set_context(mode=ms.GRAPH_MODE, jit_level="O0")
-    if ms.get_context("device_target") == "CPU":
-        pytest.skip("BF16 not supported on CPU")
     try:
         ms_bf16 = ms.bfloat16
         torch_bf16 = torch.bfloat16
@@ -556,3 +554,18 @@ def test_equal_bf16(mode):
     output_forward = equal_forward_func(ms_x1, ms_x2)
     actual = bool(output_forward.asnumpy().all())
     assert expect_forward == actual
+
+
+@arg_mark(plat_marks=['cpu_linux'], level_mark='level0', card_mark='onecard', essential_mark='essential')
+@pytest.mark.parametrize('dtype', [ms.float16, ms.bfloat16, ms.bool_])
+def test_equal_cpu_bool_result(dtype):
+    """
+    Feature: CPU EqualExt output type.
+    Description: Compare equal and unequal tensors with half-precision or boolean inputs.
+    Expectation: Each comparison returns a Python bool independent of the input dtype.
+    """
+    ms.set_device("CPU")
+    context.set_context(mode=ms.PYNATIVE_MODE)
+    x = ms.Tensor([1, 0], dtype=dtype)
+    assert mint.equal(x, ms.Tensor([1, 0], dtype=dtype)) is True
+    assert mint.equal(x, ms.Tensor([1, 1], dtype=dtype)) is False
