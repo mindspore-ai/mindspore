@@ -43,6 +43,23 @@ def test_indexless_generic_context_uses_current_index():
     assert ms.get_current_device() == before
 
 
+def test_parameter_to_meta():
+    """
+    Feature: Meta parameter initialization.
+    Description: Move a CPU parameter to meta using positional and keyword targets.
+    Expectation: Both forms preserve shape and dtype, and repeated conversion reuses the tensor.
+    """
+    param = msa.nn.Parameter(msa.empty((8, 4), device="cpu"))
+    for out in (param.to(msa.device("meta")), param.to(device="meta")):
+        assert out.is_meta and out.device.type == "meta"
+        assert out.shape == param.shape and out.dtype == param.dtype
+        assert out.to(device=msa.device("meta")) is out
+        assert out.requires_grad and out.grad_fn is not None
+        assert out.to("meta", copy=True) is not out
+    with msa.no_grad():
+        assert not param.to("meta").requires_grad
+
+
 def test_device_context_changes_native_device_and_returns_descriptor():
     """
     Feature: device context.
