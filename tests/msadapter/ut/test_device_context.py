@@ -29,6 +29,35 @@ def test_device_number_priority(requested, current, expected):
         assert _device_target_and_index(requested) == expected
 
 
+def test_get_default_device_nested_scopes():
+    """
+    Feature: Default device lookup through the torch proxy.
+    Description: Nest a meta scope in a CPU scope and exit it through an exception.
+    Expectation: The reported device follows factory placement and restores the previous scope.
+    """
+    import torch
+
+    before = msa.get_default_device()
+    with msa.device("cpu"):
+        assert torch.get_default_device() == msa.empty(1).device == msa.device("cpu")
+        with pytest.raises(RuntimeError, match="leave scope"):
+            with msa.device("meta"):
+                assert torch.get_default_device() == msa.empty(1).device == msa.device("meta")
+                raise RuntimeError("leave scope")
+        assert msa.get_default_device() == msa.device("cpu")
+    assert msa.get_default_device() == before
+
+
+def test_get_default_device_keeps_npu_index():
+    """
+    Feature: Indexed default device.
+    Description: Query an Ascend context with a nonzero device number.
+    Expectation: The adapter returns the corresponding indexed NPU descriptor.
+    """
+    with patch.object(ms, "get_current_device", return_value=ms.device_manager.DeviceInfo("Ascend", 3)):
+        assert msa.get_default_device() == msa.device("npu:3")
+
+
 def test_indexless_generic_context_uses_current_index():
     """
     Feature: device context.
