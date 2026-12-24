@@ -12,7 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-"""Host ABI tests that can run before building a MindSpore wheel."""
+"""Host ABI checks and an optional regression test for the installed Ascend plugin."""
+import importlib.util
 import os
 from pathlib import Path
 import shutil
@@ -146,3 +147,41 @@ int main() {
     assert b'he\0ll' in expected
     for abi in (0, 1):
         assert compile_and_run(abi, []) == expected
+
+
+def test_custom_op_paths_after_ge(tmp_path):
+    """Load GE first, then resolve a custom API in path order without requiring an NPU."""
+    graph = Path(os.environ.get('ASCEND_CUSTOM_PATH', '/usr/local/Ascend')) / 'cann/lib64/libgraph_base.so'
+    spec = importlib.util.find_spec('mindspore')
+    if not graph.is_file() or not spec or not spec.origin:
+        pytest.skip('Requires CANN and an installed MindSpore wheel')
+    plugin = next((Path(spec.origin).parent / 'lib/plugin').glob('libmindspore_ascend.so*'), None)
+    if plugin is None:
+        pytest.skip('Requires the MindSpore Ascend plugin')
+
+    def build_library(path, code):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(['g++', '-std=c++17', '-shared', '-fPIC', '-x', 'c++', '-', '-o', str(path)],
+                       input=code, text=True, check=True)
+
+    first, second = tmp_path / 'z vendor', tmp_path / 'a vendor'
+    for value, vendor in enumerate((first, second), 1):
+        build_library(vendor / 'op_api/lib/libcust_opapi.so', f'extern "C" int msPathProbe() {{ return {value}; }}')
+    probe = tmp_path / 'probe.so'
+    build_library(probe, '''
+namespace mindspore::device::ascend { void *GetOpApiFunc(const char *); }
+extern "C" int lookup() {
+  auto func = mindspore::device::ascend::GetOpApiFunc("msPathProbe");
+  return func ? reinterpret_cast<int (*)()>(func)() : -1;
+}
+''')
+    # The loader caches handles and symbols. Each order needs a fresh process.
+    program = '''
+import ctypes, sys
+ctypes.CDLL(sys.argv[1], mode=ctypes.RTLD_GLOBAL)
+ctypes.CDLL(sys.argv[2], mode=ctypes.RTLD_GLOBAL)
+assert ctypes.CDLL(sys.argv[3]).lookup() == int(sys.argv[4])
+'''
+    for paths, expected in ((f':{first}::{second}:', '1'), (f'{second}:{first}', '2')):
+        subprocess.run([sys.executable, '-c', program, str(graph), str(plugin), str(probe), expected],
+                       env=dict(os.environ, ASCEND_CUSTOM_OPP_PATH=paths), check=True, timeout=60)
