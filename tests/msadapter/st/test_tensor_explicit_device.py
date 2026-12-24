@@ -68,3 +68,19 @@ def test_tensor_leaf_and_context(device):
     assert msa.tensor([1], device="meta").device.type == "meta"
     after = ms.get_current_device()
     assert (after.device_target, after.device_id) == (before.device_target, before.device_id)
+
+
+@pytest.mark.env_onecard
+@arg_mark(plat_marks=["platform_ascend"], level_mark="level0", card_mark="onecard", mem_peak=0.1)
+@pytest.mark.parametrize("dtype", [msa.float32, msa.int64])
+def test_list_on_current_npu(device, dtype):
+    """
+    Feature: Explicit NPU placement.
+    Description: Construct a list tensor inside a matching device scope.
+    Expectation: The result is on the requested NPU with unchanged dtype and values.
+    """
+    with msa.device(device):
+        for target in ("npu", device, msa.device(device)):
+            out = msa.tensor([3, -4], dtype=dtype, device=target)
+            assert out.device == msa.device(device) and out.dtype == dtype
+            np.testing.assert_array_equal(out.asnumpy(), [3, -4])
