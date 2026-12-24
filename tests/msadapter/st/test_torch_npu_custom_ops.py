@@ -229,6 +229,7 @@ def test_torch_npu_grouped_matmul_forward_and_backward(ascend_runtime):
     grad_weight = msa.Tensor(weight_values, ms.float16).to(ascend_runtime).requires_grad_(True)
     loss_output = torch_npu.npu_grouped_matmul(
         [grad_x], [grad_weight], group_list=group_list, split_item=3, group_type=0, group_list_type=0)
+    assert isinstance(loss_output, list) and len(loss_output) == 1
     (loss_output[0].sum()).backward()
     ms.runtime.synchronize()
     x_ref = x_values.astype(np.float32)
@@ -307,6 +308,40 @@ def test_torch_npu_grouped_matmul_grad_disabled_uses_forward(grad_context, ascen
     assert isinstance(outputs, list) and len(outputs) == 1
     assert not outputs[0].requires_grad
     np.testing.assert_allclose(outputs[0].astype(ms.float32).asnumpy(), expected, rtol=1e-3, atol=1e-3)
+
+
+@arg_mark(plat_marks=["platform_ascend"], level_mark="level1", card_mark="onecard", mem_peak=1.0)
+@pytest.mark.parametrize("output_dtype,scale_dtype,expected_dtype", [
+    (None, ms.int64, ms.int8),
+    (ms.float16, ms.float32, ms.float16),
+])
+def test_torch_npu_grouped_matmul_quantized_output_dtype(
+        output_dtype, scale_dtype, expected_dtype, ascend_runtime):
+    """
+    Feature: torch_npu.npu_grouped_matmul quantized output dtype contract.
+    Description: Run INT8 x/INT8 weight with packed int64 or float32 scale and default/explicit output_dtype.
+    Expectation: Omitted output_dtype follows input x dtype; explicit dtype is honored with correct values.
+    """
+    x_values = (np.arange(48 * 64).reshape(48, 64) % 3 - 1).astype(np.int8)
+    weight_values = (np.arange(2 * 64 * 32).reshape(2, 64, 32) % 3 - 1).astype(np.int8)
+    scale_bits_one = int(np.float32(1.0).view(np.uint32))
+    scale_values = np.full((2, 32), scale_bits_one, dtype=np.int64)
+    if scale_dtype == ms.float32:
+        scale_values = np.ones((2, 32), dtype=np.float32)
+    outputs = torch_npu.npu_grouped_matmul(
+        [msa.Tensor(x_values, ms.int8).to(ascend_runtime)],
+        [msa.Tensor(weight_values, ms.int8).to(ascend_runtime)],
+        scale=[msa.Tensor(scale_values, scale_dtype).to(ascend_runtime)],
+        group_list=msa.Tensor([16, 48], ms.int64).to(ascend_runtime),
+        split_item=3, group_type=0, output_dtype=output_dtype)
+    ms.runtime.synchronize()
+    x_ref = x_values.astype(np.int32)
+    weight_ref = weight_values.astype(np.int32)
+    expected = np.concatenate([x_ref[:16] @ weight_ref[0], x_ref[16:] @ weight_ref[1]])
+    assert isinstance(outputs, list) and len(outputs) == 1
+    assert outputs[0].dtype == expected_dtype
+    np.testing.assert_allclose(outputs[0].astype(ms.float32).asnumpy(), expected.astype(np.float32),
+                               rtol=0, atol=0)
 
 
 @arg_mark(plat_marks=["platform_ascend"], level_mark="level1", card_mark="onecard", mem_peak=1.0)

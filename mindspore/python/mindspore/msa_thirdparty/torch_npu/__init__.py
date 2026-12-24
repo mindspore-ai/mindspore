@@ -57,10 +57,11 @@ def _legacy_npu_grouped_matmul(x, weight, bias, scale, offset, antiquant_scale, 
     elif split_item == 2:
         split_item = 3
     group_list.data_sync(True)
-    return gen.grouped_matmul_v4(x, weight, bias, scale, offset, antiquant_scale, antiquant_offset,
-                                 per_token_scale, group_list, activation_input, activation_quant_scale,
-                                 activation_quant_offset, split_item=split_item, group_type=group_type,
-                                 group_list_type=group_list_type, act_type=act_type, output_dtype=output_dtype)
+    return list(gen.grouped_matmul_v4(x, weight, bias, scale, offset, antiquant_scale, antiquant_offset,
+                                     per_token_scale, group_list, activation_input, activation_quant_scale,
+                                     activation_quant_offset, split_item=split_item, group_type=group_type,
+                                     group_list_type=group_list_type, act_type=act_type,
+                                     output_dtype=output_dtype))
 
 
 def _tensor_requires_grad(value):
