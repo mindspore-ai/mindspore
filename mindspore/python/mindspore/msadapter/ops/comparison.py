@@ -1,10 +1,15 @@
 """comparison op"""
+from types import SimpleNamespace
+
 import numpy as np
+import msadapter
+from msadapter._ops import OpOverload, _dispatch_mode, _mode_stack
+
 import mindspore
 from mindspore import ops
-from msadapter._ops import OpOverload, _dispatch_mode, _mode_stack
-from ..configs import use_pyboost, HAS_OP_PLUGIN
+from mindspore.common._grad_function import _Function
 
+from ..configs import use_pyboost, HAS_OP_PLUGIN
 from ._inner import call_ms_func
 
 # allclose
@@ -196,7 +201,7 @@ class _TopkResult(tuple):
         return self[1]
 
 
-def _topk_impl(input, k, dim=-1, largest=True, sorted=True):
+def _topk_impl(input, k, dim=-1, largest=True, sorted=True):  # pylint: disable=redefined-builtin
     if use_pyboost() and has_topk:
         result = mindspore.mint.topk(input, k, dim, largest, sorted)
     else:
@@ -206,6 +211,9 @@ def _topk_impl(input, k, dim=-1, largest=True, sorted=True):
 
 class _TopkOp(OpOverload):
     """Use a single overload identity for policy lookup and redispatch."""
+
+    # Both outputs are fresh tensors, so SAC can detach them without view aliasing.
+    _schema = SimpleNamespace(returns=(SimpleNamespace(alias_info=None), SimpleNamespace(alias_info=None)))
 
     @property
     def default(self):
@@ -219,9 +227,33 @@ class _TopkOp(OpOverload):
 _topk_op = _TopkOp("aten.topk.default", _topk_impl)
 
 
+class _ModeTopk(_Function):  # pylint: disable=abstract-method
+    """Keep TopK autograd above mode dispatch, including detached cache hits."""
+
+    @staticmethod
+    def forward(ctx, source, k, dim, largest, sorted_output):  # pylint: disable=arguments-differ
+        values, indices = _topk_op(source, k, dim, largest, sorted_output)
+        ctx.save_for_backward(indices)
+        ctx.input_shape = source.shape
+        ctx.dim = dim
+        ctx.mark_non_differentiable(indices)
+        return values, indices
+
+    @staticmethod
+    def backward(ctx, grad_values, grad_indices):  # pylint: disable=arguments-differ
+        del grad_indices
+        (indices,) = ctx.saved_tensors
+        grad = grad_values
+        if ctx.input_shape:
+            grad = mindspore.mint.scatter(grad_values.new_zeros(ctx.input_shape), ctx.dim, indices, grad_values)
+        return grad, None, None, None, None
+
+
 def topk(input, k, dim=-1, largest=True, sorted=True):
     """Return the selected values and indices, respecting active modes."""
-    op = _topk_op if _mode_stack.get() else _topk_impl
+    op = _topk_impl
+    if _mode_stack.get():
+        op = _ModeTopk.apply if getattr(input, "requires_grad", False) and msadapter.is_grad_enabled() else _topk_op
     return _TopkResult(op(input, k, dim, largest, sorted))
 
 # msort

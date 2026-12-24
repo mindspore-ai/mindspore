@@ -6,7 +6,8 @@ from msadapter._ops import _mode_stack
 
 def is_traceable_wrapper_subclass(t: object):
     """Check whether a Tensor subclass implements the flatten protocol."""
-    is_subclass = isinstance(t, Tensor) and type(t) is not Tensor
+    # Exclude plain Tensor even when it exposes the flatten protocol.
+    is_subclass = isinstance(t, Tensor) and type(t) is not Tensor  # pylint: disable=unidiomatic-typecheck
     return (
         is_subclass
         and hasattr(t, "__tensor_flatten__")
