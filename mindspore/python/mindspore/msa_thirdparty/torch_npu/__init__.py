@@ -338,3 +338,34 @@ def empty_with_swapped_memory(size: int, dtype=torch.float32, device=None):
 
 def npu_moe_token_unpermute(permuted_tokens, sorted_indices, probs=None, padded_mode=False, restore_shape=None):
     return mint.npu.npu_moe_token_unpermute(permuted_tokens, sorted_indices, probs, padded_mode, restore_shape)
+
+
+def npu_sparse_flash_attention(query, key, value, sparse_indices, scale_value, *, block_table=None,
+                               actual_seq_lengths_query=None, actual_seq_lengths_kv=None, query_rope=None,
+                               key_rope=None, sparse_block_size=1, layout_query="BSND", layout_kv="BSND",
+                               sparse_mode=3, pre_tokens=9223372036854775807, next_tokens=9223372036854775807,
+                               attention_mode=0, return_softmax_lse=False, sinks=None):
+    return mint.npu.npu_sparse_flash_attention(
+        query, key, value, sparse_indices, scale_value, block_table=block_table,
+        actual_seq_lengths_query=actual_seq_lengths_query, actual_seq_lengths_kv=actual_seq_lengths_kv,
+        query_rope=query_rope, key_rope=key_rope, sparse_block_size=sparse_block_size,
+        layout_query=layout_query, layout_kv=layout_kv, sparse_mode=sparse_mode, pre_tokens=pre_tokens,
+        next_tokens=next_tokens, attention_mode=attention_mode, return_softmax_lse=return_softmax_lse,
+        sinks=sinks)
+
+
+def npu_sparse_lightning_indexer_grad_kl_loss(
+        query, key, query_index, key_index, weights, sparse_indices, softmax_max, softmax_sum,
+        scale_value, *, query_rope=None, key_rope=None, actual_seq_qlen=None, actual_seq_klen=None,
+        layout='BSND', sparse_mode=3, pre_tokens=9223372036854775807,
+        next_tokens=9223372036854775807, sinks=None):
+    return mint.npu.npu_sparse_lightning_indexer_grad_kl_loss(
+        query, key, query_index, key_index, weights, sparse_indices, softmax_max, softmax_sum, scale_value,
+        query_rope=query_rope, key_rope=key_rope, actual_seq_qlen=actual_seq_qlen,
+        actual_seq_klen=actual_seq_klen, layout=layout, sparse_mode=sparse_mode, pre_tokens=pre_tokens,
+        next_tokens=next_tokens, sinks=sinks)
+
+
+npu_moe_token_permute.__doc__ = mint.npu.npu_moe_token_permute.__doc__
+npu_sparse_flash_attention.__doc__ = mint.npu.npu_sparse_flash_attention.__doc__
+npu_sparse_lightning_indexer_grad_kl_loss.__doc__ = mint.npu.npu_sparse_lightning_indexer_grad_kl_loss.__doc__
