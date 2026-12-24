@@ -41,6 +41,12 @@ class MS_CORE_API DeviceManagerConf {
     device_id_ = device_id;
     is_default_device_id_ = is_default_device_id;
   }
+  void RestoreDevice(const std::string &device_target, uint32_t device_id, bool is_default_device_id, bool enabled) {
+    set_device(device_target, device_id, is_default_device_id);
+    if (!enabled) {
+      (void)conf_status_.erase(kDeviceTargetType);
+    }
+  }
   void distributed_refresh_device_id(uint32_t device_id) {
     MS_LOG(INFO) << "Refresh device id to " << device_id << " for distributed.";
     device_id_ = device_id;

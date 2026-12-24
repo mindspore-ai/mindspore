@@ -197,18 +197,36 @@ def _run_backward_and_check(expected_device):
 def test_device_ctx_default_id():
     """
     Feature: DeviceCtx.
-    Description: Query the initial device and override its index before entering a CPU scope.
-    Expectation: The query honors DEVICE_ID and the scope restores the configured runtime index.
+    Description: Override the runtime index and reuse a default CPU scope inside explicit scopes.
+    Expectation: The scope restores the original device configuration, including an inherited index.
     """
     # DEVICE_ID is read when the process creates its first runtime context.
     script = """
 import mindspore as ms
+from mindspore._c_expression import DeviceManagerConf
+conf = DeviceManagerConf.get_instance()
 assert ms.get_current_device().device_id == 1
 ms.set_context(device_id=2)
+assert not conf.is_device_enable()
 with ms.DeviceCtx("CPU", 0):
     assert ms.get_current_device() == ("CPU", 0)
+assert not conf.is_device_enable()
 assert ms.get_current_device().device_id == 2
 assert ms.get_context("device_id") == 2
+
+ms.set_device("CPU")
+default_scope = ms.DeviceCtx("CPU")
+for _ in range(2):
+    with ms.DeviceCtx("CPU", 0):
+        with default_scope:
+            assert ms.get_current_device() == ("CPU", 2)
+        assert ms.get_current_device() == ("CPU", 0)
+        assert not conf.is_default_device_id()
+    assert ms.get_current_device() == ("CPU", 2)
+    assert conf.is_device_enable()
+    assert conf.is_default_device_id()
+    assert conf.get_device_id() == 0
+    ms.set_device("CPU")
 """
     subprocess.run([sys.executable, "-c", script], env=dict(os.environ, DEVICE_ID="1"), check=True)
 
