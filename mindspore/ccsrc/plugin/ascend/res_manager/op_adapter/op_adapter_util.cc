@@ -15,12 +15,12 @@
  */
 
 #include "plugin/ascend/res_manager/op_adapter/op_adapter_util.h"
-#include "plugin/ascend/res_manager/op_adapter/ge_string_utils.h"
 
 #include <string>
 #include <vector>
 #include <algorithm>
 
+#include "plugin/ascend/res_manager/op_adapter/ge_string_utils.h"
 #include "include/utils/utils.h"
 #include "utils/check_convert_utils.h"
 #include "plugin/ascend/res_manager/op_adapter/op_adapter_base.h"

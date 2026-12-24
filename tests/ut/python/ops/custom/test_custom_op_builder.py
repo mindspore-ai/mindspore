@@ -15,6 +15,7 @@
 """ tests_custom_op_builder """
 import os
 import tempfile
+from unittest.mock import patch
 import pytest
 import mindspore as ms
 from mindspore.ops import CustomOpBuilder
@@ -39,7 +40,9 @@ def test_custom_op_builder_abi(tmp_path, monkeypatch):
     builder = CustomOpBuilder("probe", "probe.cc", enable_atb=True)
     assert f"-D_GLIBCXX_USE_CXX11_ABI={abi}" in builder.get_cflags()
     assert f"/cxx_abi_{abi}/lib/libatb.so" in " ".join(builder.get_ldflags())
-    assert builder._get_build_directory() == str(tmp_path / f"abi{abi}/probe")
+    with patch("mindspore.ops.operations.custom_ops.ExtensionBuilder") as extension:
+        builder.build()
+        extension.assert_called_once_with(str(tmp_path / f"abi{abi}/probe"))
     for flag in (f"-D_GLIBCXX_USE_CXX11_ABI={1 - abi}", "-U_GLIBCXX_USE_CXX11_ABI"):
         with pytest.raises(ValueError, match="_GLIBCXX_USE_CXX11_ABI"):
             CustomOpBuilder("probe", "probe.cc", cflags=flag)

@@ -13,6 +13,7 @@
 # limitations under the License.
 # ============================================================================
 
+"""System tests for ahead-of-time compiled custom operators."""
 import os
 import platform
 import subprocess
@@ -28,7 +29,7 @@ from mindspore.ops.operations import _inner_ops as inner
 
 class AOTSingleOutputNet(Cell):
     def __init__(self, func, out_shapes, out_types, reg=None):
-        super(AOTSingleOutputNet, self).__init__()
+        super().__init__()
 
         self.program = ops.Custom(func, out_shapes, out_types, "aot", reg_info=reg)
 
@@ -38,7 +39,7 @@ class AOTSingleOutputNet(Cell):
 
 class AOTSingleOutputWithAttrNet(Cell):
     def __init__(self, func, out_shapes, out_types, reg=None):
-        super(AOTSingleOutputWithAttrNet, self).__init__()
+        super().__init__()
 
         self.program = ops.Custom(func, out_shapes, out_types, "aot", reg_info=reg)
 
@@ -48,7 +49,7 @@ class AOTSingleOutputWithAttrNet(Cell):
 
 class AOTSingleOutputDynNet(Cell):
     def __init__(self, func, out_types, reg=None):
-        super(AOTSingleOutputDynNet, self).__init__()
+        super().__init__()
 
         self.program = ops.Custom(func, None, out_types, "aot", reg_info=reg)
         self.convert_to_dynamic = inner.ConvertToDynamic(
@@ -307,7 +308,7 @@ def test_hetero_square_mul():
 
 class SquareGradNet(Cell):
     def __init__(self, func, out_shapes, out_types, bprop, reg):
-        super(SquareGradNet, self).__init__()
+        super().__init__()
         self.square = ops.Custom(func, out_shapes, out_types, "aot", bprop, reg)
 
     def construct(self, x):
@@ -391,7 +392,7 @@ def test_square_aot_bprop():
 
 class AOTMultiOutputNet(Cell):
     def __init__(self, func, out_shapes, out_types, bprop=None, reg=None):
-        super(AOTMultiOutputNet, self).__init__()
+        super().__init__()
 
         self.program = ops.Custom(func, out_shapes, out_types, "aot", bprop, reg)
         self.add = ops.Add()

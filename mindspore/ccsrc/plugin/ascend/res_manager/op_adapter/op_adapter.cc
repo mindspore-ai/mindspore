@@ -331,8 +331,8 @@ Status OpAdapterImpl::SetCustomOpInput(const CusOperatorPtr &op, int index, cons
   mindspore::HashMap<int, std::string> &input_map = it->second;
 
   if ((input_map.find(index) != input_map.end())) {
-    MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*input)
-                  << " to " << ge_compat::GetName(*op) << ":" << input_map[index];
+    MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*input) << " to " << ge_compat::GetName(*op) << ":"
+                  << input_map[index];
     (void)op->SetInput(input_map[index].c_str(), *input);
     return SUCCESS;
   }
@@ -343,8 +343,8 @@ Status OpAdapterImpl::SetNormalOpInput(const OperatorPtr &op, int index, const O
   MS_EXCEPTION_IF_NULL(op);
   auto it = input_map_.find(index);
   if (input != nullptr && it != input_map_.end()) {
-    MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*input)
-                  << " to " << ge_compat::GetName(*op) << ":" << it->second.name;
+    MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*input) << " to " << ge_compat::GetName(*op) << ":"
+                  << it->second.name;
     it->second.set_op(op, input);
     return SUCCESS;
   }
@@ -370,12 +370,12 @@ Status OpAdapterImpl::SetCustomOpInput(const CusOperatorPtr &op, int index, cons
   mindspore::HashMap<int, std::string> &input_map = it->second;
   if ((handle.op != nullptr) && (input_map.find(index) != input_map.end())) {
     if (handle.out.empty()) {
-      MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*handle.op)
-                    << " to " << ge_compat::GetName(*op) << ":" << input_map[index];
+      MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*handle.op) << " to " << ge_compat::GetName(*op) << ":"
+                    << input_map[index];
       (void)op->SetInput(input_map[index].c_str(), *(handle.op));
     } else {
-      MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*handle.op) << ":" << handle.out
-                    << " to " << ge_compat::GetName(*op) << ":" << input_map[index];
+      MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*handle.op) << ":" << handle.out << " to "
+                    << ge_compat::GetName(*op) << ":" << input_map[index];
       (void)op->SetInput(input_map[index].c_str(), *(handle.op), handle.out.c_str());
     }
     return SUCCESS;
@@ -388,12 +388,12 @@ Status OpAdapterImpl::SetNormalOpInput(const OperatorPtr &op, int index, const O
   auto it = input_map_.find(index);
   if ((handle.op != nullptr) && (it != input_map_.end())) {
     if (handle.out.empty()) {
-      MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*handle.op)
-                    << " to " << ge_compat::GetName(*op) << ":" << it->second.name;
+      MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*handle.op) << " to " << ge_compat::GetName(*op) << ":"
+                    << it->second.name;
       it->second.set_op(op, handle.op);
     } else {
-      MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*handle.op) << ":" << handle.out
-                    << " to " << ge_compat::GetName(*op) << ":" << it->second.name;
+      MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*handle.op) << ":" << handle.out << " to "
+                    << ge_compat::GetName(*op) << ":" << it->second.name;
       it->second.set_handle(op, handle);
     }
     return SUCCESS;
@@ -430,12 +430,12 @@ int OpAdapterImpl::setInput(const OperatorPtr &op, int index,
       OutHandler h = (*handler_vec)[i];
       MS_EXCEPTION_IF_NULL(h.op);
       if (h.out.empty()) {
-        MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*h.op)
-                      << " to " << ge_compat::GetName(*op) << ":" << it->second.name;
+        MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*h.op) << " to " << ge_compat::GetName(*op) << ":"
+                      << it->second.name;
         it->second.set_op(op, (i), h.op);
       } else {
-        MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*h.op) << ":" << h.out
-                      << " to " << ge_compat::GetName(*op) << ":" << it->second.name;
+        MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*h.op) << ":" << h.out << " to " << ge_compat::GetName(*op)
+                      << ":" << it->second.name;
         it->second.set_handle(op, i, h);
       }
     }
@@ -488,8 +488,8 @@ OutHandler OpAdapterImpl::getNormalOutput(const OperatorPtr &op, int index) {
   } else if (!dyn_output_map_.empty()) {
     return OutHandler(op, dyn_output_map_.begin()->second.name + std::to_string(index));
   } else {
-    MS_LOG(ERROR) << "OpAdpator(" << ge_compat::GetName(*op)
-                  << ") has no OUTPUT and DYN_OUTPUT index(" << index << ")!";
+    MS_LOG(ERROR) << "OpAdpator(" << ge_compat::GetName(*op) << ") has no OUTPUT and DYN_OUTPUT index(" << index
+                  << ")!";
     return OutHandler();
   }
 }
@@ -613,8 +613,7 @@ Status OpAdapterImpl::UpdateMultiOutputDesc(const OperatorPtr &op, const abstrac
       output_size += IntToSize(dyn_num);
       if (LongToSize(it.first) >= dyn_output_num.size()) {
         MS_LOG(EXCEPTION) << "Op " << ge_compat::GetName(*op) << " dyn_output index " << it.first
-                          << " is out of range [0,"
-                          << dyn_output_num.size() << "].";
+                          << " is out of range [0," << dyn_output_num.size() << "].";
       }
       dyn_output_num[it.first] = dyn_num;
     }
@@ -817,8 +816,7 @@ void OpAdapterImpl::updateOutputDesc(const OperatorPtr &op, const abstract::Base
   }
   MS_EXCEPTION_IF_NULL(node);
   MS_LOG(DEBUG) << "Op name is " << ge_compat::GetName(*op) << " anf is " << node->DebugString()
-                << ", shape: " << shp->ToString()
-                << ", type: " << type;
+                << ", shape: " << shp->ToString() << ", type: " << type;
   if (AnfUtils::GetOutputTensorNum(node) == 0) {
     return;
   }
@@ -1041,8 +1039,8 @@ int OpAdapterImpl::SetNormalOpAttr(const OperatorPtr &op, const PrimitivePtr &pr
   auto stream_label_value = prim->GetAttr("_stream_label");
   if (stream_label_value != nullptr) {
     auto stream_label_string = GetValue<std::string>(stream_label_value);
-    MS_LOG(INFO) << "cnode name is : " << ge_compat::GetName(*op) << ", stream_label_string is: "
-                 << stream_label_string;
+    MS_LOG(INFO) << "cnode name is : " << ge_compat::GetName(*op)
+                 << ", stream_label_string is: " << stream_label_string;
     op->SetAttr("_stream_label", ge_compat::ToGeString(stream_label_string));
   }
 

@@ -15,7 +15,6 @@
  */
 
 #include "backend/ge_backend/graph_ir/convert.h"
-#include "plugin/ascend/res_manager/op_adapter/ge_string_utils.h"
 
 #include <algorithm>
 #include <deque>
@@ -23,6 +22,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "plugin/ascend/res_manager/op_adapter/ge_string_utils.h"
 #include "op_proto/inc/array_ops.h"
 #include "op_proto/inc/elewise_calculation_ops.h"
 #include "op_proto/inc/save_ops.h"
@@ -2030,8 +2030,7 @@ void DfGraphConvertor::GetCallNodeInputs(const CNodePtr &node) {
       out_handler = GetHandler(inputs[*iter]);
     }
     MS_EXCEPTION_IF_NULL(out_handler.op);
-    if (IsConstantOp(out_handler.op) &&
-        const_op_to_value_.find(out_handler.op) != const_op_to_value_.end()) {
+    if (IsConstantOp(out_handler.op) && const_op_to_value_.find(out_handler.op) != const_op_to_value_.end()) {
       while_const_input_index_[*iter] = out_handler;
     } else {
       (void)while_input_node_index.insert(*iter);
@@ -2717,9 +2716,7 @@ void DfGraphConvertor::TransformConstOp(const CNodePtr &node, const AnfNodePtr &
     if (op_itor == op_cache_.end()) {
       MS_LOG_WITH_NODE(EXCEPTION, pred) << "Can not find op for node " << pred->ToString() << ".";
     }
-    if (op_itor->second != nullptr &&
-        IsConstantOp(op_itor->second) &&
-        vars_.find(name) != vars_.end()) {
+    if (op_itor->second != nullptr && IsConstantOp(op_itor->second) && vars_.find(name) != vars_.end()) {
       MS_EXCEPTION_IF_NULL(vars_[name]);
       if (ref_mode_) {
         if (name.empty()) {

@@ -271,8 +271,8 @@ class OpAdapter : public BaseOpAdapter {
       if (dyn_output_map_.size() == 1) {
         dyn_output_map_.begin()->second.create_dyn_output(op, static_cast<unsigned int>(dyn_output_size));
       } else {
-        MS_LOG(EXCEPTION) << "Unsupported this interface for multiple dynamic output node ["
-                          << ge_compat::GetName(*op) << "].";
+        MS_LOG(EXCEPTION) << "Unsupported this interface for multiple dynamic output node [" << ge_compat::GetName(*op)
+                          << "].";
       }
     }
   }

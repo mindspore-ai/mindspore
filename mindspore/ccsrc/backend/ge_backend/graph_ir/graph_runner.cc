@@ -15,7 +15,6 @@
  */
 
 #include "backend/ge_backend/graph_ir/graph_runner.h"
-#include "plugin/ascend/res_manager/op_adapter/ge_string_utils.h"
 #include <algorithm>
 #include <string>
 #include <memory>
@@ -24,6 +23,7 @@
 #ifndef ENABLE_LITE_ACL
 #include "pybind11/pybind11.h"
 #endif
+#include "plugin/ascend/res_manager/op_adapter/ge_string_utils.h"
 #include "utils/log_adapter.h"
 #include "utils/config_manager.h"
 #include "sys/time.h"

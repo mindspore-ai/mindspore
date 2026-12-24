@@ -24,6 +24,7 @@ from mindspore.nn import Cell
 import mindspore.ops as ops
 from mindspore.ops import DataType, CustomRegOp
 from mindspore.ops.operations import custom_ops
+from mindspore.ops.operations.custom_ops import _compile_aot
 
 
 @pytest.mark.skipif(not shutil.which("g++"), reason="g++ is required")
@@ -37,7 +38,7 @@ def test_aot_native_abi(tmp_path, monkeypatch):
     monkeypatch.setattr(custom_ops.Custom, "compiled_bin", [])
     for value in (abi, 1 - abi, abi):
         monkeypatch.setattr(ms, "compiled_with_cxx11_abi", lambda selected=value: bool(selected))
-        path = custom_ops._compile_aot(str(source))
+        path = _compile_aot(str(source))
         assert path.endswith(f".abi{value}.so")
         assert ctypes.CDLL(path).get_abi() == value
     assert len(custom_ops.Custom.compiled_bin) == 2
@@ -55,7 +56,7 @@ def test_aot_cuda_flags(tmp_path, monkeypatch):
     proc.communicate.return_value = (b"", None)
     proc.returncode = 0
     monkeypatch.setattr(custom_ops, "subprocess", compiler)
-    custom_ops._compile_aot(str(tmp_path / "probe.cu"))
+    _compile_aot(str(tmp_path / "probe.cu"))
     command = compiler.Popen.call_args.args[0]
     assert command[0] == "nvcc"
     assert f"-D_GLIBCXX_USE_CXX11_ABI={abi}" in command

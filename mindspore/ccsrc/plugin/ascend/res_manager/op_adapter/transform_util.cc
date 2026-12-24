@@ -15,12 +15,12 @@
  */
 
 #include "plugin/ascend/res_manager/op_adapter/transform_util.h"
-#include "plugin/ascend/res_manager/op_adapter/ge_string_utils.h"
 #include <utility>
 #include <map>
 #include <algorithm>
 #include <complex>
 
+#include "plugin/ascend/res_manager/op_adapter/ge_string_utils.h"
 #include "utils/convert_utils.h"
 #include "include/utils/utils.h"
 #include "utils/shape_utils.h"

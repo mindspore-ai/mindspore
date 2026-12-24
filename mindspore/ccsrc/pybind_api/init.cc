@@ -97,15 +97,16 @@ PYBIND11_MODULE(_c_expression, m) {
 
   m.doc() = "MindSpore c plugin";
 
-  m.def("compiled_with_cxx11_abi",
-        []() {
+  m.def(
+    "compiled_with_cxx11_abi",
+    []() {
 #if defined(__GLIBCXX__) && _GLIBCXX_USE_CXX11_ABI
-          return true;
+      return true;
 #else
-          return false;
+      return false;
 #endif
-        },
-        "Return whether MindSpore was built with the libstdc++ C++11 ABI.");
+    },
+    "Return whether MindSpore was built with the libstdc++ C++11 ABI.");
 
   mindspore::RegModuleHelper(&m);
 
