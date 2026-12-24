@@ -231,3 +231,89 @@ def test_torch_npu_grouped_matmul_forward_and_backward(ascend_runtime):
     ])
     np.testing.assert_allclose(grad_x.grad.astype(ms.float32).asnumpy(), expected_dx, rtol=2e-2, atol=2e-2)
     np.testing.assert_allclose(grad_weight.grad.astype(ms.float32).asnumpy(), expected_dw, rtol=2e-2, atol=2e-2)
+
+
+@arg_mark(plat_marks=["platform_ascend"], level_mark="level1", card_mark="onecard", mem_peak=1.0)
+def test_torch_npu_grouped_matmul_list_overload(ascend_runtime):
+    """
+    Feature: torch_npu.npu_grouped_matmul integer-list group_list overload forwarding.
+    Description: Call the adapter with group_list as a list and default optional arguments.
+    Expectation: The List overload is selected without Tensor-only keywords and matches NumPy.
+    """
+    x_values = _values((48, 64))
+    weight_values = [_values((64, 32), 2), _values((64, 32), 4)]
+    outputs = torch_npu.npu_grouped_matmul(
+        [msa.Tensor(x_values, ms.float16).to(ascend_runtime)],
+        [msa.Tensor(value, ms.float16).to(ascend_runtime) for value in weight_values],
+        group_list=[16, 48], split_item=3, group_type=None, output_dtype=ms.float16)
+    ms.runtime.synchronize()
+    expected = np.concatenate([x_values[:16] @ weight_values[0], x_values[16:] @ weight_values[1]])
+    assert isinstance(outputs, list) and len(outputs) == 1
+    np.testing.assert_allclose(outputs[0].astype(ms.float32).asnumpy(), expected, rtol=1e-3, atol=1e-3)
+
+
+@arg_mark(plat_marks=["platform_ascend"], level_mark="level1", card_mark="onecard", mem_peak=1.0)
+@pytest.mark.parametrize("extra", [
+    {"tuning_config": [0]},
+    {"x_dtype": ms.float16},
+    {"weight_dtype": ms.float16},
+    {"scale_dtype": ms.float32},
+    {"per_token_scale_dtype": ms.float32},
+])
+def test_torch_npu_grouped_matmul_list_overload_rejects_tensor_only_args(extra, ascend_runtime):
+    """
+    Feature: torch_npu.npu_grouped_matmul List overload keyword contract.
+    Description: Pass each Tensor-overload-only keyword with a list group_list.
+    Expectation: The adapter raises TypeError instead of passing unsupported keywords to the List overload.
+    """
+    x = msa.Tensor(_values((48, 64)), ms.float16).to(ascend_runtime)
+    weights = [msa.Tensor(_values((64, 32), 2), ms.float16).to(ascend_runtime),
+               msa.Tensor(_values((64, 32), 4), ms.float16).to(ascend_runtime)]
+    with pytest.raises(TypeError, match="does not accept"):
+        torch_npu.npu_grouped_matmul(
+            [x], weights, group_list=[16, 48], split_item=3, group_type=None, **extra)
+
+
+@arg_mark(plat_marks=["platform_ascend"], level_mark="level1", card_mark="onecard", mem_peak=1.0)
+@pytest.mark.parametrize("grad_context", ["no_grad", "inference_mode"])
+def test_torch_npu_grouped_matmul_grad_disabled_uses_forward(grad_context, ascend_runtime):
+    """
+    Feature: torch_npu.npu_grouped_matmul grad-mode forwarding decision.
+    Description: Keep requires_grad=True on inputs but call inside no_grad or inference_mode.
+    Expectation: The current grad switch selects the mint forward path and the List overload succeeds.
+    """
+    x_values = _values((48, 64))
+    weight_values = [_values((64, 32), 2), _values((64, 32), 4)]
+    x = msa.Tensor(x_values, ms.float16).to(ascend_runtime).requires_grad_(True)
+    weights = [msa.Tensor(value, ms.float16).to(ascend_runtime).requires_grad_(True) for value in weight_values]
+    context = msa.no_grad() if grad_context == "no_grad" else msa.inference_mode()
+    with context:
+        outputs = torch_npu.npu_grouped_matmul(
+            [x], weights, group_list=[16, 48], split_item=3, group_type=None)
+    ms.runtime.synchronize()
+    expected = np.concatenate([x_values[:16] @ weight_values[0], x_values[16:] @ weight_values[1]])
+    assert isinstance(outputs, list) and len(outputs) == 1
+    assert not outputs[0].requires_grad
+    np.testing.assert_allclose(outputs[0].astype(ms.float32).asnumpy(), expected, rtol=1e-3, atol=1e-3)
+
+
+@arg_mark(plat_marks=["platform_ascend"], level_mark="level1", card_mark="onecard", mem_peak=1.0)
+@pytest.mark.parametrize("extra", [
+    {"tuning_config": [0]},
+    {"x_dtype": ms.float16},
+    {"weight_dtype": ms.float16},
+    {"scale_dtype": ms.float32},
+    {"per_token_scale_dtype": ms.float32},
+])
+def test_torch_npu_grouped_matmul_autograd_rejects_tensor_only_args(extra, ascend_runtime):
+    """
+    Feature: torch_npu.npu_grouped_matmul legacy V4 autograd keyword contract.
+    Description: Request gradients with each keyword unsupported by the legacy V4 path.
+    Expectation: The adapter raises ValueError instead of silently ignoring the argument.
+    """
+    x = msa.Tensor(_values((48, 64)), ms.float16).to(ascend_runtime).requires_grad_(True)
+    weight = msa.Tensor(_values((2, 64, 32), 3), ms.float16).to(ascend_runtime).requires_grad_(True)
+    group_list = msa.Tensor([16, 48], ms.int64).to(ascend_runtime)
+    with pytest.raises(ValueError, match="gradients are required"):
+        torch_npu.npu_grouped_matmul(
+            [x], [weight], group_list=group_list, split_item=3, group_type=0, group_list_type=0, **extra)
