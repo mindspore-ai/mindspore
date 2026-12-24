@@ -26,7 +26,8 @@ unsupported_dtype = []
 
 def npu_moe_token_permute(tokens, indices, num_out_tokens=None, padded_mode=False):
     """Route tokens to experts and return the permutation indices."""
-    return mint.npu.npu_moe_token_permute(tokens, indices, num_out_tokens, padded_mode)
+    return _resolve_mint_npu_op("npu_moe_token_permute")(
+        tokens, indices, num_out_tokens, padded_mode)
 
 
 def npu_moe_init_routing(x, row_idx, expert_idx, active_num):
@@ -340,12 +341,25 @@ def npu_moe_token_unpermute(permuted_tokens, sorted_indices, probs=None, padded_
     return mint.npu.npu_moe_token_unpermute(permuted_tokens, sorted_indices, probs, padded_mode, restore_shape)
 
 
+def _resolve_mint_npu_op(name):
+    op = getattr(getattr(mint, "npu", None), name, None)
+    if op is None:
+        raise RuntimeError(f"mindspore.mint.npu.{name} is not available in the current MindSpore build.")
+    return op
+
+
+def _sync_mint_npu_doc(func, name):
+    target = getattr(getattr(mint, "npu", None), name, None)
+    if target is not None:
+        func.__doc__ = target.__doc__
+
+
 def npu_sparse_flash_attention(query, key, value, sparse_indices, scale_value, *, block_table=None,
                                actual_seq_lengths_query=None, actual_seq_lengths_kv=None, query_rope=None,
                                key_rope=None, sparse_block_size=1, layout_query="BSND", layout_kv="BSND",
                                sparse_mode=3, pre_tokens=9223372036854775807, next_tokens=9223372036854775807,
                                attention_mode=0, return_softmax_lse=False, sinks=None):
-    return mint.npu.npu_sparse_flash_attention(
+    return _resolve_mint_npu_op("npu_sparse_flash_attention")(
         query, key, value, sparse_indices, scale_value, block_table=block_table,
         actual_seq_lengths_query=actual_seq_lengths_query, actual_seq_lengths_kv=actual_seq_lengths_kv,
         query_rope=query_rope, key_rope=key_rope, sparse_block_size=sparse_block_size,
@@ -359,13 +373,13 @@ def npu_sparse_lightning_indexer_grad_kl_loss(
         scale_value, *, query_rope=None, key_rope=None, actual_seq_qlen=None, actual_seq_klen=None,
         layout='BSND', sparse_mode=3, pre_tokens=9223372036854775807,
         next_tokens=9223372036854775807, sinks=None):
-    return mint.npu.npu_sparse_lightning_indexer_grad_kl_loss(
+    return _resolve_mint_npu_op("npu_sparse_lightning_indexer_grad_kl_loss")(
         query, key, query_index, key_index, weights, sparse_indices, softmax_max, softmax_sum, scale_value,
         query_rope=query_rope, key_rope=key_rope, actual_seq_qlen=actual_seq_qlen,
         actual_seq_klen=actual_seq_klen, layout=layout, sparse_mode=sparse_mode, pre_tokens=pre_tokens,
         next_tokens=next_tokens, sinks=sinks)
 
 
-npu_moe_token_permute.__doc__ = mint.npu.npu_moe_token_permute.__doc__
-npu_sparse_flash_attention.__doc__ = mint.npu.npu_sparse_flash_attention.__doc__
-npu_sparse_lightning_indexer_grad_kl_loss.__doc__ = mint.npu.npu_sparse_lightning_indexer_grad_kl_loss.__doc__
+_sync_mint_npu_doc(npu_moe_token_permute, "npu_moe_token_permute")
+_sync_mint_npu_doc(npu_sparse_flash_attention, "npu_sparse_flash_attention")
+_sync_mint_npu_doc(npu_sparse_lightning_indexer_grad_kl_loss, "npu_sparse_lightning_indexer_grad_kl_loss")

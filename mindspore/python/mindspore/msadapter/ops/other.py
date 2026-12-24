@@ -840,8 +840,8 @@ def triu(input, diagonal=0, *, out=None):
 # triu_indices
 
 # unflatten
-def unflatten(x, dim, sizes):
-    return ops.auto_generate.unflatten(x, dim, sizes)
+def unflatten(input, dim, sizes):
+    return ops.auto_generate.unflatten(input, dim, sizes)
 
 # vander
 

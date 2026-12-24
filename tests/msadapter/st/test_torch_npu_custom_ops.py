@@ -399,6 +399,18 @@ def test_torch_npu_remaining_exports_and_signatures():
 
 
 @arg_mark(plat_marks=["platform_ascend"], level_mark="level1", card_mark="onecard", mem_peak=1.0)
+def test_torch_npu_missing_mint_op_guard(monkeypatch):
+    """
+    Feature: torch_npu adapter guard for missing mint.npu operators.
+    Description: Hide the mint.npu namespace and invoke a forwarding wrapper.
+    Expectation: The wrapper raises a clear RuntimeError instead of failing during module import.
+    """
+    monkeypatch.setattr(mint, "npu", None, raising=False)
+    with pytest.raises(RuntimeError, match=r"mindspore\.mint\.npu\.npu_moe_token_permute is not available"):
+        torch_npu.npu_moe_token_permute(None, None)
+
+
+@arg_mark(plat_marks=["platform_ascend"], level_mark="level1", card_mark="onecard", mem_peak=1.0)
 def test_torch_npu_moe_token_permute_entry(ascend_runtime):
     """
     Feature: torch_npu.npu_moe_token_permute compatibility forwarding.

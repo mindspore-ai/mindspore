@@ -47,7 +47,7 @@ def test_msa_torch_unflatten_routes_native(ascend_runtime):
     """
     values = np.arange(72, dtype=np.float32).reshape(2, 12, 3)
     inputs = msa.Tensor(values).to(ascend_runtime)
-    output = torch.unflatten(inputs, -2, [3, -1])
+    output = torch.unflatten(input=inputs, dim=-2, sizes=[3, -1])
     ms.runtime.synchronize()
     assert tuple(output.shape) == (2, 3, 4, 3)
     assert output.dtype == ms.float32
