@@ -409,3 +409,30 @@ def test_explicit_dispatch_leaf_backward_and_release():
     gc.collect()
     assert reference() is None
     assert source.grad is None
+
+
+def test_dispatch_subclass_data_preserves_layout():
+    """
+    Feature: Tensor.data on a Python dispatch subclass.
+    Description: Read data from a layout-carrying leaf without retaining the original wrapper.
+    Expectation: The result shares storage, preserves the layout and has independent gradient state.
+    """
+    class Shard(LayoutTensor):
+        """Layout-aware tensor with a native dispatch hook."""
+
+        @classmethod
+        def __ms_dispatch__(cls, func, args=(), kwargs=None):
+            assert not kwargs
+            return func(*args)
+
+    source = msa.tensor([1.0, 2.0])
+    leaf = Shard(source)
+    data = leaf.data
+    assert type(data) is Shard and data is not leaf
+    assert data.layout == leaf.layout
+    assert data.data_ptr() == source.data_ptr()
+    assert not data.requires_grad and leaf.requires_grad
+    reference = weakref.ref(leaf)
+    del leaf
+    gc.collect()
+    assert reference() is None

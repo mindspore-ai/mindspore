@@ -678,6 +678,20 @@ extern PyObject *TensorPython_get_data(PyObject *self, void *) {
   HANDLE_MS_EXCEPTION
   PyType<TensorPy> *obj = reinterpret_cast<PyType<TensorPy> *>(self);
   auto tensor = obj->value.GetTensor();
+  if (tensor->has_ms_dispatch()) {
+    // Only the Python subclass knows how to reconstruct its layout. Packing a
+    // shallow C++ copy requires a source Python object that it does not own.
+    auto detached = py::reinterpret_borrow<py::object>(self).attr("detach")();
+    if (Py_TYPE(detached.ptr()) != Py_TYPE(self)) {
+      MS_EXCEPTION(TypeError) << "Tensor.data requires detach() to preserve the dispatch subclass.";
+    }
+    auto data = reinterpret_cast<PyType<TensorPy> *>(detached.ptr())->value.GetTensor();
+    if (data == tensor) {
+      MS_EXCEPTION(RuntimeError) << "Tensor.data requires detach() to return a distinct tensor.";
+    }
+    data->set_version(Version());
+    return detached.release().ptr();
+  }
   auto new_tensor = std::make_shared<Tensor>(*tensor);
   new_tensor->set_auto_grad_meta_data(nullptr);
   new_tensor->set_version(Version());
