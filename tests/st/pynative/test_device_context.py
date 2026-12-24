@@ -213,6 +213,26 @@ assert ms.get_context("device_id") == 2
     subprocess.run([sys.executable, "-c", script], env=dict(os.environ, DEVICE_ID="1"), check=True)
 
 
+@arg_mark(plat_marks=['platform_ascend'], level_mark='level0', card_mark='onecard')
+def test_device_ctx_reset_after_scope_exit():
+    """
+    Feature: Ascend device cleanup.
+    Description: Initialize the assigned NPU inside a scope and restore a different CPU index before exit.
+    Expectation: Shutdown resets the NPU opened inside the scope.
+    """
+    script = """
+import mindspore as ms
+device_id = ms.get_current_device().device_id
+ms.set_device("CPU", 0 if device_id else 1)
+with ms.DeviceCtx("Ascend", device_id):
+    assert (ms.Tensor([1]) + ms.Tensor([2])).asnumpy().item() == 3
+"""
+    # An exception in the runtime's atexit callback does not change the process exit code.
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert "aclrtResetDevice failed" not in result.stderr, result.stderr
+
+
 @arg_mark(plat_marks=['platform_ascend'], level_mark='level0', card_mark='onecard', mem_peak=0.01)
 def test_device_ctx_all():
     """
