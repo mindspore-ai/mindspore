@@ -41,10 +41,6 @@ class DTensor(Tensor):
         t._layout = layout
         return t
 
-    def __init__(self, local_tensor, layout):
-        # Skip __init__. Tensor is created by Tensor._make_subclass in __new__.
-        pass
-
     def asnumpy(self):
         return self._local_tensor.asnumpy()
 
@@ -1510,9 +1506,42 @@ def test_ms_dispatch_disable_mode_guard_with_dtensor():
     assert RUN_OPS == ["Sin"]
     ops_before = len(RUN_OPS)
     with _DisableMsDispatchMode():
-        z = Tensor([1.0, 2.0, 3.0]).sin()
+        z = x.sin()
     assert not isinstance(z, DTensor)
+    _assert_allclose(z.asnumpy(), np.sin([1.0, 2.0, 3.0]))
     assert len(RUN_OPS) == ops_before  # no new ops recorded
+
+
+def test_ms_dispatch_disabled_for_async_subclass_ops():
+    """
+    Feature: Ms dispatch
+    Description: Submit Neg and a dtype conversion on the same subclass while dispatch is disabled.
+    Expectation: Both operations bypass the hook, which runs on the caller again after scope exit.
+    """
+    calls = []
+    caller = threading.get_ident()
+    marker = Tensor([42.0, 43.0], ms.float32)
+
+    class DispatchTensor(Tensor):
+        @classmethod
+        def __ms_dispatch__(cls, func, args=(), kwargs=None):
+            calls.append((func.name, threading.get_ident()))
+            return marker
+
+    x = Tensor._make_subclass(DispatchTensor, Tensor([2.0, 3.0], ms.float32), False)
+    _assert_allclose(ops.neg(x).asnumpy(), marker.asnumpy())
+    assert calls == [("Neg", caller)]
+
+    with _DisableMsDispatchMode():
+        negated = ops.neg(x)
+        converted = x.to(ms.float16, copy=True)
+    _assert_allclose(negated.asnumpy(), [-2.0, -3.0])
+    assert converted.dtype == ms.float16
+    _assert_allclose(converted.asnumpy(), [2.0, 3.0])
+    assert calls == [("Neg", caller)]
+
+    _assert_allclose(ops.neg(x).asnumpy(), marker.asnumpy())
+    assert calls == [("Neg", caller), ("Neg", caller)]
 
 
 def test_ms_dispatch_guard_exception_handling():
@@ -2349,6 +2378,7 @@ def test_ms_dispatch():
     # New scenario tests
     test_ms_dispatch_disable_mode_guard_bypasses_dispatch()
     test_ms_dispatch_disable_mode_guard_with_dtensor()
+    test_ms_dispatch_disabled_for_async_subclass_ops()
     test_ms_dispatch_guard_exception_handling()
     test_ms_dispatch_guard_created_outside_with_block()
     test_ms_dispatch_nesting_same_guard_instance()
