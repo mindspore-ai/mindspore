@@ -5,9 +5,11 @@ The Python carrier must never be passed directly to dense MindSpore kernels.
 Only values() carries numerical data and its original autograd graph.
 """
 from numbers import Integral
-from mindspore import Tensor as MSTensor
-import mindspore as ms
+
 import torch
+
+import mindspore as ms
+from mindspore import Tensor as MSTensor
 
 
 def _todo(operation):
@@ -36,7 +38,6 @@ def _metadata_list(tensor, name):
 
 def dense_tensor_to(value, device=None, dtype=None, *, non_blocking=False, copy=False):
     """implement the .to() for dense tensor, just for what we need in verl"""
-    from numbers import Integral
     dtypes = [getattr(torch, name) for name in (
         'bool', 'uint8', 'int8', 'int16', 'int32', 'int64', 'float16',
         'bfloat16', 'float32', 'float64', 'complex64', 'complex128') if hasattr(torch, name)]
@@ -58,8 +59,9 @@ def dense_tensor_to(value, device=None, dtype=None, *, non_blocking=False, copy=
                 raise ValueError('negative device index')
             dev = f'npu:{int(dev)}'
         text = str(dev).lower()
-        if text.split(':')[0] in ('cuda', 'npu', 'ascend'):
-            index = text.split(':')[1] if ':' in text else str(ms.get_context('device_id'))
+        parts = text.split(':', maxsplit=2)
+        if parts[0] in ('cuda', 'npu', 'ascend'):
+            index = parts[1] if len(parts) > 1 else str(ms.get_context('device_id'))
             return f'npu:{index}'
         if text in ('cpu', 'cpu:0'):
             return 'cpu'
@@ -205,6 +207,7 @@ class NestedTensor:
         return len(self._values.shape) + 1
 
     def size(self, dim=None):
+        """Return the jagged shape or the size of a single dimension."""
         if dim is None:
             return self.shape
         if isinstance(dim, bool) or not isinstance(dim, Integral):
@@ -315,6 +318,7 @@ class NestedTensor:
         _todo("INDEX-02: writes")
 
     def unbind(self, dim=0):
+        """Return the individual samples along the batch dimension."""
         if isinstance(dim, bool) or not isinstance(dim, Integral):
             raise TypeError("dim must be an integer")
         dim = int(dim)
@@ -333,7 +337,7 @@ class NestedTensor:
         _todo("INDEX-03: batch split")
 
     def to_padded_tensor(self, padding, output_size=None, out=None):
-        import msadapter as torch
+        """Pad each sample to the requested shape and stack the batch."""
         if out is not None:
             _todo("PAD-01: out= is unsupported; use the returned differentiable tensor")
         natural = [self._batch_size, *self._values.shape]
@@ -388,7 +392,10 @@ class NestedTensor:
 
     @classmethod
     def __torch_function__(cls, func, types, args=(), kwargs=None):
-        _todo("DISPATCH-01: explicit msadapter dispatch is still required")
+        del types
+        if func is torch.clone:
+            return args[0].clone(**(kwargs or {}))
+        return _todo("DISPATCH-01: explicit msadapter dispatch is still required")
 
 
 # Wheel inspected: mindspore.common.tensor._TensorMeta derives from abc.ABCMeta.

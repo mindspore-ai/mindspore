@@ -462,8 +462,22 @@ def size(self, dim=None):
 def dim(self):
     return self.ndim
 
+def _clone_with_dispatch(value, func, fallback):
+    """Dispatch clone to tensor subclasses or use the caller's fallback."""
+    if type(value) in (Tensor, StubTensor):
+        return fallback(value)
+    from msadapter.overrides import has_torch_function, handle_torch_function
+    if has_torch_function((value,)):
+        return handle_torch_function(func, (value,), value)
+    return fallback(value)
+
+
 @register_to_tensor
 def clone(self):
+    return _clone_with_dispatch(self, clone, _clone_tensor)
+
+
+def _clone_tensor(self):
     if not HAS_OP_PLUGIN and _device_to_ms(self.device.type) == 'CPU':
         return self.copy()
     return mindspore.mint.clone(self)
