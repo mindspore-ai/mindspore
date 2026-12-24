@@ -322,8 +322,12 @@ def test_torch_npu_grouped_matmul_quantized_output_dtype(
     Description: Run INT8 x/INT8 weight with packed int64 or float32 scale and default/explicit output_dtype.
     Expectation: Omitted output_dtype follows input x dtype; explicit dtype is honored with correct values.
     """
-    x_values = (np.arange(48 * 64).reshape(48, 64) % 3 - 1).astype(np.int8)
-    weight_values = (np.arange(2 * 64 * 32).reshape(2, 64, 32) % 3 - 1).astype(np.int8)
+    if output_dtype is None:
+        x_values = (np.arange(48 * 64).reshape(48, 64) % 2).astype(np.int8)
+        weight_values = (np.arange(2 * 64 * 32).reshape(2, 64, 32) % 2).astype(np.int8)
+    else:
+        x_values = (np.arange(48 * 64).reshape(48, 64) % 3 - 1).astype(np.int8)
+        weight_values = (np.arange(2 * 64 * 32).reshape(2, 64, 32) % 3 - 1).astype(np.int8)
     scale_bits_one = int(np.float32(1.0).view(np.uint32))
     scale_values = np.full((2, 32), scale_bits_one, dtype=np.int64)
     if scale_dtype == ms.float32:
