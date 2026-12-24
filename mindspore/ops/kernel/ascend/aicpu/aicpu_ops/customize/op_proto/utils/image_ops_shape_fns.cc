@@ -96,16 +96,16 @@ graphStatus SetOutputToSizedImage(Operator &op, const int64_t batch_dim, const s
   std::vector<std::string> input_infer_depends = {size_input_name};
   PREPARE_DYNAMIC_SHAPE(input_infer_depends);
   DataType data_type = DT_FLOAT;
-  auto op_name = op.GetName();
+  const auto op_name = mindspore::ge_compat::GetName(op);
   if (op_name == "ResizeBicubic") {
     data_type = op.GetInputDescByName("images").GetDataType();
   }
   // Update DataType when Attr "dtype" is set, used for op ResizeBicubic
   if (op.GetAttr("dtype", data_type) == GRAPH_SUCCESS) {
     if ((data_type != DT_FLOAT) && (data_type != DT_UINT8)) {
-      OP_LOGW(op.GetName().c_str(), "Attr dtype should only be DT_FLOAT or DT_UNIT8");
+      OP_LOGW(op_name.c_str(), "Attr dtype should only be DT_FLOAT or DT_UNIT8");
     } else {
-      OP_LOGI(op.GetName().c_str(), "Update DataType from attr, which is %d", data_type);
+      OP_LOGI(op_name.c_str(), "Update DataType from attr, which is %d", data_type);
     }
   }
 

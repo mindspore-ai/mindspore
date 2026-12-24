@@ -186,7 +186,7 @@ static graphStatus ConcatInferShapeCommon(Operator &op, const int64_t dy_input_s
   string input_name_i = "x63";
   for (int64_t input_idx = 0; input_idx < num_concat; input_idx++) {
     input_name_i = input_name + std::to_string(input_idx);
-    auto input_desc = op.GetInputDesc(input_name_i);
+    auto input_desc = op.GetInputDescByName(input_name_i.c_str());
     input_x_desc.emplace_back(input_desc);
   }
 

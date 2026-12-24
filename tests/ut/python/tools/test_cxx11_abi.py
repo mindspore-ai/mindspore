@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-"""Host ABI checks and an optional regression test for the installed Ascend plugin."""
+"""Host ABI checks and optional regression tests for installed Ascend plugins."""
 import importlib.util
 import os
 from pathlib import Path
@@ -85,11 +85,24 @@ endif()
     assert configure('invalid', 'OFF').returncode != 0
 
 
-def test_ge_string_interfaces(tmp_path):
-    """Compare GE tensor bytes with the ABI 0 string API and test attribute/option round trips."""
+def _run_ge_test(source, abi, flags=(), args=()):
+    """Compile and run a small GE client in a fresh process."""
     cann = Path(os.environ.get('ASCEND_CUSTOM_PATH', '/usr/local/Ascend')) / 'cann'
     if not (cann / 'include/graph/operator.h').exists():
         pytest.skip('CANN development files are required')
+    lib = cann / 'lib64'
+    libraries = [str(lib / name) for name in ('libgraph.so', 'libgraph_base.so') if (lib / name).exists()]
+    env = dict(os.environ, LD_LIBRARY_PATH=str(lib) + ':' + os.environ.get('LD_LIBRARY_PATH', ''))
+    binary = source.with_suffix('')
+    subprocess.run(['g++', '-std=c++17', f'-D_GLIBCXX_USE_CXX11_ABI={abi}', *flags,
+                    '-I', str(ROOT / 'mindspore/ccsrc'), '-I', str(cann / 'include'),
+                    '-I', str(cann / 'include/exe_graph'), '-I', str(cann / 'pkg_inc'),
+                    str(source), *libraries, '-ldl', '-Wl,-z,now', '-o', str(binary)], check=True, env=env)
+    return subprocess.check_output([str(binary), *args], env=env)
+
+
+def test_ge_string_interfaces(tmp_path):
+    """Compare GE tensor bytes with the ABI 0 string API and test attribute/option round trips."""
     source = tmp_path / 'ge.cc'
     source.write_text(r'''
 #include <cassert>
@@ -131,22 +144,53 @@ int main() {
   }
 }
 ''')
-    lib = cann / 'lib64'
-    libraries = [str(lib / name) for name in ('libgraph.so', 'libgraph_base.so') if (lib / name).exists()]
-    env = dict(os.environ, LD_LIBRARY_PATH=str(lib) + ':' + os.environ.get('LD_LIBRARY_PATH', ''))
-
-    def compile_and_run(abi, extra):
-        binary = tmp_path / 'ge_test'
-        subprocess.run(['g++', '-std=c++17', f'-D_GLIBCXX_USE_CXX11_ABI={abi}', *extra,
-                        '-I', str(ROOT / 'mindspore/ccsrc'), '-I', str(cann / 'include'),
-                        '-I', str(cann / 'include/exe_graph'), '-I', str(cann / 'pkg_inc'),
-                        str(source), *libraries, '-Wl,-z,now', '-o', str(binary)], check=True, env=env)
-        return subprocess.check_output([str(binary)], env=env)
-
-    expected = compile_and_run(0, ['-DREFERENCE'])
+    expected = _run_ge_test(source, 0, ['-DREFERENCE'])
     assert b'he\0ll' in expected
     for abi in (0, 1):
-        assert compile_and_run(abi, []) == expected
+        assert _run_ge_test(source, abi) == expected
+
+
+@pytest.mark.skipif(not shutil.which('nm'), reason='nm is required')
+def test_aicpu_registration_after_ge(tmp_path):
+    """Check GE imports and exercise dynamic shape inference in the installed AICPU registration library."""
+    spec = importlib.util.find_spec('mindspore')
+    if not spec or not spec.origin:
+        pytest.skip('Requires an installed MindSpore wheel')
+    plugin = Path(spec.origin).parent / 'lib/plugin/ascend/custom_aicpu_ops/op_proto/libcust_op_proto.so'
+    if not plugin.is_file():
+        pytest.skip('Requires the MindSpore AICPU registration library')
+
+    # The old ABI omits the std::string return type from the symbols for GetName and GetOpType.
+    symbols = subprocess.check_output(['nm', '-DC', '--undefined-only', str(plugin)], text=True)
+    legacy = ('std::string', 'std::basic_string<', 'std::__cxx11::', '[abi:cxx11]', '::GetName()', '::GetOpType()')
+    assert not [s for s in symbols.splitlines() if ' U ge::Operator::' in s and any(x in s for x in legacy)]
+
+    source = tmp_path / 'aicpu.cc'
+    source.write_text(r'''
+#include <cassert>
+#include <cstdio>
+#include <dlfcn.h>
+#include <vector>
+#include "graph/operator_factory.h"
+
+int main(int, char **argv) {
+  if (!dlopen(argv[1], RTLD_NOW | RTLD_LOCAL)) {
+    std::fprintf(stderr, "%s\n", dlerror());
+    return 1;
+  }
+  assert(ge::OperatorFactory::IsExistOp("CustArgMax"));
+  auto op = ge::OperatorFactory::CreateOperator("argmax", "CustArgMax");
+  ge::TensorDesc input(ge::Shape({2, 3}), ge::FORMAT_ND, ge::DT_FLOAT);
+  input.SetOriginShape(input.GetShape());
+  assert(op.UpdateInputDesc("x", input) == ge::GRAPH_SUCCESS);
+  assert(op.InferShapeAndType() == ge::GRAPH_SUCCESS);
+  std::vector<ge::AscendString> names;
+  assert(op.GetAttr("_op_infer_depends", names) == ge::GRAPH_SUCCESS);
+  assert(names.size() == 1 && names.front() == ge::AscendString("dimension"));
+  assert(op.GetOutputDescByName("y").GetShape().GetDims() == std::vector<int64_t>{-1});
+}
+''')
+    _run_ge_test(source, 1, args=[str(plugin)])
 
 
 def test_custom_op_paths_after_ge(tmp_path):

@@ -166,11 +166,11 @@ IMPLEMT_VERIFIER(ScatterNdUpdate, ScatterNdUpdateVerify) {
 
 IMPLEMT_COMMON_INFERFUNC(ScatterNdUpdateInferShape) {
   // main part of shape infer
-  ge::Shape var_shape = op.GetInputDesc("var").GetShape();
+  ge::Shape var_shape = op.GetInputDescByName("var").GetShape();
   std::vector<std::pair<int64_t, int64_t>> var_shape_range;
-  op.GetInputDesc("var").GetShapeRange(var_shape_range);
-  DataType input_dtype = op.GetInputDesc("var").GetDataType();
-  TensorDesc td = op.GetOutputDesc("var");
+  op.GetInputDescByName("var").GetShapeRange(var_shape_range);
+  DataType input_dtype = op.GetInputDescByName("var").GetDataType();
+  TensorDesc td = op.GetOutputDescByName("var");
   td.SetShape(var_shape);
   td.SetDataType(input_dtype);
   td.SetShapeRange(var_shape_range);

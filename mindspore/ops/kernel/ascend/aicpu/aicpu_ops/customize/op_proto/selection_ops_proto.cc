@@ -81,8 +81,8 @@ CUST_COMMON_INFER_FUNC_REG(IndexFill, IndexFillInferShape);
 // ----------------SegmentSum-------------------
 
 IMPLEMT_COMMON_INFERFUNC(SegmentSumInferShape) {
-  auto input_x_desc = op.GetInputDesc("x");
-  auto output_desc = op.GetOutputDesc("y");
+  auto input_x_desc = op.GetInputDescByName("x");
+  auto output_desc = op.GetOutputDescByName("y");
   auto shape_x = input_x_desc.GetShape().GetDims();
   auto output_shape_dims = input_x_desc.GetShape().GetDims();
   if (output_shape_dims.empty()) {
@@ -179,8 +179,8 @@ IMPLEMT_COMMON_INFERFUNC(ScatterNdInferShape) {
   vector<string> input_infer_depends = {"shape"};
   PREPARE_DYNAMIC_SHAPE(input_infer_depends);
 
-  auto output_desc = op.GetOutputDesc("y");
-  auto shape_desc = op.GetInputDesc("shape");
+  auto output_desc = op.GetOutputDescByName("y");
+  auto shape_desc = op.GetInputDescByName("shape");
   std::vector<int64_t> shape_shape = shape_desc.GetShape().GetDims();
   std::vector<std::pair<int64_t, int64_t>> out_range;
   Tensor shape;
@@ -221,7 +221,7 @@ IMPLEMT_COMMON_INFERFUNC(ScatterNdInferShape) {
   Shape output_shape(shape_dims);
   output_desc.SetShape(output_shape);
   output_desc.SetShapeRange(out_range);
-  output_desc.SetDataType(op.GetInputDesc("x").GetDataType());
+  output_desc.SetDataType(op.GetInputDescByName("x").GetDataType());
   op.UpdateOutputDesc("y", output_desc);
   return GRAPH_SUCCESS;
 }
