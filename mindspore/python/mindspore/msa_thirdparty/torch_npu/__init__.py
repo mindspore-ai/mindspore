@@ -24,6 +24,11 @@ from .cann import npu_apply_fused_ema_adamw
 unsupported_dtype = []
 
 
+def npu_moe_token_permute(tokens, indices, num_out_tokens=None, padded_mode=False):
+    """Route tokens to experts and return the permutation indices."""
+    return mint.npu.npu_moe_token_permute(tokens, indices, num_out_tokens, padded_mode)
+
+
 def npu_moe_init_routing(x, row_idx, expert_idx, active_num):
     moe_init_routing = gen.MoeInitRouting()
     return moe_init_routing(x, row_idx, expert_idx, active_num)
