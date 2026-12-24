@@ -17,10 +17,11 @@
 import pytest
 import numpy as np
 import torch
+from tests.utils.mark_utils import arg_mark
+
 import mindspore as ms
 from mindspore import ops, mint, vmap
 from mindspore import context
-from tests.utils.mark_utils import arg_mark
 
 
 def generate_random_input(shape, dtype):
