@@ -125,6 +125,29 @@ def test_npu_scalar_comparison_and_where(dtype):
 
 
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard')
+def test_npu_full_in_cpu_scope():
+    """Explicit NPU fills and weak scalars keep their placement without changing the CPU default."""
+    with ms.DeviceCtx("Ascend", int(os.environ.get("DEVICE_ID", "0"))):
+        x = msa.tensor([-1., 1.], dtype=msa.float32, device="npu", requires_grad=True)
+        with msa.device("cpu"):
+            native = ms.mint.full((2,), 3, device="npu")
+            scalar = msa.full((), 1.5, dtype=msa.float32, device="npu")
+            assert native.device.type == scalar.device.type == "npu"
+            np.testing.assert_array_equal(native.asnumpy(), [3, 3])
+            assert scalar.item() == 1.5 and not scalar.requires_grad
+
+            mask = x > 0
+            result = msa.where(mask, x, 0.5)
+            assert result.device.type == "npu" and result.dtype == x.dtype
+            np.testing.assert_array_equal(result.asnumpy(), [0.5, 1.])
+            np.testing.assert_array_equal(msa.where(mask, 1, 2.5).asnumpy(), [2.5, 1.])
+            (gradient,) = msa.autograd.grad(result, x, msa.ones_like(x))
+            np.testing.assert_array_equal(gradient.asnumpy(), [0., 1.])
+            assert ms.get_current_device() == ("CPU", 0)
+            assert msa.full((), 1.).device.type == "cpu"
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard')
 def test_npu_random_operators_use_host_generator_state():
     """Sampling and dropout keep the data on NPU when the RNG state lives on CPU."""
     with ms.DeviceCtx("Ascend", int(os.environ.get("DEVICE_ID", "0"))):

@@ -368,8 +368,9 @@ def full(size, fill_value, *, out=None, dtype=None, layout=msadapter.strided, de
             dtype = mindspore.complex128 if get_default_dtype() == mindspore.float64 else mindspore.complex64
         else:
             dtype = get_default_dtype()
-    if device is not None and standardize_device(device) == 'meta':
-        tensor = mindspore.mint.full(size, fill_value, dtype=dtype, device='meta')
+    target = standardize_device(device)
+    if target == 'meta' or (target == 'Ascend' and has_full):
+        tensor = mindspore.mint.full(size, fill_value, dtype=dtype, device=target)
     elif _use_mint_creation() and has_full:
         tensor = mindspore.mint.full(size, fill_value, dtype=dtype)
     else:
