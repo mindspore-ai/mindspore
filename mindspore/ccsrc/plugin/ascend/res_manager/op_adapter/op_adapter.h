@@ -24,6 +24,7 @@
 #include <map>
 
 #include "utils/hash_map.h"
+#include "plugin/ascend/res_manager/op_adapter/ge_string_utils.h"
 #include "utils/ms_context.h"
 #include "plugin/ascend/res_manager/op_adapter/op_adapter_util.h"
 #include "plugin/ascend/res_manager/op_adapter/op_adapter_base.h"
@@ -214,7 +215,7 @@ class OpAdapter : public BaseOpAdapter {
     if ((op != nullptr) && (!dyn_output_map_.empty()) && (anf != nullptr)) {
       TypePtr type = anf->Type();
       if (type == nullptr) {
-        MS_LOG(EXCEPTION) << "Dynamic output node:" << op->GetName() << "'s Type is a nullptr!";
+        MS_LOG(EXCEPTION) << "Dynamic output node:" << ge_compat::GetName(*op) << "'s Type is a nullptr!";
       }
       auto num = GetOutputSize(type);
 
@@ -266,11 +267,12 @@ class OpAdapter : public BaseOpAdapter {
   void setDynamicOutputNum(const OperatorPtr &op, size_t dyn_output_size) override {
     // set dynamic output num if op use DYNAMIC_OUTPUT
     if ((op != nullptr) && (!dyn_output_map_.empty())) {
-      MS_LOG(DEBUG) << "create_dyn_output for node:" << op->GetName() << ", num:" << dyn_output_size;
+      MS_LOG(DEBUG) << "create_dyn_output for node:" << ge_compat::GetName(*op) << ", num:" << dyn_output_size;
       if (dyn_output_map_.size() == 1) {
         dyn_output_map_.begin()->second.create_dyn_output(op, static_cast<unsigned int>(dyn_output_size));
       } else {
-        MS_LOG(EXCEPTION) << "Unsupported this interface for multiple dynamic output node [" << op->GetName() << "].";
+        MS_LOG(EXCEPTION) << "Unsupported this interface for multiple dynamic output node ["
+                          << ge_compat::GetName(*op) << "].";
       }
     }
   }
@@ -298,9 +300,9 @@ class OpAdapter : public BaseOpAdapter {
     }
     if (!::ge::OperatorFactory::IsExistOp(op_type_obj_.c_str())) {
       MS_LOG(ERROR) << "OperatorFactory is not exist, op type: " << op_type_obj_;
-      return std::make_shared<Operator>(Operator(op_name_fix, op_type_obj_));
+      return std::make_shared<Operator>(op_name_fix.c_str(), op_type_obj_.c_str());
     }
-    auto op = ::ge::OperatorFactory::CreateOperator(op_name_fix, op_type_obj_);
+    auto op = ::ge::OperatorFactory::CreateOperator(op_name_fix.c_str(), op_type_obj_.c_str());
     return std::make_shared<Operator>(op);
   }
 

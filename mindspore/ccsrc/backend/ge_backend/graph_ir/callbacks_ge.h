@@ -26,8 +26,8 @@ namespace callbacks {
 using mindspore::tensor::TensorPtr;
 extern const char kSummary[];
 extern const char kCheckPoint[];
-uint32_t CheckpointSaveCallback(uint32_t, const std::map<std::string, ge::Tensor> &);
-uint32_t SummarySaveCallback(uint32_t, const std::map<std::string, ge::Tensor> &);
+uint32_t CheckpointSaveCallback(uint32_t, const std::map<ge::AscendString, ge::Tensor> &);
+uint32_t SummarySaveCallback(uint32_t, const std::map<ge::AscendString, ge::Tensor> &);
 }  // namespace callbacks
 }  // namespace mindspore
 #endif  // MINDSPORE_CCSRC_INCLUDE_COMMON_UTILS_CALLBACKS_GE_H_

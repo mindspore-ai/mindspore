@@ -191,13 +191,13 @@ int main(int argc, char **argv) {
   return 0;
 }
 ''')
-    library = tmp_path / 'plugin.so'
-    executable = tmp_path / 'host'
-    subprocess.run([compiler, '-std=c++17', '-D_GLIBCXX_USE_CXX11_ABI=1', '-fPIC', '-shared',
-                    '-I', str(header_root), str(plugin), '-o', str(library)], check=True)
-    subprocess.run([compiler, '-std=c++17', '-D_GLIBCXX_USE_CXX11_ABI=0',
-                    '-I', str(header_root), str(host), '-ldl', '-o', str(executable)], check=True)
-    subprocess.run([str(executable), str(library)], check=True)
+    for abi in (0, 1):
+        flags = [compiler, '-std=c++17', f'-D_GLIBCXX_USE_CXX11_ABI={abi}', '-I', str(header_root)]
+        subprocess.run(flags + ['-fPIC', '-shared', str(plugin), '-o', str(tmp_path / f'plugin{abi}.so')], check=True)
+        subprocess.run(flags + [str(host), '-ldl', '-o', str(tmp_path / f'host{abi}')], check=True)
+    for host_abi in (0, 1):
+        for plugin_abi in (0, 1):
+            subprocess.run([str(tmp_path / f'host{host_abi}'), str(tmp_path / f'plugin{plugin_abi}.so')], check=True)
 
 
 def test_rejects_already_loaded_incompatible_torch_library(tmp_path):

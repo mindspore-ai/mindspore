@@ -1,0 +1,148 @@
+# Copyright 2026 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
+"""Host ABI tests that can run before building a MindSpore wheel."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[4]
+pytestmark = pytest.mark.skipif(not sys.platform.startswith('linux') or not shutil.which('g++'),
+                                reason='Linux and g++ are required')
+
+
+@pytest.mark.skipif(not shutil.which('cmake'), reason='cmake is required')
+def test_atb_follows_host_abi(tmp_path):
+    """Reconfigure in place and reject an ATB library with the right name but the wrong ABI."""
+    (tmp_path / 'cann').mkdir()
+    root = tmp_path / 'nnal/atb/latest/atb'
+    for abi in (0, 1):
+        path = root / f'cxx_abi_{abi}'
+        (path / 'include/atb').mkdir(parents=True)
+        (path / 'lib').mkdir()
+        (path / 'include/atb/utils.h').write_text(
+            '#include <string>\nnamespace atb::Utils { std::string GetAtbVersion(); }\n')
+        src = path / 'test.cc'
+        src.write_text('#include "include/atb/utils.h"\nstd::string atb::Utils::GetAtbVersion() { return "ok"; }\n')
+        subprocess.run(['g++', '-std=c++17', f'-D_GLIBCXX_USE_CXX11_ABI={abi}', '-shared', '-fPIC',
+                        str(src), '-o', str(path / 'lib/libatb.so')], check=True)
+
+    (tmp_path / 'CMakeLists.txt').write_text('''
+cmake_minimum_required(VERSION 3.14)
+project(check_abi LANGUAGES CXX)
+include("${ROOT}/cmake/options.cmake")
+include("${ROOT}/cmake/cxx_abi.cmake")
+include("${ROOT}/cmake/ascend_variables.cmake")
+if(MS_CXX11_ABI AND DEFINED ENV{MS_INTERNAL_KERNEL_HOME})
+    message(FATAL_ERROR "ABI 1 picked up legacy internal kernels")
+endif()
+if(TARGET mindspore::atb)
+    get_target_property(lib mindspore::atb IMPORTED_LOCATION)
+    message(STATUS "Selected=${lib}")
+endif()
+''')
+
+    def configure(abi, mode='ON', flags=''):
+        return subprocess.run(['cmake', '-S', str(tmp_path), '-B', str(tmp_path / 'build'), f'-DROOT={ROOT}',
+                               f'-DENABLE_GLIBCXX={abi}', f'-DMS_ATB={mode}', f'-DCMAKE_CXX_FLAGS={flags}'],
+                              env=dict(os.environ, ASCEND_CUSTOM_PATH=str(tmp_path), MS_INTERNAL_KERNEL_HOME='stub'),
+                              check=False,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    for abi in (0, 1, 0):
+        result = configure(abi)
+        assert result.returncode == 0, result.stdout
+        assert f'Selected={root}/cxx_abi_{abi}/lib/libatb.so' in result.stdout
+    shutil.copyfile(root / 'cxx_abi_0/lib/libatb.so', root / 'cxx_abi_1/lib/libatb.so')
+    result = configure(1)
+    assert result.returncode and 'ATB required for ABI 1' in result.stdout
+    for mode in ('AUTO', 'OFF'):
+        result = configure(1, mode)
+        assert result.returncode == 0 and 'Selected=' not in result.stdout
+    (root / 'cxx_abi_1/lib/libatb.so').unlink()
+    result = configure(1)
+    assert result.returncode and 'missing ATB' in result.stdout
+    for flag in ('-D_GLIBCXX_USE_CXX11_ABI=0', '-U_GLIBCXX_USE_CXX11_ABI'):
+        result = configure(1, 'OFF', flag)
+        assert result.returncode and 'CMAKE_CXX_FLAGS contains' in result.stdout
+    assert configure('invalid', 'OFF').returncode != 0
+
+
+def test_ge_string_interfaces(tmp_path):
+    """Compare GE tensor bytes with the ABI 0 string API and test attribute/option round trips."""
+    cann = Path(os.environ.get('ASCEND_CUSTOM_PATH', '/usr/local/Ascend')) / 'cann'
+    if not (cann / 'include/graph/operator.h').exists():
+        pytest.skip('CANN development files are required')
+    source = tmp_path / 'ge.cc'
+    source.write_text(r'''
+#include <cassert>
+#include <iostream>
+#include "plugin/ascend/res_manager/op_adapter/ge_string_utils.h"
+
+int main() {
+  using namespace mindspore::ge_compat;
+  assert(ToString(ge::AscendString()).empty());
+  ge::Operator op("test", "Data");
+  assert(GetName(op) == "test" && GetOpType(op) == "Data");
+  std::vector<std::string> strings{"", "alpha", std::string(4096, 'x')};
+  op.SetAttr("names", Attr(strings));
+  std::vector<std::string> names;
+  assert(GetAttr(op, "names", names) == ge::GRAPH_SUCCESS && names == strings);
+  op.SetAttr("label", Attr(strings[2]));
+  std::string label;
+  assert(GetAttr(op, "label", label) == ge::GRAPH_SUCCESS && label == strings[2]);
+  ge::TensorDesc desc(ge::Shape(std::vector<int64_t>{}), ge::FORMAT_ND, ge::DT_STRING);
+  ge::Tensor array(desc);
+#ifdef REFERENCE
+  assert(array.SetData(strings) == ge::GRAPH_SUCCESS);
+#else
+  assert(array.SetData(Attr(strings)) == ge::GRAPH_SUCCESS);
+#endif
+  std::cout.write(reinterpret_cast<const char *>(array.GetData()), array.GetSize());
+  strings.emplace_back("he\0ll", 5);
+  for (const auto &s : strings) {
+    auto options = Options({{"key", s}});
+    assert(ToString(options.at("key")) == s);
+    ge::Tensor tensor(desc);
+#ifdef REFERENCE
+    auto status = tensor.SetData(s);
+#else
+    auto status = SetStringData(&tensor, s);
+#endif
+    std::cout << status << ',' << tensor.GetSize() << ':';
+    if (tensor.GetSize()) std::cout.write(reinterpret_cast<const char *>(tensor.GetData()), tensor.GetSize());
+  }
+}
+''')
+    lib = cann / 'lib64'
+    libraries = [str(lib / name) for name in ('libgraph.so', 'libgraph_base.so') if (lib / name).exists()]
+    env = dict(os.environ, LD_LIBRARY_PATH=str(lib) + ':' + os.environ.get('LD_LIBRARY_PATH', ''))
+
+    def compile_and_run(abi, extra):
+        binary = tmp_path / 'ge_test'
+        subprocess.run(['g++', '-std=c++17', f'-D_GLIBCXX_USE_CXX11_ABI={abi}', *extra,
+                        '-I', str(ROOT / 'mindspore/ccsrc'), '-I', str(cann / 'include'),
+                        '-I', str(cann / 'include/exe_graph'), '-I', str(cann / 'pkg_inc'),
+                        str(source), *libraries, '-Wl,-z,now', '-o', str(binary)], check=True, env=env)
+        return subprocess.check_output([str(binary)], env=env)
+
+    expected = compile_and_run(0, ['-DREFERENCE'])
+    assert b'he\0ll' in expected
+    for abi in (0, 1):
+        assert compile_and_run(abi, []) == expected

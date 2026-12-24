@@ -117,7 +117,9 @@
   {                                                                                                              \
 #name, INPUT_INDEX(name),                                                                                      \
       [](const OperatorPtr op, const OperatorPtr input) { (void)op->SetInput(#name, (*input)); },                  \
-      [](const OperatorPtr op, const OutHandler &handle) { (void)op->SetInput(#name, *(handle.op), handle.out); }, \
+      [](const OperatorPtr op, const OutHandler &handle) {                                                            \
+        (void)op->SetInput(#name, *(handle.op), handle.out.c_str());                                                  \
+      },                                                                                                              \
       [](const OperatorPtr op, const GeTensorDesc desc) { (void)op->UpdateInputDesc(#name, (desc)); },             \
       (INPUT_OPTIONAL_TYPE(name) ? InputDesc::OPTIONAL : InputDesc::DEFAULT), INPUT_DTYPES(name), \
   }
@@ -165,20 +167,23 @@
 #define EMPTY_ATTR_MAP mindspore::HashMap<std::string, AttrDesc>()
 #define ATTR_DESC(name, ...) ATTR_DESC_BASE(nullptr, name, __VA_ARGS__)
 #define ATTR_DESC_REF(name, ...)                                                                                   \
-  ATTR_DESC_BASE([](const OperatorPtr op,                                                                          \
-                    const ValuePtr &value) { (void)op->SetAttr(#name, (ConvertAnyWithRef(value, __VA_ARGS__))); }, \
+  ATTR_DESC_BASE([](const OperatorPtr op, const ValuePtr &value) {                                                    \
+                   (void)op->SetAttr(#name, ge_compat::Attr(ConvertAnyWithRef(value, __VA_ARGS__)));                  \
+                 },                                                                                                   \
                  name, __VA_ARGS__)
 
 #define ATTR_DESC_BASE(REF_FUNC, name, ...)                                                                          \
   {                                                                                                                  \
 #name,                                                                                                             \
-      [](const OperatorPtr op, const ValuePtr &value) { (void)op->SetAttr(#name, (ConvertAny(value, __VA_ARGS__))); }, \
+      [](const OperatorPtr op, const ValuePtr &value) {                                                               \
+        (void)op->SetAttr(#name, ge_compat::Attr(ConvertAny(value, __VA_ARGS__)));                                    \
+      },                                                                                                              \
       REF_FUNC, \
       [](const OperatorPtr op, ValuePtr *ms_value) {                                                                   \
         if (ms_value == nullptr || *ms_value == nullptr) {                                                             \
           auto ret = GetAttrType(__VA_ARGS__);                                                                         \
-          decltype(ret) attr_value;                                                                                    \
-          (void)op->GetAttr(#name, attr_value);                                                                        \
+          decltype(ret) attr_value{};                                                                                 \
+          (void)ge_compat::GetAttr(*op, #name, attr_value);                                                           \
           *ms_value = GetRealValue<decltype(attr_value)>(attr_value);                                                  \
         } else {                                                                                                       \
           auto real_value = ConvertAny(*ms_value, __VA_ARGS__);                                                        \

@@ -18,7 +18,7 @@ import platform
 import subprocess
 import numpy as np
 from tests.mark_utils import arg_mark
-from mindspore import context, Tensor
+from mindspore import compiled_with_cxx11_abi, context, Tensor
 from mindspore.common import dtype as mstype
 from mindspore.nn import Cell
 import mindspore.ops as ops
@@ -75,7 +75,8 @@ def get_cuda_bare_metal_version():
 
 def get_file_path_gpu(cuda, so):
     dir_path = os.path.dirname(os.path.realpath(__file__))
-    cmd = "nvcc -D_GLIBCXX_USE_CXX11_ABI=0 --shared -Xcompiler -fPIC  -o " + dir_path + "/aot_test_files/" + so + \
+    abi = int(compiled_with_cxx11_abi())
+    cmd = f"nvcc -D_GLIBCXX_USE_CXX11_ABI={abi} --shared -Xcompiler -fPIC  -o " + dir_path + "/aot_test_files/" + so + \
           " " + dir_path + "/aot_test_files/" + cuda
     func_path = dir_path + "/aot_test_files/" + so
     return cmd, func_path
@@ -83,8 +84,9 @@ def get_file_path_gpu(cuda, so):
 
 def get_file_path_cpu(cc, so):
     dir_path = os.path.dirname(os.path.realpath(__file__))
-    cmd = "g++ -D_GLIBCXX_USE_CXX11_ABI=0 -std=c++17 --shared -fPIC -o " + dir_path + "/aot_test_files/" + so + " " + \
-          dir_path + "/aot_test_files/" + cc
+    abi = int(compiled_with_cxx11_abi())
+    cmd = f"g++ -D_GLIBCXX_USE_CXX11_ABI={abi} -std=c++17 --shared -fPIC -o " + dir_path + \
+          "/aot_test_files/" + so + " " + dir_path + "/aot_test_files/" + cc
     func_path = dir_path + "/aot_test_files/" + so
     return cmd, func_path
 

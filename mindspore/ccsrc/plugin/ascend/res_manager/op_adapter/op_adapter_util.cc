@@ -15,6 +15,7 @@
  */
 
 #include "plugin/ascend/res_manager/op_adapter/op_adapter_util.h"
+#include "plugin/ascend/res_manager/op_adapter/ge_string_utils.h"
 
 #include <string>
 #include <vector>
@@ -436,7 +437,7 @@ GeTensor ConvertAnyUtil(const ValuePtr &value, const AnyTraits<ValueAny>) {
     GeShape shape(ge_shape);
     GeTensorDesc desc(shape, ::ge::FORMAT_ND, ::ge::DT_STRING);
     GeTensor str_tensor(desc);
-    (void)str_tensor.SetData(v);
+    (void)ge_compat::SetStringData(&str_tensor, v);
     return str_tensor;
   } else {
     MS_LOG(DEBUG) << "Unsupported value type: " << value->type_name()

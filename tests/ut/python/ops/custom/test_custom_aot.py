@@ -14,10 +14,51 @@
 # ============================================================================
 """Unit tests for custom AOT operator construction and white list checks."""
 
+import ctypes
 import os
+import shutil
+from unittest.mock import MagicMock
+import pytest
+import mindspore as ms
 from mindspore.nn import Cell
 import mindspore.ops as ops
 from mindspore.ops import DataType, CustomRegOp
+from mindspore.ops.operations import custom_ops
+
+
+@pytest.mark.skipif(not shutil.which("g++"), reason="g++ is required")
+def test_aot_native_abi(tmp_path, monkeypatch):
+    """Read the actual host macro from a compiled AOT operator and verify ABI-separated caching."""
+    abi = int(ms.compiled_with_cxx11_abi())
+    source = tmp_path / "probe.cpp"
+    source.write_text('#include <string>\nextern "C" int get_abi() { return _GLIBCXX_USE_CXX11_ABI; }\n')
+    monkeypatch.setenv("MS_COMPILER_CACHE_PATH", str(tmp_path))
+    monkeypatch.setattr(custom_ops.context, "get_context", lambda _: "CPU")
+    monkeypatch.setattr(custom_ops.Custom, "compiled_bin", [])
+    for value in (abi, 1 - abi, abi):
+        monkeypatch.setattr(ms, "compiled_with_cxx11_abi", lambda selected=value: bool(selected))
+        path = custom_ops._compile_aot(str(source))
+        assert path.endswith(f".abi{value}.so")
+        assert ctypes.CDLL(path).get_abi() == value
+    assert len(custom_ops.Custom.compiled_bin) == 2
+
+
+def test_aot_cuda_flags(tmp_path, monkeypatch):
+    """Check the nvcc host ABI flag without requiring a CUDA installation."""
+    abi = int(ms.compiled_with_cxx11_abi())
+    monkeypatch.setenv("MS_COMPILER_CACHE_PATH", str(tmp_path))
+    monkeypatch.setattr(custom_ops.context, "get_context", lambda _: "GPU")
+    monkeypatch.setattr(custom_ops.Custom, "compiled_bin", [])
+    compiler = MagicMock()
+    compiler.check_output.return_value = "Cuda compilation tools, release 11.6, V11.6.124"
+    proc = compiler.Popen.return_value.__enter__.return_value
+    proc.communicate.return_value = (b"", None)
+    proc.returncode = 0
+    monkeypatch.setattr(custom_ops, "subprocess", compiler)
+    custom_ops._compile_aot(str(tmp_path / "probe.cu"))
+    command = compiler.Popen.call_args.args[0]
+    assert command[0] == "nvcc"
+    assert f"-D_GLIBCXX_USE_CXX11_ABI={abi}" in command
 
 
 class AddCustomAclnnNet(Cell):

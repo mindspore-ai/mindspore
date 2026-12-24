@@ -5,10 +5,6 @@ set(CMAKE_OPTION
         -DBUILD_TESTING=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=ON
         -DCMAKE_MACOSX_RPATH=TRUE)
 
-if(NOT ENABLE_GLIBCXX)
-    set(mockcpp_CXXFLAGS "${mockcpp_CXXFLAGS} -D_GLIBCXX_USE_CXX11_ABI=0")
-endif()
-
 set(MOCKCPP_PATCH_ROOT ${CMAKE_SOURCE_DIR}/third_party/patch/mockcpp)
 
 # No Gitee mirror repo yet. just use Github repo
