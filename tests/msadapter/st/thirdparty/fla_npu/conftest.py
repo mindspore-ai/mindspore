@@ -21,7 +21,9 @@ def pytest_collection_modifyitems(items):
     """Skip before session and module fixtures can import the FLA NPU adapter."""
     skip = pytest.mark.skip(reason="Temporarily disabled until CI provides the upstream FLA NPU wheel")
     for item in items:
-        if item.path.parent == _SUITE_DIR:
+        # pytest 6 exposes only fspath (py.path.local).
+        path = item.path if hasattr(item, "path") else Path(str(item.fspath))
+        if path.parent == _SUITE_DIR:
             item.add_marker(skip)
 
 
