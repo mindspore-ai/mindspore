@@ -1,5 +1,6 @@
 """tensor op"""
 import mindspore
+from mindspore.mint import _foreach_copy_
 
 from .._device import _device_target_and_index
 
@@ -64,4 +65,4 @@ def as_tensor(data, dtype=None, device=None, **kwarg):
         return mindspore.Tensor(data, dtype)
     return create_tensor_on_device(data, dtype, device)
 
-__all__ = ['as_tensor', 'is_tensor', 'is_floating_point', 'is_complex', 'numel']
+__all__ = ['as_tensor', 'is_tensor', 'is_floating_point', 'is_complex', 'numel', '_foreach_copy_']
