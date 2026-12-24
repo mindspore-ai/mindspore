@@ -206,6 +206,16 @@ AUTO_CAST_ENABLED = {
 
 AUTO_CAST_CACHE_ENABLED = True
 
+
+def get_default_device():
+    """Return the device selected by the current PyNative device context."""
+    current = mindspore.get_current_device()
+    target = current.device_target.lower()
+    if target == "ascend":
+        return device("npu", current.device_id)
+    return device(target)
+
+
 def tensor(data, dtype=None, device=None, requires_grad=False, pin_memory=False):  # pylint: disable=redefined-outer-name
     """Create a tensor from data, optionally on the specified device."""
     if device is None:
