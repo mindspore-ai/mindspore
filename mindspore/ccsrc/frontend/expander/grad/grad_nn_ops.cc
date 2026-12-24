@@ -4467,7 +4467,8 @@ REG_BPROP_BUILDER("NpuRotaryMul").FreeUselessValues_IO({i4}, {i0}).SetBody(BODYF
   return {dx, dr1, dr2, ib->OutZeros(rotary_mode), ib->OutZeros(rotate)};
 });
 
-REG_BPROP_BUILDER("NpuMoeTokenPermute").FreeUselessValues_IO({i0, i1, i2}, {i0}).SetBody(BODYFUNC(ib) {
+// The gradient operator still needs tokens and indices for device dispatch.
+REG_BPROP_BUILDER("NpuMoeTokenPermute").FreeUselessValues_IO({i2}, {i0}).SetBody(BODYFUNC(ib) {
   const auto &tokens = ib->GetInput(i0);
   const auto &indices = ib->GetInput(i1);
   const auto &num_out_tokens = ib->GetInput(i2);

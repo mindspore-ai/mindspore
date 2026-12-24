@@ -108,6 +108,28 @@ def test_npu_moe_token_permute_forward_backward(dtype, num_tokens, hidden_size, 
 
 
 @arg_mark(plat_marks=["platform_ascend910b"], level_mark="level1", card_mark="onecard", mem_peak=1024)
+def test_npu_moe_token_permute_nonuniform_sensitivity():
+    """
+    Feature: Ascend token permutation automatic differentiation.
+    Description: Backpropagate distinct gradients through top-2 routing with an unused expert.
+    Expectation: Each token receives the sum of its routed gradients without a device dispatch error.
+    """
+    tokens = Tensor(np.arange(32, dtype=np.float32).reshape(8, 4), ms.bfloat16)
+    routes = np.array([[0, 1]] * 6 + [[3, 0]] * 2, dtype=np.int32)
+    indices = Tensor(routes)
+    sensitivity = np.arange(64, dtype=np.float32).reshape(16, 4)
+
+    def permute(x):
+        return npu_moe_token_permute(x, indices)[0]
+
+    grad_fn = ms.ops.GradOperation(sens_param=True)(permute)
+    actual = grad_fn(tokens, Tensor(sensitivity, ms.bfloat16))
+    _, sorted_indices = reference_permute(tokens.astype(ms.float32).asnumpy(), routes)
+    expected = reference_grad(sensitivity, sorted_indices, tokens.shape, topk=2)
+    np.testing.assert_array_equal(actual.astype(ms.float32).asnumpy(), expected)
+
+
+@arg_mark(plat_marks=["platform_ascend910b"], level_mark="level1", card_mark="onecard", mem_peak=1024)
 def test_npu_moe_token_permute_int64_indices():
     """
     Feature: int64 expert indices.
