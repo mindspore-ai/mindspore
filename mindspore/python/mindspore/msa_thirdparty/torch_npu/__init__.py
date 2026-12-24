@@ -1,6 +1,6 @@
 """Torch NPU adapter that maps torch_npu APIs onto MindSpore operators."""
 import torch
-from torch.nn.functional import fast_gelu, swiglu
+from torch.nn.functional import fast_gelu
 
 import mindspore as ms
 from mindspore import default_generator
@@ -48,39 +48,96 @@ def npu_moe_finalize_routing(expanded_permuted_rows, skip1, skip2, bias, scales,
     raise RuntimeError("MoeFinalizeRoutingV2 is not currently supported!")
 
 
-def npu_grouped_matmul(x, weight, bias=None, scale=None, offset=None, antiquant_scale=None, antiquant_offset=None,
-                       per_token_scale=None, group_list=None, activation_input=None, activation_quant_scale=None,
-                       activation_quant_offset=None, split_item=0, group_type=None, group_list_type=0, act_type=0,
-                       output_dtype=None):
+_GROUPED_MATMUL_TENSOR_ONLY_ARGS = (
+    "tuning_config", "x_dtype", "weight_dtype", "scale_dtype", "per_token_scale_dtype")
+
+
+def _legacy_npu_grouped_matmul(x, weight, bias, scale, offset, antiquant_scale, antiquant_offset,
+                               per_token_scale, group_list, activation_input, activation_quant_scale,
+                               activation_quant_offset, split_item, group_type, group_list_type, act_type,
+                               output_dtype):
+    """Forward a grad-enabled grouped_matmul call to the legacy V4 path that has a bprop builder."""
     if split_item == 1:
         split_item = 0
     elif split_item == 2:
         split_item = 3
     group_list.data_sync(True)
-    return gen.grouped_matmul_v4(x, weight, bias, scale, offset, antiquant_scale, antiquant_offset, per_token_scale,
-                                 group_list, activation_input, activation_quant_scale, activation_quant_offset,
-                                 split_item=split_item, group_type=group_type, group_list_type=group_list_type,
-                                 act_type=act_type)
+    return list(gen.grouped_matmul_v4(x, weight, bias, scale, offset, antiquant_scale, antiquant_offset,
+                                     per_token_scale, group_list, activation_input, activation_quant_scale,
+                                     activation_quant_offset, split_item=split_item, group_type=group_type,
+                                     group_list_type=group_list_type, act_type=act_type,
+                                     output_dtype=output_dtype))
 
 
-def npu_rms_norm(x, gamma, epsilon=1e-5):
-    output = ops.rms_norm(x, gamma, epsilon)
-    return output
+def _tensor_requires_grad(value):
+    """Return whether a tensor or tensor sequence requests gradients."""
+    if isinstance(value, (list, tuple)):
+        return any(_tensor_requires_grad(item) for item in value)
+    return bool(getattr(value, "requires_grad", False))
+
+
+def _unsupported_grouped_matmul_args(kwargs):
+    """Return the Tensor-overload-only grouped_matmul keywords that were set."""
+    return [name for name in _GROUPED_MATMUL_TENSOR_ONLY_ARGS if kwargs[name] is not None]
+
+
+def npu_grouped_matmul(x, weight, *, bias=None, scale=None, offset=None, antiquant_scale=None,
+                       antiquant_offset=None, per_token_scale=None, group_list=None, activation_input=None,
+                       activation_quant_scale=None, activation_quant_offset=None, split_item=0, group_type=None,
+                       group_list_type=0, act_type=0, tuning_config=None, output_dtype=None, x_dtype=None,
+                       weight_dtype=None, scale_dtype=None, per_token_scale_dtype=None):
+    """Forward grouped_matmul to mint.npu, keeping the differentiable legacy V4 path for training."""
+    extra_args = {
+        "tuning_config": tuning_config, "x_dtype": x_dtype, "weight_dtype": weight_dtype,
+        "scale_dtype": scale_dtype, "per_token_scale_dtype": per_token_scale_dtype,
+    }
+    grad_requested = torch.is_grad_enabled() and any(_tensor_requires_grad(arg) for arg in (
+        x, weight, bias, scale, offset, antiquant_scale, antiquant_offset, per_token_scale,
+        activation_input, activation_quant_scale, activation_quant_offset))
+    if grad_requested:
+        unsupported = _unsupported_grouped_matmul_args(extra_args)
+        if unsupported:
+            raise ValueError(
+                f"For 'npu_grouped_matmul', {', '.join(unsupported)} must be None when gradients are required.")
+        if group_list is None or isinstance(group_list, (list, tuple)):
+            raise ValueError(
+                "For 'npu_grouped_matmul', group_list must be a Tensor when gradients are required.")
+        return _legacy_npu_grouped_matmul(
+            x, weight, bias, scale, offset, antiquant_scale, antiquant_offset, per_token_scale, group_list,
+            activation_input, activation_quant_scale, activation_quant_offset, split_item, group_type,
+            group_list_type, act_type, output_dtype)
+    list_group_list = isinstance(group_list, (list, tuple))
+    if list_group_list:
+        unsupported = _unsupported_grouped_matmul_args(extra_args)
+        if unsupported:
+            raise TypeError(
+                f"For 'npu_grouped_matmul', group_list as a list does not accept {', '.join(unsupported)}.")
+        extra_args = {}
+    return mint.npu.npu_grouped_matmul(
+        x, weight, bias=bias, scale=scale, offset=offset, antiquant_scale=antiquant_scale,
+        antiquant_offset=antiquant_offset, per_token_scale=per_token_scale, group_list=group_list,
+        activation_input=activation_input, activation_quant_scale=activation_quant_scale,
+        activation_quant_offset=activation_quant_offset, split_item=split_item, group_type=group_type,
+        group_list_type=group_list_type, act_type=act_type, output_dtype=output_dtype, **extra_args)
+
+
+npu_grouped_matmul.__doc__ = mint.npu.npu_grouped_matmul.__doc__
+
+
+def npu_rms_norm(x, gamma, epsilon=1e-6):
+    return mint.npu.npu_rms_norm(x, gamma, epsilon)
 
 
 def npu_swiglu(x, dim=-1):
-    return swiglu(x, dim)
+    return mint.npu.npu_swiglu(x, dim)
 
 
 def npu_add_rms_norm(x1, x2, gamma, epsilon=1e-6):
     return ops.add_rms_norm(x1, x2, gamma, epsilon)
 
 
-def npu_rotary_mul(x, cos, sin, rotary_mode="half"):
-    mode = 0
-    if rotary_mode == "interleave":
-        mode = 1
-    return rotary_position_embedding(x, cos, sin, mode=mode)
+def npu_rotary_mul(x, cos, sin, rotary_mode="half", rotate=None):
+    return mint.npu.npu_rotary_mul(x, cos, sin, rotary_mode, rotate)
 
 
 def npu_rotary_position_embedding(x, cos, sin, mode=0):
@@ -277,3 +334,7 @@ def empty_with_swapped_memory(size: int, dtype=torch.float32, device=None):
     cpu_tensor = torch.empty(size, dtype=dtype, device="CPU")
     # pylint: disable=protected-access
     return cpu_tensor._shared_host_memory_with_device_()
+
+
+def npu_moe_token_unpermute(permuted_tokens, sorted_indices, probs=None, padded_mode=False, restore_shape=None):
+    return mint.npu.npu_moe_token_unpermute(permuted_tokens, sorted_indices, probs, padded_mode, restore_shape)
