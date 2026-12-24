@@ -790,6 +790,7 @@ NPU Custom Operators
     mindspore.mint.npu.npu_rotary_mul
     mindspore.mint.npu.npu_moe_token_permute
     mindspore.mint.npu.npu_sparse_flash_attention
+    mindspore.mint.npu.npu_sparse_lightning_indexer_grad_kl_loss
 
 Unified sparse tensors
 ----------------------

@@ -30,12 +30,14 @@ from mindspore.ops.auto_generate.gen_ops_prim import NpuRotaryMulBackward as _Np
 from mindspore.ops.auto_generate.gen_ops_prim import NpuMoeTokenPermute as _NpuMoeTokenPermute
 from mindspore.ops.auto_generate.gen_ops_prim import NpuMoeTokenPermuteGrad as _NpuMoeTokenPermuteGrad
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSparseFlashAttention as _NpuSparseFlashAttention
+from mindspore.ops.auto_generate.gen_ops_prim import NpuSparseLightningIndexerGradKlLoss as _NpuSparseLightningIndexerGradKlLoss
 from mindspore.ops.functional_overload import npu_grouped_matmul as _npu_grouped_matmul
 
 __all__ = [
     'npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu', 'npu_moe_token_unpermute', 'npu_grouped_matmul',
     'npu_rotary_mul',
-    'npu_moe_token_permute', 'npu_sparse_flash_attention'
+    'npu_moe_token_permute', 'npu_sparse_flash_attention',
+    'npu_sparse_lightning_indexer_grad_kl_loss'
 ]
 
 _npu_rms_norm = _NpuRmsNorm()
@@ -50,6 +52,7 @@ _npu_rotary_mul_backward = _NpuRotaryMulBackward()
 _npu_moe_token_permute = _NpuMoeTokenPermute()
 _npu_moe_token_permute_grad = _NpuMoeTokenPermuteGrad()
 _npu_sparse_flash_attention = _NpuSparseFlashAttention()
+_npu_sparse_lightning_indexer_grad_kl_loss = _NpuSparseLightningIndexerGradKlLoss()
 
 # The default Philox generator is advanced by ten before a dropout mask is generated, both here and in torch_npu
 # (`philox_engine_inputs(10)`), so that both frameworks consume the same amount of random state per call.
@@ -789,3 +792,95 @@ def npu_sparse_flash_attention(query, key, value, sparse_indices, scale_value, *
                                        actual_seq_lengths_query, actual_seq_lengths_kv, query_rope, key_rope,
                                        sparse_block_size, layout_query, layout_kv, sparse_mode, pre_tokens,
                                        next_tokens, attention_mode, return_softmax_lse, sinks)
+
+
+def npu_sparse_lightning_indexer_grad_kl_loss(
+        query, key, query_index, key_index, weights, sparse_indices, softmax_max,
+        softmax_sum, scale_value, *, query_rope=None, key_rope=None,
+        actual_seq_qlen=None, actual_seq_klen=None, layout='BSND', sparse_mode=3,
+        pre_tokens=9223372036854775807, next_tokens=9223372036854775807, sinks=None):
+    r"""
+    Computes sparse Lightning Indexer gradients and the fused KL divergence loss.
+
+    .. versionadded:: 3.0
+
+    Note:
+        Supports Ascend PyNative mode on A2/A5; `sinks` requires Ascend 950.
+        Directly computes gradients; differentiating its outputs is unsupported.
+        On Ascend 950 + CANN 9.3.0-beta.1 both rotary inputs are required and
+        `softmax_max` must be float32; these are recorded backend differences.
+        Scalar conversion uses the framework double helper with its finite fallback.
+
+    Args:
+        query (Tensor): Main attention queries, float16/bfloat16, shape
+            :math:`(B,S_1,N_1,512)` (BSND) or :math:`(T_1,N_1,512)` (TND).
+        key (Tensor): Main attention keys, same dtype as `query`, shape
+            :math:`(B,S_2,1,512)` or :math:`(T_2,1,512)`.
+        query_index (Tensor): Indexer queries, same dtype as `query`, shape
+            :math:`(B,S_1,N_i,128)` or :math:`(T_1,N_i,128)`.
+        key_index (Tensor): Indexer keys, same dtype as `query`, shape
+            :math:`(B,S_2,1,128)` or :math:`(T_2,1,128)`.
+        weights (Tensor): Indexer head weights, same dtype as `query` or float32,
+            shape :math:`(B,S_1,N_i)` or :math:`(T_1,N_i)`.
+        sparse_indices (Tensor): Selected key positions, int32, shape
+            :math:`(B,S_1,1,K)` or :math:`(T_1,1,K)`; unused positions are -1.
+        softmax_max (Tensor): Main attention softmax maxima, float16/bfloat16/float32,
+            shape :math:`(B,1,S_1,N_1)` or :math:`(1,T_1,N_1)`.
+        softmax_sum (Tensor): Main attention softmax sums, float32, same shape as
+            `softmax_max`, consistent with inputs and selected context.
+        scale_value (float): Scale applied to main attention query/key scores.
+
+    Keyword Args:
+        query_rope (Tensor, optional): Rotary query components, shape
+            :math:`(B,S_1,N_1,64)` or :math:`(T_1,N_1,64)`. Default: ``None``.
+        key_rope (Tensor, optional): Rotary key components, shape
+            :math:`(B,S_2,1,64)` or :math:`(T_2,1,64)`. Default: ``None``.
+        actual_seq_qlen (Union[tuple[int], list[int]], optional): Cumulative query
+            lengths, required for TND. Default: ``None``.
+        actual_seq_klen (Union[tuple[int], list[int]], optional): Cumulative key
+            lengths, required for TND. Default: ``None``.
+        layout (str, optional): ``'BSND'`` or ``'TND'``; ``None`` selects ``'BSND'``.
+        sparse_mode (int, optional): Sparse attention mode; only 3 is supported.
+        pre_tokens (int, optional): Preceding tokens in the attention window.
+        next_tokens (int, optional): Following tokens in the attention window.
+        sinks (Tensor, optional): Float32 attention sink values of shape :math:`(N_1,)`;
+            supported only on Ascend 950. Default: ``None``.
+
+    Returns:
+        tuple[Tensor], ``(d_query_index, d_key_index, d_weights, loss)``; first
+        three match their corresponding input shape/dtype, `loss` is float32 `(1,)`.
+
+    Raises:
+        TypeError: If an input type or tensor dtype is unsupported.
+        ValueError: If `query`, `key`, or a supplied rotary input has invalid rank,
+            or `sinks` is not one-dimensional.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> import numpy as np
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE, device_target="Ascend")
+        >>> q = Tensor(np.zeros((1, 1, 32, 512)), ms.float16)
+        >>> k = Tensor(np.zeros((1, 1, 1, 512)), ms.float16)
+        >>> qi = Tensor(np.zeros((1, 1, 8, 128)), ms.float16)
+        >>> ki = Tensor(np.zeros((1, 1, 1, 128)), ms.float16)
+        >>> w = Tensor(np.ones((1, 1, 8)), ms.float32)
+        >>> indices = np.full((1, 1, 1, 1024), -1, np.int32)
+        >>> indices[..., 0] = 0
+        >>> maxima = Tensor(np.zeros((1, 1, 1, 32)), ms.float32)
+        >>> sums = Tensor(np.ones((1, 1, 1, 32)), ms.float32)
+        >>> qr = Tensor(np.zeros((1, 1, 32, 64)), ms.float16)
+        >>> kr = Tensor(np.zeros((1, 1, 1, 64)), ms.float16)
+        >>> outputs = mint.npu.npu_sparse_lightning_indexer_grad_kl_loss(
+        ...     q, k, qi, ki, w, Tensor(indices), maxima, sums, 512 ** -0.5,
+        ...     query_rope=qr, key_rope=kr)
+        >>> print([out.shape for out in outputs])
+        [(1, 1, 8, 128), (1, 1, 1, 128), (1, 1, 8), (1,)]
+    """
+    return _npu_sparse_lightning_indexer_grad_kl_loss(
+        query, key, query_index, key_index, weights, sparse_indices, softmax_max,
+        softmax_sum, scale_value, query_rope, key_rope, actual_seq_qlen,
+        actual_seq_klen, layout, sparse_mode, pre_tokens, next_tokens, sinks)
