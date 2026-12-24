@@ -35,7 +35,7 @@ def configure_ascend_runtime():
     """Configure one Ascend device for the torch_npu compatibility checks."""
     device_id = int(os.environ.get("DEVICE_ID", "0"))
     ms.set_device("Ascend", device_id)
-    ms.set_context(mode=ms.PYNATIVE_MODE, device_target="Ascend")
+    ms.set_context(mode=ms.PYNATIVE_MODE)
     return f"npu:{device_id}"
 
 
