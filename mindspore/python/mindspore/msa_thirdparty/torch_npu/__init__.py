@@ -1,5 +1,6 @@
 """Torch NPU adapter that maps torch_npu APIs onto MindSpore operators."""
 import torch
+from torch.nn.functional import fast_gelu
 
 import mindspore as ms
 from mindspore import default_generator

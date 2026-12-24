@@ -25,6 +25,7 @@ import mindspore as ms
 from mindspore import msadapter as msa
 from mindspore import mint
 from mindspore._c_expression import MSContext
+from mindspore.msadapter.nn import functional as msa_functional
 
 import torch_npu  # pylint: disable=wrong-import-order
 
@@ -100,6 +101,17 @@ def test_torch_npu_custom_op_exports_and_signatures():
     assert list(unpermute_params) == ["permuted_tokens", "sorted_indices", "probs", "padded_mode", "restore_shape"]
     assert inspect.signature(torch_npu.npu_grouped_matmul) == inspect.signature(mint.npu.npu_grouped_matmul)
     assert torch_npu.npu_grouped_matmul.__doc__ == mint.npu.npu_grouped_matmul.__doc__
+
+
+@arg_mark(plat_marks=["platform_ascend"], level_mark="level1", card_mark="onecard", mem_peak=1.0)
+def test_torch_npu_fast_gelu_reexport():
+    """
+    Feature: torch_npu module-level fast_gelu re-export.
+    Description: Check fast_gelu stays importable from torch_npu.
+    Expectation: Existing entry attribute remains exported and points to the MSA functional implementation.
+    """
+    assert callable(getattr(torch_npu, "fast_gelu", None))
+    assert torch_npu.fast_gelu is msa_functional.fast_gelu
 
 
 @arg_mark(plat_marks=["platform_ascend"], level_mark="level1", card_mark="onecard", mem_peak=1.0)
