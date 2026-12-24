@@ -1,6 +1,9 @@
 """blas op"""
-import mindspore
+# Public BLAS signatures must accept the PyTorch keyword "input".
+# pylint: disable=redefined-builtin
+import msadapter
 
+import mindspore
 from mindspore import ops
 from ..configs import use_pyboost, on_orange_pi, use_mint_pynative
 from ._inner import call_ms_func
@@ -82,12 +85,46 @@ def dot(input, other):
 
 # matmul
 has_matmul = hasattr(mindspore.mint, 'matmul')
+
+
+def _same_ascend_device(left, right, out):
+    """Compare native device strings without constructing adapter devices or re-reading aliases."""
+    # pylint: disable=protected-access
+    device = out._ms_device
+    return (device.startswith("Ascend:") and (left is out or left._ms_device == device)
+            and (right is out or right is left or right._ms_device == device))
+
+
+def _can_write_matmul_out(left, right, out):
+    """Select plain, non-differentiable BF16 matrices; PyBoost checks storage overlap."""
+    tensors = (left, right, out)
+    if not all(t.__class__ is mindspore.Tensor for t in tensors):
+        return False
+    if mindspore.get_context("mode") != mindspore.PYNATIVE_MODE or any(msadapter.AUTO_CAST_ENABLED.values()):
+        return False
+    if any(t.dtype != mindspore.bfloat16 or t.requires_grad for t in tensors):
+        return False
+    a, b = left.shape, right.shape
+    if (len(a) not in (2, 3) or len(a) != len(b) or a[:-2] != b[:-2] or a[-1] != b[-2]
+            or min(a + b) <= 0 or out.shape != a[:-1] + b[-1:]):
+        return False
+    if not all(t.is_contiguous() for t in tensors):
+        return False
+
+    # Native device reads wait for the backend, so check them last.
+    return _same_ascend_device(left, right, out)
+
+
 def matmul(input, other, *, out=None):
+    """Multiply matrices, reusing compatible preallocated Ascend outputs."""
     if on_orange_pi():
         input = input.to(mindspore.float16)
         other = other.to(mindspore.float16)
     input, other = promote_tensors(input, other)
     if (use_pyboost() or use_mint_pynative()) and has_matmul:
+        if out is not None and _can_write_matmul_out(input, other, out):
+            ops.auto_generate.inplace_matmul_op(out, input, other)
+            return out
         return call_ms_func(mindspore.mint.matmul, input, other, out=out)
     return call_ms_func(ops.matmul, input, other, out=out)
 
