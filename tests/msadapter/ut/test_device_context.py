@@ -60,6 +60,20 @@ def test_parameter_to_meta():
         assert not param.to("meta").requires_grad
 
 
+def test_cpu_zeros_inside_meta():
+    """
+    Feature: Explicit device precedence.
+    Description: Allocate a router counter on CPU inside a meta initialization scope.
+    Expectation: The counter has real zeros and subsequent allocations remain on meta.
+    """
+    with msa.device("meta"):
+        for target in ("cpu", msa.device("cpu")):
+            counter = msa.zeros(64, dtype=msa.int64, device=target)
+            assert counter.device.type == "cpu" and counter.dtype == msa.int64
+            np.testing.assert_array_equal(counter.asnumpy(), np.zeros(64, dtype=np.int64))
+            assert msa.empty(1).is_meta
+
+
 def test_device_context_changes_native_device_and_returns_descriptor():
     """
     Feature: device context.

@@ -87,12 +87,10 @@ def zeros(*size, dtype=None, device=None, requires_grad=False, **kwargs):
         # An explicit meta request must not be lost when the real-device implementation below
         # falls back to a legacy op that does not accept a device argument.
         tensor = mindspore.mint.zeros(size, dtype=dtype, device='meta')
+    elif device is not None and standardize_device(device) == 'CPU' and not _creation_target_is_cpu():
+        tensor = mindspore.Tensor(np.zeros(size), dtype=dtype, device='CPU')
     elif (use_mint_pynative() or use_pyboost()) and has_zeros:
-        if device == 'cpu' and not _creation_target_is_cpu():
-            # Keep explicit CPU placement when the global target is not CPU.
-            tensor = mindspore.Tensor(np.zeros(size), dtype=dtype)
-        else:
-            tensor = mindspore.mint.zeros(size, dtype=dtype)
+        tensor = mindspore.mint.zeros(size, dtype=dtype)
     else:
         size = tuple(size)
         tensor = _zeros(size, dtype)
