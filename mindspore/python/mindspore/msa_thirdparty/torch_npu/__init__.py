@@ -43,39 +43,24 @@ def npu_moe_finalize_routing(expanded_permuted_rows, skip1, skip2, bias, scales,
     raise RuntimeError("MoeFinalizeRoutingV2 is not currently supported!")
 
 
-def npu_grouped_matmul(x, weight, bias=None, scale=None, offset=None, antiquant_scale=None, antiquant_offset=None,
-                       per_token_scale=None, group_list=None, activation_input=None, activation_quant_scale=None,
-                       activation_quant_offset=None, split_item=0, group_type=None, group_list_type=0, act_type=0,
-                       output_dtype=None):
-    if split_item == 1:
-        split_item = 0
-    elif split_item == 2:
-        split_item = 3
-    group_list.data_sync(True)
-    return gen.grouped_matmul_v4(x, weight, bias, scale, offset, antiquant_scale, antiquant_offset, per_token_scale,
-                                 group_list, activation_input, activation_quant_scale, activation_quant_offset,
-                                 split_item=split_item, group_type=group_type, group_list_type=group_list_type,
-                                 act_type=act_type)
+def npu_grouped_matmul(*args, **kwargs):
+    return mint.npu.npu_grouped_matmul(*args, **kwargs)
 
 
-def npu_rms_norm(x, gamma, epsilon=1e-5):
-    output = ops.rms_norm(x, gamma, epsilon)
-    return output
+def npu_rms_norm(input, gamma, epsilon=1e-6):
+    return mint.npu.npu_rms_norm(input, gamma, epsilon)
 
 
-def npu_swiglu(x, dim=-1):
-    return swiglu(x, dim)
+def npu_swiglu(input, dim=-1):
+    return mint.npu.npu_swiglu(input, dim)
 
 
 def npu_add_rms_norm(x1, x2, gamma, epsilon=1e-6):
     return ops.add_rms_norm(x1, x2, gamma, epsilon)
 
 
-def npu_rotary_mul(x, cos, sin, rotary_mode="half"):
-    mode = 0
-    if rotary_mode == "interleave":
-        mode = 1
-    return rotary_position_embedding(x, cos, sin, mode=mode)
+def npu_rotary_mul(input, r1, r2, rotary_mode="half", rotate=None):
+    return mint.npu.npu_rotary_mul(input, r1, r2, rotary_mode, rotate)
 
 
 def npu_rotary_position_embedding(x, cos, sin, mode=0):
@@ -272,3 +257,7 @@ def empty_with_swapped_memory(size: int, dtype=torch.float32, device=None):
     cpu_tensor = torch.empty(size, dtype=dtype, device="CPU")
     # pylint: disable=protected-access
     return cpu_tensor._shared_host_memory_with_device_()
+
+
+def npu_moe_token_unpermute(permuted_tokens, sorted_indices, probs=None, padded_mode=False, restore_shape=None):
+    return mint.npu.npu_moe_token_unpermute(permuted_tokens, sorted_indices, probs, padded_mode, restore_shape)
