@@ -18,6 +18,7 @@
 
 #include <utility>
 
+#include "include/utils/pynative/dispatch/ms_dispatch.h"
 #include "include/utils/pynative/grad_state.h"
 #include "utils/current_state.h"
 
@@ -28,6 +29,8 @@ PyNativeThreadContext CapturePyNativeThreadContext() {
   auto &grad_state = GradState::Get();
   ctx.grad_flag = grad_state.grad_flag();
   ctx.enable_grad = grad_state.enable_grad();
+  // Honor the caller's dispatch setting without transferring its Python mode stack.
+  ctx.ms_dispatch_enabled = ms_dispatch_enabled();
   ctx.stream_id = CurrentStream::id();
 
   auto &op_run_status = kernel::pyboost::OpRunStatus::Get();
@@ -43,6 +46,7 @@ void RestorePyNativeThreadContext(const PyNativeThreadContext &ctx) {
   auto &grad_state = GradState::Get();
   grad_state.set_grad_flag(ctx.grad_flag);
   grad_state.set_enable_grad(ctx.enable_grad);
+  SetMsDispatchEnabled(ctx.ms_dispatch_enabled);
   CurrentStream::set_id(ctx.stream_id);
 
   auto &op_run_status = kernel::pyboost::OpRunStatus::Get();

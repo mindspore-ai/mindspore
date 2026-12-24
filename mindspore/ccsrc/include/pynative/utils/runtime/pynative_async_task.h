@@ -31,6 +31,7 @@ namespace pynative {
 struct PYNATIVE_UTILS_EXPORT PyNativeThreadContext {
   bool grad_flag{false};
   bool enable_grad{true};
+  bool ms_dispatch_enabled{true};
   uint32_t stream_id{0};
   kernel::pyboost::OpStatus op_status{};
   bool op_require_grad{false};
