@@ -283,17 +283,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument('--test_mode', type=str, choices=['completeness', 'precision', 'performance'],
                         help="test mode")
-    parser.add_argument('--skip-gather', action='store_true',
-                        help="Isolate the Ascend allocation failure in the Gather completeness check.")
     args, _ = parser.parse_known_args()
 
     if args.test_mode == 'completeness':
         TestCat().test_api_completeness()
         TestChunk().test_api_completeness()
-        if args.skip_gather:
-            print("Skipping TestGather completeness to investigate Ascend allocation error 507899")
-        else:
-            TestGather().test_api_completeness()
+        TestGather().test_api_completeness()
         TestNonzero().test_api_completeness()
         TestScatter().test_api_completeness()
         TestSplit().test_api_completeness()

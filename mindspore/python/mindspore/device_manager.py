@@ -110,7 +110,7 @@ def get_current_device():
         1
     """
     device_target = DeviceManagerConf.get_instance().get_device_target()
-    device_id = DeviceManagerConf.get_instance().get_device_id()
+    device_id = MSContext.get_instance().get_device_id()
     return DeviceInfo(device_target, device_id)
 
 

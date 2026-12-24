@@ -3260,8 +3260,6 @@ def main():
                         help="test mode")
     parser.add_argument('--backend', type=str, choices=['torch', 'mindspore'],
                         help="backend")
-    parser.add_argument('--skip-gather', action='store_true',
-                        help="Isolate the Ascend allocation failure in the Gather completeness check.")
     args, _ = parser.parse_known_args()
 
     test_shapes = [(10, 10), (100, 100), (1000, 100), (1000, 1000)]
@@ -3271,9 +3269,6 @@ def main():
 
     test_precision_dtype = [torch.bfloat16, torch.float16]
     for case_class in test_classes:
-        if args.test_mode == 'completeness' and args.skip_gather and case_class is TestGather:
-            print("Skipping TestGather completeness to investigate Ascend allocation error 507899")
-            continue
         print(f"running test {case_class.__name__} {args.test_mode}")
         test_case = case_class()
         if args.test_mode == 'completeness':

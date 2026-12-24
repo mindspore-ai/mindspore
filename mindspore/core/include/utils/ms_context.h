@@ -236,6 +236,14 @@ class MS_CORE_API MsContext {
   static std::shared_ptr<MsContext> GetInstance();
 
   void SetDeviceId();
+  // A device query before initialization must still allow a later set_context(device_id=...).
+  const uint32_t &GetDeviceId() const {
+    auto conf = DeviceManagerConf::GetInstance();
+    if (!conf->is_default_device_id()) {
+      return conf->device_id();
+    }
+    return uint32_params_[MS_CTX_DEVICE_ID - MS_CTX_TYPE_UINT32_BEGIN];
+  }
   void Refresh();
 
   bool IsDeterministic() const;
@@ -424,9 +432,8 @@ inline const int &MsContext::get_param<int>(MsCtxParam param) const {
 template <>
 inline const uint32_t &MsContext::get_param<uint32_t>(MsCtxParam param) const {
   MarkReadStatus(param);
-  // The configuration of api interface takes priority effect.
-  if (param == MS_CTX_DEVICE_ID && !DeviceManagerConf::GetInstance()->is_default_device_id()) {
-    return DeviceManagerConf::GetInstance()->device_id();
+  if (param == MS_CTX_DEVICE_ID) {
+    return GetDeviceId();
   }
 
   return uint32_params_[param - MS_CTX_TYPE_UINT32_BEGIN];

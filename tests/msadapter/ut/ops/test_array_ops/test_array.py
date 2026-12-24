@@ -36,7 +36,7 @@ class TestArray:
         log_file = "test_array_completeness.log"
         cmd = (
             f"python {self.script_name} "
-            "--test_mode=completeness --skip-gather "
+            f"--test_mode=completeness "
             f" > {log_file} 2>&1"
         )
         print(f"\nrun cmd is:\n{cmd}")

@@ -77,6 +77,7 @@ void RegMsContextDefs(const py::module *m) {
     .def_static("get_instance", &mindspore::MsContext::GetInstance, "Get ms context instance.")
     .def("get_param", &mindspore::MsCtxGetParameter, "Get value of specified parameter.")
     .def("set_param", &mindspore::MsCtxSetParameter, "Set value for specified parameter.")
+    .def("get_device_id", &mindspore::MsContext::GetDeviceId, "Get the effective device id.")
     .def("set_device_target_inner", &mindspore::MsContext::SetDeviceTargetFromInner, "Set device target inner.")
     .def("get_backend_policy", &mindspore::MsContext::backend_policy, "Get backend policy.")
     .def("set_backend_policy", &mindspore::MsContext::set_backend_policy, "Set backend policy.")
