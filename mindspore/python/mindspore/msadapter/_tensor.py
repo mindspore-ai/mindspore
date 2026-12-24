@@ -70,7 +70,8 @@ PT_MS_DEVICE_TYPE_MAP = {
     'cuda': 'Ascend',
     'npu': 'Ascend',
     'Ascend': 'Ascend',
-    'cpu': 'CPU'
+    'cpu': 'CPU',
+    'meta': 'meta'
 }
 
 def register_to_tensor(func=None, *, func_name=None, func_names: List[str] = None):
@@ -629,8 +630,6 @@ def _device_to_ms(device):
         torch_device_type = msadapter.device(device).type
         return PT_MS_DEVICE_TYPE_MAP[torch_device_type]
     if isinstance(device, msadapter.device):
-        if device.type == "meta":
-            return 'CPU'
         if device.type == 'cuda':
             return 'Ascend'
         return PT_MS_DEVICE_TYPE_MAP[device.type]
@@ -650,6 +649,22 @@ def device(self):
 
 if MS271:
     _ms_to = mindspore.Tensor.to
+
+    class _ToMeta(mindspore._Function):
+        """Retain the source of metadata-only transfers without a native gradient edge."""
+
+        @staticmethod
+        def forward(ctx, source, dtype):
+            """Save the source placement for backward."""
+            ctx.source_device = source._ms_device
+            ctx.source_dtype = source.dtype
+            return _ms_to(source, device="meta", dtype=dtype)
+
+        @staticmethod
+        def backward(ctx, grad_output):
+            """Convert the incoming gradient back to the source device and dtype."""
+            return _ms_to(grad_output, device=ctx.source_device, dtype=ctx.source_dtype), None
+
     @register_to_tensor(func_name="to")
     def _to_with_device(self, *args, **kwargs):
         """Move the tensor to a device using Torch device naming."""
@@ -662,7 +677,17 @@ if MS271:
         if device is not None:
             kwargs['device'] = _device_to_ms(device)
 
-        return _ms_to(self, *args, **kwargs)
+        result = _ms_to(self, *args, **kwargs)
+        if not result.is_meta:
+            return result
+        if self.is_meta and result.dtype == self.dtype:
+            copy_index = 3 if args and (args[0] is None or isinstance(args[0], str)) else 2
+            if not kwargs.get("copy", args[copy_index] if len(args) > copy_index else False):
+                return self
+        if result is not self and self.requires_grad and msadapter.is_grad_enabled():
+            if (result.is_floating_point() or result.is_complex()) and result.grad_fn is None:
+                return _ToMeta.apply(self, result.dtype)
+        return result
 else:
     @register_to_tensor(func_name="to")
     def to_(self, *args, **kwargs):
