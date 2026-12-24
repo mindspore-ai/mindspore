@@ -9,6 +9,9 @@ inline static ${return_type} ${op_name}_view_impl(${call_args_with_type}) {
   } else {
     device_target = GetDeviceTarget();
   }
+  if (device_target != device::DeviceType::kMeta && HasMetaInput(${call_args})) {
+    device_target = device::DeviceType::kMeta;
+  }
   OpRunStatus::Get().HeterBarrier(device_target);
 
   const auto &device_context = runtime::OpRunner::GetDeviceContext(device_target);
