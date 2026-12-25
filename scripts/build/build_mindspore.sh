@@ -23,6 +23,7 @@ build_mindspore()
     mkdir -pv "${BUILD_PATH}/mindspore"
     cd "${BUILD_PATH}/mindspore"
     CMAKE_ARGS="-DDEBUG_MODE=$DEBUG_MODE -DBUILD_PATH=$BUILD_PATH"
+    CMAKE_ARGS="${CMAKE_ARGS} -DENABLE_GLIBCXX=${ENABLE_GLIBCXX} -DMS_ATB=${MS_ATB:-AUTO}"
     if [[ "X$ENABLE_COVERAGE" = "Xon" ]]; then
       CMAKE_ARGS="${CMAKE_ARGS} -DENABLE_COVERAGE=ON"
     fi
@@ -110,7 +111,10 @@ build_mindspore()
         CMAKE_ARGS="${CMAKE_ARGS} -DENABLE_AIO=ON"
     fi
     echo "${CMAKE_ARGS}"
-    if [[ "X$INC_BUILD" = "Xoff" ]]; then
+    # 'latest' can point to a different ATB installation between Ascend builds.
+    if [[ "X$INC_BUILD" = "Xoff" || "$ENABLE_D" = "on" ]] ||
+       ! grep -qsxF "ENABLE_GLIBCXX:BOOL=${ENABLE_GLIBCXX}" CMakeCache.txt ||
+       ! grep -qsxF "MS_ATB:STRING=${MS_ATB:-AUTO}" CMakeCache.txt; then
       cmake ${CMAKE_ARGS} ${BASEPATH}
     fi
     if [[ -n "$VERBOSE" ]]; then

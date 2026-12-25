@@ -67,4 +67,7 @@ usage()
   echo "       set auto to detect automatically, set 'ptx' to only build ptx, default: 'auto'. Only effective for GPU currently."
   echo "    -f Faster build process for device plugins, only build plugin."
   echo "    -o Compile aio plugin, default off"
+  echo "    Linux defaults to libstdc++ ABI 1. Set ENABLE_GLIBCXX=OFF to build with ABI 0."
+  echo "    ABI 1 skips bundled internal kernels and writes packages to build/abi1/output."
+  echo "    MS_ATB=AUTO|ON|OFF selects optional, required or disabled Ascend ATB support."
 }

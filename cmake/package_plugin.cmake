@@ -3,8 +3,8 @@ include(CMakePackageConfigHelpers)
 include(GNUInstallDirs)
 
 # prepare output directory
-file(REMOVE_RECURSE ${CMAKE_SOURCE_DIR}/output)
-file(MAKE_DIRECTORY ${CMAKE_SOURCE_DIR}/output)
+file(REMOVE_RECURSE ${CPACK_MS_OUTPUT_DIR})
+file(MAKE_DIRECTORY ${CPACK_MS_OUTPUT_DIR})
 
 # cpack variables
 string(TOLOWER linux_${CMAKE_HOST_SYSTEM_PROCESSOR} PLATFORM_NAME)
@@ -26,7 +26,7 @@ else()
 endif()
 
 set(CPACK_GENERATOR "ZIP")
-set(CPACK_PACKAGE_DIRECTORY ${CMAKE_SOURCE_DIR}/output)
+set(CPACK_PACKAGE_DIRECTORY ${CPACK_MS_OUTPUT_DIR})
 
 set(INSTALL_LIB_DIR ${CMAKE_INSTALL_LIBDIR} CACHE PATH "Installation directory for libraries")
 set(INSTALL_BASE_DIR ".")
@@ -62,13 +62,14 @@ if(ENABLE_D)
         COMPONENT mindspore
         NAMELINK_SKIP
     )
-    if(ENABLE_MPI)
+    # libmindspore_ascend depends on libd_collective even without MPI.
+    if(TARGET d_collective)
         install(
                 TARGETS d_collective
                 DESTINATION ${INSTALL_PLUGIN_DIR}/ascend
                 COMPONENT mindspore
         )
-        if(DEFINED ENV{MS_INTERNAL_KERNEL_HOME})
+        if(ENABLE_MPI AND DEFINED ENV{MS_INTERNAL_KERNEL_HOME})
             install(
                     TARGETS mindspore_internal_kernels LIBRARY
                     DESTINATION ${INSTALL_PLUGIN_DIR}/ascend
@@ -82,7 +83,7 @@ if(ENABLE_D)
             )
         endif()
     endif()
-    if(EXISTS ${ASCEND_NNAL_ATB_PATH})
+    if(TARGET mindspore::atb)
         install(
                 TARGETS mindspore_atb_kernels mindspore_pyboost_atb_kernels LIBRARY
                 DESTINATION ${INSTALL_PLUGIN_DIR}/ascend

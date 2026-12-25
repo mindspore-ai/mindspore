@@ -51,7 +51,7 @@ from mindspore.ops._utils import arg_handler, arg_dtype_cast
 from mindspore import onnx
 from mindspore import graph
 from mindspore import multiprocessing
-from mindspore._c_expression import frombuffer
+from mindspore._c_expression import compiled_with_cxx11_abi, frombuffer
 from mindspore._c_expression import _save_tensor_to_buf, _load_tensor_from_buf
 
 # Import the following modules to maintain compatibility
@@ -71,6 +71,7 @@ __all__.extend(runtime.__all__)
 __all__.extend(graph.__all__)
 __all__.append("Profiler")
 __all__.append("frombuffer")
+__all__.append("compiled_with_cxx11_abi")
 
 _remove_exports(globals(), ("set_dump", "set_ps_context", "get_ps_context", "reset_ps_context"))
 del _remove_exports

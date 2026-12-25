@@ -137,7 +137,7 @@ CUST_IMPLEMT_INFERFUNC(Gamma, GammaInfer) {
   Tensor shape_data;
   if (op.GetInputConstData("shape", shape_data) != GRAPH_SUCCESS) {
     OP_LOGI(TbeGetName(op).c_str(), "Get const value failed of [shape]");
-    auto shape_desc = op.GetInputDesc("shape");
+    auto shape_desc = op.GetInputDescByName("shape");
     std::vector<int64_t> shapedims = shape_desc.GetShape().GetDims();
     size_t dim_num = shapedims.size();
 
@@ -150,7 +150,7 @@ CUST_IMPLEMT_INFERFUNC(Gamma, GammaInfer) {
     std::vector<int64_t> shape_vector(dim_num, -1);
     std::vector<std::pair<int64_t, int64_t>> range_vector(dim_num, std::make_pair(1, -1));
 
-    auto output_desc = op.GetOutputDesc("output");
+    auto output_desc = op.GetOutputDescByName("output");
     output_desc.SetShape(Shape(shape_vector));
     output_desc.SetShapeRange(range_vector);
     output_desc.SetDataType(DT_FLOAT);
@@ -175,7 +175,7 @@ CUST_IMPLEMT_INFERFUNC(Gamma, GammaInfer) {
   ge::Shape alpha_shape;
   if (op.GetInputConstData("alpha", alpha_data) != GRAPH_SUCCESS) {
     OP_LOGI(TbeGetName(op).c_str(), "Get const value failed of [alpha]");
-    auto alpha_desc = op.GetInputDesc("alpha");
+    auto alpha_desc = op.GetInputDescByName("alpha");
     alpha_shape = alpha_desc.GetShape();
   } else {
     alpha_shape = alpha_data.GetTensorDesc().GetShape();
@@ -185,7 +185,7 @@ CUST_IMPLEMT_INFERFUNC(Gamma, GammaInfer) {
   ge::Shape beta_shape;
   if (op.GetInputConstData("beta", beta_data) != GRAPH_SUCCESS) {
     OP_LOGI(TbeGetName(op).c_str(), "Get const value failed of [beta]");
-    auto beta_desc = op.GetInputDesc("beta");
+    auto beta_desc = op.GetInputDescByName("beta");
     beta_shape = beta_desc.GetShape();
   } else {
     beta_shape = beta_data.GetTensorDesc().GetShape();
@@ -197,7 +197,7 @@ CUST_IMPLEMT_INFERFUNC(Gamma, GammaInfer) {
   InferBroadcastshapeForStatic(Shape(shape_dims), broadcast_shape, output_shape);
   OP_LOGI(op_name.c_str(), "infer output_shape: %s", to_string(output_shape).c_str());
 
-  auto output_desc = op.GetOutputDesc("output");
+  auto output_desc = op.GetOutputDescByName("output");
   output_desc.SetShape(output_shape);
   output_desc.SetDataType(DT_FLOAT);
   op.UpdateOutputDesc("output", output_desc);
@@ -238,9 +238,9 @@ CUST_IMPLEMT_INFERFUNC(LogUniformCandidateSampler, LogUniformCandidateSamplerInf
     AICPU_INFER_SHAPE_CALL_ERR_REPORT(TbeGetName(op), err_msg);
     return GRAPH_FAILED;
   }
-  auto sampled_candidates_desc = op.GetOutputDesc("sampled_candidates");
-  auto true_expected_count_desc = op.GetOutputDesc("true_expected_count");
-  auto sampled_expected_count_desc = op.GetOutputDesc("sampled_expected_count");
+  auto sampled_candidates_desc = op.GetOutputDescByName("sampled_candidates");
+  auto true_expected_count_desc = op.GetOutputDescByName("true_expected_count");
+  auto sampled_expected_count_desc = op.GetOutputDescByName("sampled_expected_count");
   ge::Shape sampled_candidates_shape({num_sampled});
   ge::Shape sampled_expected_count_shape({num_sampled});
   sampled_candidates_desc.SetShape(sampled_candidates_shape);
@@ -337,7 +337,7 @@ CUST_IMPLEMT_INFERFUNC(RandomPoisson, RandomPoissonInfer) {
   std::vector<std::string> depend_input{"shape"};
   PREPARE_DYNAMIC_SHAPE(depend_input);
 
-  auto output_desc = op.GetOutputDesc("y");
+  auto output_desc = op.GetOutputDescByName("y");
   Shape output_shape(UNKNOWN_RANK);
 
   auto rate_desc = op.GetInputDescByName("rate");
@@ -382,8 +382,8 @@ CUST_IMPLEMT_INFERFUNC(RandomChoiceWithMask, RandomChoiceWithMaskInfer) {
     return GRAPH_FAILED;
   }
 
-  auto index_desc = op.GetOutputDesc("index");
-  auto mask_desc = op.GetOutputDesc("mask");
+  auto index_desc = op.GetOutputDescByName("index");
+  auto mask_desc = op.GetOutputDescByName("mask");
   Shape index_shape({count, x_rank});
   Shape mask_shape({count});
 
@@ -440,7 +440,7 @@ CUST_IMPLEMT_INFERFUNC(Poisson, PoissonInfer) {
   Tensor shape_data;
   if (op.GetInputConstData("shape", shape_data) != GRAPH_SUCCESS) {
     OP_LOGI(TbeGetName(op).c_str(), "Get const value failed of [shape]");
-    auto shape_desc = op.GetInputDesc("shape");
+    auto shape_desc = op.GetInputDescByName("shape");
     std::vector<int64_t> shapedims = shape_desc.GetShape().GetDims();
     size_t dim_num = shapedims.size();
 
@@ -453,7 +453,7 @@ CUST_IMPLEMT_INFERFUNC(Poisson, PoissonInfer) {
     std::vector<int64_t> shape_vector(dim_num, -1);
     std::vector<std::pair<int64_t, int64_t>> range_vector(dim_num, std::make_pair(1, -1));
 
-    auto output_desc = op.GetOutputDesc("output");
+    auto output_desc = op.GetOutputDescByName("output");
     output_desc.SetShape(Shape(shape_vector));
     output_desc.SetShapeRange(range_vector);
     output_desc.SetDataType(DT_INT32);
@@ -474,7 +474,7 @@ CUST_IMPLEMT_INFERFUNC(Poisson, PoissonInfer) {
     return GRAPH_PARAM_INVALID;
   }
 
-  auto output_desc = op.GetOutputDesc("output");
+  auto output_desc = op.GetOutputDescByName("output");
   output_desc.SetShape(Shape(shape_dims));
   output_desc.SetDataType(DT_INT32);
   op.UpdateOutputDesc("output", output_desc);

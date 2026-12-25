@@ -62,6 +62,19 @@ make_clean()
 echo "---------------- MindSpore: build start ----------------"
 init_default_options
 process_options "$@"
+default_glibcxx=ON
+if [[ "$(uname -s)" != "Linux" ]]; then
+  default_glibcxx=OFF
+fi
+case "${ENABLE_GLIBCXX:-$default_glibcxx}" in
+  ON|on|1)
+    ENABLE_GLIBCXX=ON
+    # Keep the ABI 1 build tree and package staging area separate from ABI 0.
+    export BUILD_PATH="${BASEPATH}/build/abi1"
+    ;;
+  OFF|off|0) ENABLE_GLIBCXX=OFF ;;
+  *) echo "ENABLE_GLIBCXX must be ON, OFF, 1 or 0" >&2; exit 1 ;;
+esac
 parse_device
 
 mkdir -pv "${BUILD_PATH}/package/mindspore/lib"
@@ -73,7 +86,10 @@ build_mindspore
 if [[ "X$ENABLE_MAKE_CLEAN" = "Xon" ]]; then
   make_clean
 fi
-if [[ "X$ENABLE_ACL" == "Xon" ]] && [[ "X$ENABLE_D" == "Xoff" ]]; then
+if [[ "$ENABLE_GLIBCXX" == "ON" && "$(uname -s)" == "Linux" ]]; then
+    # Do not mix host libraries with an existing ABI 0 in-place installation.
+    echo "ABI 1 package output: ${BUILD_PATH}/output (skipping in-place deployment)"
+elif [[ "X$ENABLE_ACL" == "Xon" ]] && [[ "X$ENABLE_D" == "Xoff" ]]; then
     echo "acl mode, skipping deploy phase"
     rm -rf ${BASEPATH}/output/_CPack_Packages/
 elif [[ "X$FASTER_BUILD_FOR_PLUGINS" == "Xon" ]]; then

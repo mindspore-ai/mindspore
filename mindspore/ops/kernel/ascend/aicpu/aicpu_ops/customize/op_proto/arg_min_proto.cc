@@ -24,9 +24,9 @@ IMPLEMT_COMMON_INFERFUNC(ArgMinInferShape) {
   // get all input desc
   const vector<string> depend_names = {"dimension"};
   PREPARE_DYNAMIC_SHAPE(depend_names);
-  auto input_desc = op.GetInputDesc("x");
-  auto const_desc = op.GetInputDesc("dimension");
-  auto y_desc = op.GetOutputDesc("y");
+  auto input_desc = op.GetInputDescByName("x");
+  auto const_desc = op.GetInputDescByName("dimension");
+  auto y_desc = op.GetOutputDescByName("y");
 
   // get and set output dtype
   ge::DataType dtype;

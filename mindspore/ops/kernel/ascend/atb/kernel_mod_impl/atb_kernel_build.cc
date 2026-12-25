@@ -48,8 +48,9 @@ std::shared_ptr<KernelPlugin> GetAtbKernelPLugin() {
   std::map<std::string, void *> plugin_maps;
   ret = plugin_loader::PluginLoader::LoadDynamicLib(targe_so_path, &plugin_maps, &dlopen_error_msg);
   if (!ret) {
-    MS_LOG(INFO) << "Load so failed " << dlopen_error_msg.str()
-                 << ", you can enable ATB by install the nnal package and source the set_env.sh in nnal.";
+    MS_LOG(WARNING) << "Cannot load " << targe_so_path << " for ABI " << _GLIBCXX_USE_CXX11_ABI << ". "
+                    << dlopen_error_msg.str() << " Source nnal/atb/set_env.sh --cxx_abi=" << _GLIBCXX_USE_CXX11_ABI
+                    << " before starting the process.";
     k_atb_kernel_plugin_ptr = nullptr;
     k_is_plugin_init = true;
     return nullptr;

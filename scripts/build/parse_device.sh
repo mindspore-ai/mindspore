@@ -97,11 +97,11 @@ parse_device()
     HAS_LLVM=`bash ${BASEPATH}/scripts/build/akg_find_llvm.sh`
     export USE_LLVM=$HAS_LLVM
   fi
-  if [[ "X$ENABLE_INTERNAL_KERNELS" == "Xon" ]]; then
-    source ${BASEPATH}/scripts/build/check_and_build_ms_kernels_internal.sh
-  fi
-  if [[ "X$RUN_TESTCASES" == "Xon" ]]; then
-    echo "Enable MS Internal Kernels for UT."
+  if [[ "$ENABLE_GLIBCXX" == "ON" ]]; then
+    # The bundled prebuilt internal kernels expose only the legacy string ABI.
+    unset MS_INTERNAL_KERNEL_HOME
+    export ENABLE_INTERNAL_KERNELS=off
+  elif [[ "$ENABLE_INTERNAL_KERNELS" == "on" || "$RUN_TESTCASES" == "on" ]]; then
     source ${BASEPATH}/scripts/build/check_and_build_ms_kernels_internal.sh
   fi
   if [[ "X$ENABLE_D" == "Xon" ]]; then
