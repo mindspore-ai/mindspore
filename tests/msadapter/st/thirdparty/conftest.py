@@ -7,7 +7,12 @@ from pathlib import Path
 import pytest
 
 # pytest may prepend only the selected library directory.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+_THIRDPARTY_ROOT = str(Path(__file__).resolve().parent)
+if _THIRDPARTY_ROOT not in sys.path:
+    sys.path.insert(0, _THIRDPARTY_ROOT)
+from common import dut_runtime  # pylint: disable=wrong-import-position
+
+DEVICE_PROOF = dut_runtime.DEVICE_PROOF
 
 
 def pytest_addoption(parser):
