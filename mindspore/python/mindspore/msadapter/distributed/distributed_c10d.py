@@ -12,6 +12,7 @@ import os
 import pickle
 import subprocess
 import sys
+import threading
 import time
 import warnings
 from collections import namedtuple
@@ -34,10 +35,6 @@ from mindspore.mint.distributed import batch_isend_irecv
 # from msadapter._C import _DistStoreError as DistStoreError
 from .c10d import (
     # _DistributedBackendOptions,
-    # _register_process_group,
-    # _resolve_process_group,
-    # _unregister_all_process_groups,
-    # _unregister_process_group,
     AllgatherOptions,
     AllreduceCoalescedOptions,
     AllreduceOptions,
@@ -104,6 +101,7 @@ __all__ = [
     "is_hccl_available",
     "is_torchelastic_launched",
     "is_ucc_available",
+    "is_xccl_available",
     "isend",
     "monitored_barrier",
     "new_group",
@@ -146,6 +144,7 @@ _MPI_AVAILABLE = True
 _NCCL_AVAILABLE = True
 _GLOO_AVAILABLE = True
 _UCC_AVAILABLE = True
+_XCCL_AVAILABLE = True
 
 _pickler = pickle.Pickler
 _unpickler = pickle.Unpickler
@@ -188,6 +187,14 @@ try:
     __all__ += ["ProcessGroupUCC"]
 except ImportError:
     _UCC_AVAILABLE = False
+
+try:
+    from msadapter._C._distributed_c10d import ProcessGroupXCCL
+
+    ProcessGroupXCCL.__module__ = "msadapter.distributed.distributed_c10d"
+    __all__ += ["ProcessGroupXCCL"]
+except ImportError:
+    _XCCL_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
 
@@ -673,6 +680,50 @@ class _World:
 _world = _World()
 """Holds the singleton instance of ``_World`` used by c10. Experimental extension point to override it"""
 
+_process_groups_by_name: Dict[str, ProcessGroup] = {}
+_process_groups_by_name_lock = threading.RLock()
+
+
+def _register_process_group(group_name: str, group: ProcessGroup) -> None:  # pylint: disable=redefined-outer-name
+    """Register a process group under its stable distributed name."""
+    if not isinstance(group_name, str):
+        raise TypeError(f"group_name must be str, but got {type(group_name).__name__}")
+    if not isinstance(group, ProcessGroup):
+        raise TypeError(f"group must be ProcessGroup, but got {type(group).__name__}")
+    with _process_groups_by_name_lock:
+        if group_name in _process_groups_by_name:
+            raise RuntimeError(
+                f"A process group is already registered under the name {group_name}"
+            )
+        _process_groups_by_name[group_name] = group
+
+
+def _resolve_process_group(group_name: str) -> ProcessGroup:
+    """Resolve a process group by the name used in a traced collective."""
+    if not isinstance(group_name, str):
+        raise TypeError(f"group_name must be str, but got {type(group_name).__name__}")
+    with _process_groups_by_name_lock:
+        process_group = _process_groups_by_name.get(group_name)
+        if process_group is not None:
+            return process_group
+    raise RuntimeError(
+        f"Could not resolve the process group registered under the name {group_name}"
+    )
+
+
+def _unregister_process_group(group_name: str) -> None:
+    """Remove a process-group name if it is registered."""
+    if not isinstance(group_name, str):
+        raise TypeError(f"group_name must be str, but got {type(group_name).__name__}")
+    with _process_groups_by_name_lock:
+        _process_groups_by_name.pop(group_name, None)
+
+
+def _unregister_all_process_groups() -> None:
+    """Remove all registered process-group names."""
+    with _process_groups_by_name_lock:
+        _process_groups_by_name.clear()
+
 
 class _WorldMeta(type):
     """
@@ -1125,6 +1176,11 @@ def is_gloo_available() -> bool:
 def is_ucc_available() -> bool:
     """Check if the UCC backend is available."""
     return _UCC_AVAILABLE
+
+
+def is_xccl_available() -> bool:
+    """Check if the XCCL backend is available."""
+    return _XCCL_AVAILABLE
 
 
 def is_backend_available(backend: str) -> bool:
@@ -1835,11 +1891,14 @@ def _new_process_group_helper(
         pg_gloo = ProcessGroupGloo(prefix_store, group_rank, group_size, timeout=timeout)
         backend_type = str_to_backend_type(backend)
         pg.set_backend(msadapter.device("cpu"), backend_type, pg_gloo)
-    # update global state
-    _world.pg_map[pg] = (backend, prefix_store)
-    _world.pg_names[pg] = group_name
+    pg._set_group_name(group_name)  # pylint: disable=protected-access
     if not is_default_group:
         create_group(group_name, global_ranks_in_group)
+
+    # update global state only after the native process group is created
+    _world.pg_map[pg] = (backend, prefix_store)
+    _world.pg_names[pg] = group_name
+    _register_process_group(group_name, pg)
 
     # _world.pg_backend_config[pg] = str(backend_config)
     # "" is the default tag for user PGs
@@ -4905,8 +4964,8 @@ def new_subgroups_by_enumeration(
 
 def _unregister_subgroup(pg: ProcessGroup) -> None:
     """Remove one subgroup without invalidating other groups sharing its tags."""
+    group_name = _world.pg_names.pop(pg, None)
     _world.pg_map.pop(pg, None)
-    _world.pg_names.pop(pg, None)
     _world.pg_group_ranks.pop(pg, None)
     _world.pg_backend_config.pop(pg, None)
     _world.pg_coalesce_state.pop(pg, None)
@@ -4917,6 +4976,8 @@ def _unregister_subgroup(pg: ProcessGroup) -> None:
             groups.remove(pg)
             if not groups:
                 del _world.tags_to_pg[key]
+    if group_name is not None:
+        _unregister_process_group(group_name)
 
 
 def destroy_process_group(group=None):  # pylint: disable=redefined-outer-name
@@ -4939,6 +5000,7 @@ def destroy_process_group(group=None):  # pylint: disable=redefined-outer-name
         _world.tags_to_pg.clear()
         _world.pg_coalesce_state.clear()
         _world.group_count = 0
+        _unregister_all_process_groups()
     elif pg is not None:
         _unregister_subgroup(pg)
 
@@ -5005,5 +5067,3 @@ def _get_process_group_name(pg: ProcessGroup) -> str:
 
 def _get_process_group_store(pg: ProcessGroup) -> Store:
     return _world.pg_map[pg][1]
-
-def _unregister_process_group(group_name: str) -> None: ...

@@ -247,12 +247,18 @@ class ProcessGroup:
     def _device_types(self) -> List[Any]:
         return self.get_device_types()
 
-    def set_group_name(self, name: str):
+    def _set_group_name(self, name: str):
+        self._name = name
         for backend in self.device_type_to_backend.values():
-            backend.set_group_uid(name)
+            set_group_uid = getattr(backend, "set_group_uid", None)
+            if callable(set_group_uid):
+                set_group_uid(name)
+
+    def set_group_name(self, name: str):
+        self._set_group_name(name)
 
     def get_group_name(self) -> str:
-        return self.device_type_to_backend[next(iter(self.device_type_to_backend))].get_group_uid()
+        return self._name
 
     @property
     def group_name(self) -> str:
@@ -282,11 +288,31 @@ class WorkRegistry:
         self.registry = {}
         self._allow_inflight_collective_as_graph_input = False
 
+    @staticmethod
+    def _get_storage_key(tensor: Tensor):
+        """Return a stable storage key for tensors that own real storage."""
+        has_storage = getattr(tensor, "has_storage", None)
+        if callable(has_storage) and not has_storage():
+            return None
+        if getattr(tensor, "is_meta", False):
+            return None
+        try:
+            storage = tensor.storage()
+        except (AttributeError, RuntimeError):
+            return None
+        get_weak_storage_impl = getattr(storage, "getWeakStorageImpl", None)
+        if callable(get_weak_storage_impl):
+            return get_weak_storage_impl()
+        data_ptr = getattr(storage, "data_ptr", None)
+        if callable(data_ptr):
+            return data_ptr()
+        return None
+
     def register_work(self, tensor: Tensor, work: Any):
-        if not tensor.has_storage():
+        storage = self._get_storage_key(tensor)
+        if storage is None:
             print(f"Warning: Tensor {tensor} has no storage!")
             return
-        storage = tensor.storage().getWeakStorageImpl()
         if storage not in self.registry:
             self.registry[storage] = [work]
         else:
@@ -294,8 +320,8 @@ class WorkRegistry:
                 self.registry[storage].append(work)
 
     def pop_works(self, tensor: Tensor):
-        storage = tensor.storage().getWeakStorageImpl()
-        if storage in self.registry:
+        storage = self._get_storage_key(tensor)
+        if storage is not None and storage in self.registry:
             works = self.registry.pop(storage)
             return works
         return []

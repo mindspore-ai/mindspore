@@ -1,4 +1,6 @@
 """core ops like torch funcional api"""
+import importlib
+
 from msadapter.ops import optim, array, blas, comparison, pointwise, creation, random, reduction, other, \
     tensor, spectral, _inner, comm_func, prim
 
@@ -16,6 +18,13 @@ from .spectral import *
 from ._inner import *
 from ._promotion import promote_types
 from .comm_func import *
+
+
+def __getattr__(name):
+    """Load functional collective namespaces on demand to avoid import cycles."""
+    if name == "_c10d_functional":
+        return importlib.import_module(f"{__name__}.{name}")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class _C:
