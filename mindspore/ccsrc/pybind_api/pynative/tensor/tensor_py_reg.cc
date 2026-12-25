@@ -580,12 +580,22 @@ extern int TensorPython_set_grad(PyObject *self, PyObject *value, void *) {
   PyType<TensorPy> *grad_tensor_py = reinterpret_cast<PyType<TensorPy> *>(value);
   auto leaf_tensor = obj->value.GetTensor();
   auto grad_tensor = grad_tensor_py->value.GetTensor();
+  if (leaf_tensor == grad_tensor) {
+    MS_EXCEPTION(RuntimeError) << "A tensor cannot be assigned as its own gradient.";
+  }
   if (grad_tensor->shape() != leaf_tensor->shape() || grad_tensor->data_type() != leaf_tensor->data_type()) {
     MS_LOG(EXCEPTION) << "The grad dtype and shape should be same as source tensor but got dtype: "
                       << grad_tensor->Dtype() << " vs " << leaf_tensor->Dtype() << " shape: " << grad_tensor->shape()
                       << " vs " << leaf_tensor->shape();
   }
-  leaf_tensor->set_grad(grad_tensor);
+  // The metadata owns the gradient. A tensor copy still shares its autograd metadata.
+  const auto &meta = leaf_tensor->auto_grad_meta_data();
+  if (meta != nullptr && meta == grad_tensor->auto_grad_meta_data()) {
+    MS_EXCEPTION(RuntimeError) << "A tensor and its gradient cannot share autograd metadata.";
+  }
+  // Preserve the Python wrapper and its sharding metadata on a separate gradient tensor.
+  leaf_tensor->set_grad(
+    pynative::EnsureSourcePyObjForMsDispatch(grad_tensor, py::reinterpret_borrow<py::object>(value)));
   return 0;
   HANDLE_MS_EXCEPTION_RET_FAIL_END
 }
