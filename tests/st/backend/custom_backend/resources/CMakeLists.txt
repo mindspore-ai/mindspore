@@ -108,11 +108,9 @@ target_link_libraries(custom_backend
     ${MINDSPORE_LIB_DIRS}/libmindspore_common.so
 )
 
-# ABI flag settings
-if(CMAKE_SYSTEM_NAME MATCHES "Linux")
-    if(NOT ENABLE_GLIBCXX)
-        add_compile_definitions(_GLIBCXX_USE_CXX11_ABI=0)
-    endif()
+# Match the ABI of the MindSpore package loading this plugin.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_compile_definitions(custom_backend PRIVATE _GLIBCXX_USE_CXX11_ABI=$<BOOL:${ENABLE_GLIBCXX}>)
 endif()
 
 # Set compilation options
