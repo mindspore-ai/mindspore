@@ -36,6 +36,9 @@
     "files": [
       "upstream/mhc_pre_sinkhorn/torchapi_mhc_pre_sinkhorn.md"
     ],
+    "adjusted_hashes": {
+      "upstream/mhc_pre_sinkhorn/torchapi_mhc_pre_sinkhorn.md": "14b0290f1c2ef6bcb1e7a8d01ef2b4035e6cd642e5ed376e282e6bec3fc362a0"
+    },
     "scope": "Only test-design docstrings or Markdown presentation; executable test statements, parameters, references and comparison standards are unchanged.",
     "hash_scope": "Existing files hashes identify the original pinned upstream bytes, not locally annotated or formatted copies."
   }

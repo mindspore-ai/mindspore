@@ -34,8 +34,17 @@ def load_cases():
     per-output ``precision_tolerances``.
     """
     pin = json.loads(PIN.read_text(encoding="utf-8"))
+    adjustments = pin.get("local_adjustments", {})
+    adjusted_files = set(adjustments.get("files", ()))
+    adjusted_hashes = adjustments.get("adjusted_hashes", {})
     for name, expected in pin["files"].items():
-        if digest(SOURCE / name) != expected:
+        path = SOURCE / name
+        relative = path.relative_to(PIN.parent).as_posix()
+        if relative in adjusted_files:
+            if relative not in adjusted_hashes:
+                raise ValueError(f"Adjusted upstream asset missing hash: {name}")
+            expected = adjusted_hashes[relative]
+        if digest(path) != expected:
             raise ValueError(f"Upstream asset differs: {name}")
     raw = list(csv.DictReader((SOURCE / pin["cases"]).open(encoding="utf-8")))
     if len(raw) != pin["row_count"]:
