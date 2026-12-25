@@ -1,8 +1,59 @@
 """
 Configuration file for pytest fixtures used in test_internal_ops.
 """
-import pytest
 import os
+from pathlib import Path
+
+import pytest
+
+
+# Only suites that exercise internal kernels or their input contracts belong here.
+# Keep numerical tests with a standard implementation (e.g. MatMul and SwiGLU) running.
+_INTERNAL_KERNEL_MODULES = {
+    "test_add_rms_norm",  # Compares internal fusion against ACLNN.
+    "test_add_rms_norm_dynamic_quant",  # Checks the internal kernel in the device log.
+    "test_apply_rotary_pos_emb",  # Rank-2 cos/sin with rank-3 queries.
+    "test_asd_flash_attention",
+    "test_asd_paged_attention",
+    "test_flash_attention_score_th_tnd",
+    "test_fused_add_topk_div",
+    "test_group_topk",
+    "test_grouped_matmul",  # The internal path requires transpose_b=True.
+    "test_paged_attention",
+    "test_reshape_and_cache",
+    "test_reshape_and_cache_nz",
+}
+
+# The other FlashAttentionScore cases in this module also run on ACLNN.
+_INTERNAL_MASK_CASES = {
+    # Additive FP16 masks.
+    "test_flash_attention_score_bsh_mask",
+    "test_flash_attention_score_bsh_mask_alibi",
+    "test_flash_attention_score_d256_amask_fp16",
+    # Implicit lower-triangular masks with different query and key lengths.
+    "test_flash_attention_score_bsh",
+    "test_flash_attention_score_d256_low_tri_bf16",
+    "test_flash_attention_score_dynamic",
+}
+
+
+def pytest_runtest_setup(item):
+    """Skip internal-only cases for Ascend ABI 1 builds that omit the bundled kernels."""
+    module = item.module.__name__.rsplit(".", 1)[-1]
+    if module not in _INTERNAL_KERNEL_MODULES and not (
+            module == "test_flash_attention_score" and item.originalname in _INTERNAL_MASK_CASES):
+        return
+
+    import mindspore as ms
+
+    # cmake/ascend_variables.cmake disables the bundled ABI 0 library for ABI 1.
+    # A missing plugin on ABI 0 or a partially installed bundle must still fail.
+    if not hasattr(ms, "compiled_with_cxx11_abi") or not ms.compiled_with_cxx11_abi():
+        return
+    ascend = Path(ms.__file__).resolve().parent / "lib" / "plugin" / "ascend"
+    if ascend.is_dir() and not any(os.path.lexists(ascend / name) for name in (
+            "libmindspore_internal_kernels.so", "ms_kernels_internal")):
+        pytest.skip("Requires the Ascend internal kernels excluded from the ABI 1 build (issue #767)")
 
 
 @pytest.fixture(scope="function", autouse=False)
