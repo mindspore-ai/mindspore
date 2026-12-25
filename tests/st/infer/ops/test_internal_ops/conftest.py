@@ -2,9 +2,10 @@
 Configuration file for pytest fixtures used in test_internal_ops.
 """
 import os
-from pathlib import Path
 
 import pytest
+
+from tests.st.common.ascend_utils import is_abi1_without_internal_kernels
 
 
 # Only suites that exercise internal kernels or their input contracts belong here.
@@ -48,15 +49,7 @@ def pytest_runtest_setup(item):
     if module not in _INTERNAL_KERNEL_MODULES and item.originalname not in _INTERNAL_KERNEL_CASES.get(module, ()):
         return
 
-    import mindspore as ms
-
-    # cmake/ascend_variables.cmake disables the bundled ABI 0 library for ABI 1.
-    # A missing plugin on ABI 0 or a partially installed bundle must still fail.
-    if not hasattr(ms, "compiled_with_cxx11_abi") or not ms.compiled_with_cxx11_abi():
-        return
-    ascend = Path(ms.__file__).resolve().parent / "lib" / "plugin" / "ascend"
-    if ascend.is_dir() and not any(os.path.lexists(ascend / name) for name in (
-            "libmindspore_internal_kernels.so", "ms_kernels_internal")):
+    if is_abi1_without_internal_kernels():
         pytest.skip("Requires the Ascend internal kernels excluded from the ABI 1 build (issue #767)")
 
 

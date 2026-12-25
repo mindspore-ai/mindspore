@@ -20,12 +20,15 @@ How to run this:
 import os
 import sys
 
+import pytest
+
 workspace = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 sys.path.insert(0, os.path.join(workspace, "networks/mindformers"))
 
 import mindspore as ms
 from mindspore.nn.utils import no_init_parameters
 from tests.mark_utils import arg_mark
+from tests.st.common.ascend_utils import is_abi1_without_internal_kernels
 from mindformers import build_context, MindFormerConfig, LlamaConfig, LlamaForCausalLM
 from research.qwen2.qwen2_tokenizer import Qwen2Tokenizer
 from similarity import compare_distance
@@ -134,6 +137,9 @@ def test_qwen2_0_5b_predict_standalone_for_aclgraph():
     Description: Test infer interface for prediction with standalone.
     Expectation: AssertionError
     """
+    # Disabling use_past would bypass the incremental graph this test captures.
+    if is_abi1_without_internal_kernels():
+        pytest.skip("Qwen2 incremental inference requires internal ApplyRotaryPosEmb and KV cache kernels (issue #767)")
     ms.runtime.set_kernel_launch_capture(True)
     ascend_home_path = os.getenv('ASCEND_HOME_PATH')
     if not ascend_home_path:
