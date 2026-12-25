@@ -22,26 +22,30 @@ _INTERNAL_KERNEL_MODULES = {
     "test_paged_attention",
     "test_reshape_and_cache",
     "test_reshape_and_cache_nz",
+    "test_swiglu_reshape_dyn_quant",  # Reference uses fused SwiGLUDynamicQuant with reshape.
 }
 
-# The other FlashAttentionScore cases in this module also run on ACLNN.
-_INTERNAL_MASK_CASES = {
-    # Additive FP16 masks.
-    "test_flash_attention_score_bsh_mask",
-    "test_flash_attention_score_bsh_mask_alibi",
-    "test_flash_attention_score_d256_amask_fp16",
-    # Implicit lower-triangular masks with different query and key lengths.
-    "test_flash_attention_score_bsh",
-    "test_flash_attention_score_d256_low_tri_bf16",
-    "test_flash_attention_score_dynamic",
+# Mixed suites still exercise the standard kernels for the remaining cases.
+_INTERNAL_KERNEL_CASES = {
+    "test_flash_attention_score": {
+        # Additive FP16 masks.
+        "test_flash_attention_score_bsh_mask",
+        "test_flash_attention_score_bsh_mask_alibi",
+        "test_flash_attention_score_d256_amask_fp16",
+        # Implicit lower-triangular masks with different query and key lengths.
+        "test_flash_attention_score_bsh",
+        "test_flash_attention_score_d256_low_tri_bf16",
+        "test_flash_attention_score_dynamic",
+    },
+    # The MatmulBiasSplitOut3 reference adds the bias before rounding to FP16.
+    "test_matmul_biasadd_split": {"test_matmul_qkv_1408_128_128"},
 }
 
 
 def pytest_runtest_setup(item):
     """Skip internal-only cases for Ascend ABI 1 builds that omit the bundled kernels."""
     module = item.module.__name__.rsplit(".", 1)[-1]
-    if module not in _INTERNAL_KERNEL_MODULES and not (
-            module == "test_flash_attention_score" and item.originalname in _INTERNAL_MASK_CASES):
+    if module not in _INTERNAL_KERNEL_MODULES and item.originalname not in _INTERNAL_KERNEL_CASES.get(module, ()):
         return
 
     import mindspore as ms
