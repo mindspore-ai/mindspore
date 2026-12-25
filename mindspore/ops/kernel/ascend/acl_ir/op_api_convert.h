@@ -545,9 +545,8 @@ inline void *ConvertType(const ValuePtr &value) {
     const auto &scalar = dyn_cast<Scalar>(value);
     return ConvertType(scalar);
   } else if (value->isa<StringImm>()) {
-    const auto &str_value = dyn_cast<StringImm>(value);
-    auto str = GetValue<std::string>(str_value);
-    return const_cast<char *>(ConvertType(str));
+    // Borrow the buffer owned by StringImm for the duration of the ACLNN workspace query.
+    return const_cast<char *>(GetValue<const char *>(value));
   } else if (value->isa<ValueTuple>()) {
     const auto &tuple_value = dyn_cast<ValueTuple>(value);
     return ConvertType(tuple_value);
