@@ -28,6 +28,10 @@ void RegDeviceManagerConf(const py::module *m) {
     .def("get_device_id", &DeviceManagerConf::device_id, "Get device id.")
     .def("is_device_enable", &DeviceManagerConf::IsDeviceEnable, "Is device enable.")
     .def("set_deterministic", &DeviceManagerConf::set_deterministic, "Set deterministic.")
-    .def("is_deterministic_configured", &DeviceManagerConf::IsDeterministicConfigured, "Set deterministic.");
+    .def("is_deterministic_configured", &DeviceManagerConf::IsDeterministicConfigured, "Set deterministic.")
+    .def("set_fill_uninitialized_memory", &DeviceManagerConf::set_fill_uninitialized_memory,
+         "Set whether empty-like factories fill uninitialized memory.")
+    .def("fill_uninitialized_memory", &DeviceManagerConf::fill_uninitialized_memory,
+         "Get whether empty-like factories fill uninitialized memory.");
 }
 }  // namespace mindspore

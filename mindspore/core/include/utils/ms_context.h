@@ -16,6 +16,7 @@
 
 #ifndef MINDSPORE_CORE_UTILS_MS_CONTEXT_H_
 #define MINDSPORE_CORE_UTILS_MS_CONTEXT_H_
+#include <atomic>
 #include <thread>
 #include <memory>
 #include <map>
@@ -237,6 +238,7 @@ class MS_CORE_API MsContext {
   void SetDeviceId();
   void Refresh();
 
+  bool IsDeterministic() const;
   bool enable_dump_ir() const;
   std::string GetSaveGraphsPath() const;
   int GetSaveGraphsLevel() const;
@@ -344,6 +346,7 @@ class MS_CORE_API MsContext {
 
   bool bool_params_[MsCtxParam::NUM_BOOL_PARAMS];
   int int_params_[MsCtxParam::NUM_INT_PARAMS];
+  std::atomic<bool> deterministic_enabled_{false};
   uint32_t uint32_params_[MsCtxParam::NUM_UINT32_PARAMS];
   float float_params_[MsCtxParam::NUM_FLOAT_PARAMS];
   std::string string_params_[MsCtxParam::NUM_STRING_PARAMS];
@@ -399,6 +402,9 @@ inline void MsContext::set_param_inner<std::string>(MsCtxParam param, const std:
     SetJitInferBoost(value);
   } else {
     string_params_[param - MS_CTX_TYPE_STRING_BEGIN] = value;
+    if (param == MS_CTX_DETERMINISTIC) {
+      deterministic_enabled_.store(value == "ON", std::memory_order_release);
+    }
   }
 }
 

@@ -87,6 +87,31 @@ void Gather(const mindspore::tensor::TensorPtr &tensor) {
 
   // storage shape(current hasn't special format)
 }
+
+bool GatherUnsignedOrComplexInfo(const ScalarPtr &scalar) {
+  if (scalar->isa<UInt8Imm>()) {
+    auto value = GetValue<uint8_t>(scalar);
+    MemcpyToBuf(&value, sizeof(uint8_t));
+  } else if (scalar->isa<UInt16Imm>()) {
+    auto value = GetValue<uint16_t>(scalar);
+    MemcpyToBuf(&value, sizeof(uint16_t));
+  } else if (scalar->isa<UInt32Imm>()) {
+    auto value = GetValue<uint32_t>(scalar);
+    MemcpyToBuf(&value, sizeof(uint32_t));
+  } else if (scalar->isa<UInt64Imm>()) {
+    auto value = GetValue<uint64_t>(scalar);
+    MemcpyToBuf(&value, sizeof(uint64_t));
+  } else if (scalar->isa<Complex64Imm>()) {
+    auto value = GetValue<std::complex<float>>(scalar);
+    MemcpyToBuf(&value, sizeof(std::complex<float>));
+  } else if (scalar->isa<Complex128Imm>()) {
+    auto value = GetValue<std::complex<double>>(scalar);
+    MemcpyToBuf(&value, sizeof(std::complex<double>));
+  } else {
+    return false;
+  }
+  return true;
+}
 }  // namespace
 BACKEND_EXPORT thread_local char g_hash_buf[g_hash_buf_size];
 BACKEND_EXPORT thread_local int g_hash_offset = 0;
@@ -181,9 +206,8 @@ void GatherInfo(const ScalarPtr &scalar) {
   } else if (scalar->isa<Int16Imm>()) {
     auto value = GetValue<int16_t>(scalar);
     MemcpyToBuf(&value, sizeof(int16_t));
-  } else if (scalar->isa<UInt8Imm>()) {
-    auto value = GetValue<uint8_t>(scalar);
-    MemcpyToBuf(&value, sizeof(uint8_t));
+  } else if (GatherUnsignedOrComplexInfo(scalar)) {
+    // Serialized by the helper above.
   } else if (scalar->isa<FP64Imm>()) {
     auto value = GetValue<double>(scalar);
     MemcpyToBuf(&value, sizeof(double));
