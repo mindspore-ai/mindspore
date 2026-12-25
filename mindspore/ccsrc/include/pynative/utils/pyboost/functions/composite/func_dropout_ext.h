@@ -17,6 +17,8 @@
 #ifndef MINDSPORE_MINDSPORE_CCSRC_PYNATIVE_UTILS_PYBOOST_FUNCTIONS_COMPOSITE_FUNC_DROPOUT_EXT_H_
 #define MINDSPORE_MINDSPORE_CCSRC_PYNATIVE_UTILS_PYBOOST_FUNCTIONS_COMPOSITE_FUNC_DROPOUT_EXT_H_
 #include <memory>
+#include <optional>
+#include "ir/generator.h"
 #include "ir/tensor.h"
 #include "ir/value.h"
 
@@ -26,8 +28,7 @@ namespace pyboost {
 tensor::TensorPtr PYBOOST_API func_dropout_ext(const mindspore::tensor::TensorPtr &input,
                                                const mindspore::FP32ImmPtr &p, const mindspore::BoolImmPtr &training,
                                                const mindspore::BoolImmPtr &inplace,
-                                               const mindspore::tensor::TensorPtr &seed,
-                                               const mindspore::tensor::TensorPtr &offset);
+                                               const std::optional<random::GeneratorPtr> &generator);
 }  // namespace pyboost
 }  // namespace kernel
 }  // namespace mindspore

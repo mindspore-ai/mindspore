@@ -1,0 +1,30 @@
+inplace_random_from:
+  args:
+    input:
+      dtype: tensor
+    from:
+      dtype: int
+    to:
+      dtype: int
+      nullable: true
+    generator:
+      dtype: generator
+      default: None
+  args_signature:
+    rw_write: input
+  returns:
+    output:
+      dtype: tensor
+      inplace: input
+  labels:
+    side_effect_mem: true
+  class:
+    name: InplaceRandomFrom
+    disable: true
+  function:
+    disable: true
+  dispatch:
+    enable: true
+    Ascend: InplaceRandomFromAscend
+    CPU: None
+    GPU: None

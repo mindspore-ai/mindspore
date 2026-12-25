@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include "ir/generator.h"
 #include "mindspore/ops/kernel/cpu/pyboost/customize/rand_like_ext.h"
 #include "include/pynative/utils/pyboost/functions/composite/rand_like_ext.h"
 
@@ -21,10 +22,10 @@ namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr RandLikeExtCPUCustomize(const std::shared_ptr<OpRunner> &op, const TensorPtr &tensor_tensor,
-                                          const TensorPtr &seed, const TensorPtr &offset,
+                                          const std::optional<random::GeneratorPtr> &generator,
                                           const std::optional<Int64ImmPtr> &dtype,
                                           const std::optional<Int64ImmPtr> &device) {
-  auto out = rand_like_ext(tensor_tensor, seed, offset, dtype, device);
+  auto out = rand_like_ext(tensor_tensor, generator, dtype, device);
   op->set_outputs({out});
   return out;
 }

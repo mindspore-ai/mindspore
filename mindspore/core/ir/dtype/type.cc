@@ -83,6 +83,7 @@ static mindspore::HashMap<TypeId, std::string> g_type_2_lable{{kTypeUnknown, "Un
                                                               {kObjectTypeMonad, "Monad"},
                                                               {kObjectTypeUMonad, "UMonad"},
                                                               {kObjectTypeIOMonad, "IOMonad"},
+                                                              {kObjectTypeGenerator, "Generator"},
                                                               {kObjectTypeEventType, "Event"}};
 
 const mindspore::HashMap<TypeId, int> &type_priority_map() {

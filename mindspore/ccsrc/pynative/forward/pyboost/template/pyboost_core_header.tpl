@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include "ir/generator.h"
 #include "include/pynative/utils/pynative_utils.h"
 #include "pybind11/pybind11.h"
 #include <Python.h>

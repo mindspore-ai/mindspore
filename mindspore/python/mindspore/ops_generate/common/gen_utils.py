@@ -57,6 +57,7 @@ def get_type_str(type_str):
         'list[tensor]',
         'list[str]',
         'tensor',
+        'generator',
         'type',
     }
     if type_str in type_kind_set:

@@ -2201,37 +2201,43 @@ REG_BPROP_BUILDER("ScatterUpdate").SetUnusedInputs({i0, i2, i3}).SetBody(BODYFUN
   return {dx, ib->OutZeros(indices), updates_grad};
 });
 
-REG_BPROP_BUILDER("InplaceNormal").SetUnusedInputs({i0, i1, i2, i3, i4, i5, i6}).SetBody(BODYFUNC(ib) {
-  const auto &x = ib->GetInput(i0);
-  const auto &mean = ib->GetInput(i1);
-  const auto &std = ib->GetInput(i2);
-  const auto &seed = ib->GetInput(i3);
-  const auto &offset = ib->GetInput(i4);
-  auto dx = ib->Zeros(ib->Shape(x), ib->Value(static_cast<int64_t>(ib->GetDtypeId(x))));
-  return {dx, ib->OutZeros(mean), ib->OutZeros(std), ib->OutZeros(seed), ib->OutZeros(offset)};
+REG_BPROP_BUILDER("InplaceNormal").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(BODYFUNC(ib) {
+  return {ib->Zeros(ib->Shape(ib->GetInput(i0)), ib->Value(static_cast<int64_t>(ib->GetDtypeId(ib->GetInput(i0))))),
+          ib->OutZeros(ib->GetInput(i1)), ib->OutZeros(ib->GetInput(i2)), ib->Value(kNone)};
 });
 
-REG_BPROP_BUILDER("NormalTensorTensor").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(ReturnZeros);
+REG_BPROP_BUILDER("NormalTensorTensor").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(BODYFUNC(ib) {
+  return {ib->OutZeros(ib->GetInput(i0)), ib->OutZeros(ib->GetInput(i1)), ib->Value(kNone)};
+});
 
-REG_BPROP_BUILDER("NormalTensorFloat").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(ReturnZeros);
+REG_BPROP_BUILDER("NormalTensorFloat").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(BODYFUNC(ib) {
+  return {ib->OutZeros(ib->GetInput(i0)), ib->OutZeros(ib->GetInput(i1)), ib->Value(kNone)};
+});
 
-REG_BPROP_BUILDER("NormalFloatTensor").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(ReturnZeros);
+REG_BPROP_BUILDER("NormalFloatTensor").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(BODYFUNC(ib) {
+  return {ib->OutZeros(ib->GetInput(i0)), ib->OutZeros(ib->GetInput(i1)), ib->Value(kNone)};
+});
 
-REG_BPROP_BUILDER("NormalFloatFloat").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(ReturnZeros);
+REG_BPROP_BUILDER("NormalFloatFloat").SetUnusedInputs({i0, i1, i2, i3, i4, i5, i6, i7, i8}).SetBody(BODYFUNC(ib) {
+  return {
+    ib->OutZeros(ib->GetInput(i0)), ib->OutZeros(ib->GetInput(i1)), ib->OutZeros(ib->GetInput(i2)), ib->Value(kNone),
+    ib->OutZeros(ib->GetInput(i4)), ib->OutZeros(ib->GetInput(i5)), ib->OutZeros(ib->GetInput(i6))};
+});
 
-REG_BPROP_BUILDER("UniformExt").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(ReturnZeros);
+REG_BPROP_BUILDER("UniformExt").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(BODYFUNC(ib) {
+  return {ib->OutZeros(ib->GetInput(i0)), ib->OutZeros(ib->GetInput(i1)), ib->OutZeros(ib->GetInput(i2)),
+          ib->Value(kNone)};
+});
 
-REG_BPROP_BUILDER("InplaceExponential").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(ReturnZeros);
+REG_BPROP_BUILDER("InplaceExponential").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(BODYFUNC(ib) {
+  auto x = ib->GetInput(i0);
+  return {ib->Zeros(ib->Shape(x), ib->Value(static_cast<int64_t>(ib->GetDtypeId(x)))), ib->OutZeros(ib->GetInput(i1)),
+          ib->Value(kNone)};
+});
 
 REG_BPROP_BUILDER("InplaceUniform").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(BODYFUNC(ib) {
-  const auto &x = ib->GetInput(i0);
-  const auto &from = ib->GetInput(i1);
-  const auto &to = ib->GetInput(i2);
-  const auto &seed = ib->GetInput(i3);
-  const auto &offset = ib->GetInput(i4);
-  const auto &dout = ib->GetInput(i6);
-  auto dx = ib->Zeros(ib->Shape(dout), ib->Value(static_cast<int64_t>(ib->GetDtypeId(x))));
-  return {dx, ib->OutZeros(from), ib->OutZeros(to), ib->OutZeros(seed), ib->OutZeros(offset)};
+  return {ib->Zeros(ib->Shape(ib->GetInput(i0)), ib->Value(static_cast<int64_t>(ib->GetDtypeId(ib->GetInput(i0))))),
+          ib->OutZeros(ib->GetInput(i1)), ib->OutZeros(ib->GetInput(i2)), ib->Value(kNone)};
 });
 
 REG_BPROP_BUILDER("ScatterAddExt").FreeUselessValues_IO({i0, i3}, {}).SetBody(BODYFUNC(ib) {

@@ -19,6 +19,7 @@
 
 #include <memory>
 #include <optional>
+#include "ir/generator.h"
 #include "ir/tensor.h"
 #include "ir/value.h"
 #include "include/pynative/utils/pyboost/op_runner.h"
@@ -28,7 +29,7 @@ namespace kernel {
 namespace pyboost {
 tensor::TensorPtr InplaceRandomCPUCustomize(const std::shared_ptr<OpRunner> &op, const TensorPtr &tensor_tensor,
                                             const Int64ImmPtr from, const std::optional<Int64ImmPtr> &to,
-                                            const TensorPtr &seed, const TensorPtr &offset);
+                                            const std::optional<random::GeneratorPtr> &generator);
 }  // namespace pyboost
 }  // namespace kernel
 }  // namespace mindspore

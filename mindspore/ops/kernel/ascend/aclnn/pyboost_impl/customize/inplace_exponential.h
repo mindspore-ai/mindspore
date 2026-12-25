@@ -17,14 +17,14 @@
 #ifndef MINDSPORE_MINDSPORE_CCSRC_PLUGIN_DEVICE_ASCEND_KERNEL_PYBOOST_CUSTOMIZE_INPLACE_EXPONENTIAL_H_
 #define MINDSPORE_MINDSPORE_CCSRC_PLUGIN_DEVICE_ASCEND_KERNEL_PYBOOST_CUSTOMIZE_INPLACE_EXPONENTIAL_H_
 #include <memory>
-
+#include "kernel/ascend/aclnn/random_generator.h"
 #include "ir/tensor.h"
 
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr InplaceExponentialAscendCustomize(const tensor::TensorPtr &input, const ScalarPtr lambda,
-                                                    const tensor::TensorPtr &seed, const tensor::TensorPtr &offset);
+                                                    const std::optional<random::GeneratorPtr> &generator);
 }  // namespace pyboost
 }  // namespace kernel
 }  // namespace mindspore

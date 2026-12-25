@@ -7,10 +7,9 @@ randint_like:
             dtype: int
         high:
             dtype: int
-        seed:
-            dtype: tensor
-        offset:
-            dtype: tensor
+        generator:
+            dtype: generator
+            default: None
         dtype:
             dtype: TypeId
             arg_handler: dtype_to_type_id
@@ -31,3 +30,6 @@ randint_like:
         enable: True
         Ascend: RandIntLikeAscend
         CPU: RandIntLikeCPU
+
+    labels:
+        side_effect_mem: True

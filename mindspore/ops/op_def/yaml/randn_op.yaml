@@ -1,13 +1,12 @@
 #operator randn
 randn:
     args:
-        shape:
+        size:
             dtype: tuple[int]
             type_cast: list[int]
-        seed:
-            dtype: tensor
-        offset:
-            dtype: tensor
+        generator:
+            dtype: generator
+            default: None
         dtype:
             dtype: TypeId
             arg_handler: dtype_to_type_id
@@ -16,6 +15,10 @@ randn:
             dtype: int
             arg_handler: str_to_enum
             default: None
+        pin_memory:
+            dtype: bool
+            nullable: true
+            default: False
     returns:
         output:
             dtype: tensor
@@ -26,3 +29,6 @@ randn:
         enable: True
         Ascend: RandnAscend
         CPU: RandnCPU
+
+    labels:
+        side_effect_mem: True

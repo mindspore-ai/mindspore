@@ -1,0 +1,25 @@
+inplace_random_default:
+  args:
+    input:
+      dtype: tensor
+    generator:
+      dtype: generator
+      default: None
+  args_signature:
+    rw_write: input
+  returns:
+    output:
+      dtype: tensor
+      inplace: input
+  labels:
+    side_effect_mem: true
+  class:
+    name: InplaceRandomDefault
+    disable: true
+  function:
+    disable: true
+  dispatch:
+    enable: true
+    Ascend: InplaceRandomDefaultAscend
+    CPU: None
+    GPU: None

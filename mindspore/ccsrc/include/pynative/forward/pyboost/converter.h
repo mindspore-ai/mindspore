@@ -28,6 +28,7 @@
 #include "ops/op_def.h"
 #include "include/utils/visible.h"
 
+#include "ir/generator.h"
 namespace mindspore {
 namespace pynative {
 using ConvertPair = std::pair<ops::OP_DTYPE, ops::OP_DTYPE>;
@@ -70,6 +71,7 @@ static std::unordered_map<std::string, ops::OP_DTYPE> type_str_map = {
   {"list[str]", ops::OP_DTYPE::DT_LIST_STR},
   {"tensor", ops::OP_DTYPE::DT_TENSOR},
   {"storage", ops::OP_DTYPE::DT_STORAGE},
+  {"generator", ops::OP_DTYPE::DT_GENERATOR},
   {"str", ops::OP_DTYPE::DT_STR},
   {"type", ops::OP_DTYPE::DT_TYPE},
 };
@@ -254,6 +256,8 @@ class PYNATIVE_EXPORT Converter {
  public:
   explicit Converter(ops::OpDef *op_def);
   void Parse(PyObject *python_args);
+  random::GeneratorPtr ToGenerator(PyObject *python_args, size_t i);
+  std::optional<random::GeneratorPtr> ToGeneratorOptional(PyObject *python_args, size_t i);
   ValuePtr ToTensor(PyObject *python_args, size_t i);
   std::optional<ValuePtr> ToTensorOptional(PyObject *python_args, size_t i);
   template <typename T>

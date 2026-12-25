@@ -1,0 +1,9 @@
+rand:
+  op_yaml: rand_ext_op.yaml
+  py_method: tensor_rng_rand
+  kwonlyargs: generator, dtype, device, pin_memory
+  varargs: size
+  Ascend: pyboost
+  CPU: py_method
+  GPU: py_method
+  interface: function

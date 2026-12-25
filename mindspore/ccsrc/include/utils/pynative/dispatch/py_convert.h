@@ -27,6 +27,7 @@
 #include "include/utils/pynative/dispatch/ms_dispatch_py_obj.h"
 #include "include/utils/convert_utils_py.h"
 #include "include/utils/tensor_py.h"
+#include "include/utils/pynative/py_parse.h"
 #include "ir/tensor.h"
 #include "ir/scalar.h"
 #include "ir/value.h"
@@ -55,6 +56,14 @@ inline py::object PackValue(const ScalarPtr &scalar) {
     return py::none();
   }
   return ScalarPtrToPyData(scalar);
+}
+
+inline py::object PackValue(const random::GeneratorPtr &generator) {
+  return generator == nullptr ? py::none() : py::cast(generator);
+}
+
+inline py::object PackValue(const std::optional<random::GeneratorPtr> &generator) {
+  return generator.has_value() ? PackValue(generator.value()) : py::none();
 }
 
 inline py::object PackValue(const std::optional<tensor::TensorPtr> &opt_tensor) {
@@ -305,6 +314,19 @@ inline std::tuple<py::args, py::object, bool> PackArgs(const Args &...args) {
 // Forward declaration - generic template is deleted to ensure all types are explicitly handled
 template <typename T>
 T UnpackValue(const py::object &obj) = delete;
+
+template <>
+inline random::GeneratorPtr UnpackValue<random::GeneratorPtr>(const py::object &obj) {
+  return py_parse::ConvertGenerator(obj);
+}
+
+template <>
+inline std::optional<random::GeneratorPtr> UnpackValue<std::optional<random::GeneratorPtr>>(const py::object &obj) {
+  if (obj.is_none()) {
+    return std::nullopt;
+  }
+  return py_parse::ConvertGenerator(obj);
+}
 
 template <>
 inline tensor::TensorPtr UnpackValue<tensor::TensorPtr>(const py::object &obj) {

@@ -5,12 +5,11 @@ dropout_ext:
             dtype: tensor
         p:
             dtype: float
-        seed:
-            dtype: tensor
-        offset:
-            dtype: tensor
+        generator:
+            dtype: generator
+            default: None
     labels:
-        side_effect_hidden: True
+        side_effect_mem: True
     returns:
         output:
             dtype: tensor

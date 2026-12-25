@@ -29,12 +29,12 @@ class NormalTensorTensorAscend : public AclnnKernelMod {
  public:
   NormalTensorTensorAscend() : AclnnKernelMod(std::move("aclnnNormalTensorTensor")) {}
   ~NormalTensorTensorAscend() = default;
+  std::vector<size_t> GetLaunchIgnoredInputAddressIdx() const override { return {2}; }
   bool Launch(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &workspace,
               const std::vector<KernelTensor *> &outputs, void *stream_ptr) override;
   void GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &outputs) override;
 
  private:
-  DEFINE_GET_WORKSPACE_FOR_RESIZE()
   int64_t seed_;
   int64_t offset_;
 };

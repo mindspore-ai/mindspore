@@ -18,14 +18,15 @@
 #define MINDSPORE_MINDSPORE_CCSRC_PLUGIN_DEVICE_ASCEND_KERNEL_PYBOOST_CUSTOMIZE_INPLACE_RANDOM_H_
 
 #include <memory>
+#include "ir/generator.h"
 #include "ir/tensor.h"
 
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr InplaceRandomAscendCustomize(const tensor::TensorPtr &tensor_tensor, const Int64ImmPtr from,
-                                               const std::optional<Int64ImmPtr> &to, const tensor::TensorPtr &seed,
-                                               const tensor::TensorPtr &offset);
+                                               const std::optional<Int64ImmPtr> &to,
+                                               const std::optional<random::GeneratorPtr> &generator);
 }  // namespace pyboost
 }  // namespace kernel
 }  // namespace mindspore

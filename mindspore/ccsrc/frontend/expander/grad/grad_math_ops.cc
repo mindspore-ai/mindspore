@@ -4313,28 +4313,19 @@ REG_BPROP_BUILDER("InplaceErfinv").CloneInplaceInput(CloneInplaceInputFuncForInp
 
 REG_BPROP_BUILDER("Bernoulli").FreeUselessValues_IO({}, {}).SetBody(ReturnZeros);
 
-REG_BPROP_BUILDER("BernoulliExt").FreeUselessValues_IO({i0, i1, i2}, {}).SetBody(BODYFUNC(ib) {
-  const auto &x = ib->GetInput(i0);
-  const auto &seed = ib->GetInput(i1);
-  const auto &offset = ib->GetInput(i2);
-  auto dx = ib->Zeros(ib->Shape(x), ib->Value(static_cast<int64_t>(ib->GetDtypeId(x))));
-  return {dx, ib->OutZeros(seed), ib->OutZeros(offset)};
+REG_BPROP_BUILDER("BernoulliExt").SetUnusedInputs({i0, i1, i2, i3}).SetBody(BODYFUNC(ib) {
+  return {ib->Zeros(ib->Shape(ib->GetInput(i0)), ib->Value(static_cast<int64_t>(ib->GetDtypeId(ib->GetInput(i0))))),
+          ib->Value(kNone)};
 });
 
-NodePtrList InplaceBernoulliGrad(BpropBuilder *ib) {
-  auto x = ib->GetInput(kIndex0);
-  auto p = ib->GetInput(kIndex1);
-  auto seed = ib->GetInput(kIndex2);
-  auto offset = ib->GetInput(kIndex3);
-  auto dout = ib->GetInput(kIndex5);
-  NodePtr dx = nullptr;
-  if (x->need_compute_grad_out()) {
-    dx = ib->Zeros(ib->Shape(dout), ib->Value(static_cast<int64_t>(ib->GetDtypeId(dout))));
-  }
-  return {dx, ib->OutZeros(p), ib->OutZeros(seed), ib->OutZeros(offset)};
-}
-REG_BPROP_BUILDER("InplaceBernoulliTensor").FreeUselessValues_IO({i0, i1, i2, i3}, {}).SetBody(InplaceBernoulliGrad);
-REG_BPROP_BUILDER("InplaceBernoulliScalar").FreeUselessValues_IO({i0, i1, i2, i3}, {}).SetBody(InplaceBernoulliGrad);
+REG_BPROP_BUILDER("InplaceBernoulliTensor").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(BODYFUNC(ib) {
+  return {ib->Zeros(ib->Shape(ib->GetInput(i0)), ib->Value(static_cast<int64_t>(ib->GetDtypeId(ib->GetInput(i0))))),
+          ib->OutZeros(ib->GetInput(i1)), ib->Value(kNone)};
+});
+REG_BPROP_BUILDER("InplaceBernoulliScalar").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(BODYFUNC(ib) {
+  return {ib->Zeros(ib->Shape(ib->GetInput(i0)), ib->Value(static_cast<int64_t>(ib->GetDtypeId(ib->GetInput(i0))))),
+          ib->OutZeros(ib->GetInput(i1)), ib->Value(kNone)};
+});
 
 REG_BPROP_BUILDER("ReduceSum").SetUnusedInputs({i0, i4}).SetBody(BODYFUNC(ib) {
   const auto &x = ib->GetInput(i0);

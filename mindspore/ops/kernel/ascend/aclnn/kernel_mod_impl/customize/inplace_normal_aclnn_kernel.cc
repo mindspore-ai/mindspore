@@ -15,6 +15,7 @@
  */
 #include "kernel/ascend/aclnn/kernel_mod_impl/customize/inplace_normal_aclnn_kernel.h"
 #include <vector>
+#include "kernel/ascend/aclnn/random_generator_kernel.h"
 #include "ir/tensor.h"
 #include "kernel/ascend/acl_ir/op_api_convert.h"
 #include "abstract/ops/primitive_infer_map.h"
@@ -55,19 +56,19 @@ float GetInputValueToFloat(const std::vector<KernelTensor *> &inputs, const size
 }
 
 void InplaceNormalAscend::GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs,
-                                           const std::vector<KernelTensor *> &outputs) {
-  mean_ = GetInputValueToFloat(inputs, kIndex1);
-  std_ = GetInputValueToFloat(inputs, kIndex2);
-  seed_ = device::ascend::ConvertKernelTensor<int64_t>(inputs[kIndex3]);
-  offset_ = device::ascend::ConvertKernelTensor<int64_t>(inputs[kIndex4]);
-
-  GetWorkspaceForResize(inputs[kIndex0], mean_, std_, seed_, offset_);
-}
+                                           const std::vector<KernelTensor *> &outputs) {}
 
 bool InplaceNormalAscend::Launch(const std::vector<KernelTensor *> &inputs,
                                  const std::vector<KernelTensor *> &workspace,
                                  const std::vector<KernelTensor *> &outputs, void *stream_ptr) {
-  RunOp(stream_ptr, workspace, inputs[kIndex0], mean_, std_, seed_, offset_);
+  mean_ = GetInputValueToFloat(inputs, kIndex1);
+  std_ = GetInputValueToFloat(inputs, kIndex2);
+
+  if (!(std_ >= 0.f)) MS_EXCEPTION(ValueError) << "normal_ expects std >= 0.";
+  auto gen = KernelGenerator(inputs.at(3), device_context_->device_context_key().device_id_);
+  EnsurePytorchRandomModeInitialized();
+  auto state = gen->PhiloxEngineInputs(RandomIncrement(inputs[kIndex0]));
+  LAUNCH_RANDOM_OP(op_type_, device_context_, stream_ptr, inputs[kIndex0], mean_, std_, state.seed, state.offset);
   return true;
 }
 MS_ACLNN_KERNEL_FACTORY_REG(InplaceNormal, InplaceNormalAscend);

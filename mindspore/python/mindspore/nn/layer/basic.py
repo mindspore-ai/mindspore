@@ -33,7 +33,6 @@ from mindspore import _checkparam as Validator
 from mindspore.nn.cell import Cell
 from mindspore.nn.layer.activation import get_activation
 from mindspore.common._decorator import deprecated
-from mindspore.common.generator import default_generator
 
 __all__ = ['Dropout', 'Flatten', 'Dense', 'Linear', 'ClipByNorm', 'Norm', 'OneHot', 'Unfold', 'Tril', 'Triu',
            'MatrixDiag', 'MatrixDiagPart', 'MatrixSetDiag', 'L1Regularizer', 'Dropout1d',
@@ -257,14 +256,9 @@ class DropoutExt(Cell):
         super().__init__()
         self.p = p
         self.inplace = inplace
-        self.generator_step = Tensor(12, mstype.int64)
 
     def construct(self, input):
-        if not self.training or self.p == 0:
-            return input
-
-        seed, offset = default_generator._step(self.generator_step)  # pylint: disable=protected-access
-        return ops.auto_generate.func_dropout_ext_op(input, self.p, self.training, self.inplace, seed, offset)
+        return ops.auto_generate.func_dropout_ext_op(input, self.p, self.training, self.inplace, None)
 
 
 class Dropout1d(Cell):
@@ -427,14 +421,9 @@ class Dropout2dExt(Cell):
         super().__init__()
         self.p = p
         self.inplace = inplace
-        self.generator_step = Tensor(12, mstype.int64)
 
     def construct(self, input):
-        if not self.training or self.p == 0:
-            return input
-
-        seed, offset = default_generator._step(self.generator_step)  # pylint: disable=protected-access
-        return ops.auto_generate.dropout2d_ext_op(input, self.p, self.training, self.inplace, seed, offset)
+        return ops.auto_generate.dropout2d_ext_op(input, self.p, self.training, self.inplace, None)
 
 
 class Dropout3d(Cell):

@@ -10,10 +10,9 @@ func_dropout_ext:
             dtype: bool
         inplace:
             dtype: bool
-        seed:
-            dtype: tensor
-        offset:
-            dtype: tensor
+        generator:
+            dtype: generator
+            default: None
     returns:
         output:
             dtype: tensor
@@ -21,5 +20,6 @@ func_dropout_ext:
     bprop_expander: False
     dispatch:
         enable: True
+        Ascend: None
     function:
         disable: True

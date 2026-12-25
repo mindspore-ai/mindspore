@@ -33,8 +33,8 @@ class InplaceBernoulliTensorFuncImpl : public OpFuncImpl {
     return {input_infos[kIndex0]->GetType()};
   };
   bool GeneralInferRegistered() const override { return true; };
-  // For aclnn GetWorkspace
-  std::set<int64_t> GetValueDependArgIndices() const override { return {kIndex2, kIndex3}; };
+  // Generator state is consumed only during execution.
+  std::set<int64_t> GetValueDependArgIndices() const override { return {}; };
 };
 }  // namespace mindspore::ops
 #endif  // MINDSPORE_CORE_OPS_OP_FUNC_IMPL_INPLACE_BERNOULLI_TENSOR_H_

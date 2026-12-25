@@ -35,12 +35,33 @@ class TestMultinomial(TestCase):
         x = torch.tensor([[0, 10, 3, 0], [0, 10, 3, 0]], dtype=torch.bfloat16)
         num_samples = 3
         g = torch.Generator(device='cuda')
-        y = torch.multinomial(x, num_samples, replacement=True, generator=g)
+        default_seed = 67280421310721
+        assert g.initial_seed() == default_seed
+        default_sample = torch.multinomial(x, num_samples, replacement=True, generator=g)
+        g.manual_seed(default_seed)
+        seeded_sample = torch.multinomial(x, num_samples, replacement=True, generator=g)
+        assert torch.equal(default_sample, seeded_sample)
 
+        # The original 910B reference used the old generator's initial seed and offset of zero.
+        g.manual_seed(0)
+        y = torch.multinomial(x, num_samples, replacement=True, generator=g)
         print("multinomial: ", y)
 
-        benchmark = torch.tensor([[1, 2, 1], [1, 2, 1]])
+        # The same seed yields different sampling streams on Ascend 950 and 910B.
+        if torch_npu.npu.get_device_name(0).startswith("Ascend950"):
+            assert torch.equal(default_sample, torch.tensor([[1, 1, 2], [1, 1, 2]]))
+            benchmark = torch.tensor([[1, 1, 1], [1, 2, 1]])
+        else:
+            benchmark = torch.tensor([[1, 2, 1], [1, 2, 1]])
         assert torch.equal(y, benchmark)
+
+        # Restoring an explicit generator must replay its own sampling stream.
+        g.manual_seed(42)
+        state = g.get_state()
+        sample = torch.multinomial(x, num_samples, replacement=True, generator=g)
+        g.set_state(state)
+        replay = torch.multinomial(x, num_samples, replacement=True, generator=g)
+        assert torch.equal(sample, replay)
 
 
 class TestNormal(TestCase):
@@ -61,8 +82,12 @@ class TestNormal(TestCase):
         y = torch.normal(mean, std, size)
         print("normal: ", y)
 
-        benchmark = torch.tensor([[3.4507775, -3.8067923, -0.3221755, 0.21491957],
-                                  [-1.6801004, 0.40053993, 0.63404095, -0.05613673]])
+        if torch_npu.npu.get_device_name(0).startswith("Ascend950"):
+            benchmark = torch.tensor([[0.5979555, 0.3577770, 1.3823491, -0.41172302],
+                                      [0.06836271, -1.6413281, 3.9176791, -0.40798223]])
+        else:
+            benchmark = torch.tensor([[3.4507775, -3.8067923, -0.3221755, 0.21491957],
+                                      [-1.6801004, 0.40053993, 0.63404095, -0.05613673]])
 
         assert torch.allclose(y, benchmark, rtol=1e-3, atol=1e-5)
 

@@ -18,14 +18,16 @@
 #define MINDSPORE_MINDSPORE_CCSRC_PYNATIVE_UTILS_PYBOOST_FUNCTIONS_COMPOSITE_RANDN_LIKE_H_
 #include <memory>
 #include <optional>
+#include "ir/generator.h"
 #include "ir/tensor.h"
 #include "ir/value.h"
 
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
-tensor::TensorPtr PYBOOST_API randn_like(const tensor::TensorPtr &input, const tensor::TensorPtr &seed,
-                                         const tensor::TensorPtr &offset, const std::optional<Int64ImmPtr> &dtype,
+tensor::TensorPtr PYBOOST_API randn_like(const tensor::TensorPtr &input,
+                                         const std::optional<random::GeneratorPtr> &generator,
+                                         const std::optional<Int64ImmPtr> &dtype,
                                          const std::optional<Int64ImmPtr> &device);
 }  // namespace pyboost
 }  // namespace kernel

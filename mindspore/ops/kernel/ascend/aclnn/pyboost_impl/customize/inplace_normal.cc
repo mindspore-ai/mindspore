@@ -17,6 +17,8 @@
 #include "kernel/ascend/aclnn/pyboost_impl/customize/inplace_normal.h"
 #include <memory>
 #include <string>
+#include "kernel/ascend/aclnn/random_generator.h"
+#include "ir/generator.h"
 #include "plugin/ascend/res_manager/stream_manager/ascend_stream_manager.h"
 #include "include/pynative/utils/pyboost/op_register.h"
 #include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
@@ -43,15 +45,16 @@ float GetScalarValueToFloat(const std::shared_ptr<Scalar> &scalar, const string 
 }
 
 tensor::TensorPtr InplaceNormalAscendCustomize(const tensor::TensorPtr &input, const ScalarPtr &mean,
-                                               const ScalarPtr &std, const tensor::TensorPtr &seed,
-                                               const tensor::TensorPtr &offset) {
+                                               const ScalarPtr &std,
+                                               const std::optional<random::GeneratorPtr> &generator) {
   float mean_value = GetScalarValueToFloat(mean, "mean");
   float std_value = GetScalarValueToFloat(std, "std");
-  auto gen_state = GetGeneratorState(seed, offset);
-  auto seed_value = std::get<0>(gen_state);
-  auto offset_value = std::get<1>(gen_state);
+  if (!(std_value >= 0.f)) MS_EXCEPTION(ValueError) << "normal_ expects std >= 0.";
   TensorToDevice(input);
-  DISPATCH_ACLNN(aclnnInplaceNormal, input, mean_value, std_value, seed_value, offset_value);
+  auto gen = ResolveAscendGenerator(generator, CurrentDeviceContext::get()->device_context_key().device_id_);
+  EnsurePytorchRandomModeInitialized();
+  auto [seed_imm, offset_imm] = gen->PhiloxEngineInputs(RandomIncrement(input));
+  DISPATCH_ACLNN(aclnnInplaceNormal, input, mean_value, std_value, seed_imm, offset_imm);
   return input;
 }
 }  // namespace pyboost

@@ -22,17 +22,15 @@ from mindspore.common._sparse_tensor import CSRTensor, COOTensor
 from mindspore import dtype as mstype
 from mindspore._c_expression import TensorPy as Tensor_
 from mindspore.common import mutable
-from mindspore.common.generator import default_generator
 import mindspore.graph._utils.monad as monad
 from mindspore.common._sparse_tensor import RowTensorInner
 from mindspore.ops.composite.base import _append, _insert, _pop, _list_clear, _reverse, \
     _extend, _dict_setitem, _dict_clear, _haskey, _update, _fromkeys
 from mindspore.ops.operations._sequence_ops import TensorToTuple
-from mindspore.ops.auto_generate import trace_v2_op, inplace_addmm_op, inplace_index_put_op, inplace_normal_op, \
+from mindspore.ops.auto_generate import trace_v2_op, inplace_addmm_op, inplace_index_put_op, \
     inplace_index_add_op, inplace_sign_op, muls_op, mul_op
-from mindspore.ops.auto_generate import inplace_copy_op, inplace_uniform_op, inplace_erfinv_op
+from mindspore.ops.auto_generate import inplace_copy_op, inplace_erfinv_op
 from mindspore.ops.auto_generate import inplace_scatter_add as inplace_scatter_add_
-from mindspore.ops.auto_generate import inplace_exponential_op
 from mindspore.ops.auto_generate import Free, GetData, InplaceToDevice
 
 from mindspore.common import dtype as mstype
@@ -88,7 +86,6 @@ itemsize_map = {mstype.bool_: 1, mstype.int8: 1, mstype.uint8: 1,
 nan_tensor = Tensor(float('nan'), dtype=mstype.float32)
 
 _map = composite.HyperMap()
-generator_step_ = Tensor(12, mstype.int64)
 
 
 def hypermap_dynamic_tuple(func, *inputs):
@@ -3426,6 +3423,11 @@ def norm(A, ord=None, dim=None, keepdim=False, *, dtype=None):
     return F.norm(A, ord, dim, keepdim, dtype=dtype)
 
 
+def random_(input, from_=0, to=None, *, generator=None):
+    """Refer to :func:`mindspore.Tensor.random_`."""
+    return F.random_(input, from_, to, generator=generator)
+
+
 def normal_(input, mean=0, std=1, *, generator=None):
     """
     Update the `input` tensor in place by generating random numbers sampled from the normal
@@ -3436,11 +3438,7 @@ def normal_(input, mean=0, std=1, *, generator=None):
     .. warning::
         This is an experimental API that is subject to change or deletion.
     """
-    if generator is None:
-        generator = default_generator
-
-    seed, offset = generator._step(generator_step_)
-    return inplace_normal_op(input, mean, std, seed, offset)
+    return F.normal_(input, mean, std, generator=generator)
 
 
 def renorm(input_x, p, dim, maxnorm):
@@ -4505,20 +4503,14 @@ def uniform_(input, from_=0, to=1, *, generator=None):
     .. warning::
         This is an experimental API that is subject to change or deletion.
     """
-    if generator is None:
-        generator = default_generator
-    seed, offset = generator._step(generator_step_)  # pylint: disable=protected-access
-    return inplace_uniform_op(input, from_, to, seed, offset)
+    return F.uniform_(input, from_, to, generator=generator)
 
 
 def exponential_(input, lambd=1, *, generator=None):
     r"""
         Fills `self` tensor with elements drawn from the exponential distribution:
     """
-    if generator is None:
-        generator = default_generator
-    seed, offset = generator._step(generator_step_)  # pylint: disable=protected-access
-    return inplace_exponential_op(input, lambd, seed, offset)
+    return F.exponential_(input, lambd, generator=generator)
 
 
 def amin(input, axis=None, keep_dims=False):

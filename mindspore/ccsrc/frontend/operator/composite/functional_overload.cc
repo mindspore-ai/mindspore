@@ -27,11 +27,13 @@
 #include "primitive/structure_ops.h"
 #include "ir/core_ops_primitive.h"
 #include "ir/dtype/tensor_type.h"
+#include "ir/generator.h"
 #include "frontend/operator/ops.h"
 #include "abstract/abstract_value.h"
 #include "frontend/jit/ps/resource.h"
 #include "frontend/jit/ps/fallback.h"
 #include "frontend/jit/ps/parse/parse_base.h"
+#include "frontend/jit/ps/parse/resolve.h"
 #include "frontend/jit/ps/static_analysis/prim.h"
 #include "frontend/jit/ps/static_analysis/prim_utils.h"
 #include "frontend/operator/composite/auto_generate/functional_map.h"
@@ -123,10 +125,35 @@ bool MatchPrimitiveArgDtype(const std::string &prim_name, const ops::OpInputArg 
   return false;
 }
 
+random::GeneratorPtr GetGeneratorFromAbstractClass(const AbstractBasePtr &abs) {
+  if (!abs->isa<abstract::AbstractClass>()) {
+    return nullptr;
+  }
+  const auto &value = abs->BuildValue();
+  auto instance = dyn_cast<parse::MsClassObject>(value);
+  if (instance == nullptr) {
+    return nullptr;
+  }
+  py::gil_scoped_acquire gil;
+  const auto &obj = instance->obj();
+  auto generator_type = python_adapter::GetPyModule("mindspore.common.generator").attr("Generator");
+  if (!py::isinstance(obj, generator_type)) {
+    return nullptr;
+  }
+  auto handle = obj.attr("_handle");
+  if (!py::isinstance<random::Generator>(handle)) {
+    MS_EXCEPTION(TypeError) << "Expected a mindspore.Generator with a backend Generator handle.";
+  }
+  return handle.cast<random::GeneratorPtr>();
+}
+
 ops::OP_DTYPE GetOpDtypeFromAbstract(const AbstractBasePtr &abs) {
   MS_EXCEPTION_IF_NULL(abs);
   const auto &abs_type = abs->BuildType();
   MS_EXCEPTION_IF_NULL(abs_type);
+  if (abs_type->type_id() == kObjectTypeGenerator || GetGeneratorFromAbstractClass(abs) != nullptr) {
+    return ops::OP_DTYPE::DT_GENERATOR;
+  }
   if (abs->isa<abstract::AbstractTensor>()) {
     return ops::OP_DTYPE::DT_TENSOR;
   }
@@ -291,6 +318,24 @@ bool PrimitiveConverter::CheckKwargs(PrimitiveAttr *cur_prim) {
                             prim::OpDTypeToString(op_arg.arg_dtype_) + " but got " + prim::OpDTypeToString(value));
       return false;
     }
+  }
+  // A supplied optional keyword must not compensate for a missing required argument.
+  const auto &op_args = cur_prim->op_def->args_;
+  auto defaults = parse::GetPrimDefaultDict(cur_prim->prim_name);
+  const bool has_defaults = !py::isinstance<py::none>(defaults);
+  const auto position_size = cur_prim->has_varargs
+                               ? std::min(input_position_args_dtype_.size(), cur_prim->varargs_index)
+                               : input_position_args_dtype_.size();
+  for (size_t i = position_size; i < op_args.size(); ++i) {
+    const auto &name = op_args[i].arg_name_;
+    if ((cur_prim->has_varargs && i == cur_prim->varargs_index) ||
+        input_keyword_args_dtype_.find(name) != input_keyword_args_dtype_.end() ||
+        (has_defaults && defaults.contains(name))) {
+      continue;
+    }
+    error_msgs_.push_back(functional_name_ + "() missing required argument '" + name + "'.");
+    is_keyword_ = true;
+    return false;
   }
   return true;
 }
@@ -716,6 +761,23 @@ AnfNodePtrList GeneratePrimitivePackArgs(const std::pair<std::string, bool> &par
   return nodes;
 }
 
+void ConvertGeneratorArguments(const std::vector<ops::OpInputArg> &op_args, AnfNodePtrList *args,
+                               const std::function<AbstractBasePtr(const AnfNodePtr &)> &eval_func,
+                               const FuncGraphPtr &graph) {
+  for (size_t i = 0; i < op_args.size(); ++i) {
+    if (op_args[i].arg_dtype_ != ops::OP_DTYPE::DT_GENERATOR) {
+      continue;
+    }
+    const auto &arg = args->at(i);
+    if (GetGeneratorFromAbstractClass(eval_func(arg)) == nullptr) {
+      continue;
+    }
+    // Resolve the wrapper only at a Generator input. Preserve normal jit_class attributes elsewhere.
+    // The graph keeps the existing handle; compilation must not reserve or copy random state.
+    (*args)[i] = graph->NewCNodeInOrder({NewValueNode(prim::kPrimGetAttr), arg, NewValueNode(MakeValue("_handle"))});
+  }
+}
+
 AnfNodePtr ConvertFunctionalToPrimitive(const std::string &functional_name, const AnfNodePtrList &inputs_list,
                                         const AbstractBasePtrList &args_abs_list, const CNodePtr &cnode,
                                         const std::function<AbstractBasePtr(const AnfNodePtr &)> &eval_func,
@@ -742,6 +804,7 @@ AnfNodePtr ConvertFunctionalToPrimitive(const std::string &functional_name, cons
     args_node_list =
       abstract::GeneratePrimitiveDefaultArgs(prim_name, inputs_list, op_def->args_, eval_func, func_graph);
   }
+  ConvertGeneratorArguments(op_def->args_, &args_node_list, eval_func, func_graph);
   (void)std::copy(args_node_list.begin(), args_node_list.end(), std::back_inserter(prim_inputs_list));
   auto prim_node = func_graph->NewCNodeInOrder(prim_inputs_list);
   prim_node->set_debug_info(cnode->debug_info());

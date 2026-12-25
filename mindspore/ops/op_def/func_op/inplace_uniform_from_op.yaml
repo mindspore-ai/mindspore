@@ -1,0 +1,34 @@
+inplace_uniform_from:
+  args:
+    input:
+      dtype: tensor
+    from:
+      dtype: number
+      type_cast: tensor
+      default: 0
+    to:
+      dtype: number
+      type_cast: tensor
+      default: 1
+    generator:
+      dtype: generator
+      default: None
+  args_signature:
+    rw_write: input
+  returns:
+    output:
+      dtype: tensor
+      inplace: input
+  class:
+    name: InplaceUniformFrom
+    disable: True
+  function:
+    disable: True
+  composite: True
+  bprop_expander: False
+  labels:
+    side_effect_mem: True
+  dispatch:
+    enable: True
+    Ascend: None
+    CPU: None

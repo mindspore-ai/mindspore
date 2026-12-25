@@ -27,8 +27,8 @@ class OPS_API MultinomialExtFuncImpl : public OpFuncImpl {
  public:
   ShapeArray InferShape(const PrimitivePtr &primitive, const InferInfoPtrList &input_infos) const override;
   std::vector<TypeId> InferType(const PrimitivePtr &primitive, const InferInfoPtrList &input_infos) const override;
-  // For aclnn GetWorkspace
-  std::set<int64_t> GetValueDependArgIndices() const override { return {kInputIndex3, kInputIndex4}; };
+  // Output shape depends on num_samples; RNG state is read only during execution.
+  std::set<int64_t> GetValueDependArgIndices() const override { return {kInputIndex1}; };
   bool GeneralInferRegistered() const override { return true; };
 };
 }  // namespace mindspore::ops

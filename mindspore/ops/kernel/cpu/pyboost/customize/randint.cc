@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include "ir/generator.h"
 #include "mindspore/ops/kernel/cpu/pyboost/customize/randint.h"
 #include "include/pynative/utils/pyboost/functions/composite/randint.h"
 
@@ -21,10 +22,11 @@ namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr RandIntCPUCustomize(const std::shared_ptr<OpRunner> &op, const Int64ImmPtr low,
-                                      const Int64ImmPtr high, const ValueTuplePtr &shape, const tensor::TensorPtr &seed,
-                                      const tensor::TensorPtr &offset, const std::optional<Int64ImmPtr> &dtype,
+                                      const Int64ImmPtr high, const ValueTuplePtr &shape,
+                                      const std::optional<random::GeneratorPtr> &generator,
+                                      const std::optional<Int64ImmPtr> &dtype,
                                       const std::optional<Int64ImmPtr> &device) {
-  auto out = randint(low, high, shape, seed, offset, dtype, device);
+  auto out = randint(low, high, shape, generator, dtype, device);
   op->set_outputs({out});
   return out;
 }

@@ -29,8 +29,6 @@ class OPS_API DropoutExtFuncImpl : public OpFuncImpl {
   BaseShapePtr InferShape(const PrimitivePtr &primitive, const std::vector<AbstractBasePtr> &input_args) const override;
   TypePtr InferType(const PrimitivePtr &primitive, const std::vector<AbstractBasePtr> &input_args) const override;
   int32_t CheckValidation(const PrimitivePtr &primitive, const std::vector<AbstractBasePtr> &input_args) const override;
-  // For aclnn GetWorkspace
-  std::set<int64_t> GetValueDependArgIndices() const override { return {kInputIndex2, kInputIndex3}; };
 };
 
 int64_t CalMaskShape(const PrimitivePtr &primitive, const ShapeVector &shape_vec);

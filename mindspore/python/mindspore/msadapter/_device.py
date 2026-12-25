@@ -12,7 +12,8 @@ _DEVICE_TARGETS = {
 }
 
 
-def _device_target_and_index(value):
+def _parse_device(value):
+    """Validate the descriptor without resolving an omitted index."""
     from .types import device
 
     if not isinstance(value, device):
@@ -28,7 +29,12 @@ def _device_target_and_index(value):
             raise TypeError("device index must be an integer")
         if index < 0:
             raise ValueError("device index must be non-negative")
-    else:
+    return target, index
+
+
+def _device_target_and_index(value):
+    target, index = _parse_device(value)
+    if index is None:
         current = mindspore.get_current_device()
         index = current.device_id if current.device_target == target else 0
     return target, index

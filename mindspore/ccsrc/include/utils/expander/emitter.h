@@ -354,9 +354,9 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr ClampScalar(const NodePtr &input, const NodePtr &min, const NodePtr &max) {
     return Emit("ClampScalar", {input, min, max});
   }
-  virtual NodePtr InplaceRandom(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &seed,
-                                const NodePtr &offset) {
-    return Emit("InplaceRandom", {input, from_, to, seed, offset});
+  virtual NodePtr InplaceRandom(const NodePtr &input, const NodePtr &from_, const NodePtr &to,
+                                const NodePtr &generator) {
+    return Emit("InplaceRandom", {input, from_, to, generator});
   }
   virtual NodePtr ClampTensor(const NodePtr &input, const NodePtr &min, const NodePtr &max) {
     return Emit("ClampTensor", {input, min, max});
@@ -370,9 +370,9 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr SplitTensor(const NodePtr &input, const NodePtr &split_size, const NodePtr &dim) {
     return Emit("SplitTensor", {input, split_size, dim});
   }
-  virtual NodePtr InplaceUniform(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &seed,
-                                 const NodePtr &offset) {
-    return Emit("InplaceUniform", {input, from_, to, seed, offset});
+  virtual NodePtr InplaceUniform(const NodePtr &input, const NodePtr &from_, const NodePtr &to,
+                                 const NodePtr &generator) {
+    return Emit("InplaceUniform", {input, from_, to, generator});
   }
   virtual NodePtr RotaryPositionEmbeddingGrad(const NodePtr &dy, const NodePtr &cos, const NodePtr &sin,
                                               const NodePtr &dx, const NodePtr &mode) {
@@ -502,9 +502,8 @@ class COMMON_EXPORT Emitter {
     return Emit("AvgPool3DGradExt",
                 {grad, input, kernel_size, stride, padding, ceil_mode, count_include_pad, divisor_override});
   }
-  virtual NodePtr RandExt(const NodePtr &shape, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype,
-                          const NodePtr &device) {
-    return Emit("RandExt", {shape, seed, offset, dtype, device});
+  virtual NodePtr RandExt(const NodePtr &shape, const NodePtr &generator, const NodePtr &dtype, const NodePtr &device) {
+    return Emit("RandExt", {shape, generator, dtype, device, Value(false)});
   }
   virtual NodePtr GreaterEqualScalar(const NodePtr &input, const NodePtr &other) {
     return Emit("GreaterEqualScalar", {input, other});
@@ -565,9 +564,8 @@ class COMMON_EXPORT Emitter {
     return Emit("InplaceMaskedScatter", {input, mask, source});
   }
   virtual NodePtr Neg(const NodePtr &input) { return Emit("Neg", {input}); }
-  virtual NodePtr InplaceBernoulliTensor(const NodePtr &input, const NodePtr &p, const NodePtr &seed,
-                                         const NodePtr &offset) {
-    return Emit("InplaceBernoulliTensor", {input, p, seed, offset});
+  virtual NodePtr InplaceBernoulliTensor(const NodePtr &input, const NodePtr &p, const NodePtr &generator) {
+    return Emit("InplaceBernoulliTensor", {input, p, generator});
   }
   virtual NodePtr DiagonalView(const NodePtr &input, const NodePtr &offset, const NodePtr &dim1, const NodePtr &dim2) {
     return Emit("DiagonalView", {input, offset, dim1, dim2});
@@ -609,9 +607,9 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr BroadcastToView(const NodePtr &input, const NodePtr &shape) {
     return Emit("BroadcastToView", {input, shape});
   }
-  virtual NodePtr RandLikeExt(const NodePtr &tensor, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype,
+  virtual NodePtr RandLikeExt(const NodePtr &tensor, const NodePtr &generator, const NodePtr &dtype,
                               const NodePtr &device) {
-    return Emit("RandLikeExt", {tensor, seed, offset, dtype, device});
+    return Emit("RandLikeExt", {tensor, generator, dtype, device});
   }
   virtual NodePtr InplaceExp(const NodePtr &input) { return Emit("InplaceExp", {input}); }
   virtual NodePtr BitwiseAndTensor(const NodePtr &input, const NodePtr &other) {
@@ -687,9 +685,8 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr InplaceDivMod(const NodePtr &input, const NodePtr &other, const NodePtr &rounding_mode) {
     return Emit("InplaceDivMod", {input, other, rounding_mode});
   }
-  virtual NodePtr NormalFloatTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                                    const NodePtr &offset) {
-    return Emit("NormalFloatTensor", {mean, std, seed, offset});
+  virtual NodePtr NormalFloatTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &generator) {
+    return Emit("NormalFloatTensor", {mean, std, generator});
   }
   virtual NodePtr SplitTensorView(const NodePtr &input, const NodePtr &split_size, const NodePtr &dim) {
     return Emit("SplitTensorView", {input, split_size, dim});
@@ -727,9 +724,9 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr Slice(const NodePtr &input, const NodePtr &begin, const NodePtr &size) {
     return Emit("Slice", {input, begin, size});
   }
-  virtual NodePtr RandIntLike(const NodePtr &input, const NodePtr &low, const NodePtr &high, const NodePtr &seed,
-                              const NodePtr &offset, const NodePtr &dtype, const NodePtr &device) {
-    return Emit("RandIntLike", {input, low, high, seed, offset, dtype, device});
+  virtual NodePtr RandIntLike(const NodePtr &input, const NodePtr &low, const NodePtr &high, const NodePtr &generator,
+                              const NodePtr &dtype, const NodePtr &device) {
+    return Emit("RandIntLike", {input, low, high, generator, dtype, device});
   }
   virtual NodePtr AsStrided(const NodePtr &input, const NodePtr &size, const NodePtr &stride,
                             const NodePtr &storage_offset) {
@@ -746,9 +743,8 @@ class COMMON_EXPORT Emitter {
     return Emit("RemainderTensorScalar", {input, other});
   }
   virtual NodePtr FmodScalar(const NodePtr &input, const NodePtr &other) { return Emit("FmodScalar", {input, other}); }
-  virtual NodePtr Randn(const NodePtr &shape, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype,
-                        const NodePtr &device) {
-    return Emit("Randn", {shape, seed, offset, dtype, device});
+  virtual NodePtr Randn(const NodePtr &shape, const NodePtr &generator, const NodePtr &dtype, const NodePtr &device) {
+    return Emit("Randn", {shape, generator, dtype, device, Value(false)});
   }
   virtual NodePtr BitwiseXorScalar(const NodePtr &input, const NodePtr &other) {
     return Emit("BitwiseXorScalar", {input, other});
@@ -983,8 +979,8 @@ class COMMON_EXPORT Emitter {
     return Emit("InplaceIndexCopy", {input, dim, index, tensor});
   }
   virtual NodePtr InplaceStopGradient(const NodePtr &input) { return Emit("InplaceStopGradient", {input}); }
-  virtual NodePtr BernoulliExt(const NodePtr &input, const NodePtr &seed, const NodePtr &offset) {
-    return Emit("BernoulliExt", {input, seed, offset});
+  virtual NodePtr BernoulliExt(const NodePtr &input, const NodePtr &generator) {
+    return Emit("BernoulliExt", {input, generator});
   }
   virtual NodePtr InplaceDiv(const NodePtr &input, const NodePtr &other) { return Emit("InplaceDiv", {input, other}); }
   virtual NodePtr Log1p(const NodePtr &input) { return Emit("Log1p", {input}); }
@@ -1028,8 +1024,8 @@ class COMMON_EXPORT Emitter {
     return Emit("InplaceFillScalar", {input, value});
   }
   virtual NodePtr MultinomialExt(const NodePtr &input, const NodePtr &num_samples, const NodePtr &replacement,
-                                 const NodePtr &seed, const NodePtr &offset) {
-    return Emit("MultinomialExt", {input, num_samples, replacement, seed, offset});
+                                 const NodePtr &generator) {
+    return Emit("MultinomialExt", {input, num_samples, replacement, generator});
   }
   virtual NodePtr MishGradExt(const NodePtr &dout, const NodePtr &x) { return Emit("MishGradExt", {dout, x}); }
   virtual NodePtr ReduceMax(const NodePtr &x, const NodePtr &axis, const NodePtr &keep_dims) {
@@ -1077,9 +1073,9 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr BitwiseOrScalar(const NodePtr &input, const NodePtr &other) {
     return Emit("BitwiseOrScalar", {input, other});
   }
-  virtual NodePtr InplaceNormal(const NodePtr &input, const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                                const NodePtr &offset) {
-    return Emit("InplaceNormal", {input, mean, std, seed, offset});
+  virtual NodePtr InplaceNormal(const NodePtr &input, const NodePtr &mean, const NodePtr &std,
+                                const NodePtr &generator) {
+    return Emit("InplaceNormal", {input, mean, std, generator});
   }
   virtual NodePtr CountNonZero(const NodePtr &input, const NodePtr &dim) { return Emit("CountNonZero", {input, dim}); }
   virtual NodePtr EqualExt(const NodePtr &input, const NodePtr &other) { return Emit("EqualExt", {input, other}); }
@@ -1175,8 +1171,8 @@ class COMMON_EXPORT Emitter {
   }
   virtual NodePtr AtanExt(const NodePtr &input) { return Emit("AtanExt", {input}); }
   virtual NodePtr Log2(const NodePtr &input) { return Emit("Log2", {input}); }
-  virtual NodePtr RandpermExt(const NodePtr &n, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype) {
-    return Emit("RandpermExt", {n, seed, offset, dtype});
+  virtual NodePtr RandpermExt(const NodePtr &n, const NodePtr &generator, const NodePtr &dtype) {
+    return Emit("RandpermExt", {n, generator, dtype, Value(kNone), Value(false)});
   }
   virtual NodePtr LogAddExp(const NodePtr &input, const NodePtr &other) { return Emit("LogAddExp", {input, other}); }
   virtual NodePtr LogSigmoid(const NodePtr &input) { return Emit("LogSigmoid", {input}); }
@@ -1259,9 +1255,8 @@ class COMMON_EXPORT Emitter {
                                          const NodePtr &value) {
     return Emit("InplaceIndexFillScalar", {input, dim, index, value});
   }
-  virtual NodePtr NormalTensorFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                                    const NodePtr &offset) {
-    return Emit("NormalTensorFloat", {mean, std, seed, offset});
+  virtual NodePtr NormalTensorFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &generator) {
+    return Emit("NormalTensorFloat", {mean, std, generator});
   }
   virtual NodePtr AdaptiveAvgPool2DGradExt(const NodePtr &grad_output, const NodePtr &x) {
     return Emit("AdaptiveAvgPool2DGradExt", {grad_output, x});
@@ -1276,9 +1271,9 @@ class COMMON_EXPORT Emitter {
                             const NodePtr &padding, const NodePtr &dilation, const NodePtr &groups) {
     return Emit("Conv2DExt", {input, weight, bias, stride, padding, dilation, groups});
   }
-  virtual NodePtr RandnLike(const NodePtr &input, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype,
+  virtual NodePtr RandnLike(const NodePtr &input, const NodePtr &generator, const NodePtr &dtype,
                             const NodePtr &device) {
-    return Emit("RandnLike", {input, seed, offset, dtype, device});
+    return Emit("RandnLike", {input, generator, dtype, device});
   }
   virtual NodePtr Conv3DPadding(const NodePtr &input, const NodePtr &weight, const NodePtr &bias, const NodePtr &stride,
                                 const NodePtr &padding, const NodePtr &dilation, const NodePtr &groups) {
@@ -1420,9 +1415,8 @@ class COMMON_EXPORT Emitter {
     return Emit("SeluGrad", {gradient, result});
   }
   virtual NodePtr StackExt(const NodePtr &tensors, const NodePtr &dim) { return Emit("StackExt", {tensors, dim}); }
-  virtual NodePtr NormalTensorTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                                     const NodePtr &offset) {
-    return Emit("NormalTensorTensor", {mean, std, seed, offset});
+  virtual NodePtr NormalTensorTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &generator) {
+    return Emit("NormalTensorTensor", {mean, std, generator});
   }
   virtual NodePtr ReduceAll(const NodePtr &input, const NodePtr &axis, const NodePtr &keep_dims) {
     return Emit("ReduceAll", {input, axis, keep_dims});
@@ -1486,9 +1480,9 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr Threshold(const NodePtr &input, const NodePtr &threshold, const NodePtr &value) {
     return Emit("Threshold", {input, threshold, value});
   }
-  virtual NodePtr NormalFloatFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &size, const NodePtr &seed,
-                                   const NodePtr &offset) {
-    return Emit("NormalFloatFloat", {mean, std, size, seed, offset});
+  virtual NodePtr NormalFloatFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &size,
+                                   const NodePtr &generator) {
+    return Emit("NormalFloatFloat", {mean, std, size, generator, Value(kNone), Value(kNone), Value(false)});
   }
   virtual NodePtr BatchNormExt(const NodePtr &input, const NodePtr &weight, const NodePtr &bias,
                                const NodePtr &running_mean, const NodePtr &runnning_var, const NodePtr &training,
@@ -1525,9 +1519,8 @@ class COMMON_EXPORT Emitter {
                                       const NodePtr &dilation, const NodePtr &ceil_mode, const NodePtr &argmax_type) {
     return Emit("MaxPoolGradWithMask", {x, grad, mask, kernel_size, strides, pads, dilation, ceil_mode, argmax_type});
   }
-  virtual NodePtr UniformExt(const NodePtr &tensor, const NodePtr &a, const NodePtr &b, const NodePtr &seed,
-                             const NodePtr &offset) {
-    return Emit("UniformExt", {tensor, a, b, seed, offset});
+  virtual NodePtr UniformExt(const NodePtr &tensor, const NodePtr &a, const NodePtr &b, const NodePtr &generator) {
+    return Emit("UniformExt", {tensor, a, b, generator});
   }
   virtual NodePtr GridSampler2D(const NodePtr &input_x, const NodePtr &grid, const NodePtr &interpolation_mode,
                                 const NodePtr &padding_mode, const NodePtr &align_corners) {
@@ -1638,9 +1631,8 @@ class COMMON_EXPORT Emitter {
     return Emit("L1LossExt", {input, target, reduction});
   }
   virtual NodePtr Min(const NodePtr &input) { return Emit("Min", {input}); }
-  virtual NodePtr InplaceBernoulliScalar(const NodePtr &input, const NodePtr &p, const NodePtr &seed,
-                                         const NodePtr &offset) {
-    return Emit("InplaceBernoulliScalar", {input, p, seed, offset});
+  virtual NodePtr InplaceBernoulliScalar(const NodePtr &input, const NodePtr &p, const NodePtr &generator) {
+    return Emit("InplaceBernoulliScalar", {input, p, generator});
   }
   virtual NodePtr FloorDivScalar(const NodePtr &input, const NodePtr &other) {
     return Emit("FloorDivScalar", {input, other});
@@ -1659,9 +1651,9 @@ class COMMON_EXPORT Emitter {
   virtual NodePtr LogSoftmaxGrad(const NodePtr &logits, const NodePtr &grad, const NodePtr &axis) {
     return Emit("LogSoftmaxGrad", {logits, grad, axis});
   }
-  virtual NodePtr RandInt(const NodePtr &low, const NodePtr &high, const NodePtr &shape, const NodePtr &seed,
-                          const NodePtr &offset, const NodePtr &dtype, const NodePtr &device) {
-    return Emit("RandInt", {low, high, shape, seed, offset, dtype, device});
+  virtual NodePtr RandInt(const NodePtr &low, const NodePtr &high, const NodePtr &shape, const NodePtr &generator,
+                          const NodePtr &dtype, const NodePtr &device) {
+    return Emit("RandInt", {low, high, shape, generator, dtype, device});
   }
   virtual NodePtr Frac(const NodePtr &input) { return Emit("Frac", {input}); }
   virtual NodePtr ArgMaxExt(const NodePtr &input, const NodePtr &dim, const NodePtr &keepdim) {
@@ -1719,8 +1711,8 @@ class COMMON_EXPORT Emitter {
                               const NodePtr &alpha) {
     return Emit("IndexAddExt", {input, dim, index, source, alpha});
   }
-  virtual NodePtr DropoutExt(const NodePtr &input, const NodePtr &p, const NodePtr &seed, const NodePtr &offset) {
-    return Emit("DropoutExt", {input, p, seed, offset});
+  virtual NodePtr DropoutExt(const NodePtr &input, const NodePtr &p, const NodePtr &generator) {
+    return Emit("DropoutExt", {input, p, generator});
   }
   virtual NodePtr SoftplusGradExt(const NodePtr &dout, const NodePtr &x, const NodePtr &beta,
                                   const NodePtr &threshold) {
@@ -2051,8 +2043,8 @@ class COMMON_EXPORT Emitter {
     return Emit("KVCacheScatterUpdate", {var, indices, updates, axis, reduce});
   }
   virtual NodePtr FuncDropoutExt(const NodePtr &input, const NodePtr &p, const NodePtr &training,
-                                 const NodePtr &inplace, const NodePtr &seed, const NodePtr &offset) {
-    return Emit("FuncDropoutExt", {input, p, training, inplace, seed, offset});
+                                 const NodePtr &inplace, const NodePtr &generator) {
+    return Emit("FuncDropoutExt", {input, p, training, inplace, generator});
   }
   virtual NodePtr GmmBackward(const NodePtr &grad, const NodePtr &x, const NodePtr &weight, const NodePtr &group_list,
                               const NodePtr &group_list_type) {
@@ -2082,13 +2074,12 @@ class COMMON_EXPORT Emitter {
     return Emit("MoeTokenUnpermute", {permuted_tokens, sorted_indices, probs, padded_mode, restore_shape});
   }
   virtual NodePtr Any(const NodePtr &input) { return Emit("Any", {input}); }
-  virtual NodePtr InplaceExponential(const NodePtr &input, const NodePtr &lambd, const NodePtr &seed,
-                                     const NodePtr &offset) {
-    return Emit("InplaceExponential", {input, lambd, seed, offset});
+  virtual NodePtr InplaceExponential(const NodePtr &input, const NodePtr &lambd, const NodePtr &generator) {
+    return Emit("InplaceExponential", {input, lambd, generator});
   }
   virtual NodePtr Dropout2dExt(const NodePtr &input, const NodePtr &p, const NodePtr &training, const NodePtr &inplace,
-                               const NodePtr &seed, const NodePtr &offset) {
-    return Emit("Dropout2dExt", {input, p, training, inplace, seed, offset});
+                               const NodePtr &generator) {
+    return Emit("Dropout2dExt", {input, p, training, inplace, generator});
   }
   virtual NodePtr GmmBackwardFusion(const NodePtr &grad, const NodePtr &weight, const NodePtr &group_list,
                                     const NodePtr &group_list_type) {

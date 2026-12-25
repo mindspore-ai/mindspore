@@ -7,10 +7,9 @@ uniform_ext:
             dtype: number
         b:
             dtype: number
-        seed:
-            dtype: tensor
-        offset:
-            dtype: tensor
+        generator:
+            dtype: generator
+            default: None
     returns:
         output:
             dtype: tensor
@@ -20,3 +19,5 @@ uniform_ext:
         enable: True
         Ascend: UniformExtAscend
         GPU: None
+    labels:
+        side_effect_mem: True

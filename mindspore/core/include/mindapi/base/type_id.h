@@ -114,6 +114,7 @@ enum TypeId : int {
   kNumberTypeCompatBegin = kEventTypeEnd,
   kNumberTypeFloat8E8M0FNU,
   kNumberTypeCompatEnd,
+  kObjectTypeGenerator,
   // Append other new types at the end of the enum to preserve existing model TypeIds on the lite side.
 };
 

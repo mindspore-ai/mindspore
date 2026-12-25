@@ -37,21 +37,19 @@ struct UniformExtOpParams {
 
 class TestUniformExt : public TestOps, public testing::WithParamInterface<UniformExtOpParams> {};
 
+/// Feature: uniform_ext shape and dtype inference.
+/// Description: Infer parameterized static and dynamic inputs with an optional Generator.
+/// Expectation: The inferred shape and dtype match each expected result.
 TEST_P(TestUniformExt, uniform_ext_dyn_shape) {
   auto primitive = std::make_shared<Primitive>("UniformExt");
   ASSERT_NE(primitive, nullptr);
   const auto &param = GetParam();
   auto input = std::make_shared<abstract::AbstractTensor>(param.input_type, param.input_shape);
   ASSERT_NE(input, nullptr);
-  auto seed = std::make_shared<abstract::AbstractTensor>(param.input_type, ShapeVector{});
-  ASSERT_NE(input, nullptr);
-  auto offset = std::make_shared<abstract::AbstractTensor>(param.input_type, ShapeVector{});
-  ASSERT_NE(input, nullptr);
   std::vector<abstract::AbstractBasePtr> input_args{std::move(input)};
   input_args.push_back(CreateScalar<double>(param.from)->ToAbstract());
   input_args.push_back(CreateScalar<double>(param.to)->ToAbstract());
-  input_args.push_back(std::move(seed));
-  input_args.push_back(std::move(offset));
+  input_args.push_back(mindspore::kNone->ToAbstract());
 
   auto infer_impl = std::make_shared<UniformExtFuncImpl>();
   ASSERT_NE(infer_impl, nullptr);

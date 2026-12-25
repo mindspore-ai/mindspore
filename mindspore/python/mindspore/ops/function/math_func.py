@@ -32,7 +32,6 @@ from mindspore import log as logger
 from mindspore import ops
 from mindspore.common import dtype as mstype
 from mindspore.common._decorator import deprecated
-from mindspore.common.generator import default_generator
 from mindspore.ops import operations as P
 from mindspore.ops import composite as C
 from mindspore.ops.composite.multitype_ops import _constexpr_utils as const_utils
@@ -220,7 +219,6 @@ tensor_sub = P.Sub()
 xdivy_ = P.Xdivy()
 tensor_div_ = P.Div()
 tensor_divmod_ = DivMod()
-generator_step_ = Tensor(12, mstype.int64)
 tuple_to_tensor_ = TupleToTensor()
 
 #####################################
@@ -5020,10 +5018,10 @@ def bernoulli_ext(input, *, generator=None):
          [ 0. 0. 0.]
          [ 0. 0. 0.]]
     """
-    if generator is None:
-        generator = default_generator
-    seed, offset = generator._step(generator_step_)  # pylint: disable=protected-access
-    return bernoulli_ext_(input, seed, offset)
+    if generator is not None and not isinstance(generator, ms.Generator):
+        raise TypeError("For 'bernoulli_ext', 'generator' must be a mindspore.Generator or None.")
+    rng = None if generator is None else generator._handle  # pylint: disable=protected-access
+    return bernoulli_ext_(input, rng)
 
 
 def bernoulli_(input, p=0.5, *, generator=None):
@@ -5032,10 +5030,10 @@ def bernoulli_(input, p=0.5, *, generator=None):
 
     In-place version of :func:`mindspore.ops.bernoulli_ext`.
     """
-    if generator is None:
-        generator = default_generator
-    seed, offset = generator._step(generator_step_)  # pylint: disable=protected-access
-    return ops.functional_overload.bernoulli_(input, p, seed, offset)
+    if generator is not None and not isinstance(generator, ms.Generator):
+        raise TypeError("For 'bernoulli_', 'generator' must be a mindspore.Generator or None.")
+    rng = None if generator is None else generator._handle  # pylint: disable=protected-access
+    return ops.functional_overload.bernoulli_(input, p, rng)
 
 
 def bessel_i1(x):

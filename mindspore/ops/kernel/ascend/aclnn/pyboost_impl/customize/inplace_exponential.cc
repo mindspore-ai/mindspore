@@ -15,11 +15,11 @@
  */
 
 #include "kernel/ascend/aclnn/pyboost_impl/customize/inplace_exponential.h"
-
+#include <cmath>
 #include <limits>
 #include <set>
 #include <memory>
-
+#include "kernel/ascend/aclnn/random_generator.h"
 #include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
 #include "include/pynative/utils/pyboost/tensor_memory.h"
 #include "include/pynative/utils/pyboost/op_register.h"
@@ -37,7 +37,7 @@ namespace {
 double GetEps(const TypeId type_id) {
   switch (type_id) {
     case kNumberTypeFloat16:
-      return static_cast<double>(std::numeric_limits<float16>::epsilon() / 2);
+      return std::ldexp(1.0, -std::numeric_limits<float16>::digits);
     case kNumberTypeBFloat16:
       return static_cast<double>(std::numeric_limits<BFloat16>::epsilon() / 2);
     case kNumberTypeFloat32:
@@ -66,11 +66,11 @@ double GetScalarValue(const std::shared_ptr<Scalar> &scalar) {
 }  // namespace
 
 tensor::TensorPtr InplaceExponentialAscendCustomize(const tensor::TensorPtr &input, const ScalarPtr lambda,
-                                                    const tensor::TensorPtr &seed, const tensor::TensorPtr &offset) {
+                                                    const std::optional<random::GeneratorPtr> &generator) {
   MS_LOG(DEBUG) << "InplaceExponentialAscendCustomize Call start";
   kernel::pyboost::RequireGradGuard no_grad(false);
   double lambda_val = GetScalarValue(lambda);
-  if (lambda_val <= 0.0) {
+  if (!(lambda_val > 0.0)) {
     MS_EXCEPTION(ValueError) << "For InplaceExponential, lambd should be greater than 0.0, but got " << lambda_val;
   }
   if (std::isinf(lambda_val)) {
@@ -79,15 +79,27 @@ tensor::TensorPtr InplaceExponentialAscendCustomize(const tensor::TensorPtr &inp
   }
 
   auto input_type = input->data_type();
-  if (input_type == kNumberTypeFloat64) {
-    MS_EXCEPTION(TypeError) << "For InplaceExponential, the float64 input has not been supported.";
+  if (ascend_soc::IsAclnnOnly() && input_type != kNumberTypeFloat64) {
+    TensorToDevice(input);
+    auto gen = ResolveAscendGenerator(generator, CurrentDeviceContext::get()->device_context_key().device_id_);
+    auto state = gen->PhiloxEngineInputs(RandomIncrement(input));
+    auto count = static_cast<int64_t>(input->DataSize());
+    DISPATCH_ACLNN(aclnnSimThreadExponential, input, count, lambda_val, state.seed, state.offset);
+    return input;
   }
 
   static const auto float_zero = std::make_shared<FP64Imm>(0.);
   static const auto float_one = std::make_shared<FP64Imm>(1.);
   static const auto neg_one = std::make_shared<Int64Imm>(-1);
 
-  auto uniform_out = inplace_uniform(input, float_zero, float_one, seed, offset);
+  auto uniform_out = inplace_uniform(input, float_zero, float_one, generator);
+  if (input_type == kNumberTypeFloat64) {
+    auto out = inplace_adds_ext(uniform_out, std::make_shared<FP64Imm>(-1.), float_one);
+    out = inplace_muls(out, neg_one);
+    out = inplace_log(out);
+    out = inplace_divs(out, std::make_shared<FP64Imm>(-lambda_val));
+    return inplace_adds_ext(out, std::make_shared<FP64Imm>(std::numeric_limits<double>::min()), float_one);
+  }
   auto neg_out = inplace_muls(uniform_out, neg_one);
   auto add_out = inplace_adds_ext(neg_out, float_one, float_one);
 

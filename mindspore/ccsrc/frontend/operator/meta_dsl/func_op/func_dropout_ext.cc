@@ -22,6 +22,7 @@
 #include "primitive/comparison_ops.h"
 #include "mindspore/ops/ops_utils/op_constants.h"
 #include "primitive/auto_generate/gen_ops_primitive_d.h"
+#include "primitive/auto_generate/gen_ops_primitive_e.h"
 #include "primitive/auto_generate/gen_ops_primitive_i.h"
 #include "primitive/auto_generate/gen_ops_primitive_m.h"
 #include "primitive/auto_generate/gen_ops_primitive_s.h"
@@ -38,20 +39,23 @@ void CheckFuncDropoutExtInputs(const PrimitivePtr &primitive, const AbstractBase
   }
 }
 
-BeginFunction(FuncDropoutExt, input, p, training, inplace, seed, offset) {
+BeginFunction(FuncDropoutExt, input, p, training, inplace, generator) {
   auto input_shape = Shape(input);
   auto input_dtype = DTypeId(input);
 
   auto return_no_zeros = [&]() {
     auto dropout_ext_impl = [&]() {
-      auto results = Call(Prim(DropoutExt), input, p, seed, offset);
+      auto results = Call(Prim(DropoutExt), input, p, generator);
       auto output = GetItem(results, Value(0));
       Return(output);
     };
     auto inplace_dropout_ext_impl = [&]() {
-      auto results = Call(Prim(DropoutExt), input, p, seed, offset);
-      auto output = GetItem(results, Value(0));
-      auto inplace_output = Call(Prim(InplaceCopy), input, output, Value(false));
+      auto noise = Call(Prim(EmptyLike), input, Value(kNone), Value(kNone), Value(false));
+      auto keep_prob = Call(Prim(ScalarSub), Value<float>(1.0), p);
+      auto sampled = Call(Prim(InplaceBernoulliScalar), noise, keep_prob, generator);
+      auto divisor = Call(Prim(ScalarCast), keep_prob, Value(static_cast<int64_t>(kNumberTypeFloat64)));
+      auto scaled = Call(Prim(InplaceDivs), sampled, divisor);
+      auto inplace_output = Call(Prim(InplaceMul), input, scaled);
       Return(inplace_output);
     };
     auto is_inplace = Equal(inplace, Value(true));

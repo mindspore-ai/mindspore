@@ -44,6 +44,7 @@ enum OP_DTYPE : int64_t {
   DT_TYPE,
   DT_NONE,
   DT_STORAGE,
+  DT_GENERATOR,
   DT_END,
 };
 }  // namespace mindspore::ops

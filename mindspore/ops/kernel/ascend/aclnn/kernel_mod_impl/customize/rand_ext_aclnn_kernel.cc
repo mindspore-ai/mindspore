@@ -18,6 +18,7 @@
 #include <vector>
 #include <memory>
 #include <functional>
+#include "kernel/ascend/aclnn/random_generator_kernel.h"
 #include "ir/tensor.h"
 #include "kernel/ascend/acl_ir/op_api_convert.h"
 #include "abstract/ops/primitive_infer_map.h"
@@ -27,20 +28,17 @@ namespace kernel {
 namespace rand_ext {
 
 void RandExtAscend::GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs,
-                                     const std::vector<KernelTensor *> &outputs) {
-  constexpr double from_ = 0.0;
-  constexpr double to_ = 1.0;
-  seed_ = static_cast<uint64_t>(device::ascend::ConvertKernelTensor<int64_t>(inputs[kIndex1]));
-  offset_ = static_cast<uint64_t>(device::ascend::ConvertKernelTensor<int64_t>(inputs[kIndex2]));
-  GetWorkspaceForResize(outputs[kIndex0], from_, to_, seed_, offset_);
-}
+                                     const std::vector<KernelTensor *> &outputs) {}
 
 bool RandExtAscend::Launch(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &workspace,
                            const std::vector<KernelTensor *> &outputs, void *stream_ptr) {
   MS_EXCEPTION_IF_NULL(stream_ptr);
   constexpr double from_ = 0.0;
   constexpr double to_ = 1.0;
-  RunOp(stream_ptr, workspace, outputs[kIndex0], from_, to_, seed_, offset_);
+  auto gen = KernelGenerator(inputs.at(1), device_context_->device_context_key().device_id_);
+  EnsurePytorchRandomModeInitialized();
+  auto state = gen->PhiloxEngineInputs(RandomIncrement(outputs[kIndex0]));
+  LAUNCH_RANDOM_OP(op_type_, device_context_, stream_ptr, outputs[kIndex0], from_, to_, state.seed, state.offset);
   return true;
 }
 

@@ -14,7 +14,10 @@
  * limitations under the License.
  */
 
+#include "kernel/ascend/aclnn/random_generator.h"
+#include "ir/generator.h"
 #include "kernel/ascend/aclnn/pyboost_impl/customize/normal_tensor_tensor.h"
+#include "kernel/ascend/aclnn/pyboost_impl/customize/normal_std_check.h"
 #include "plugin/ascend/res_manager/stream_manager/ascend_stream_manager.h"
 #include "include/pynative/utils/pyboost/tensor_memory.h"
 #include "include/pynative/utils/pyboost/infer_output.h"
@@ -25,14 +28,17 @@ namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr NormalTensorTensorAscendCustomize(const TensorPtr &mean_tensor, const TensorPtr &std_tensor,
-                                                    const TensorPtr &seed, const TensorPtr &offset) {
+                                                    const std::optional<random::GeneratorPtr> &generator) {
   MS_LOG(DEBUG) << "NormalTensorTensor call start";
-  auto output = InferOutput<1>(prim::kPrimNormalTensorTensor, mean_tensor, std_tensor, seed, offset);
-  auto [seed_imm, offset_imm] = GetGeneratorState(seed, offset);
+  CheckNormalTensorStd(std_tensor);
+  auto output = InferOutput<1>(prim::kPrimNormalTensorTensor, mean_tensor, std_tensor, generator);
 
   TensorToDevice(mean_tensor, std_tensor);
   TensorMalloc(output);
 
+  auto gen = ResolveAscendGenerator(generator, CurrentDeviceContext::get()->device_context_key().device_id_);
+  EnsurePytorchRandomModeInitialized();
+  auto [seed_imm, offset_imm] = gen->PhiloxEngineInputs(RandomIncrement(output));
   DISPATCH_ACLNN(aclnnNormalTensorTensor, mean_tensor, std_tensor, seed_imm, offset_imm, output);
   return output;
 }

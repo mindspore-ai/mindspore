@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""Regression tests for generator."""
 import pytest
 
 import mindspore as ms
@@ -61,7 +62,8 @@ def test_offset_inc(mode):
     seed, offset, seed2, offset2 = run_twice(generator)
     if mode == ms.GRAPH_MODE:
         assert_state(seed, offset, 1, 0)
-        assert_state(seed2, offset2, 1, 1)
+        expected_step = 4 if generator.device.startswith("Ascend:") else 1
+        assert_state(seed2, offset2, 1, expected_step)
 
 
 @arg_mark(plat_marks=['cpu_linux', 'cpu_windows', 'cpu_macos', 'platform_gpu', 'platform_ascend'],
@@ -106,3 +108,22 @@ def test_default_generator():
     set_rng_state(state)
     seed2, offset2 = default_generator._step(ms.Tensor(5, ms.int64))
     assert_state_same(seed1, offset1, seed2, offset2)
+
+
+@arg_mark(plat_marks=['cpu_linux', 'platform_ascend'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
+def test_generator_snapshot_and_clone():
+    """
+    Feature: C++ Generator state ownership.
+    Description: Retain a step result across later mutations and clone the state.
+    Expectation: Returned state is a snapshot; the clone advances independently.
+    """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    generator = Generator().manual_seed(42)
+    first_seed, first_offset = generator._step(ms.Tensor(12, ms.int64))
+    clone = generator.clone_state()
+    generator.manual_seed(7)
+    assert_state(first_seed, first_offset, 42, 0)
+    clone_seed, clone_offset = clone._step(ms.Tensor(12, ms.int64))
+    assert_state(clone_seed, clone_offset, 42, 12)
+    current_seed, current_offset = generator._step(ms.Tensor(12, ms.int64))
+    assert_state(current_seed, current_offset, 7, 0)

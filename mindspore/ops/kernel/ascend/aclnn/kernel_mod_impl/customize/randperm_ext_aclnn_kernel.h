@@ -29,15 +29,13 @@ class RandpermExtAscend : public AclnnKernelMod {
  public:
   RandpermExtAscend() : AclnnKernelMod(std::move("aclnnRandperm")) {}
   ~RandpermExtAscend() = default;
+  std::vector<size_t> GetLaunchIgnoredInputAddressIdx() const override { return {1}; }
   bool Launch(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &workspace,
               const std::vector<KernelTensor *> &outputs, void *stream_ptr) override;
   void GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &outputs) override;
 
  private:
-  int64_t seed_{0};
-  int64_t offset_{0};
   int64_t n_{1};
-  DEFINE_GET_WORKSPACE_FOR_RESIZE()
 };
 }  // namespace randperm_ext
 }  // namespace kernel

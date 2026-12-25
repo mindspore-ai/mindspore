@@ -18,6 +18,7 @@
 #include <vector>
 #include <memory>
 #include <functional>
+#include "kernel/ascend/aclnn/random_generator_kernel.h"
 #include "ir/tensor.h"
 #include "kernel/ascend/acl_ir/op_api_convert.h"
 #include "abstract/ops/primitive_infer_map.h"
@@ -28,21 +29,21 @@ namespace kernel {
 namespace normal_float_tensor {
 
 void NormalFloatTensorAscend::GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs,
-                                               const std::vector<KernelTensor *> &outputs) {
-  auto mean_scalar = device::ascend::ConvertKernelTensor<ScalarPtr>(inputs[kIndex0]);
-  mean_ = GetScalarCastValue<float>("NormalFloatTensor", mean_scalar);
-  seed_ = device::ascend::ConvertKernelTensor<int64_t>(inputs[kIndex2]);
-  offset_ = device::ascend::ConvertKernelTensor<int64_t>(inputs[kIndex3]);
-
-  GetWorkspaceForResize(mean_, inputs[kIndex1], seed_, offset_, outputs[kIndex0]);
-}
+                                               const std::vector<KernelTensor *> &outputs) {}
 
 bool NormalFloatTensorAscend::Launch(const std::vector<KernelTensor *> &inputs,
                                      const std::vector<KernelTensor *> &workspace,
                                      const std::vector<KernelTensor *> &outputs, void *stream_ptr) {
+  auto mean_scalar = device::ascend::ConvertKernelTensor<ScalarPtr>(inputs[kIndex0]);
+  mean_ = GetScalarCastValue<float>("NormalFloatTensor", mean_scalar);
+
   MS_EXCEPTION_IF_NULL(stream_ptr);
 
-  RunOp(stream_ptr, workspace, mean_, inputs[kIndex1], seed_, offset_, outputs[kIndex0]);
+  auto gen = KernelGenerator(inputs.at(2), device_context_->device_context_key().device_id_);
+  EnsurePytorchRandomModeInitialized();
+  auto state = gen->PhiloxEngineInputs(RandomIncrement(outputs[kIndex0]));
+  LAUNCH_RANDOM_OP(op_type_, device_context_, stream_ptr, mean_, inputs[kIndex1], state.seed, state.offset,
+                   outputs[kIndex0]);
   return true;
 }
 

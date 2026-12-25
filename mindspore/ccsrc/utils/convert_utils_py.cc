@@ -15,7 +15,6 @@
  */
 
 #include "include/utils/convert_utils_py.h"
-
 #include <vector>
 #include <string>
 #include <memory>
@@ -23,7 +22,7 @@
 #include <list>
 #include <utility>
 #include <cfloat>
-
+#include "ir/generator.h"
 #include "include/utils/pynative/dispatch/py_convert.h"
 #include "primitive/framework_ops.h"
 #include "Eigen/Core"
@@ -514,6 +513,11 @@ static ValueNameToConverterVector value_name_to_converter = {
    [](const ValuePtr &value, const AbstractBasePtr &) -> py::object {
      auto py_object = value->cast<parse::PyObjectWrapperPtr>();
      return py_object->obj();
+   }},
+  // Preserve identity when a Generator appears in a constant sequence or a Python fallback.
+  {random::Generator::kTypeId,
+   [](const ValuePtr &value, const AbstractBasePtr &) -> py::object {
+     return py::cast(value->cast<random::GeneratorPtr>());
    }},
   // None
   {None::kTypeId, [](const ValuePtr &, const AbstractBasePtr &) -> py::object { return py::none(); }},

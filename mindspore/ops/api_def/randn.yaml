@@ -1,0 +1,9 @@
+randn:
+  op_yaml: randn_op.yaml
+  py_method: tensor_rng_randn
+  kwonlyargs: generator, dtype, device, pin_memory
+  varargs: size
+  Ascend: pyboost
+  CPU: py_method
+  GPU: py_method
+  interface: function

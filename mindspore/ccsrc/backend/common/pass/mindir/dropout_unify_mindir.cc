@@ -621,20 +621,6 @@ void DropoutGradUnifyMindIR::DefineDstPattern(DstPattern *dst_pattern) {
               BuildDropoutDoMask);
 }
 
-const BaseRef DropoutExtUnifyMindIR1::DefinePattern() const {
-  VarPtr X = std::make_shared<Var>();
-  VarPtr P = std::make_shared<Var>();
-  VarPtr SEED = std::make_shared<Var>();
-  VarPtr OFFSET = std::make_shared<Var>();
-  return VectorRef({prim::kPrimDropoutExt, X, P, SEED, OFFSET});
-}
-
-std::vector<std::string> DropoutExtUnifyMindIR1::MustExistPrimitiveName() const {
-  std::vector<std::string> ret;
-  ret.emplace_back(prim::kPrimDropoutExt->name());
-  return ret;
-}
-
 std::vector<std::string> DropoutGradExtUnifyMindIR::MustExistPrimitiveName() const {
   std::vector<std::string> ret{prim::kPrimDropoutGradExt->name()};
   return ret;

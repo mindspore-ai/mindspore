@@ -31,11 +31,11 @@ namespace mindspore {
 namespace ops {
 class OPS_API RandExtFuncImpl : public OnesFuncImpl {
  public:
-  RandExtFuncImpl() : dtype_idx_(3), device_idx_(4) {}
+  RandExtFuncImpl() : dtype_idx_(2), device_idx_(3) {}
   TypeIdList InferType(const PrimitivePtr &primitive, const InferInfoPtrList &input_infos) const override;
 
-  // For aclnn GetWorkspace
-  std::set<int64_t> GetValueDependArgIndices() const override { return {kInputIndex1, kInputIndex2}; };
+  // Generator state is consumed only during execution.
+  std::set<int64_t> GetValueDependArgIndices() const override { return {kInputIndex0, kInputIndex2}; };
 
  protected:
   size_t dtype_idx_;

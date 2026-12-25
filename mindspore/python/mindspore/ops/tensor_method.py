@@ -2020,7 +2020,7 @@ def tensor_gelu(input, *, approximate):
     return gelu(input, approximate)
 
 
-def tensor_bernoulli_(input, p, seed, offset):
+def tensor_bernoulli_(input, p, generator=None):
     raise RuntimeError("'bernoulli_' is not supported on this device.")
 
 
@@ -2321,3 +2321,78 @@ def tensor_foreach_inplace_mul_tensor(self, other):
 def tensor_foreach_inplace_copy(self, src, non_blocking=False):
     """For details, please refer to :func:`mindspore.mint._foreach_copy_`."""
     raise NotImplementedError('_foreach_copy_ only supports Ascend PyNative mode.')
+
+
+def tensor_uniform_(input, from_=0, to=1, *, generator=None):
+    """Declare the generated uniform_ binding; YAML spells the keyword as from."""
+    raise RuntimeError("Tensor.uniform_ is supported on Ascend only.")
+
+
+def tensor_normal_tensor_tensor(mean_, std, *, generator=None):
+    """Declare the Tensor/Tensor Normal overload."""
+    raise RuntimeError("mint.normal is supported on Ascend only.")
+
+
+def tensor_normal_tensor_float(mean_, std=1.0, *, generator=None):
+    """Declare the Tensor/Scalar Normal overload."""
+    raise RuntimeError("mint.normal is supported on Ascend only.")
+
+
+def tensor_normal_float_tensor(mean_, std, *, generator=None):
+    """Declare the Scalar/Tensor Normal overload."""
+    raise RuntimeError("mint.normal is supported on Ascend only.")
+
+
+def tensor_normal_float_float(mean_, std, size, *, generator=None, dtype=None, device=None, pin_memory=False):
+    """Declare the scalar Normal factory overload."""
+    raise RuntimeError("mint.normal is supported on Ascend only.")
+
+
+def tensor_rng_rand(*size, generator=None, dtype=None, device=None, pin_memory=False):
+    """Declare the generated rand factory signature."""
+    raise RuntimeError("mint.rand is supported on Ascend only.")
+
+
+def tensor_rng_randn(*size, generator=None, dtype=None, device=None, pin_memory=False):
+    """Declare the generated randn factory signature."""
+    raise RuntimeError("mint.randn is supported on Ascend only.")
+
+
+def tensor_randint_high(high, size, *, generator=None, dtype=None, device=None):
+    """Declare the upper-bound-only randint overload."""
+    raise RuntimeError("mint.randint is supported on Ascend only.")
+
+
+def tensor_randint_bounds(low, high, size, *, generator=None, dtype=None, device=None):
+    """Declare the two-bound randint overload."""
+    raise RuntimeError("mint.randint is supported on Ascend only.")
+
+
+def tensor_randint_like_high(input, high, *, generator=None, dtype=None, device=None):
+    """Declare the upper-bound-only randint_like overload."""
+    raise RuntimeError("mint.randint_like is supported on Ascend only.")
+
+
+def tensor_randint_like_bounds(input, low, high, *, generator=None, dtype=None, device=None):
+    """Declare the two-bound randint_like overload."""
+    raise RuntimeError("mint.randint_like is supported on Ascend only.")
+
+
+def tensor_rng_randperm(n, *, generator=None, dtype=None, device=None, pin_memory=False):
+    """Declare the generated permutation factory signature."""
+    raise RuntimeError("mint.randperm is supported on Ascend only.")
+
+
+def tensor_random_default(input, *, generator=None):
+    """Fallback declaration for the default-range random_ overload."""
+    raise RuntimeError("Tensor.random_ is supported on Ascend only.")
+
+
+def tensor_random_to(input, to, *, generator=None):
+    """Fallback declaration for the upper-bound random_ overload."""
+    raise RuntimeError("Tensor.random_ is supported on Ascend only.")
+
+
+def tensor_random_from(input, from_, to, *, generator=None):
+    """Fallback declaration for the from/to random_ overload."""
+    raise RuntimeError("Tensor.random_ is supported on Ascend only.")

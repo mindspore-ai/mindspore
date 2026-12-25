@@ -32,8 +32,8 @@ class OPS_API InplaceRandomFuncImpl : public OpFuncImpl {
     return {input_infos[kInputIndex0]->GetShape()};
   }
   bool GeneralInferRegistered() const override { return true; }
-  // For aclnn GetWorkspace
-  std::set<int64_t> GetValueDependArgIndices() const override { return {kInputIndex3, kInputIndex4}; };
+  // Generator state is consumed only during execution.
+  std::set<int64_t> GetValueDependArgIndices() const override { return {}; };
 };
 }  // namespace mindspore::ops
 #endif  // MINDSPORE_CORE_OPS_OP_FUNC_IMPL_RANDOM_H

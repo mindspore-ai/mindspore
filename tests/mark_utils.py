@@ -32,7 +32,8 @@ def arg_mark(plat_marks, level_mark, card_mark, mem_peak=None):
     Returns:
         function: Decorator function
     """
-    optional_plat_marks = ['platform_ascend', 'platform_ascend910b', 'platform_ascend310p', 'platform_gpu',
+    optional_plat_marks = ['platform_ascend', 'platform_ascend910b', 'platform_ascend950',
+                           'platform_ascend310p', 'platform_gpu',
                            'cpu_linux', 'cpu_windows', 'cpu_macos']
     optional_level_marks = ['level0', 'level1', 'level2', 'level3', 'level4']
     optional_card_marks = ['onecard', 'allcards', 'dryrun', 'dryrun_only']

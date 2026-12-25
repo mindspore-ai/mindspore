@@ -181,6 +181,7 @@ std::string OpDTypeToString(OP_DTYPE dtype) {
     {OP_DTYPE::DT_LIST_ANY, "list of Any"},
     {OP_DTYPE::DT_TYPE, "mstype"},
     {OP_DTYPE::DT_STORAGE, "Storage"},
+    {OP_DTYPE::DT_GENERATOR, "Generator"},
     {OP_DTYPE::DT_NONE, "None"},
   };
 

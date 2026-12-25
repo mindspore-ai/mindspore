@@ -58,6 +58,25 @@ def test_get_default_device_keeps_npu_index():
         assert msa.get_default_device() == msa.device("npu:3")
 
 
+@pytest.mark.parametrize("requested,expected", [
+    ("cuda", "Ascend"),
+    (msa.device("npu"), "Ascend"),
+    ("cuda:0", "Ascend:0"),
+    (2, "Ascend:2"),
+    ("cpu", "CPU"),
+])
+def test_generator_preserves_optional_device_index(requested, expected):
+    """
+    Feature: MSAdapter generator device binding.
+    Description: Pass the optional index through to Core, including an explicit zero.
+    Expectation: An unindexed device lets Core select the active device even before set_device.
+    """
+    with patch.object(ms.Generator, "__init__", return_value=None) as init, \
+            patch.object(ms.Generator, "manual_seed"):
+        msa.Generator(device=requested)
+        init.assert_called_once_with(expected)
+
+
 def test_indexless_generic_context_uses_current_index():
     """
     Feature: device context.

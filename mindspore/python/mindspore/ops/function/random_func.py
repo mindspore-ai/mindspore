@@ -16,7 +16,13 @@
 
 from __future__ import absolute_import
 import numpy as np
+import mindspore
 
+from mindspore._c_expression import _rand_instance
+from mindspore._c_expression import _randn_instance
+from mindspore._c_expression import _randint_instance
+from mindspore._c_expression import _randint_like_instance
+from mindspore._c_expression import _normal_instance
 from mindspore import context
 from mindspore.ops import operations as P
 from mindspore.ops import functional as F
@@ -28,11 +34,12 @@ from mindspore.common.seed import _get_graph_seed
 from mindspore.common.tensor import Tensor
 from mindspore.graph.api import _function_forbid_reuse
 from mindspore.ops.auto_generate import randperm
-from mindspore.common.generator import Generator, default_generator
 from mindspore.ops.auto_generate import UniformExt, NormalTensorTensor, \
-    NormalTensorFloat, NormalFloatTensor, NormalFloatFloat, RandExt, RandLikeExt, MultinomialExt, \
-    Randn, RandnLike, RandInt, RandIntLike, RandpermExt, InplaceRandom, InplaceNormal
-from mindspore.ops.auto_generate.gen_ops_prim import inplace_uniform_op, inplace_exponential_op
+    NormalTensorFloat, NormalFloatTensor, NormalFloatFloat, RandExt, RandLikeExt, \
+    Randn, RandnLike, RandInt, RandIntLike, RandpermExt, InplaceRandom, InplaceNormal, MultinomialExt
+from mindspore.ops.auto_generate.gen_ops_prim import inplace_exponential_op
+from mindspore._c_expression import _uniform__instance
+from mindspore._c_expression import _randperm_instance
 from mindspore.ops._utils.utils import create_meta_tensor, is_meta_creation
 
 inplace_normal_ = InplaceNormal()
@@ -56,7 +63,6 @@ randn_like_ = RandnLike()
 randint_ = RandInt()
 randint_like_ = RandIntLike()
 inplace_random_ = InplaceRandom()
-generator_step_ = Tensor(12, mstype.int64)
 
 
 @constexpr
@@ -187,28 +193,29 @@ def uniform_ext(tensor, a, b, generator=None):
         >>> print(result.shape)
         (4, 2)
     """
-    if generator is None:
-        generator = default_generator
-    seed, offset = generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    return uniform_ext_(tensor, a, b, seed, offset)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'uniform_ext', 'generator' must be a mindspore.Generator or None.")
+    rng = None if generator is None else generator._handle  # pylint: disable=protected-access
+    return uniform_ext_(tensor, a, b, rng)
 
 
 @_function_forbid_reuse
-def uniform_(input, from_=0, to=1, *, generator=None):
+def uniform_(*args, generator=None, **kwargs):
     r"""
+    uniform_(input, from=0, to=1, *, generator=None) -> Tensor
+
     Update the `input` tensor in place by generating random numbers sampled from uniform distribution in the half-open
-    interval :math:`[from\_, to)`.
+    interval :math:`[from, to)`.
 
     .. math::
-        P(x)= \frac{1}{to - from\_}
+        P(x)= \frac{1}{to - from}
 
     .. warning::
         This is an experimental API that is subject to change or deletion.
 
     Args:
         input (Tensor): The origin input tensor.
-        from_ (Union[number.Number, Tensor], optional): The lower bound of the uniform distribution, it can be a scalar
+        from (Union[number.Number, Tensor], optional): The lower bound of the uniform distribution, it can be a scalar
             value or a tensor of any dimension with a single element. Default: ``0``.
         to (Union[number.Number, Tensor], optional): The upper bound of the uniform distribution, it can be a scalar
             value or a tensor of any dimension with a single element. Default: ``1``.
@@ -217,6 +224,10 @@ def uniform_(input, from_=0, to=1, *, generator=None):
         generator (:class:`mindspore.Generator`, optional): a pseudorandom number generator.
             Default: ``None``, uses the default pseudorandom number generator.
 
+    .. note::
+        ``from`` is a Python keyword. To pass the lower bound by name, use dictionary expansion,
+        for example ``input.uniform_(**{"from": -1., "to": 2.})``. The spelling ``from_`` is not accepted.
+
     Returns:
         Tensor, with the same shape and dtype as `input` tensor.
 
@@ -224,10 +235,10 @@ def uniform_(input, from_=0, to=1, *, generator=None):
         TypeError: If `input` is not a Tensor.
         TypeError: If dtype of `input` is not one of: bool, int8, int16, int32, int64, uint8, float16, float32, float64,
             bfloat16.
-        TypeError: If `from_` or `to` is neither a number nor a Tensor.
+        TypeError: If `from` or `to` is neither a number nor a Tensor.
         TypeError: If dtype of `from` or `to` is not one of: bool, int8, int16, int32, int64, uint8, float32, float64.
-        ValueError: If `from_` or `to` is Tensor but contains multiple elements.
-        RuntimeError: If `from_` is larger than `to`.
+        ValueError: If `from` or `to` is Tensor but contains multiple elements.
+        RuntimeError: If `from` is larger than `to`.
 
     Examples:
         >>> import mindspore
@@ -239,17 +250,9 @@ def uniform_(input, from_=0, to=1, *, generator=None):
         >>> print(result.shape)
         (4, 2)
     """
-    if generator is None:
-        generator = default_generator
-    if isinstance(input, Tensor) and input.is_meta:
-        if not isinstance(generator, Generator):
-            raise TypeError("For 'uniform_', generator must be a Generator or None.")
-        # Meta kernels only infer metadata; these independent placeholders are not RNG state.
-        seed = Tensor(0, mstype.int64)
-        offset = Tensor(0, mstype.int64)
-        return inplace_uniform_op(input, from_, to, seed, offset)
-    seed, offset = generator._step(generator_step_)  # pylint: disable=protected-access
-    return inplace_uniform_op(input, from_, to, seed, offset)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'uniform_', 'generator' must be a mindspore.Generator or None.")
+    return _uniform__instance(*args, generator=generator, **kwargs)
 
 
 @_function_forbid_reuse
@@ -324,10 +327,10 @@ def exponential_(input, lambd=1, *, generator=None):
     r"""
     exponential
     """
-    if generator is None:
-        generator = default_generator
-    seed, offset = generator._step(generator_step_)  # pylint: disable=protected-access
-    return inplace_exponential_op(input, lambd, seed, offset)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'exponential_', 'generator' must be a mindspore.Generator or None.")
+    rng = None if generator is None else generator._handle  # pylint: disable=protected-access
+    return inplace_exponential_op(input, lambd, rng)
 
 
 @constexpr
@@ -375,142 +378,64 @@ def normal_(input, mean=0, std=1, *, generator=None):
         [[0.2788825 1.3305743]
          [1.244194 1.16303174]]
     """
-    if generator is None:
-        generator = default_generator
-    seed, offset = generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    return inplace_normal_(input, mean, std, seed, offset)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'normal_', 'generator' must be a mindspore.Generator or None.")
+    rng = None if generator is None else generator._handle  # pylint: disable=protected-access
+    return inplace_normal_(input, mean, std, rng)
 
 
-def normal_ext(mean=0.0, std=1.0, size=None, generator=None):
+def normal_ext(*args, generator=None, **kwargs):
     r"""
     normal(mean, std, *, generator=None) -> Tensor
 
-    Generates random numbers according to the standard Normal (or Gaussian) random number distribution.
+    Draws random numbers from a normal distribution. Tensor means and standard deviations
+    select the corresponding Tensor overload. When `size` is supplied, both `mean` and `std`
+    must be scalars; zero-dimensional scalar Tensors can also be converted to scalars.
 
     Args:
-        mean (Union[Tensor]): Mean value of each element, the shape of the `mean` tensor
-            should be the same as that of the `std` tensor.
-        std (Union[Tensor]): Standard deviation for each element, the shape of the `std` tensor
-            should be the same as that of the `mean` tensor. The value of `std` should be greater than or equal to 0.
+        mean (Union[Tensor, float]): Mean of the distribution. It is required in every overload.
+        std (Union[Tensor, float], optional): Non-negative standard deviation. Only the Tensor-mean,
+            scalar-std overload permits omission, using ``1.0``.
+        size (Union[tuple[int], list[int]]): Output shape. Required for the scalar-mean, scalar-std
+            overload and not accepted by the Tensor overloads.
 
     Keyword Args:
-        generator (generator, optional): MindSpore generator. Default: ``None``.
+        generator (:class:`mindspore.Generator`, optional): Pseudorandom number generator.
+            Default: ``None``, using the execution device's default Generator.
+        dtype (:class:`mindspore.dtype`, optional): Output dtype of the scalar factory overload.
+            Supports ``float16``, ``float32`` and ``float64``. Default: ``None``, selecting
+            ``mindspore.float32``. Not accepted by the Tensor overloads. The scalar factory's
+            ``bfloat16`` support depends on ACLNN and is unavailable on Ascend 910B with CANN 9.0.
+        device (str, optional): Output device of the scalar factory overload. Supports ``"Ascend"``,
+            ``"npu"`` and ``"meta"``. Default: ``None``, using the current device.
+        pin_memory (Union[bool, None], optional): Allocation option of the scalar factory overload.
+            Ascend outputs use unpinned device storage, following the PTA NPU allocation path.
+            Default: ``False``. ``None`` uses the same behavior as ``False``.
 
     Returns:
-        Outputs a tensor with the same shape as `mean`.
+        Tensor. Tensor overloads derive the shape and dtype from their Tensor inputs;
+        the scalar factory overload uses `size` and `dtype`.
 
     Raises:
-        TypeError: If `mean` or `std` is not Union[float, Tensor].
+        TypeError: If the arguments do not match an overload, or `generator` is neither a
+            Generator nor ``None``.
+        RuntimeError: If the scalar factory requests the unsupported CPU device.
+        RuntimeError: If a standard deviation is negative.
 
     Supported Platforms:
         ``Ascend``
 
     Examples:
-        >>> import mindspore
-        >>> import numpy as np
-        >>> from mindspore import ops
-        >>> from mindspore import Tensor
-        >>> mean = Tensor(np.array([1.0, 2.0, 3.0]), mindspore.float32)
-        >>> std = Tensor(np.array([1.0, 2.0, 3.0]), mindspore.float32)
-        >>> output = ops.function.random_func.normal_ext(mean, std)
+        >>> import mindspore as ms
+        >>> generator = ms.Generator(device="Ascend:0").manual_seed(42)
+        >>> output = ms.mint.normal(mean=0., std=1., size=(2, 3),
+        ...                         generator=generator, dtype=ms.float16, device="Ascend")
         >>> print(output.shape)
-        (3,)
-
-    .. function:: normal(mean, std) -> Tensor
-        :noindex:
-
-    Similar to the function above, but the means are shared among all drawn elements.
-
-    Args:
-        mean (float): Mean value of each element.
-        std (Tensor): Standard deviation for each element. The value of `std` should be greater
-            than or equal to 0.
-
-    Returns:
-        Outputs a tensor with the same shape as `std`.
-
-    Supported Platforms:
-        ``Ascend``
-
-    Examples:
-        >>> import mindspore
-        >>> import numpy as np
-        >>> from mindspore import ops
-        >>> from mindspore import Tensor
-        >>> mean = 1.
-        >>> std = Tensor(np.array([1.0, 2.0, 3.0]), mindspore.float32)
-        >>> output = ops.function.random_func.normal_ext(mean, std)
-        >>> print(output.shape)
-        (3,)
-
-    .. function:: normal(mean, std=1.0) -> Tensor
-        :noindex:
-
-    Similar to the function above, but the standard deviations are shared among all drawn elements.
-
-    Args:
-        mean (Tensor): Mean value of each element.
-        std (float, optional): Standard deviation for each element. The value of `std` should be greater
-            than or equal to 0. Default: ``1.0``.
-
-    Returns:
-        Outputs a tensor with the same shape as `mean`.
-
-    Supported Platforms:
-        ``Ascend``
-
-    Examples:
-        >>> import mindspore
-        >>> import numpy as np
-        >>> from mindspore import ops
-        >>> from mindspore import Tensor
-        >>> mean = Tensor(np.array([1.0, 2.0, 3.0]), mindspore.float32)
-        >>> output = ops.function.random_func.normal_ext(mean, 1.0)
-        >>> print(output.shape)
-        (3,)
-
-    .. function:: normal(mean, std, size) -> Tensor
-        :noindex:
-
-    Similar to the function above, but the means and standard deviations are shared among all drawn elements. The
-    result tensor has size given by `size`.
-
-    Args:
-        mean (float): Mean value of each element.
-        std (float): Standard deviation for each element.
-        size (tuple): output shape.
-
-    Returns:
-        Outputs a tensor. The shape is specified as `size`.
-
-    Supported Platforms:
-        ``Ascend``
-
-    Examples:
-        >>> import mindspore
-        >>> import numpy as np
-        >>> from mindspore import ops
-        >>> from mindspore import Tensor
-        >>> output = ops.function.random_func.normal_ext(1.0, 2.0, (2, 4))
-        >>> print(output.shape)
-        (2, 4)
+        (2, 3)
     """
-    if generator is None:
-        generator = default_generator
-    seed, offset = generator._step(  # pylint: disable=protected-access
-        generator_step_)
-
-    is_mean_tensor = isinstance(mean, Tensor)
-    is_std_tensor = isinstance(std, Tensor)
-
-    if is_mean_tensor and is_std_tensor:
-        return normal_tensor_tensor_op(mean, std, seed, offset)
-    if is_mean_tensor and not is_std_tensor:
-        return normal_tensor_float_op(mean, std, seed, offset)
-    if not is_mean_tensor and is_std_tensor:
-        return normal_float_tensor_op(mean, std, seed, offset)
-    return normal_float_float_op(mean, std, size, seed, offset)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'normal_ext', 'generator' must be a mindspore.Generator or None.")
+    return _normal_instance(*args, generator=generator, **kwargs)
 
 
 @_function_forbid_reuse
@@ -830,13 +755,16 @@ def rand_like(input, seed=None, *, dtype=None):
 
 
 @_function_forbid_reuse
-def rand_ext(*size, generator=None, dtype=None, device=None):
+def rand_ext(*args, generator=None, **kwargs):
     r"""
+    rand(*size, generator=None, dtype=None, device=None, pin_memory=False) -> Tensor
+
     Returns a new tensor filled with numbers from the uniform distribution over an interval :math:`[0, 1)`
     based on the given shape and dtype.
 
     Args:
         size (Union[int, tuple(int), list(int)]): Shape of the new tensor, e.g. :math:`(2, 3)` or :math:`2`.
+            A tuple or list can also be passed as ``size=``.
 
     Keyword Args:
         generator (:class:`mindspore.Generator`, optional): A pseudorandom number generator.
@@ -846,6 +774,10 @@ def rand_ext(*size, generator=None, dtype=None, device=None):
         device (str, optional): The specified device of the output tensor. Only ``"Ascend"``, ``"npu"`` and ``"meta"``
             are supported. If `device = None`, the value set by :func:`mindspore.set_device` will be used.
             Default: ``None`` .
+
+        pin_memory (Union[bool, None], optional): Whether to allocate pinned host memory. Only CPU tensors
+            can be pinned; ``True`` with an Ascend output raises RuntimeError.
+            Default: ``False``. ``None`` uses the same behavior as ``False``.
 
     Returns:
         Tensor, with the designated shape and dtype, filled with random numbers from the uniform distribution on
@@ -864,17 +796,13 @@ def rand_ext(*size, generator=None, dtype=None, device=None):
         >>> print(ops.function.random_func.rand_ext(2, 3).shape)
         (2, 3)
     """
-    if not generator:
-        generator = default_generator
-    seed, offset = generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    if size and isinstance(size[0], (tuple, list)):
-        size = size[0]
-    return rand_ext_(size, seed, offset, dtype, device)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'rand_ext', 'generator' must be a mindspore.Generator or None.")
+    return _rand_instance(*args, generator=generator, **kwargs)
 
 
 @_function_forbid_reuse
-def rand_like_ext(input, *, dtype=None, device=None):
+def rand_like_ext(input, *, generator=None, dtype=None, device=None):
     r"""
     Returns a new tensor filled with numbers from the uniform distribution over an interval :math:`[0, 1)`
     based on the given dtype and shape of the input tensor.
@@ -883,6 +811,8 @@ def rand_like_ext(input, *, dtype=None, device=None):
         input (Tensor): Input Tensor to specify the output shape and its default dtype.
 
     Keyword Args:
+        generator (:class:`mindspore.Generator`, optional): A pseudorandom number generator.
+            Default: ``None``, uses the execution device's default generator.
         dtype (:class:`mindspore.dtype`, optional): Designated tensor dtype. It must be float type. If ``None``,
             the same dtype of `input` will be applied. Default: ``None`` .
         device (str, optional): The specified device of the output tensor. ``"Ascend"``, ``"npu"`` and ``"meta"``
@@ -893,6 +823,7 @@ def rand_like_ext(input, *, dtype=None, device=None):
         the interval :math:`[0, 1)`.
 
     Raises:
+        TypeError: If `generator` is neither a Generator nor ``None``.
         RuntimeError: If `input` device is ``"CPU"``, and `device` is ``None`` .
         RuntimeError: If `device` is ``"CPU"`` .
         ValueError: If `device` is ``"GPU"`` .
@@ -904,22 +835,27 @@ def rand_like_ext(input, *, dtype=None, device=None):
         >>> import mindspore as ms
         >>> from mindspore import Tensor, ops
         >>> a = Tensor([[2, 3, 4], [1, 2, 3]]).to('Ascend')
-        >>> print(ops.function.random_func.rand_like_ext(a, dtype=ms.float32).shape)
+        >>> generator = ms.Generator(device="Ascend:0").manual_seed(42)
+        >>> print(ms.mint.rand_like(a, generator=generator, dtype=ms.float32).shape)
         (2, 3)
     """
-    seed, offset = default_generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    return rand_like_ext_(input, seed, offset, dtype, device)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'mint.rand_like', 'generator' must be a mindspore.Generator or None.")
+    rng = None if generator is None else generator._handle  # pylint: disable=protected-access
+    return rand_like_ext_(input, rng, dtype, device)
 
 
 @_function_forbid_reuse
-def randn_ext(*size, generator=None, dtype=None, device=None):
+def randn_ext(*args, generator=None, **kwargs):
     r"""
+    randn(*size, generator=None, dtype=None, device=None, pin_memory=False) -> Tensor
+
     Returns a new tensor filled with numbers from the standard normal distribution
     based on the given shape and dtype.
 
     Args:
         size (Union[int, tuple(int), list(int)]): Shape of the new tensor, e.g. :math:`(2, 3)` or :math:`2`.
+            A tuple or list can also be passed as ``size=``.
 
     Keyword Args:
         generator (:class:`mindspore.Generator`, optional): A pseudorandom number generator.
@@ -928,6 +864,10 @@ def randn_ext(*size, generator=None, dtype=None, device=None):
             `mindspore.float32` will be applied. Default: ``None`` .
         device (str, optional): The specified device of the output tensor. ``"Ascend"``, ``"npu"`` and ``"meta"`` are
             supported. If `device = None`, the value set by :func:`mindspore.set_device` will be used. Default ``None``.
+
+        pin_memory (Union[bool, None], optional): Whether to allocate pinned host memory. Only CPU tensors
+            can be pinned; ``True`` with an Ascend output raises RuntimeError.
+            Default: ``False``. ``None`` uses the same behavior as ``False``.
 
     Returns:
         Tensor, filled with numbers from the standard normal distribution
@@ -946,17 +886,13 @@ def randn_ext(*size, generator=None, dtype=None, device=None):
         >>> print(ops.function.random_func.randn_ext(2, 3).shape)
         (2, 3)
     """
-    if not generator:
-        generator = default_generator
-    seed, offset = generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    if size and isinstance(size[0], (tuple, list)):
-        size = size[0]
-    return randn_(size, seed, offset, dtype, device)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'randn_ext', 'generator' must be a mindspore.Generator or None.")
+    return _randn_instance(*args, generator=generator, **kwargs)
 
 
 @_function_forbid_reuse
-def randn_like_ext(input, *, dtype=None, device=None):
+def randn_like_ext(input, *, generator=None, dtype=None, device=None):
     r"""
     Returns a new tensor filled with numbers from the standard normal distribution
     based on the given dtype and shape of the input tensor.
@@ -968,6 +904,8 @@ def randn_like_ext(input, *, dtype=None, device=None):
         input (Tensor): Input Tensor to specify the output shape and its default dtype.
 
     Keyword Args:
+        generator (:class:`mindspore.Generator`, optional): A pseudorandom number generator.
+            Default: ``None``, uses the execution device's default generator.
         dtype (:class:`mindspore.dtype`, optional): Designated Tensor dtype, it must be float type. If ``None``,
             the same dtype of `input` will be applied. Default: ``None`` .
         device (str, optional): The specified device of the output tensor. ``"Ascend"``, ``"npu"`` and ``"meta"`` are
@@ -978,6 +916,7 @@ def randn_like_ext(input, *, dtype=None, device=None):
         based on the given shape and dtype.
 
     Raises:
+        TypeError: If `generator` is neither a Generator nor ``None``.
         RuntimeError: If `input` device is ``"CPU"``, and `device` is ``None`` .
         RuntimeError: If `device` is ``"CPU"``.
         ValueError: If `device` is ``"GPU"``.
@@ -989,16 +928,18 @@ def randn_like_ext(input, *, dtype=None, device=None):
         >>> import mindspore as ms
         >>> from mindspore import Tensor, ops
         >>> a = Tensor([[2, 3, 4], [1, 2, 3]])
-        >>> print(ops.function.random_func.randn_like_ext(a, dtype=ms.float32).shape)
+        >>> generator = ms.Generator(device="Ascend:0").manual_seed(42)
+        >>> print(ms.mint.randn_like(a, generator=generator, dtype=ms.float32).shape)
         (2, 3)
     """
-    seed, offset = default_generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    return randn_like_(input, seed, offset, dtype, device)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'mint.randn_like', 'generator' must be a mindspore.Generator or None.")
+    rng = None if generator is None else generator._handle  # pylint: disable=protected-access
+    return randn_like_(input, rng, dtype, device)
 
 
 @_function_forbid_reuse
-def randint_ext(*args, generator=None, dtype=None, device=None):
+def randint_ext(*args, generator=None, **kwargs):
     r"""
     randint(low=0, high, size, *, generator=None, dtype=None, device=None) -> Tensor
 
@@ -1037,21 +978,15 @@ def randint_ext(*args, generator=None, dtype=None, device=None):
         >>> print(ops.function.random_func.randint_ext(0, 5, (2, 3)).shape)
         (2, 3)
     """
-    if not generator:
-        generator = default_generator
-    seed, offset = generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    args = list(args)
-    if len(args) == 2:
-        args = [0] + args
-    args += [seed, offset]
-    return randint_(*args, dtype=dtype, device=device)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'randint_ext', 'generator' must be a mindspore.Generator or None.")
+    return _randint_instance(*args, generator=generator, **kwargs)
 
 
 @_function_forbid_reuse
-def randint_like_ext(*args, dtype=None, device=None):
+def randint_like_ext(*args, generator=None, **kwargs):
     r"""
-    randint_like(input, low=0, high, *, dtype=None, device=None) -> Tensor
+    randint_like(input, low=0, high, *, generator=None, dtype=None, device=None) -> Tensor
 
     Returns a new tensor filled with integer numbers from the uniform distribution over an interval :math:`[low, high)`
     based on the given dtype and shape of the input tensor.
@@ -1065,6 +1000,8 @@ def randint_like_ext(*args, dtype=None, device=None):
         high (int): The upper bound of the generated random number
 
     Keyword Args:
+        generator (:class:`mindspore.Generator`, optional): A pseudorandom number generator.
+            Default: ``None``, uses the execution device's default generator.
         dtype (:class:`mindspore.dtype`, optional): Designated tensor dtype. If ``None``,
             the same dtype of `input` will be applied. Default: ``None`` .
         device (str, optional): The specified device of the output tensor. ``"Ascend"``, ``"npu"`` and ``"meta"`` are
@@ -1075,6 +1012,7 @@ def randint_like_ext(*args, dtype=None, device=None):
         the interval :math:`[low, high)`.
 
     Raises:
+        TypeError: If `generator` is neither a Generator nor ``None``.
         TypeError: If `low` or `high` is not an integer.
         RuntimeError: If `input` device is ``"CPU"``, and `device` is ``None`` .
         RuntimeError: If `device` is ``"CPU"`` .
@@ -1089,16 +1027,13 @@ def randint_like_ext(*args, dtype=None, device=None):
         >>> a = Tensor([[2, 3, 4], [1, 2, 3]]).to('Ascend')
         >>> low = 0
         >>> high = 5
-        >>> print(ops.function.random_func.randint_like_ext(a, low, high, dtype=ms.int32).shape)
+        >>> generator = ms.Generator(device="Ascend:0").manual_seed(42)
+        >>> print(ms.mint.randint_like(a, low, high, generator=generator, dtype=ms.int32).shape)
         (2, 3)
     """
-    seed, offset = default_generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    args = list(args)
-    if len(args) == 2:
-        args = [args[0], 0, args[1]]
-    args += [seed, offset]
-    return randint_like_(*args, dtype=dtype, device=device)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'randint_like_ext', 'generator' must be a mindspore.Generator or None.")
+    return _randint_like_instance(*args, generator=generator, **kwargs)
 
 
 @_function_forbid_reuse
@@ -1125,7 +1060,7 @@ def random_(input, from_=0, to=None, *, generator=None):
 
     Raises:
         TypeError: If `from_` or `to` is not integer.
-        ValueError: If `from_` >= `to`.
+        RuntimeError: If `from_` >= `to` or a bound is outside the dtype limits.
 
     Supported Platforms:
         ``Ascend``
@@ -1139,11 +1074,10 @@ def random_(input, from_=0, to=None, *, generator=None):
         >>> print(ops.function.random_func.random_(a, from_, to).shape)
         (2, 3)
     """
-    if not generator:
-        generator = default_generator
-    seed, offset = generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    return inplace_random_(input, from_, to, seed, offset)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'random_', 'generator' must be a mindspore.Generator or None.")
+    rng = None if generator is None else generator._handle  # pylint: disable=protected-access
+    return inplace_random_(input, from_, to, rng)
 
 
 @_function_forbid_reuse
@@ -1359,8 +1293,10 @@ def randint_like(input, low, high, seed=None, *, dtype=None):
     return cast_(output, dtype)
 
 
-def randperm_ext(n, *, generator=None, dtype=mstype.int64, device=None):
+def randperm_ext(n, *, generator=None, dtype=None, device=None, pin_memory=False):
     r"""
+    randperm(n, *, generator=None, dtype=None, device=None, pin_memory=False) -> Tensor
+
     Generates random permutation of integers from 0 to n-1.
 
     Args:
@@ -1371,7 +1307,13 @@ def randperm_ext(n, *, generator=None, dtype=mstype.int64, device=None):
     Keyword Args:
         generator (:class:`mindspore.Generator`, optional): A pseudorandom number generator.
             Default: ``None``, uses the default pseudorandom number generator.
-        dtype (mindspore.dtype, optional): The type of output. Default: mstype.int64.
+        dtype (mindspore.dtype, optional): The output dtype. Default: ``None``, selecting ``mindspore.int64``.
+
+        device (str, optional): Output device. Supports ``"Ascend"``, ``"npu"`` and ``"meta"``.
+            Default: ``None``, using the current device. CPU execution is not supported.
+        pin_memory (Union[bool, None], optional): Allocation option. Ascend outputs use unpinned device
+            storage, following the PTA NPU allocation path. Default: ``False``.
+            ``None`` uses the same behavior as ``False``.
 
     Returns:
         Tensor with shape (n,) and type `dtype`.
@@ -1392,14 +1334,12 @@ def randperm_ext(n, *, generator=None, dtype=mstype.int64, device=None):
         >>> print(output.shape)
         (4,)
     """
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'randperm_ext', 'generator' must be a mindspore.Generator or None.")
     if is_meta_creation("randperm", device):
         n_value = n.item() if isinstance(n, Tensor) else n
         return create_meta_tensor((int(n_value),), dtype if dtype is not None else mstype.int64)
-    if not generator:
-        generator = default_generator
-    seed, offset = generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    return randperm_ext_(n, seed, offset, dtype)
+    return _randperm_instance(n, generator=generator, dtype=dtype, device=device, pin_memory=pin_memory)
 
 
 @_function_forbid_reuse
@@ -1667,11 +1607,10 @@ def multinomial_ext(input, num_samples, replacement=False, *, generator=None):
         [[0 0 0 0 0 0 0 0 1 0]
          [1 1 1 1 1 0 1 1 1 1]]
     """
-    if generator is None:
-        generator = default_generator
-    seed, offset = generator._step(  # pylint: disable=protected-access
-        generator_step_)
-    return multinomial_ext_(input, num_samples, replacement, seed, offset)
+    if generator is not None and not isinstance(generator, mindspore.Generator):
+        raise TypeError("For 'multinomial_ext', 'generator' must be a mindspore.Generator or None.")
+    rng = None if generator is None else generator._handle  # pylint: disable=protected-access
+    return multinomial_ext_(input, num_samples, replacement, rng)
 
 
 def _check_shape(input_shape):

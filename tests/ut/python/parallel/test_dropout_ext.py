@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+"""Regression tests for dropout ext."""
 import numpy as np
 
 import mindspore as ms
@@ -29,21 +30,21 @@ def setup_function():
 class Net(Cell):
     def __init__(self, mul_weight, strategy1=None, strategy2=None):
         super().__init__()
-        dropout_ext_strategy = strategy2 + ((), ()) if strategy2 is not None else strategy2
+        dropout_ext_strategy = strategy2
         self.mul = P.Mul().shard(strategy1)
         self.dropout1 = dropout_ext_op.shard(dropout_ext_strategy)
         self.relu1 = P.ReLU().shard(strategy2)
         self.dropout2 = dropout_ext_op.shard(dropout_ext_strategy)
         self.relu2 = P.ReLU().shard(strategy2)
         self.mul_weight = Parameter(mul_weight, "w1")
-        self.seed = Parameter(Tensor(42))
-        self.offset = Parameter(Tensor(2))
+        # Sharding tests only compile the graph and can run without an Ascend generator backend.
+        self.generator = ms.Generator(device="CPU").manual_seed(42)
 
     def construct(self, x):
         out = self.mul(x, self.mul_weight)
-        out, _ = self.dropout1(out, 0.5, ms.Tensor(1), ms.Tensor(1))
+        out, _ = self.dropout1(out, 0.5, None)
         out = self.relu1(out)
-        out, _ = self.dropout2(out, 0.6, self.seed, self.offset)
+        out, _ = self.dropout2(out, 0.6, self.generator._handle)
         out = self.relu2(out)
         return out
 
@@ -75,8 +76,8 @@ def test_dropout_ext_data_parallel():
     net = Net(_w1, strategy1, strategy2)
     phase = compile_net(net, _x)
     validator = ParallelValidator(net, phase)
-    assert validator.check_node_strategy("DropoutExt-op0", [[16, 1], [], []])
-    assert validator.check_node_strategy("DropoutExt-op1", [[16, 1], [], []])
+    assert validator.check_node_strategy("DropoutExt-op0", [[16, 1]])
+    assert validator.check_node_strategy("DropoutExt-op1", [[16, 1]])
 
 
 def test_dropout_ext_model_parallel():
@@ -91,8 +92,8 @@ def test_dropout_ext_model_parallel():
     net = Net(_w1, strategy1, strategy2)
     phase = compile_net(net, _x)
     validator = ParallelValidator(net, phase)
-    assert validator.check_node_strategy("DropoutExt-op0", [[1, 16], [], []])
-    assert validator.check_node_strategy("DropoutExt-op1", [[1, 16], [], []])
+    assert validator.check_node_strategy("DropoutExt-op0", [[1, 16]])
+    assert validator.check_node_strategy("DropoutExt-op1", [[1, 16]])
 
 
 def test_dropout_ext_mixed_parallel():
@@ -107,8 +108,8 @@ def test_dropout_ext_mixed_parallel():
     net = Net(_w1, strategy1, strategy2)
     phase = compile_net(net, _x)
     validator = ParallelValidator(net, phase)
-    assert validator.check_node_strategy("DropoutExt-op0", [[4, 4], [], []])
-    assert validator.check_node_strategy("DropoutExt-op1", [[4, 4], [], []])
+    assert validator.check_node_strategy("DropoutExt-op0", [[4, 4]])
+    assert validator.check_node_strategy("DropoutExt-op1", [[4, 4]])
 
 
 def test_dropout_ext_repeat_calc():
@@ -123,5 +124,5 @@ def test_dropout_ext_repeat_calc():
     net = Net(_w1, strategy1, strategy2)
     phase = compile_net(net, _x)
     validator = ParallelValidator(net, phase)
-    assert validator.check_node_strategy("DropoutExt-op0", [[2, 4], [], []])
-    assert validator.check_node_strategy("DropoutExt-op1", [[2, 4], [], []])
+    assert validator.check_node_strategy("DropoutExt-op0", [[2, 4]])
+    assert validator.check_node_strategy("DropoutExt-op1", [[2, 4]])

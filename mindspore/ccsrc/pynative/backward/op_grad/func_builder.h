@@ -76,14 +76,14 @@ class FuncBuilder : public BpropBuilder {
   NodePtr LerpScalar(const NodePtr &input, const NodePtr &end, const NodePtr &weight) override;
   NodePtr Atanh(const NodePtr &input) override;
   NodePtr ClampScalar(const NodePtr &input, const NodePtr &min, const NodePtr &max) override;
-  NodePtr InplaceRandom(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &seed,
-                        const NodePtr &offset) override;
+  NodePtr InplaceRandom(const NodePtr &input, const NodePtr &from_, const NodePtr &to,
+                        const NodePtr &generator) override;
   NodePtr ClampTensor(const NodePtr &input, const NodePtr &min, const NodePtr &max) override;
   NodePtr Kthvalue(const NodePtr &input, const NodePtr &k, const NodePtr &dim, const NodePtr &keepdim) override;
   NodePtr CumsumExt(const NodePtr &input, const NodePtr &dim, const NodePtr &dtype) override;
   NodePtr SplitTensor(const NodePtr &input, const NodePtr &split_size, const NodePtr &dim) override;
-  NodePtr InplaceUniform(const NodePtr &input, const NodePtr &from_, const NodePtr &to, const NodePtr &seed,
-                         const NodePtr &offset) override;
+  NodePtr InplaceUniform(const NodePtr &input, const NodePtr &from_, const NodePtr &to,
+                         const NodePtr &generator) override;
   NodePtr RotaryPositionEmbeddingGrad(const NodePtr &dy, const NodePtr &cos, const NodePtr &sin, const NodePtr &dx,
                                       const NodePtr &mode) override;
   NodePtr KLDiv(const NodePtr &input, const NodePtr &target, const NodePtr &reduction,
@@ -148,8 +148,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr AvgPool3DGradExt(const NodePtr &grad, const NodePtr &input, const NodePtr &kernel_size, const NodePtr &stride,
                            const NodePtr &padding, const NodePtr &ceil_mode, const NodePtr &count_include_pad,
                            const NodePtr &divisor_override) override;
-  NodePtr RandExt(const NodePtr &shape, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype,
-                  const NodePtr &device) override;
+  NodePtr RandExt(const NodePtr &shape, const NodePtr &generator, const NodePtr &dtype, const NodePtr &device) override;
   NodePtr GreaterEqualScalar(const NodePtr &input, const NodePtr &other) override;
   NodePtr LessEqualScalar(const NodePtr &input, const NodePtr &other) override;
   NodePtr HSigmoidGrad(const NodePtr &grads, const NodePtr &input_x) override;
@@ -182,8 +181,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr InplaceMaskedScatter(const NodePtr &input, const NodePtr &mask, const NodePtr &source) override;
   NodePtr Neg(const NodePtr &input) override;
   NodePtr Tile(const NodePtr &input, const NodePtr &dims) override;
-  NodePtr InplaceBernoulliTensor(const NodePtr &input, const NodePtr &p, const NodePtr &seed,
-                                 const NodePtr &offset) override;
+  NodePtr InplaceBernoulliTensor(const NodePtr &input, const NodePtr &p, const NodePtr &generator) override;
   NodePtr DiagonalView(const NodePtr &input, const NodePtr &offset, const NodePtr &dim1, const NodePtr &dim2) override;
   NodePtr FillScalar(const NodePtr &size, const NodePtr &fill_value, const NodePtr &dtype) override;
   NodePtr AdaptiveMaxPool1D(const NodePtr &input, const NodePtr &output_size) override;
@@ -203,7 +201,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr BCEWithLogitsLoss(const NodePtr &input, const NodePtr &target, const NodePtr &weight,
                             const NodePtr &posWeight, const NodePtr &reduction) override;
   NodePtr BroadcastToView(const NodePtr &input, const NodePtr &shape) override;
-  NodePtr RandLikeExt(const NodePtr &tensor, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype,
+  NodePtr RandLikeExt(const NodePtr &tensor, const NodePtr &generator, const NodePtr &dtype,
                       const NodePtr &device) override;
   NodePtr InplaceExp(const NodePtr &input) override;
   NodePtr BitwiseAndTensor(const NodePtr &input, const NodePtr &other) override;
@@ -237,8 +235,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr SelectExtView(const NodePtr &input, const NodePtr &dim, const NodePtr &index) override;
   NodePtr InplaceMaskedFillTensor(const NodePtr &input, const NodePtr &mask, const NodePtr &value) override;
   NodePtr InplaceDivMod(const NodePtr &input, const NodePtr &other, const NodePtr &rounding_mode) override;
-  NodePtr NormalFloatTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                            const NodePtr &offset) override;
+  NodePtr NormalFloatTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &generator) override;
   NodePtr SplitTensorView(const NodePtr &input, const NodePtr &split_size, const NodePtr &dim) override;
   NodePtr ReflectionPad2DGrad(const NodePtr &grad_output, const NodePtr &input, const NodePtr &padding) override;
   NodePtr Sign(const NodePtr &input) override;
@@ -256,16 +253,15 @@ class FuncBuilder : public BpropBuilder {
                            const NodePtr &output_mask) override;
   NodePtr DivMod(const NodePtr &input, const NodePtr &other, const NodePtr &rounding_mode) override;
   NodePtr Slice(const NodePtr &input, const NodePtr &begin, const NodePtr &size) override;
-  NodePtr RandIntLike(const NodePtr &input, const NodePtr &low, const NodePtr &high, const NodePtr &seed,
-                      const NodePtr &offset, const NodePtr &dtype, const NodePtr &device) override;
+  NodePtr RandIntLike(const NodePtr &input, const NodePtr &low, const NodePtr &high, const NodePtr &generator,
+                      const NodePtr &dtype, const NodePtr &device) override;
   NodePtr MaxPoolGradWithIndices(const NodePtr &x, const NodePtr &grad, const NodePtr &argmax,
                                  const NodePtr &kernel_size, const NodePtr &strides, const NodePtr &pads,
                                  const NodePtr &dilation, const NodePtr &ceil_mode,
                                  const NodePtr &argmax_type) override;
   NodePtr RemainderTensorScalar(const NodePtr &input, const NodePtr &other) override;
   NodePtr FmodScalar(const NodePtr &input, const NodePtr &other) override;
-  NodePtr Randn(const NodePtr &shape, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype,
-                const NodePtr &device) override;
+  NodePtr Randn(const NodePtr &shape, const NodePtr &generator, const NodePtr &dtype, const NodePtr &device) override;
   NodePtr BitwiseXorScalar(const NodePtr &input, const NodePtr &other) override;
   NodePtr UpsampleTrilinear3D(const NodePtr &x, const NodePtr &output_size, const NodePtr &scales,
                               const NodePtr &align_corners) override;
@@ -368,7 +364,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr InplaceIndexCopy(const NodePtr &input, const NodePtr &dim, const NodePtr &index,
                            const NodePtr &tensor) override;
   NodePtr InplaceStopGradient(const NodePtr &input) override;
-  NodePtr BernoulliExt(const NodePtr &input, const NodePtr &seed, const NodePtr &offset) override;
+  NodePtr BernoulliExt(const NodePtr &input, const NodePtr &generator) override;
   NodePtr InplaceDiv(const NodePtr &input, const NodePtr &other) override;
   NodePtr Log1p(const NodePtr &input) override;
   NodePtr SubScalar(const NodePtr &input, const NodePtr &other, const NodePtr &alpha) override;
@@ -391,7 +387,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr VarMean(const NodePtr &input, const NodePtr &dim, const NodePtr &correction, const NodePtr &keepdim) override;
   NodePtr InplaceFillScalar(const NodePtr &input, const NodePtr &value) override;
   NodePtr MultinomialExt(const NodePtr &input, const NodePtr &num_samples, const NodePtr &replacement,
-                         const NodePtr &seed, const NodePtr &offset) override;
+                         const NodePtr &generator) override;
   NodePtr MishGradExt(const NodePtr &dout, const NodePtr &x) override;
   NodePtr ReduceMax(const NodePtr &x, const NodePtr &axis, const NodePtr &keep_dims) override;
   NodePtr ArgSort(const NodePtr &input, const NodePtr &dim, const NodePtr &descending, const NodePtr &stable) override;
@@ -414,8 +410,8 @@ class FuncBuilder : public BpropBuilder {
                                   const NodePtr &reduce) override;
   NodePtr AdaptiveAvgPool3DGradExt(const NodePtr &input_grad, const NodePtr &input) override;
   NodePtr BitwiseOrScalar(const NodePtr &input, const NodePtr &other) override;
-  NodePtr InplaceNormal(const NodePtr &input, const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                        const NodePtr &offset) override;
+  NodePtr InplaceNormal(const NodePtr &input, const NodePtr &mean, const NodePtr &std,
+                        const NodePtr &generator) override;
   NodePtr CountNonZero(const NodePtr &input, const NodePtr &dim) override;
   NodePtr EqualExt(const NodePtr &input, const NodePtr &other) override;
   NodePtr StdMean(const NodePtr &input, const NodePtr &dim, const NodePtr &correction, const NodePtr &keepdim) override;
@@ -465,7 +461,7 @@ class FuncBuilder : public BpropBuilder {
                                          const NodePtr &momentum, const NodePtr &eps, const NodePtr &counts) override;
   NodePtr AtanExt(const NodePtr &input) override;
   NodePtr Log2(const NodePtr &input) override;
-  NodePtr RandpermExt(const NodePtr &n, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype) override;
+  NodePtr RandpermExt(const NodePtr &n, const NodePtr &generator, const NodePtr &dtype) override;
   NodePtr LogAddExp(const NodePtr &input, const NodePtr &other) override;
   NodePtr LogSigmoid(const NodePtr &input) override;
   NodePtr XLogYScalarSelf(const NodePtr &input, const NodePtr &other) override;
@@ -499,8 +495,7 @@ class FuncBuilder : public BpropBuilder {
                                const NodePtr &accumulate) override;
   NodePtr InplaceIndexFillScalar(const NodePtr &input, const NodePtr &dim, const NodePtr &index,
                                  const NodePtr &value) override;
-  NodePtr NormalTensorFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                            const NodePtr &offset) override;
+  NodePtr NormalTensorFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &generator) override;
   NodePtr AdaptiveAvgPool2DGradExt(const NodePtr &grad_output, const NodePtr &x) override;
   NodePtr ProdExt(const NodePtr &input, const NodePtr &dim, const NodePtr &keepdim, const NodePtr &dtype) override;
   NodePtr Softmax(const NodePtr &input, const NodePtr &axis) override;
@@ -508,7 +503,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr NeScalar(const NodePtr &input, const NodePtr &other) override;
   NodePtr Conv2DExt(const NodePtr &input, const NodePtr &weight, const NodePtr &bias, const NodePtr &stride,
                     const NodePtr &padding, const NodePtr &dilation, const NodePtr &groups) override;
-  NodePtr RandnLike(const NodePtr &input, const NodePtr &seed, const NodePtr &offset, const NodePtr &dtype,
+  NodePtr RandnLike(const NodePtr &input, const NodePtr &generator, const NodePtr &dtype,
                     const NodePtr &device) override;
   NodePtr Conv3DPadding(const NodePtr &input, const NodePtr &weight, const NodePtr &bias, const NodePtr &stride,
                         const NodePtr &padding, const NodePtr &dilation, const NodePtr &groups) override;
@@ -571,8 +566,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr BincountExt(const NodePtr &input, const NodePtr &weights, const NodePtr &minlength) override;
   NodePtr SeluGrad(const NodePtr &gradient, const NodePtr &result) override;
   NodePtr StackExt(const NodePtr &tensors, const NodePtr &dim) override;
-  NodePtr NormalTensorTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &seed,
-                             const NodePtr &offset) override;
+  NodePtr NormalTensorTensor(const NodePtr &mean, const NodePtr &std, const NodePtr &generator) override;
   NodePtr ReduceAll(const NodePtr &input, const NodePtr &axis, const NodePtr &keep_dims) override;
   NodePtr DropoutDoMaskExt(const NodePtr &input, const NodePtr &mask, const NodePtr &p) override;
   NodePtr UpsampleBicubic2DGrad(const NodePtr &dy, const NodePtr &input_size, const NodePtr &output_size,
@@ -604,8 +598,8 @@ class FuncBuilder : public BpropBuilder {
                     const NodePtr &padding, const NodePtr &dilation, const NodePtr &groups) override;
   NodePtr Sigmoid(const NodePtr &input) override;
   NodePtr Threshold(const NodePtr &input, const NodePtr &threshold, const NodePtr &value) override;
-  NodePtr NormalFloatFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &size, const NodePtr &seed,
-                           const NodePtr &offset) override;
+  NodePtr NormalFloatFloat(const NodePtr &mean, const NodePtr &std, const NodePtr &size,
+                           const NodePtr &generator) override;
   NodePtr BatchNormExt(const NodePtr &input, const NodePtr &weight, const NodePtr &bias, const NodePtr &running_mean,
                        const NodePtr &runnning_var, const NodePtr &training, const NodePtr &momentum,
                        const NodePtr &epsilon) override;
@@ -627,8 +621,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr MaxPoolGradWithMask(const NodePtr &x, const NodePtr &grad, const NodePtr &mask, const NodePtr &kernel_size,
                               const NodePtr &strides, const NodePtr &pads, const NodePtr &dilation,
                               const NodePtr &ceil_mode, const NodePtr &argmax_type) override;
-  NodePtr UniformExt(const NodePtr &tensor, const NodePtr &a, const NodePtr &b, const NodePtr &seed,
-                     const NodePtr &offset) override;
+  NodePtr UniformExt(const NodePtr &tensor, const NodePtr &a, const NodePtr &b, const NodePtr &generator) override;
   NodePtr GridSampler2D(const NodePtr &input_x, const NodePtr &grid, const NodePtr &interpolation_mode,
                         const NodePtr &padding_mode, const NodePtr &align_corners) override;
   NodePtr RemainderTensorTensor(const NodePtr &input, const NodePtr &other) override;
@@ -686,8 +679,7 @@ class FuncBuilder : public BpropBuilder {
                              const NodePtr &reduction) override;
   NodePtr L1LossExt(const NodePtr &input, const NodePtr &target, const NodePtr &reduction) override;
   NodePtr Min(const NodePtr &input) override;
-  NodePtr InplaceBernoulliScalar(const NodePtr &input, const NodePtr &p, const NodePtr &seed,
-                                 const NodePtr &offset) override;
+  NodePtr InplaceBernoulliScalar(const NodePtr &input, const NodePtr &p, const NodePtr &generator) override;
   NodePtr FloorDivScalar(const NodePtr &input, const NodePtr &other) override;
   NodePtr FullLike(const NodePtr &input, const NodePtr &fill_value, const NodePtr &dtype) override;
   NodePtr Empty(const NodePtr &size, const NodePtr &dtype, const NodePtr &device, const NodePtr &pin_memory) override;
@@ -695,8 +687,8 @@ class FuncBuilder : public BpropBuilder {
                                        const NodePtr &locations_trans, const NodePtr &weight,
                                        const NodePtr &grad_output) override;
   NodePtr LogSoftmaxGrad(const NodePtr &logits, const NodePtr &grad, const NodePtr &axis) override;
-  NodePtr RandInt(const NodePtr &low, const NodePtr &high, const NodePtr &shape, const NodePtr &seed,
-                  const NodePtr &offset, const NodePtr &dtype, const NodePtr &device) override;
+  NodePtr RandInt(const NodePtr &low, const NodePtr &high, const NodePtr &shape, const NodePtr &generator,
+                  const NodePtr &dtype, const NodePtr &device) override;
   NodePtr Frac(const NodePtr &input) override;
   NodePtr ArgMaxExt(const NodePtr &input, const NodePtr &dim, const NodePtr &keepdim) override;
   NodePtr UniqueConsecutive(const NodePtr &input, const NodePtr &return_inverse, const NodePtr &return_counts,
@@ -724,7 +716,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr Split(const NodePtr &input_x, const NodePtr &axis, const NodePtr &output_num) override;
   NodePtr IndexAddExt(const NodePtr &input, const NodePtr &dim, const NodePtr &index, const NodePtr &source,
                       const NodePtr &alpha) override;
-  NodePtr DropoutExt(const NodePtr &input, const NodePtr &p, const NodePtr &seed, const NodePtr &offset) override;
+  NodePtr DropoutExt(const NodePtr &input, const NodePtr &p, const NodePtr &generator) override;
   NodePtr SoftplusGradExt(const NodePtr &dout, const NodePtr &x, const NodePtr &beta,
                           const NodePtr &threshold) override;
   NodePtr IsFinite(const NodePtr &input) override;
@@ -879,7 +871,7 @@ class FuncBuilder : public BpropBuilder {
   NodePtr KVCacheScatterUpdate(const NodePtr &var, const NodePtr &indices, const NodePtr &updates, const NodePtr &axis,
                                const NodePtr &reduce) override;
   NodePtr FuncDropoutExt(const NodePtr &input, const NodePtr &p, const NodePtr &training, const NodePtr &inplace,
-                         const NodePtr &seed, const NodePtr &offset) override;
+                         const NodePtr &generator) override;
   NodePtr GmmBackward(const NodePtr &grad, const NodePtr &x, const NodePtr &weight, const NodePtr &group_list,
                       const NodePtr &group_list_type) override;
   NodePtr PixelShuffle(const NodePtr &input, const NodePtr &upscale_factor) override;
@@ -893,10 +885,9 @@ class FuncBuilder : public BpropBuilder {
   NodePtr MoeTokenUnpermute(const NodePtr &permuted_tokens, const NodePtr &sorted_indices, const NodePtr &probs,
                             const NodePtr &padded_mode, const NodePtr &restore_shape) override;
   NodePtr Any(const NodePtr &input) override;
-  NodePtr InplaceExponential(const NodePtr &input, const NodePtr &lambd, const NodePtr &seed,
-                             const NodePtr &offset) override;
+  NodePtr InplaceExponential(const NodePtr &input, const NodePtr &lambd, const NodePtr &generator) override;
   NodePtr Dropout2dExt(const NodePtr &input, const NodePtr &p, const NodePtr &training, const NodePtr &inplace,
-                       const NodePtr &seed, const NodePtr &offset) override;
+                       const NodePtr &generator) override;
   NodePtr GmmBackwardFusion(const NodePtr &grad, const NodePtr &weight, const NodePtr &group_list,
                             const NodePtr &group_list_type) override;
   NodePtr Gmm(const NodePtr &x, const NodePtr &weight, const NodePtr &bias, const NodePtr &group_list,

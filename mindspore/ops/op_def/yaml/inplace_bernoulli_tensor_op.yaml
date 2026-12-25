@@ -5,10 +5,9 @@ inplace_bernoulli_tensor:
             dtype: tensor
         p:
             dtype: tensor
-        seed:
-            dtype: tensor
-        offset:
-            dtype: tensor
+        generator:
+            dtype: generator
+            default: None
     args_signature:
         rw_write: input
     returns:

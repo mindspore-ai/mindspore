@@ -20,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <functional>
+#include "kernel/ascend/aclnn/random_generator_kernel.h"
 #include "ir/tensor.h"
 #include "kernel/ascend/acl_ir/acl_helper.h"
 #include "kernel/ascend/acl_ir/op_api_convert.h"
@@ -49,24 +50,25 @@ double GetDoubleFromTensor(KernelTensor *tensor) {
 }
 
 void UniformExtAscend::GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs,
-                                        const std::vector<KernelTensor *> &outputs) {
-  a_ = GetDoubleFromTensor(inputs[kIndex1]);
-  b_ = GetDoubleFromTensor(inputs[kIndex2]);
-  seed_ = static_cast<uint64_t>(device::ascend::ConvertKernelTensor<int64_t>(inputs[kIndex3]));
-  offset_ = static_cast<uint64_t>(device::ascend::ConvertKernelTensor<int64_t>(inputs[kIndex4]));
-
-  GetWorkspaceForResize(outputs[kIndex0], a_, b_, seed_, offset_);
-}
+                                        const std::vector<KernelTensor *> &outputs) {}
 
 bool UniformExtAscend::Launch(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &workspace,
                               const std::vector<KernelTensor *> &outputs, void *stream_ptr) {
+  a_ = GetDoubleFromTensor(inputs[kIndex1]);
+  b_ = GetDoubleFromTensor(inputs[kIndex2]);
+
   MS_EXCEPTION_IF_NULL(stream_ptr);
-  auto status = CALL_ASCEND_API(aclrtMemcpyAsync, outputs[0]->device_ptr(), outputs[0]->size(), inputs[0]->device_ptr(),
-                                inputs[0]->size(), ACL_MEMCPY_DEVICE_TO_DEVICE, stream_ptr);
-  if (status != ACL_SUCCESS) {
-    MS_LOG(EXCEPTION) << "UniformExtAscend Launch and call rtMemcpyAsync failed, ret = 0x" << status;
+  if (inputs[0]->size() != 0) {
+    auto status = CALL_ASCEND_API(aclrtMemcpyAsync, outputs[0]->device_ptr(), outputs[0]->size(),
+                                  inputs[0]->device_ptr(), inputs[0]->size(), ACL_MEMCPY_DEVICE_TO_DEVICE, stream_ptr);
+    if (status != ACL_SUCCESS) {
+      MS_LOG(EXCEPTION) << "UniformExtAscend Launch and call rtMemcpyAsync failed, ret = 0x" << status;
+    }
   }
-  RunOp(stream_ptr, workspace, outputs[kIndex0], a_, b_, seed_, offset_);
+  auto gen = KernelGenerator(inputs.at(3), device_context_->device_context_key().device_id_);
+  EnsurePytorchRandomModeInitialized();
+  auto state = gen->PhiloxEngineInputs(RandomIncrement(outputs[kIndex0]));
+  LAUNCH_RANDOM_OP(op_type_, device_context_, stream_ptr, outputs[kIndex0], a_, b_, state.seed, state.offset);
   return true;
 }
 

@@ -76,7 +76,9 @@ def normal(mean=0.0, std=1.0, size=None, device=None, *, generator=None, out=Non
             dtype = std.dtype
         return mindspore.Tensor(shape=tuple(int(dim) for dim in shape), dtype=dtype, device='meta')
     if use_pyboost() and has_normal:
-        return call_ms_func(mindspore.mint.normal, mean, std, size, generator, out=out)
+        if size is None:
+            return call_ms_func(mindspore.mint.normal, mean, std, generator=generator, out=out)
+        return call_ms_func(mindspore.mint.normal, mean, std, size, generator=generator, out=out)
     if size is None:
         if isinstance(mean, mindspore.Tensor):
             size = mean.shape

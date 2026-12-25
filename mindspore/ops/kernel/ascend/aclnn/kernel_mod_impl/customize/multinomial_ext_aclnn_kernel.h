@@ -13,36 +13,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-#ifndef MINDSPORE_CCSRC_PLUGIN_DEVICE_ASCEND_KERNEL_OPAPI_ACLNN_MULTINOMIAL_EXT_ACLNN_KERNEL_H_
-#define MINDSPORE_CCSRC_PLUGIN_DEVICE_ASCEND_KERNEL_OPAPI_ACLNN_MULTINOMIAL_EXT_ACLNN_KERNEL_H_
-
-#include <vector>
-#include <utility>
-#include "ops/base_operator.h"
+#ifndef MINDSPORE_ASCEND_MULTINOMIAL_EXT_KERNEL_H_
+#define MINDSPORE_ASCEND_MULTINOMIAL_EXT_KERNEL_H_
 #include "kernel/ascend/aclnn/kernel_mod_impl/aclnn_kernel_mod.h"
-#include "kernel/ascend/acl_ir/acl_convert.h"
 
-namespace mindspore {
-namespace kernel {
-namespace multinomial_ext {
-
+namespace mindspore::kernel {
 class MultinomialExtAscend : public AclnnKernelMod {
  public:
-  MultinomialExtAscend() : AclnnKernelMod(std::move("aclnnMultinomial")) {}
-  ~MultinomialExtAscend() = default;
+  MultinomialExtAscend() : AclnnKernelMod("aclnnMultinomial") {}
+  void GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs,
+                        const std::vector<KernelTensor *> &outputs) override {}
+  std::vector<size_t> GetLaunchIgnoredInputAddressIdx() const override { return {3}; }
   bool Launch(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &workspace,
               const std::vector<KernelTensor *> &outputs, void *stream_ptr) override;
-  void GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &outputs) override;
-
- private:
-  int64_t num_samples_{0};
-  bool replacement_{false};
-  int64_t seed_{0};
-  int64_t offset_{0};
-  DEFINE_GET_WORKSPACE_FOR_RESIZE()
 };
-}  // namespace multinomial_ext
-}  // namespace kernel
-}  // namespace mindspore
-
-#endif  // MINDSPORE_CCSRC_PLUGIN_DEVICE_ASCEND_KERNEL_OPAPI_ACLNN_MULTINOMIAL_EXT_ACLNN_KERNEL_H_
+}  // namespace mindspore::kernel
+#endif

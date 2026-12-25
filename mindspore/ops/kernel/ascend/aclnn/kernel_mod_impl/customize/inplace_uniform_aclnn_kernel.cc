@@ -15,6 +15,7 @@
  */
 #include "kernel/ascend/aclnn/kernel_mod_impl/customize/inplace_uniform_aclnn_kernel.h"
 #include <vector>
+#include "kernel/ascend/aclnn/random_generator_kernel.h"
 #include "ir/tensor.h"
 #include "abstract/ops/primitive_infer_map.h"
 #include "kernel/ascend/acl_ir/op_api_convert.h"
@@ -57,19 +58,18 @@ double GetInputValueToDouble(const std::vector<KernelTensor *> &inputs, const si
 }  // namespace
 
 void InplaceUniformAscend::GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs,
-                                            const std::vector<KernelTensor *> &outputs) {
-  from_ = GetInputValueToDouble(inputs, kIndex1);
-  to_ = GetInputValueToDouble(inputs, kIndex2);
-  seed_ = static_cast<uint64_t>(device::ascend::ConvertKernelTensor<int64_t>(inputs[kIndex3]));
-  offset_ = static_cast<uint64_t>(device::ascend::ConvertKernelTensor<int64_t>(inputs[kIndex4]));
-
-  GetWorkspaceForResize(inputs[kIndex0], from_, to_, seed_, offset_);
-}
+                                            const std::vector<KernelTensor *> &outputs) {}
 
 bool InplaceUniformAscend::Launch(const std::vector<KernelTensor *> &inputs,
                                   const std::vector<KernelTensor *> &workspace,
                                   const std::vector<KernelTensor *> &outputs, void *stream_ptr) {
-  RunOp(stream_ptr, workspace, inputs[kIndex0], from_, to_, seed_, offset_);
+  from_ = GetInputValueToDouble(inputs, kIndex1);
+  to_ = GetInputValueToDouble(inputs, kIndex2);
+
+  auto gen = KernelGenerator(inputs.at(3), device_context_->device_context_key().device_id_);
+  EnsurePytorchRandomModeInitialized();
+  auto state = gen->PhiloxEngineInputs(RandomIncrement(inputs[kIndex0]));
+  LAUNCH_RANDOM_OP(op_type_, device_context_, stream_ptr, inputs[kIndex0], from_, to_, state.seed, state.offset);
   return true;
 }
 

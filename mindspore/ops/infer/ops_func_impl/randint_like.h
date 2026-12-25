@@ -25,11 +25,11 @@ namespace mindspore::ops {
 class OPS_API RandIntLikeFuncImpl : public RandLikeExtFuncImpl {
  public:
   RandIntLikeFuncImpl() {
-    dtype_idx_ = 5;
-    device_idx_ = 6;
+    dtype_idx_ = 4;
+    device_idx_ = 5;
   }
-  // For aclnn GetWorkspace
-  std::set<int64_t> GetValueDependArgIndices() const override { return {kInputIndex3, kInputIndex4}; };
+  // Generator state is consumed only during execution.
+  std::set<int64_t> GetValueDependArgIndices() const override { return {kInputIndex4}; };
 };
 }  // namespace mindspore::ops
 #endif  // MINDSPORE_CORE_OPS_OP_FUNC_IMPL_RANDINT_LIKE_H

@@ -48,14 +48,57 @@ REG_BPROP_BUILDER("InplaceZero").SetUnusedInputs({i0, i1, i2}).SetBody(BODYFUNC(
 
 REG_BPROP_BUILDER("InvertPermutation").SetUnusedInputs({i0, i1, i2}).SetBody(ReturnZeros);
 
-REG_BPROP_BUILDER("RandExt").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(ReturnZeros);
-REG_BPROP_BUILDER("Randn").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(ReturnZeros);
-REG_BPROP_BUILDER("RandInt").SetUnusedInputs({i0, i1, i2, i3, i4, i5, i6}).SetBody(ReturnZeros);
-REG_BPROP_BUILDER("RandLikeExt").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(ReturnZeros);
-REG_BPROP_BUILDER("RandnLike").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(ReturnZeros);
-REG_BPROP_BUILDER("RandIntLike").SetUnusedInputs({i0, i1, i2, i3, i4, i5, i6}).SetBody(ReturnZeros);
-REG_BPROP_BUILDER("Generator").SetBody(ReturnZeros);
-REG_BPROP_BUILDER("InplaceRandom").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(ReturnZeros);
+REG_BPROP_BUILDER("RandExt").SetUnusedInputs({i0, i1, i2, i3, i4, i5, i6}).SetBody(BODYFUNC(ib) {
+  return {ib->OutZeros(ib->GetInput(i0)), ib->Value(kNone), ib->OutZeros(ib->GetInput(i2)),
+          ib->OutZeros(ib->GetInput(i3)), ib->OutZeros(ib->GetInput(i4))};
+});
+REG_BPROP_BUILDER("Randn").SetUnusedInputs({i0, i1, i2, i3, i4, i5, i6}).SetBody(BODYFUNC(ib) {
+  return {ib->OutZeros(ib->GetInput(i0)), ib->Value(kNone), ib->OutZeros(ib->GetInput(i2)),
+          ib->OutZeros(ib->GetInput(i3)), ib->OutZeros(ib->GetInput(i4))};
+});
+REG_BPROP_BUILDER("RandInt").SetUnusedInputs({i0, i1, i2, i3, i4, i5, i6, i7}).SetBody(BODYFUNC(ib) {
+  return {ib->OutZeros(ib->GetInput(i0)), ib->OutZeros(ib->GetInput(i1)),
+          ib->OutZeros(ib->GetInput(i2)), ib->Value(kNone),
+          ib->OutZeros(ib->GetInput(i4)), ib->OutZeros(ib->GetInput(i5))};
+});
+REG_BPROP_BUILDER("RandLikeExt").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(BODYFUNC(ib) {
+  return {ib->OutZeros(ib->GetInput(i0)), ib->Value(kNone), ib->OutZeros(ib->GetInput(i2)),
+          ib->OutZeros(ib->GetInput(i3))};
+});
+REG_BPROP_BUILDER("RandnLike").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(BODYFUNC(ib) {
+  return {ib->OutZeros(ib->GetInput(i0)), ib->Value(kNone), ib->OutZeros(ib->GetInput(i2)),
+          ib->OutZeros(ib->GetInput(i3))};
+});
+REG_BPROP_BUILDER("RandIntLike").SetUnusedInputs({i0, i1, i2, i3, i4, i5, i6, i7}).SetBody(BODYFUNC(ib) {
+  return {ib->OutZeros(ib->GetInput(i0)), ib->OutZeros(ib->GetInput(i1)),
+          ib->OutZeros(ib->GetInput(i2)), ib->Value(kNone),
+          ib->OutZeros(ib->GetInput(i4)), ib->OutZeros(ib->GetInput(i5))};
+});
+REG_BPROP_BUILDER("GeneratorSetState").SetUnusedInputs({i0, i1, i2, i3}).SetBody(BODYFUNC(ib) {
+  return {ib->Value(kNone), ib->OutZeros(ib->GetInput(i1))};
+});
+REG_BPROP_BUILDER("Generator").SetUnusedInputs({i0, i1, i2, i3}).SetBody(BODYFUNC(ib) {
+  return {ib->Value(kNone), ib->OutZeros(ib->GetInput(i1))};
+});
+REG_BPROP_BUILDER("InplaceRandom").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(BODYFUNC(ib) {
+  return {ib->Zeros(ib->Shape(ib->GetInput(i0)), ib->Value(static_cast<int64_t>(ib->GetDtypeId(ib->GetInput(i0))))),
+          ib->OutZeros(ib->GetInput(i1)), ib->OutZeros(ib->GetInput(i2)), ib->Value(kNone)};
+});
+
+REG_BPROP_BUILDER("InplaceRandomFrom").SetUnusedInputs({i0, i1, i2, i3, i4, i5}).SetBody(BODYFUNC(ib) {
+  return {ib->Zeros(ib->Shape(ib->GetInput(i0)), ib->Value(static_cast<int64_t>(ib->GetDtypeId(ib->GetInput(i0))))),
+          ib->OutZeros(ib->GetInput(i1)), ib->OutZeros(ib->GetInput(i2)), ib->Value(kNone)};
+});
+
+REG_BPROP_BUILDER("InplaceRandomDefault").SetUnusedInputs({i0, i1, i2, i3}).SetBody(BODYFUNC(ib) {
+  return {ib->Zeros(ib->Shape(ib->GetInput(i0)), ib->Value(static_cast<int64_t>(ib->GetDtypeId(ib->GetInput(i0))))),
+          ib->Value(kNone)};
+});
+
+REG_BPROP_BUILDER("InplaceRandomTo").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(BODYFUNC(ib) {
+  return {ib->Zeros(ib->Shape(ib->GetInput(i0)), ib->Value(static_cast<int64_t>(ib->GetDtypeId(ib->GetInput(i0))))),
+          ib->OutZeros(ib->GetInput(i1)), ib->Value(kNone)};
+});
 
 REG_BPROP_BUILDER("IOU").SetUnusedInputs({i0, i1, i2, i3}).SetBody(ReturnZeros);
 

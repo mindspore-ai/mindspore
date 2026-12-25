@@ -1,0 +1,15 @@
+randint:
+  - op_yaml: randint_high_op.yaml
+    py_method: tensor_randint_high
+    kwonlyargs: generator, dtype, device
+    Ascend: pyboost
+    CPU: py_method
+    GPU: py_method
+    interface: function
+  - op_yaml: randint_op.yaml
+    py_method: tensor_randint_bounds
+    kwonlyargs: generator, dtype, device
+    Ascend: pyboost
+    CPU: py_method
+    GPU: py_method
+    interface: function

@@ -20,16 +20,34 @@
 #include "include/pynative/utils/pyboost/tensor_memory.h"
 #include "include/pynative/utils/pyboost/infer_output.h"
 #include "primitive/auto_generate/gen_ops_primitive_d.h"
+#include "include/pynative/utils/pyboost/functions/auto_generate/functions.h"
+#include "kernel/ascend/aclnn/dropout_generator.h"
 
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr DropoutGradExtAscendCustomize(const TensorPtr &input, const TensorPtr &mask, const FP32ImmPtr &p) {
+  const auto p_value = static_cast<double>(p->value());
+  // Match PTA's A5 dispatch, retaining DoMask when the V3Grad API is unavailable.
+  const bool use_v3_grad = UseDropoutV3Grad();
+  if (p_value == 0.0) {
+    return clone(input);
+  }
+  if (p_value == 1.0) {
+    return zeros_like_ext(input, std::nullopt);
+  }
   auto output = InferOutput<1>(prim::kPrimDropoutGradExt, input, mask, p);
-  auto p_value = static_cast<double>(p->value());
   TensorToDevice(input, mask);
   TensorMalloc(output);
-  DISPATCH_ACLNN(aclnnDropoutDoMask, input, mask, p_value, output);
+  if (use_v3_grad) {
+    if (input->DataSize() != 0) {
+      // Keep the original dropout scale; do not reconstruct p from a rounded scale.
+      const double scale = 1.0 / (1.0 - p_value);
+      DISPATCH_ACLNN(aclnnDropoutV3Grad, input, mask, scale, output);
+    }
+  } else {
+    DISPATCH_ACLNN(aclnnDropoutDoMask, input, mask, p_value, output);
+  }
   return output;
 }
 }  // namespace pyboost

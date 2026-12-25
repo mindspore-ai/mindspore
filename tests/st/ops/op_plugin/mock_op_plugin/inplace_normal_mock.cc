@@ -26,7 +26,7 @@ extern "C" {
 int InplaceNormal(int nparam, void **params, int *ndims, int64_t **shapes, const char **dtypes, void *stream,
                   void *extra) {
   std::cout << "op_plugin mock: InplaceNormal called" << std::endl;
-  constexpr int expected_nparam = 6;
+  constexpr int expected_nparam = 5;  // Generator replaces the former seed/offset pair.
   if (nparam != expected_nparam || params == nullptr || ndims == nullptr || shapes == nullptr) {
     std::cout << "Invalid parameters for InplaceNormal operator" << std::endl;
     return -1;

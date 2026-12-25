@@ -18,15 +18,17 @@
 #define MINDSPORE_MINDSPORE_CCSRC_PYNATIVE_UTILS_PYBOOST_FUNCTIONS_COMPOSITE_RAND_EXT_H_
 #include <vector>
 #include <memory>
+#include "ir/generator.h"
 #include "ir/tensor.h"
 #include "ir/value.h"
 
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
-tensor::TensorPtr PYBOOST_API rand_ext(const ValueTuplePtr &shape, const tensor::TensorPtr &seed,
-                                       const tensor::TensorPtr &offset, const std::optional<Int64ImmPtr> &dtype,
-                                       const std::optional<Int64ImmPtr> &device);
+tensor::TensorPtr PYBOOST_API rand_ext(const ValueTuplePtr &shape, const std::optional<random::GeneratorPtr> &generator,
+                                       const std::optional<Int64ImmPtr> &dtype,
+                                       const std::optional<Int64ImmPtr> &device,
+                                       const std::optional<BoolImmPtr> &pin_memory = std::nullopt);
 }  // namespace pyboost
 }  // namespace kernel
 }  // namespace mindspore

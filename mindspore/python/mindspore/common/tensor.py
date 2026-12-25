@@ -3531,19 +3531,21 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
         """
         return tensor_operator_registry.get('uniform')(self, from_, to, generator)
 
-    def uniform_(self, from_=0, to=1, *, generator=None):
+    def uniform_(self, *args, **kwargs):
         r"""
+        uniform_(from=0, to=1, *, generator=None) -> Tensor
+
         Update the `self` Tensor in place by generating random numbers sampled from uniform distribution in the
-        half-open interval :math:`[from\_, to)`.
+        half-open interval :math:`[from, to)`.
 
         .. math::
-            P(x) = \frac{1}{to - from\_}
+            P(x) = \frac{1}{to - from}
 
         .. warning::
             This is an experimental API that is subject to change or deletion.
 
         Args:
-            from\_ (Union[number.Number, Tensor], optional): The lower bound of the uniform distribution, it can be a
+            from (Union[number.Number, Tensor], optional): The lower bound of the uniform distribution, it can be a
                 scalar value or a tensor of any dimension with a single element. Default: ``0``.
             to (Union[number.Number, Tensor], optional): The upper bound of the uniform distribution, it can be a
                 scalar value or a tensor of any dimension with a single element. Default: ``1``.
@@ -3552,15 +3554,19 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
             generator (:class:`mindspore.Generator`, optional): a pseudorandom number generator.
                 Default: ``None``, uses the default pseudorandom number generator.
 
+        .. note::
+            Pass the lower bound by name using ``input.uniform_(**{"from": -1., "to": 2.})``.
+            The former ``from_`` spelling is not accepted.
+
         Returns:
             Return `self` Tensor.
 
         Raises:
-            TypeError: If `from_` or `to` is neither a number nor a Tensor.
+            TypeError: If `from` or `to` is neither a number nor a Tensor.
             TypeError: If dtype of `from` or `to` is not one of: bool, int8, int16, int32, int64, uint8, float32,
                 float64.
-            ValueError: If `from_` or `to` is Tensor but contains multiple elements.
-            RuntimeError: If `from_` is larger than `to`.
+            ValueError: If `from` or `to` is Tensor but contains multiple elements.
+            RuntimeError: If `from` is larger than `to`.
 
         Supported Platforms:
             ``Ascend``
@@ -3574,7 +3580,7 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
             >>> print(output.shape)
             (4, 2)
         """
-        tensor_operator_registry.get('uniform_')(self, from_=from_, to=to, generator=generator)
+        tensor_operator_registry.get('uniform_')(self, *args, **kwargs)
         return self
 
     def exponential_(self, lambd=1, *, generator=None):
@@ -3711,46 +3717,6 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
             (2, 3)
         """
         return tensor_operator_registry.get('bernoulli_')(self, p, generator=generator)
-
-    def random_(self, from_=0, to=None, *, generator=None):
-        r"""
-        Fill the tensor with numbers sampled from a discrete uniform distribution over an
-        interval :math:`[from\_, to-1]`.
-
-        .. warning::
-            This is an experimental API that is subject to change or deletion.
-
-        Args:
-            from\_ (Union[numbers.Number, Tensor], optional): the lower bound of the generated random number.
-                It can be a scalar value or a Tensor of any dimension with only a single element. Default: 0.
-            to (Union[numbers.Number, Tensor], optional): the upper bound of the generated random number.
-                By default it's the upper limit of the input data type.
-                It can be a scalar value or a Tensor of any dimension with only a single element.
-                Default: ``None``.
-
-        Keyword Args:
-            generator (:class:`mindspore.Generator`, optional): a pseudorandom number generator.
-                Default: ``None``, uses the default pseudorandom number generator.
-
-        Returns:
-            The input tensor.
-
-        Raises:
-            TypeError: If `from_` or `to` is not integer.
-            RuntimeError: If `from_` >= `to`.
-
-        Supported Platforms:
-            ``Ascend``
-
-        Examples:
-            >>> from mindspore import Tensor
-            >>> a = Tensor([[2, 3, 4], [1, 2, 3]])
-            >>> from_ = 0
-            >>> to = 5
-            >>> print(a.random_(from_, to).shape)
-            (2, 3)
-        """
-        return tensor_operator_registry.get('random_')(self, from_=from_, to=to, generator=generator)
 
     def random_categorical(self, num_sample, seed=0, dtype=mstype.int64):
         r"""

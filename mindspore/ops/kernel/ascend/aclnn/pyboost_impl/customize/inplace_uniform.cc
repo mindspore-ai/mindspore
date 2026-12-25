@@ -17,6 +17,8 @@
 #include "kernel/ascend/aclnn/pyboost_impl/customize/inplace_uniform.h"
 #include <memory>
 #include <string>
+#include "kernel/ascend/aclnn/random_generator.h"
+#include "ir/generator.h"
 #include "include/pynative/utils/pyboost/tensor_memory.h"
 #include "kernel/ascend/aclnn/pyboost_impl/pyboost_aclnn_utils.h"
 
@@ -43,17 +45,19 @@ double GetScalarValue(const std::shared_ptr<Scalar> &scalar, const string &scala
 }  // namespace
 
 tensor::TensorPtr InplaceUniformAscendCustomize(const tensor::TensorPtr &input_tensor, const ScalarPtr &from,
-                                                const ScalarPtr &to, const tensor::TensorPtr &seed,
-                                                const tensor::TensorPtr &offset) {
+                                                const ScalarPtr &to,
+                                                const std::optional<random::GeneratorPtr> &generator) {
   MS_LOG(DEBUG) << "aclnnInplaceUniform call start";
 
   // Convert ValuePtr to c++ scalar
   double from_imm = GetScalarValue(from, "from");
   double to_imm = GetScalarValue(to, "to");
 
-  auto [seed_imm, offset_imm] = GetGeneratorState(seed, offset);
   TensorToDevice(input_tensor);
 
+  auto gen = ResolveAscendGenerator(generator, CurrentDeviceContext::get()->device_context_key().device_id_);
+  EnsurePytorchRandomModeInitialized();
+  auto [seed_imm, offset_imm] = gen->PhiloxEngineInputs(RandomIncrement(input_tensor));
   DISPATCH_ACLNN(aclnnInplaceUniform, input_tensor, from_imm, to_imm, static_cast<uint64_t>(seed_imm),
                  static_cast<uint64_t>(offset_imm));
   return input_tensor;

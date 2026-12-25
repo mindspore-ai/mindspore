@@ -444,6 +444,17 @@ void Converter::Parse(PyObject *python_args) {
   }
 }
 
+random::GeneratorPtr Converter::ToGenerator(PyObject *python_args, size_t i) {
+  return py_parse::ConvertGenerator(py::reinterpret_borrow<py::object>(PyList_GetItem(python_args, i)));
+}
+
+std::optional<random::GeneratorPtr> Converter::ToGeneratorOptional(PyObject *python_args, size_t i) {
+  if (PyList_GetItem(python_args, i) == Py_None) {
+    return std::nullopt;
+  }
+  return ToGenerator(python_args, i);
+}
+
 ValuePtr Converter::ToTensor(PyObject *python_args, size_t i) {
   // type of python_args is py::list
   const auto &op_arg = op_def_->args_[i];
@@ -1440,6 +1451,11 @@ bool FunctionParameter::TypeCheck(PyObject *obj, const ops::OP_DTYPE &type, int 
       return IsTensor(obj);
     case OP_DTYPE::DT_STORAGE:
       return IsStorage(obj);
+    case OP_DTYPE::DT_GENERATOR: {
+      auto value = py::reinterpret_borrow<py::object>(obj);
+      return py::isinstance<random::Generator>(value) ||
+             (py::hasattr(value, "_handle") && py::isinstance<random::Generator>(value.attr("_handle")));
+    }
     case OP_DTYPE::DT_NUMBER:
       return PyComplex_Check(obj) || py_parse::ParseUtilsCheckScalar(obj, allow_scalar_tensor_);
     case OP_DTYPE::DT_FLOAT:

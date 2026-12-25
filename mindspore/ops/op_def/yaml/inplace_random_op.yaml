@@ -11,12 +11,9 @@ inplace_random:
             dtype: int
             type_cast: Tensor
             default: None
-        seed:
-            dtype: tensor
-            default: 0
-        offset:
-            dtype: tensor
-            default: 0
+        generator:
+            dtype: generator
+            default: None
     args_signature:
         rw_write: input
     labels:

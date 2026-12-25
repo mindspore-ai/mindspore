@@ -80,6 +80,19 @@ ValuePtr ConvertPyObjectTensor(PyObject *obj) {
                                              py::reinterpret_borrow<py::object>(obj));
 }
 
+random::GeneratorPtr ConvertGenerator(const py::object &obj) {
+  if (py::isinstance<random::Generator>(obj)) {
+    return obj.cast<random::GeneratorPtr>();
+  }
+  if (py::hasattr(obj, "_handle")) {
+    auto handle = obj.attr("_handle");
+    if (py::isinstance<random::Generator>(handle)) {
+      return handle.cast<random::GeneratorPtr>();
+    }
+  }
+  MS_EXCEPTION(TypeError) << "Expected a mindspore.Generator.";
+}
+
 ValuePtr ConvertTensor(const py::object &obj) {
   // Check: is this a strict Tensor (not subclass)?
   if (tensor::IsPyObjectPythonTensorStrict(obj.ptr())) {
@@ -781,6 +794,8 @@ ValuePtr ConvertNumberToFloatWithoutTensor(const py::object &obj) {
 // convert functions without type_cast
 ConverterMap InitBasicConverters() {
   ConverterMap kConverters = {
+    {static_cast<int32_t>(mindspore::ops::DT_GENERATOR),
+     [](const py::object &obj) -> ValuePtr { return ConvertGenerator(obj); }},
     {static_cast<int32_t>(mindspore::ops::DT_BOOL), ConvertBool},
     {static_cast<int32_t>(mindspore::ops::DT_INT), ConvertInt},
     {static_cast<int32_t>(mindspore::ops::DT_FLOAT), ConvertFloat<true>},

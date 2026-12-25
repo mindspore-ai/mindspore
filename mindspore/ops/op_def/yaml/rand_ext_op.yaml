@@ -1,13 +1,12 @@
 #operator rand_ext
 rand_ext:
     args:
-        shape:
+        size:
             dtype: tuple[int]
             type_cast: list[int]
-        seed:
-            dtype: tensor
-        offset:
-            dtype: tensor
+        generator:
+            dtype: generator
+            default: None
         dtype:
             dtype: TypeId
             arg_handler: dtype_to_type_id
@@ -16,6 +15,10 @@ rand_ext:
             dtype: int
             arg_handler: str_to_enum
             default: None
+        pin_memory:
+            dtype: bool
+            nullable: true
+            default: False
     returns:
         output:
             dtype: tensor
@@ -27,3 +30,6 @@ rand_ext:
         Ascend: RandExtAscend
         CPU: RandExtCPU
         GPU: None
+
+    labels:
+        side_effect_mem: True

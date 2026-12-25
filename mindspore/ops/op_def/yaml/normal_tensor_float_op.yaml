@@ -5,10 +5,10 @@ normal_tensor_float:
             dtype: tensor
         std:
             dtype: number
-        seed:
-            dtype: tensor
-        offset:
-            dtype: tensor
+            default: 1.0
+        generator:
+            dtype: generator
+            default: None
     returns:
         output: 
             dtype: tensor
@@ -19,3 +19,6 @@ normal_tensor_float:
     dispatch:
         enable: True
         Ascend: NormalTensorFloatAscend
+
+    labels:
+        side_effect_mem: True

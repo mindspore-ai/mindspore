@@ -3,10 +3,9 @@ rand_like_ext:
     args:
         tensor:
             dtype: tensor
-        seed:
-            dtype: tensor
-        offset:
-            dtype: tensor
+        generator:
+            dtype: generator
+            default: None
         dtype:
             dtype: TypeId
             arg_handler: dtype_to_type_id
@@ -26,3 +25,6 @@ rand_like_ext:
         Ascend: RandLikeExtAscend
         CPU: RandLikeExtCPU
         GPU: None
+
+    labels:
+        side_effect_mem: True
