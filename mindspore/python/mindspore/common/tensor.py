@@ -1717,10 +1717,8 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
     @staticmethod
     def from_numpy(array):
         """
-        Convert a NumPy array to Tensor.
-        If the data is not C contiguous, the data will be copied to be C contiguous,
-        and then the tensor is constructed.
-        Otherwise, the tensor will be constructed using this NumPy array without copy.
+        Create a CPU Tensor that shares the NumPy array's storage and preserves its element strides.
+        See :func:`mindspore.from_numpy` for the supported layouts and byte order.
 
         .. warning::
             This interface is deprecated and will be removed after version 2.9.0.
@@ -1739,9 +1737,6 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
             >>> print(output)
             [1 2]
         """
-        if isinstance(array, np.ndarray) and not array.flags['C_CONTIGUOUS']:
-            array = np.ascontiguousarray(array)
-
         return TensorPy_.from_numpy(array)
 
     def ndimension(self):

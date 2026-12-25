@@ -23,6 +23,7 @@ from common.template import Template
 import common.gen_constants as K
 from common.gen_utils import save_file
 from common.base_generator import BaseGenerator
+from common.op_proto import FunctionBodyKind
 from pyboost.op_template_parser import OpTemplateParser
 from pyboost.pyboost_utils import is_optional_param, get_input_dtype, get_return_type
 
@@ -140,20 +141,31 @@ class FunctionsGenerator(BaseGenerator):
             work_path (str): The directory where the generated file should be saved.
             op_protos (list): A list of operator prototypes used to generate the implementation.
         """
+        body_templates = {
+            FunctionBodyKind.NONE: None,
+            FunctionBodyKind.NORMAL: self.FUNCTION_BODY_TEMPLATE,
+            FunctionBodyKind.VIEW: self.FUNCTION_VIEW_BODY_TEMPLATE,
+            FunctionBodyKind.CUSTOM_VIEW: self.FUNCTION_VIEW_CUSTOMIZE_BODY_TEMPLATE,
+            FunctionBodyKind.COMM: self.FUNCTION_COMM_BODY_TEMPLATE,
+        }
         func_include_headers_list = []
         op_call_with_grad_list = []
         ops_inc_head_set = set()
         for op_proto in op_protos:
-            if op_proto.op_dispatch is None:
+            body_kind = op_proto.function_body_kind
+            body_template = body_templates[body_kind]
+            self._validate_device_check(op_proto, body_template)
+            if body_template is None:
                 continue
-            if op_proto.composite:
-                continue
-            if op_proto.op_view:
-                function_body, pyboost_func_include_header = self._get_function_view_body(op_proto)
+            no_check = op_proto.op_dispatch.device_check == 'NoCheck'
+            device_selector = 'get_device<DeviceCheck::kNoCheck>' if no_check else 'get_device'
+            if body_kind in (FunctionBodyKind.VIEW, FunctionBodyKind.CUSTOM_VIEW):
+                function_body, pyboost_func_include_header = self._get_function_view_body(
+                    op_proto, body_kind, body_template, device_selector)
             else:
                 pyboost_func_include_header = self.pyboost_func_include_header_template.\
                     replace(operator_name=op_proto.op_name)
-                function_body = self._get_function_body(op_proto)
+                function_body = self._get_function_body(op_proto, body_kind, body_template, device_selector)
             func_include_headers_list.append(pyboost_func_include_header)
             op_call_with_grad_list.append(function_body)
             ops_inc_head_set.add(
@@ -165,22 +177,33 @@ class FunctionsGenerator(BaseGenerator):
         file_name = "functions.cc"
         save_file(save_path, file_name, pyboost_func_h_str)
 
-    def _get_function_view_body(self, op_proto):
+    @staticmethod
+    def _validate_device_check(op_proto, body_template):
+        """Reject NoCheck when the selected wrapper cannot apply it."""
+        op_dispatch = op_proto.op_dispatch
+        if op_dispatch is None or op_dispatch.device_check != 'NoCheck':
+            return
+        if not op_dispatch.enable or body_template is None or not body_template.consumes('device_selector'):
+            raise ValueError(f'dispatch.device_check NoCheck requires an enabled wrapper that selects a device, '
+                             f'op name is {op_proto.op_name}.')
+
+    def _get_function_view_body(self, op_proto, body_kind, body_template, device_selector):
         """
         Get the function body for a given view operator prototype.
 
         Args:
             op_proto: The operator prototype.
+            body_kind: The generated function body kind.
+            body_template: The selected implementation template.
+            device_selector: The device selection function for generated dispatch.
 
         Returns:
             str: The generated function body.
         """
-        function_body_template = self.FUNCTION_VIEW_BODY_TEMPLATE
-        pyboost_func_include_header = self.pyboost_view_func_include_header_template.\
-            replace(operator_name=op_proto.op_name)
-        if not op_proto.bprop_expander or op_proto.op_name in ["reshape"]:
-            function_body_template = self.FUNCTION_VIEW_CUSTOMIZE_BODY_TEMPLATE
-            pyboost_func_include_header = ""
+        pyboost_func_include_header = ""
+        if body_kind is FunctionBodyKind.VIEW:
+            pyboost_func_include_header = self.pyboost_view_func_include_header_template.\
+                replace(operator_name=op_proto.op_name)
         op_parser = OpTemplateParser(op_proto)
         input_args = self._get_input_args(op_proto, False)
         input_args_with_type = self._get_input_args(op_proto, True)
@@ -194,27 +217,31 @@ class FunctionsGenerator(BaseGenerator):
         # Generate unpack_args for ms_dispatch
         unpack_args_str, unpack_call_args_str = self._get_unpack_and_call_args(op_proto)
 
-        function_body = function_body_template.replace(op_name=op_proto.op_name,
-                                                       class_name=op_proto.op_class.name,
-                                                       input_args_with_type=input_args_with_type,
-                                                       input_args=input_args,
-                                                       storage_calc=storage_calc_str,
-                                                       call_args_with_type=call_args_with_type,
-                                                       call_args=call_args,
-                                                       call_tensors=call_args_tensors,
-                                                       input=call_args[0],
-                                                       return_values=return_values,
-                                                       return_type=return_type_str,
-                                                       unpack_args=unpack_args_str,
-                                                       unpack_call_args=unpack_call_args_str)
+        function_body = body_template.replace(op_name=op_proto.op_name,
+                                              class_name=op_proto.op_class.name,
+                                              input_args_with_type=input_args_with_type,
+                                              input_args=input_args,
+                                              device_selector=device_selector,
+                                              storage_calc=storage_calc_str,
+                                              call_args_with_type=call_args_with_type,
+                                              call_args=call_args,
+                                              call_tensors=call_args_tensors,
+                                              input=call_args[0],
+                                              return_values=return_values,
+                                              return_type=return_type_str,
+                                              unpack_args=unpack_args_str,
+                                              unpack_call_args=unpack_call_args_str)
         return function_body, pyboost_func_include_header
 
-    def _get_function_body(self, op_proto):
+    def _get_function_body(self, op_proto, body_kind, body_template, device_selector):
         """
         Get the function body for a given operator prototype.
 
         Args:
             op_proto: The operator prototype.
+            body_kind: The generated function body kind.
+            body_template: The selected implementation template.
+            device_selector: The device selection function for generated dispatch.
 
         Returns:
             str: The generated function body.
@@ -226,31 +253,33 @@ class FunctionsGenerator(BaseGenerator):
         return_type_str = _get_return_type_str(op_proto)
         # Generate unpack_args and unpack_call_args for ms_dispatch
         unpack_args_str, unpack_call_args_str = self._get_unpack_and_call_args(op_proto)
-        if op_proto.op_dispatch.is_comm_op:
+        if body_kind is FunctionBodyKind.COMM:
             return_type_with_handle = _get_return_type_with_handle_str(return_type_str)
-            comm_body = self.FUNCTION_COMM_BODY_TEMPLATE.replace(op_name=op_proto.op_name,
-                                                                 class_name=op_proto.op_class.name,
-                                                                 input_args=input_args,
-                                                                 clone_func=clone_func_str,
-                                                                 input_args_with_type=input_args_with_type,
-                                                                 return_type=return_type_str,
-                                                                 return_type_with_handle=return_type_with_handle,
-                                                                 unpack_args=unpack_args_str,
-                                                                 unpack_call_args=unpack_call_args_str)
+            comm_body = body_template.replace(op_name=op_proto.op_name,
+                                              class_name=op_proto.op_class.name,
+                                              input_args=input_args,
+                                              device_selector=device_selector,
+                                              clone_func=clone_func_str,
+                                              input_args_with_type=input_args_with_type,
+                                              return_type=return_type_str,
+                                              return_type_with_handle=return_type_with_handle,
+                                              unpack_args=unpack_args_str,
+                                              unpack_call_args=unpack_call_args_str)
             return comm_body
         create_op_str = self.create_aclnn_op_template.replace(class_name=op_proto.op_class.name)
         if getattr(op_proto.op_dispatch, 'internal_op_ascend') != 'None':
             create_op_str = self.create_internal_op_template.replace(class_name=op_proto.op_class.name)
 
-        function_body = self.FUNCTION_BODY_TEMPLATE.replace(op_name=op_proto.op_name,
-                                                   class_name=op_proto.op_class.name,
-                                                   create_op=create_op_str,
-                                                   input_args=input_args,
-                                                   clone_func=clone_func_str,
-                                                   input_args_with_type=input_args_with_type,
-                                                   return_type=return_type_str,
-                                                   unpack_args=unpack_args_str,
-                                                   unpack_call_args=unpack_call_args_str)
+        function_body = body_template.replace(op_name=op_proto.op_name,
+                                              class_name=op_proto.op_class.name,
+                                              create_op=create_op_str,
+                                              device_selector=device_selector,
+                                              input_args=input_args,
+                                              clone_func=clone_func_str,
+                                              input_args_with_type=input_args_with_type,
+                                              return_type=return_type_str,
+                                              unpack_args=unpack_args_str,
+                                              unpack_call_args=unpack_call_args_str)
         return function_body
 
     def _get_unpack_and_call_args(self, op_proto):

@@ -17,6 +17,7 @@
 #ifndef MINDSPORE_CCSRC_PLUGIN_DEVICE_CPU_KERNEL_CPU_KERNEL_H_
 #define MINDSPORE_CCSRC_PLUGIN_DEVICE_CPU_KERNEL_CPU_KERNEL_H_
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <numeric>
@@ -249,6 +250,8 @@ class CPUKernelUtils {
 class BroadcastIterator {
  public:
   BroadcastIterator(ShapeVector input_shape_a, ShapeVector input_shape_b, ShapeVector output_shape);
+  // Both stride vectors are expressed in elements and already aligned to the output shape.
+  BroadcastIterator(ShapeVector output_shape, std::array<ShapeVector, 2> strides);
   virtual ~BroadcastIterator() = default;
   inline size_t GetInputPosA() const { return input_pos_[0]; }
   inline size_t GetInputPosB() const { return input_pos_[1]; }

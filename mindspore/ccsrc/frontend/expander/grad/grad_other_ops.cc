@@ -25,6 +25,13 @@ REG_BPROP_BUILDER("Assign").SetUnusedInputs({i0, i1, i2}).SetBody(BODYFUNC(ib) {
   return {dout, ib->OutZeros(y)};
 });
 
+REG_BPROP_BUILDER("ToCopy").SetBody(BODYFUNC(ib) {
+  const auto &self = ib->GetInput(i0);
+  const auto &dout = ib->GetInput(i5);
+  auto dx = ib->ToOther(dout, self, ib->Value(false), ib->Value(false));
+  return {dx, ib->OutZeros(ib->GetInput(i1)), ib->OutZeros(ib->GetInput(i2)), ib->OutZeros(ib->GetInput(i3))};
+});
+
 REG_BPROP_BUILDER("InplaceCopy").FreeUselessValues_IO({i0, i1, i2}, {}).SetBody(BODYFUNC(ib) {
   const auto &dst = ib->GetInput(i0);
   const auto &src = ib->GetInput(i1);
@@ -33,7 +40,7 @@ REG_BPROP_BUILDER("InplaceCopy").FreeUselessValues_IO({i0, i1, i2}, {}).SetBody(
   NodePtr ds = nullptr;
   if (src->need_compute_grad_out()) {
     auto res = BinopGradCommon(ib, dst, src, nullptr, dout);
-    ds = res[1];
+    ds = ib->Cast(res[1], ib->GetDtype(src));
   } else {
     ds = ib->OutZeros(src);
   }

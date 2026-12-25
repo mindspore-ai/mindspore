@@ -13,10 +13,10 @@ import msadapter
 import mindspore
 import mindspore.ops.function.nn_func as nn_func
 from mindspore._c_expression import typing
-from mindspore._c_expression.typing import Type
 from mindspore import Tensor, ops, mint
 from mindspore._c_expression import pyboost_detach
 from mindspore.common.hook_handle import _TensorHookHandle
+from mindspore.ops.composite.base import _is_differentiable_type
 
 try:
     from mindspore.common._stub_tensor import StubTensor
@@ -28,9 +28,10 @@ try:
     from mindspore._c_expression import TensorPy as Tensor_
 except ImportError:
     from mindspore._c_expression import Tensor as Tensor_
-from .configs import use_pyboost, MS271, MS28, HAS_OP_PLUGIN
+from .configs import use_pyboost, MS28, HAS_OP_PLUGIN
 
 from ._utils import _rebuild_tensor_v2
+from ._device import _device_from_native, _device_to_native
 from ._C.size import Size
 from .ops import (transpose, mean, repeat_interleave, unsqueeze, pow, clamp,
                   split, norm, softmax, ceil, cos, log, round,
@@ -39,11 +40,11 @@ from .ops import (transpose, mean, repeat_interleave, unsqueeze, pow, clamp,
                   addcmul, lerp, triu, as_strided, add as _add, unflatten as _unflatten,
                   unfold as _unfold, topk)
 from .ops.other import _diff_impl
+from .ops.tensor import _factory_device
 from .ops._promotion import normalize_scalar
 from .ops._inner import get_item, standardize_device
 from .ops.pointwise import real as _real, imag as _imag
-from .types import device as adapter_device
-from .overrides import DisableTorchFunction
+from .overrides import DisableTorchFunction, handle_torch_function, has_torch_function
 from ._ms_dispatch_bridge import install_torch_subclass_bridges
 
 
@@ -228,6 +229,11 @@ def _bool(self):
 @register_to_tensor
 def register_hook(self, hook):
     """Register a backward hook on the tensor."""
+    if has_torch_function((self,)):
+        return handle_torch_function(Tensor.register_hook, (self,), self, hook)
+    if not self.requires_grad:
+        raise RuntimeError("cannot register a hook on a tensor that doesn't require gradient")
+
     def check_hook_fn(hook_fn):
         if not (isinstance(hook_fn, (FunctionType, MethodType)) or callable(hook_fn)):
             raise TypeError(f"When using 'hook_type(hook_fn)', the type of 'hook_fn' must be python "
@@ -335,18 +341,29 @@ def retain_grad(self):
 def is_leaf(self):
     return self._is_leaf
 
+
+def _parse_requires_grad(requires_grad=True):
+    """Validate the flag while preserving the original arguments for subclass dispatch."""
+    if not isinstance(requires_grad, bool):
+        raise TypeError(f"requires_grad_(): argument 'requires_grad' (position 1) must be bool, "
+                        f"not {type(requires_grad).__name__}")
+    return requires_grad
+
+
 @register_to_tensor
-def requires_grad_(self, requires_grad=True):
-    """Set whether gradients are required for this tensor."""
-    if not hasattr(self, "requires_grad"):
-        raise AttributeError("Input must have 'requires_grad' attribute.")
-    if requires_grad == self.requires_grad:
-        return self
-    if not self.is_leaf:
+def requires_grad_(self, *args, **kwargs):
+    """Set whether gradients are required for this tensor (default True)."""
+    requires_grad = _parse_requires_grad(*args, **kwargs)
+    if has_torch_function((self,)):
+        return handle_torch_function(Tensor.requires_grad_, (self,), self, *args, **kwargs)
+    if requires_grad and not _is_differentiable_type(self.dtype):
+        raise RuntimeError("only Tensors of floating point dtype can require gradients")
+    if not requires_grad and not self.is_leaf:
         raise RuntimeError("you can only change requires_grad flags of leaf variables. "
                            "If you want to use a computed variable in a subgraph that doesn't require differentiation "
                            "use var_no_grad = var.detach().")
-    self.requires_grad = requires_grad
+    # ParamInfo can already report True before the native parameter leaf exists.
+    self._requires_grad = requires_grad
     return self
 
 @register_to_tensor
@@ -441,12 +458,16 @@ def nelement(self):
     return math.prod(self.shape)
 
 @register_to_tensor(func_names=["cuda", "npu"])
-def move_to_cuda(self, non_blocking=False):
-    return Tensor(self.move_to("Ascend", not non_blocking), requires_grad=self.requires_grad)
+def move_to_cuda(self, device=None, non_blocking=False):
+    """Move the Tensor to the active Ascend device."""
+    target = "Ascend" if device is None else _device_to_native(device)
+    if target.partition(":")[0] != "Ascend":
+        raise RuntimeError(f"Expected a cuda or npu device, but got {device}")
+    return _ms_to(self, device=target, non_blocking=non_blocking, copy=False)
 
 @register_to_tensor(func_name="cpu")
 def move_to_cpu(self, non_blocking=False):
-    return self.contiguous().move_to("CPU")
+    return _ms_to(self, device="CPU", non_blocking=non_blocking, copy=False)
 
 @register_to_tensor
 def size(self, dim=None):
@@ -654,75 +675,25 @@ Tensor._ms_device = Tensor.device
 @register_to_tensor
 @property
 def device(self):
-    msadapter_device = adapter_device(self._ms_device)
-    if msadapter_device.type == 'Ascend':
-        msadapter_device.type = 'npu'
-    if msadapter_device.type == 'CPU':
-        msadapter_device.type = 'cpu'
-    return msadapter_device
+    return _device_from_native(self._ms_device)
 
-if MS271:
-    _ms_to = mindspore.Tensor.to
+_ms_to = Tensor.to
 
-    class _ToMeta(mindspore._Function):
-        """Retain the source of metadata-only transfers without a native gradient edge."""
-
-        @staticmethod
-        def forward(ctx, source, dtype):
-            """Save the source placement for backward."""
-            ctx.source_device = source._ms_device
-            ctx.source_dtype = source.dtype
-            return _ms_to(source, device="meta", dtype=dtype)
-
-        @staticmethod
-        def backward(ctx, grad_output):
-            """Convert the incoming gradient back to the source device and dtype."""
-            return _ms_to(grad_output, device=ctx.source_device, dtype=ctx.source_dtype), None
-
-    @register_to_tensor(func_name="to")
-    def _to_with_device(self, *args, **kwargs):
-        """Move the tensor to a device using Torch device naming."""
-        if len(args) > 0:
-            arg0 = args[0]
-            if isinstance(arg0, (int, str, msadapter.device)):
-                args = (_device_to_ms(arg0), ) + args[1:]
-
-        device = kwargs.get("device", None)
-        if device is not None:
-            kwargs['device'] = _device_to_ms(device)
-
-        result = _ms_to(self, *args, **kwargs)
-        if not result.is_meta:
-            return result
-        if self.is_meta and result.dtype == self.dtype:
-            copy_index = 3 if args and (args[0] is None or isinstance(args[0], str)) else 2
-            if not kwargs.get("copy", args[copy_index] if len(args) > copy_index else False):
-                return self
-        if result is not self and self.requires_grad and msadapter.is_grad_enabled():
-            if (result.is_floating_point() or result.is_complex()) and result.grad_fn is None:
-                return _ToMeta.apply(self, result.dtype)
-        return result
-else:
-    @register_to_tensor(func_name="to")
-    def to_(self, *args, **kwargs):
-        """Move the tensor in place using Torch device and dtype semantics."""
-        dtype_to = None
-        if len(args) > 0:
-            if isinstance(args[0], Type):
-                dtype_to = args[0]
-            elif isinstance(args[0], Tensor):
-                dtype_to = args[0].dtype
-            elif len(args) > 1 and isinstance(args[1], Type):
-                dtype_to = args[1]
-
-        if dtype_to is None:
-            dtype_to = kwargs.get("dtype", None)
-        if dtype_to is None:
-            other = kwargs.get("other", None)
-            dtype_to = other.dtype if other is not None else None
-        if dtype_to is not None:
-            return mindspore.ops.cast(self, dtype_to)
-        return self
+@register_to_tensor(func_name="to")
+def _to_with_device(self, *args, **kwargs):
+    """Move the tensor to a device using Torch device naming."""
+    if args and isinstance(args[0], (int, str, msadapter.device)):
+        args = (_device_to_native(args[0]),) + args[1:]
+    if kwargs.get("device") is not None:
+        kwargs["device"] = _device_to_native(kwargs["device"])
+    result = _ms_to(self, *args, **kwargs)
+    # Keep Python identity on repeated Meta moves without resolving ordinary asynchronous outputs.
+    target = kwargs.get("device", args[0] if args and isinstance(args[0], str) else None)
+    if target == "meta" and self.is_meta and result.dtype == self.dtype:
+        copy = kwargs.get("copy", args[3] if len(args) > 3 else False)
+        if not copy:
+            return self
+    return result
 
 @register_to_tensor
 def get_device(self):
@@ -869,17 +840,6 @@ def _reshape(self, *args, **kwargs):
         tensor._base = self
     return tensor
 
-def tensor_init_wrapper(init_func):
-    def wrapper(self, *args, **kwargs):
-        has_requires_grad = 'requires_grad' in kwargs
-        requires_grad = kwargs.pop('requires_grad', False)
-        init_func(self, *args, **kwargs)
-        if has_requires_grad and self._subclass_constructed:
-            self._init_subclass_grad(requires_grad)
-        elif not self._subclass_constructed:
-            self._requires_grad = requires_grad
-    return wrapper
-
 def tensor_attr_del_wrapper(func):
     """Build a wrapper for ``Tensor.__delattr__`` that validates deletions."""
 
@@ -938,11 +898,10 @@ def new_empty(self, size,  *, dtype=None, device=None):
     return ori_new_empty(self, size, dtype=dtype, device=device)
 
 @register_to_tensor
-def new_tensor(self, data):
-    if isinstance(data, mindspore.Tensor):
-        return data.to(device=self.device.type, dtype=self.dtype)
-    result = mindspore.Tensor(data, dtype=self.dtype)
-    return result.to(device=self.device.type)
+def new_tensor(self, data, *, dtype=None, device=None, requires_grad=False):
+    """Create an independent leaf using the receiver's dtype and device by default."""
+    with _factory_device(device, use_scope=False) as target:
+        return Tensor_.new_tensor(self, data, dtype=dtype, device=target, requires_grad=requires_grad)
 
 @register_to_tensor
 @property
@@ -956,7 +915,6 @@ def is_cuda(self):
 
 __TENSOR_PATCH_DICT__ = {
     "topk": topk,
-    "__init__": tensor_init_wrapper(Tensor.__init__),
     "__delattr__": tensor_attr_del_wrapper(Tensor.__delattr__),
     "_base": None, "mean": mean, "clamp": clamp,
     "repeat_interleave": repeat_interleave, "is_sparse": False, "unsqueeze": unsqueeze,

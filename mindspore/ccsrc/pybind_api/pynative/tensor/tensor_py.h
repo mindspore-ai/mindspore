@@ -51,6 +51,9 @@ class PYBIND_EXPORT TensorPybind {
   /// \return True if tensor is on meta device, false otherwise.
   static bool IsMeta(const TensorPy &tensor);
 
+  static py::object NewTensor(py::handle self, const py::object &data, py::handle dtype, py::handle device,
+                              py::handle requires_grad);
+
   static TensorPtr MakePinMemoryTensor(const TensorPy &tensor);
 
   static py::bytes GetBytes(const Tensor &tensor);
@@ -63,6 +66,8 @@ class PYBIND_EXPORT TensorPybind {
   static py::object Item(const TensorPtr &tensor);
 
   static py::array SyncAsNumpy(const Tensor &tensor);
+
+  static py::object FromNumpy(const py::array &array);
 
   static TensorPtr FromDLPack(const py::object &dlpack_capsule);
 

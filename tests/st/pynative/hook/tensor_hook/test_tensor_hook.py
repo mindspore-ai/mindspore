@@ -405,6 +405,30 @@ def test_tensor_backward_hook_leaf_error():
         param_x.register_hook(hook_fn_mul_2)
 
 
+@arg_mark(plat_marks=['cpu_linux', 'platform_ascend'], level_mark='level0', card_mark='onecard', mem_peak=128)
+@pytest.mark.parametrize("as_parameter", [False, True])
+def test_tensor_hook_on_frozen_leaf(as_parameter):
+    """
+    Feature: Tensor backward hook.
+    Description: Freeze a leaf with a registered hook, then enable gradients again.
+    Expectation: Registration fails while frozen and the original hook still runs after unfreezing.
+    """
+    x = Tensor([1.0], ms.float32)
+    if as_parameter:
+        x = Parameter(x)
+    x.requires_grad_(True)
+    handle = x.register_hook(hook_fn_mul_2)
+    try:
+        x.requires_grad_(False)
+        with pytest.raises(RuntimeError, match="The tensor requires grad is false"):
+            x.register_hook(hook_fn_mul_3)
+        x.requires_grad_(True)
+        grad = ms.grad(lambda t: t * t)(x)
+        np.testing.assert_array_equal(grad.asnumpy(), [4.0])
+    finally:
+        handle.remove()
+
+
 @arg_mark(plat_marks=['cpu_linux'],
           level_mark='level0',
           card_mark='onecard')

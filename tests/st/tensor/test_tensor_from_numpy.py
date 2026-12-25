@@ -16,6 +16,7 @@
 """test from_numpy with special format"""
 
 import numpy as np
+import pytest
 import mindspore as ms
 from tests.mark_utils import arg_mark
 
@@ -26,8 +27,8 @@ from tests.mark_utils import arg_mark
 def test_numpy_special_format():
     """
     Feature: test from numpy for special format
-    Description: test special format of numpy to a tensor
-    Expectation: success
+    Description: Import arrays with explicit byte order and check both shared storage and computation.
+    Expectation: Only native byte order can be interpreted directly by CPU kernels.
     """
     # Define test data
     data = [1, 2, 3, 4, 5]
@@ -71,7 +72,14 @@ def test_numpy_special_format():
             # Create numpy array with specific dtype/byte order
             np_arr = np.array(test_data, dtype=dtype_str)
 
-            # Attempt to create MindSpore Tensor
-            ms_tensor = ms.from_numpy(np_arr)
+            if not np_arr.dtype.isnative:
+                with pytest.raises(ValueError, match="native byte order"):
+                    ms.from_numpy(np_arr)
+                continue
 
-            assert np.allclose(ms_tensor.asnumpy(), np_arr)
+            ms_tensor = ms.from_numpy(np_arr)
+            assert ms_tensor.data_ptr() == np_arr.ctypes.data
+            np.testing.assert_array_equal(ms_tensor.asnumpy(), np_arr)
+            # A NumPy round trip alone can preserve the original byte order even when kernels misread the data.
+            if base_type in ("int32", "float32"):
+                np.testing.assert_array_equal((ms_tensor + ms_tensor).asnumpy(), np_arr + np_arr)

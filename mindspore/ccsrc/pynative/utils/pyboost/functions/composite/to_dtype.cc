@@ -16,24 +16,13 @@
 #include "include/pynative/utils/pyboost/functions/composite/to_dtype.h"
 
 #include "include/pynative/utils/pyboost/functions/composite/to_base.h"
-#include "include/pynative/utils/pyboost/functions/auto_generate/functions.h"
 
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr to_dtype(const mindspore::tensor::TensorPtr &self, const std::optional<mindspore::Int64ImmPtr> &dtype,
                            const mindspore::BoolImmPtr &non_blocking, const mindspore::BoolImmPtr &copy) {
-  device::DeviceType device_value = GetDeviceTypeChecked(self);
-  TypeId dtype_value = dtype.has_value() ? static_cast<TypeId>(GetValue<int64_t>(dtype.value())) : self->data_type();
-  bool non_blocking_value = GetValue<bool>(non_blocking);
-  bool copy_value = GetValue<bool>(copy);
-
-  MS_LOG(DEBUG) << "Start ToDtype, input is " << self->ToString() << " dtype:" << TypeIdToType(dtype_value)->ToString()
-                << " non_blocking:" << non_blocking_value << " copy:" << copy_value;
-  auto output =
-    ToProcessor(self, device_value, dtype_value, non_blocking_value, copy_value).Contiguous().Cast().Copy().Get();
-  MS_LOG(DEBUG) << "End ToDevice";
-  return output;
+  return ToImpl(self, std::nullopt, dtype, non_blocking, GetValue<bool>(copy));
 }
 }  // namespace pyboost
 }  // namespace kernel

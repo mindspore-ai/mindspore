@@ -36,7 +36,8 @@ tensor::TensorPtr MakeCpuFallbackContiguous(const tensor::TensorPtr &input) {
 
 // View operators retain their existing input-layout policy.
 bool PrepareCpuFallbackEnabled(const std::string &name) {
-  if (name == "Contiguous" || name == "Copy") {
+  // Copy operators must see the original destination, including its strides and offset.
+  if (name == "Contiguous" || name == "Copy" || name == "InplaceCopy") {
     return false;
   }
   const auto op_def = ops::GetOpDef(name);

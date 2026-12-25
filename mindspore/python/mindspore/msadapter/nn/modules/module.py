@@ -8,16 +8,15 @@ import itertools
 from collections import OrderedDict, namedtuple
 
 import msadapter
+from msadapter.configs import on_orange_pi, set_pyboost, MS27
+from msadapter.nn.parameter import Parameter
+from msadapter.utils import hooks
+from msadapter.utils.hooks import RemovableHandle
 import mindspore
 from mindspore import Tensor
 from mindspore.common._stub_tensor import StubTensor
 from mindspore.common.dtype import Float
 from mindspore.ops.operations import _inner_ops as inner
-
-from ...configs import on_orange_pi, set_pyboost, MS27
-from ..parameter import Parameter
-from ...utils import hooks
-from ...utils.hooks import RemovableHandle
 
 
 _GradType = Union[Tuple[Tensor, ...], Tensor]
@@ -1027,16 +1026,14 @@ class Module:
 
         return sorted(keys)
 
-    def cuda(self, device=None):  # pylint: disable=unused-argument
-        """Use the current NPU, retaining the device keyword for compatibility."""
-        # return self._apply(lambda t: t.move_to('GPU'))
-        return self.npu()
+    def cuda(self, device=None):
+        return self._apply(lambda t: t.cuda(device))
 
-    def npu(self):
-        return self._apply(lambda t: Tensor(t.move_to('Ascend')))
+    def npu(self, device=None):
+        return self._apply(lambda t: t.npu(device))
 
     def cpu(self):
-        return self._apply(lambda t: Tensor(t.move_to('CPU')))
+        return self._apply(lambda t: t.cpu())
 
     def _load_from_state_dict(self, state_dict, prefix, local_metadata, strict,
                               missing_keys, unexpected_keys, error_msgs):

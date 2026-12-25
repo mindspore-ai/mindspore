@@ -42,6 +42,7 @@ class PyboostGradFunctionsCppGenerator(BaseGenerator):
 
     Attributes:
        PYBOOST_NATIVE_GRAD_FUNCTION_TEMPLATE (Template): Template for generating native gradient function definitions.
+       PYBOOST_NATIVE_DIRECT_GRAD_FUNCTION_TEMPLATE (Template): Call PyBoost without a kernel registration check.
        PYBOOST_NATIVE_GRAD_FUNCTIONS_TEMPLATE (Template): Template for generating the overall gradient functions file.
        native_function_multi_output_template (Template): Template for handling multiple output functions.
        native_function_single_output_template (str): Template for handling single output functions.
@@ -50,7 +51,7 @@ class PyboostGradFunctionsCppGenerator(BaseGenerator):
 
     def __init__(self):
         self.PYBOOST_NATIVE_GRAD_FUNCTION_TEMPLATE = template.PYBOOST_NATIVE_GRAD_FUNCTION_TEMPLATE
-        self.PYBOOST_NATIVE_VIEW_GRAD_FUNCTION_TEMPLATE = template.PYBOOST_NATIVE_VIEW_GRAD_FUNCTION_TEMPLATE
+        self.PYBOOST_NATIVE_DIRECT_GRAD_FUNCTION_TEMPLATE = template.PYBOOST_NATIVE_DIRECT_GRAD_FUNCTION_TEMPLATE
         self.PYBOOST_NATIVE_GRAD_FUNCTIONS_TEMPLATE = template.PYBOOST_NATIVE_GRAD_FUNCTIONS_TEMPLATE
         self.native_function_multi_output_template = template.MULTI_OUTPUT_TEMPLATE
         self.PYBOOST_NATIVE_COMM_GRAD_FUNCTION_TEMPLATE = template.PYBOOST_NATIVE_COMM_GRAD_FUNCTION_TEMPLATE
@@ -117,8 +118,8 @@ class PyboostGradFunctionsCppGenerator(BaseGenerator):
                   "pyboost_native_grad_functions.cc", native_grad_func_file)
 
     def _get_native_grad_function_template(self, op_proto):
-        if op_proto.op_view:
-            return self.PYBOOST_NATIVE_VIEW_GRAD_FUNCTION_TEMPLATE
+        if op_proto.op_view or op_proto.composite:
+            return self.PYBOOST_NATIVE_DIRECT_GRAD_FUNCTION_TEMPLATE
         if op_proto.op_dispatch.enable and op_proto.op_dispatch.is_comm_op:
             return self.PYBOOST_NATIVE_COMM_GRAD_FUNCTION_TEMPLATE
         return self.PYBOOST_NATIVE_GRAD_FUNCTION_TEMPLATE
@@ -157,7 +158,7 @@ class PyboostGradFunctionsCppGenerator(BaseGenerator):
         Returns:
             str: A string containing the contiguous tensor conversion statements.
         """
-        if op_proto.op_view:
+        if op_proto.op_view or (op_proto.composite and not op_proto.need_contiguous):
             return ''
         contiguous_template = Template(
             "convert_$arg_name = runtime::ValueConverter::ContiguousTensorValue($device_target, convert_$arg_name);\n")

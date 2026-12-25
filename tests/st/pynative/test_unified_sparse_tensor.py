@@ -161,6 +161,57 @@ def test_storage_alias_clone_detach_and_clear(hybrid):
 
 
 @mark
+def test_sparse_to_reuse_and_device_check():
+    """
+    Feature: sparse Tensor.to without a sparse kernel.
+    Description: Request the same options or an unsupported device with a different dtype.
+    Expectation: Reuse both components or reject migration before casting.
+    """
+    source, _ = pair()
+    for alias in (source.to(ms.float32), source.to('CPU'), source.to(source)):
+        assert alias._indices().data_ptr() == source._indices().data_ptr()
+        assert alias._values().data_ptr() == source._values().data_ptr()
+    with pytest.raises(TypeError, match='Sparse Tensor device migration'):
+        source.to(device='meta', dtype=ms.float64).wait_pipeline()
+
+
+@mark
+def test_sparse_to_independent_storage():
+    """
+    Feature: sparse Tensor.to with copy=True.
+    Description: Copy a COO tensor with and without a dtype conversion.
+    Expectation: Both operations preserve the sparse layout and allocate independent components.
+    """
+    source, expected = pair()
+    for dtype, torch_dtype in ((ms.float32, torch.float32), (ms.float64, torch.float64)):
+        result = source.to(dtype, copy=True)
+        assert_tensor(result, expected.to(torch_dtype, copy=True))
+        assert result._indices().data_ptr() != source._indices().data_ptr()
+        assert result._values().data_ptr() != source._values().data_ptr()
+
+
+@mark
+@pytest.mark.parametrize('dtype', [ms.float32, ms.float64])
+def test_sparse_to_copy_grad(dtype):
+    """
+    Feature: sparse Tensor.to autograd.
+    Description: Differentiate a forced copy and a dtype conversion using a sparse sensitivity.
+    Expectation: ToCopy owns the gradient edge for both Clone and Cast implementations.
+    """
+    indices, values, size = inputs(False)
+    source = ms.sparse_coo_tensor(Tensor(indices), Tensor(values + 1.0), size)
+    sensitivity, expected = pair()
+
+    def convert(x):
+        result = x.to(dtype, copy=True)
+        assert result._grad_node.name() == 'ToCopy'
+        return result
+
+    grad = ms.ops.GradOperation(sens_param=True)(convert)(source, sensitivity.to(dtype))
+    assert_tensor(grad, expected)
+
+
+@mark
 @pytest.mark.parametrize('index_dtype', [np.int32, np.int64])
 def test_csr_components_and_conversion(index_dtype):
     """

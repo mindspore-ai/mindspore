@@ -73,7 +73,8 @@ def test_tensor_leaf_and_context(device):
 @pytest.mark.env_onecard
 @arg_mark(plat_marks=["platform_ascend"], level_mark="level0", card_mark="onecard", mem_peak=0.1)
 @pytest.mark.parametrize("dtype", [msa.float32, msa.int64])
-def test_list_on_current_npu(device, dtype):
+@pytest.mark.parametrize("factory", ["tensor", "as_tensor"])
+def test_list_on_current_npu(device, dtype, factory):
     """
     Feature: Explicit NPU placement.
     Description: Construct a list tensor inside a matching device scope.
@@ -81,6 +82,39 @@ def test_list_on_current_npu(device, dtype):
     """
     with msa.device(device):
         for target in ("npu", device, msa.device(device)):
-            out = msa.tensor([3, -4], dtype=dtype, device=target)
+            out = getattr(msa, factory)([3, -4], dtype=dtype, device=target)
             assert out.device == msa.device(device) and out.dtype == dtype
             np.testing.assert_array_equal(out.asnumpy(), [3, -4])
+
+
+@pytest.mark.env_onecard
+@arg_mark(plat_marks=["platform_ascend"], level_mark="level0", card_mark="onecard", mem_peak=0.1)
+@pytest.mark.parametrize("method", ["npu", "cuda"])
+def test_module_device_round_trip(device, method):
+    """
+    Feature: Module device conversion.
+    Description: Move a child parameter, its gradient and a transposed buffer to the NPU and back.
+    Expectation: The module and parameter keep their identities, values and buffer layout survive both moves.
+    """
+    module = msa.nn.Module()
+    module.child = msa.nn.Module()
+    weight = msa.nn.Parameter(msa.tensor([2., 3.], device="cpu"))
+    module.child.weight = weight
+    view = msa.tensor([[1., 2., 3.], [4., 5., 6.]], device="cpu").transpose(0, 1)
+    module.child.register_buffer("view", view)
+    (weight * 2.).sum().backward()
+
+    def check_state(target):
+        assert module.child.weight is weight
+        assert weight.device == weight.grad.device == module.child.view.device == target
+        assert weight.requires_grad and weight.is_leaf
+        assert module.child.view.stride() == view.stride()
+        np.testing.assert_array_equal(weight.asnumpy(), [2., 3.])
+        np.testing.assert_array_equal(weight.grad.asnumpy(), [2., 2.])
+        np.testing.assert_array_equal(module.child.view.asnumpy(), [[1., 4.], [2., 5.], [3., 6.]])
+
+    npu = msa.device(device)
+    assert getattr(module, method)(npu) is module
+    check_state(npu)
+    assert module.cpu() is module
+    check_state(msa.device("cpu"))

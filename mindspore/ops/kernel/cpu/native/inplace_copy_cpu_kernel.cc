@@ -16,328 +16,214 @@
 
 #include "kernel/cpu/native/inplace_copy_cpu_kernel.h"
 
-#include <memory>
-#include <complex>
-#include <typeinfo>
 #include <algorithm>
+#include <array>
+#include <complex>
+#include <functional>
+#include <type_traits>
 
+#include "infer/ops_func_impl/inplace_copy.h"
 #include "kernel/cpu/utils/cpu_utils.h"
-#include "kernel/cpu/nnacl/errorcode.h"
-#include "kernel/cpu/nnacl/base/broadcast_to.h"
+#include "utils/shape_utils.h"
+#include "view/broadcast_to_strides_calc.h"
+#include "view/view_strides_calculator.h"
 
 namespace mindspore {
 namespace kernel {
 namespace inplace_copy_cpu {
 namespace {
-enum InplaceCopyMode : int {
-  NoCastAndNoBroadCast,
-  CastAndNoBroadCast,
-  NoCastAndBroadCast,
-  CastAndBroadCast,
+constexpr size_t kGrainSize = 32768;
+
+struct CopyAxis {
+  size_t size;
+  size_t dst_stride;
+  size_t src_stride;
 };
 
-void InplaceCopyParallelLaunch(const CTask &task, size_t data_size) {
-  constexpr size_t kGrainSize = 32768;
-  auto kernel_thread_num = SizeToLong(GetActorMgrInnerThreadPool()->GetKernelThreadNum());
-  auto block_size = LongToSize((SizeToLong(data_size) + kernel_thread_num - 1) / kernel_thread_num);
-  block_size = std::max(block_size, kGrainSize);
-  ParallelLaunch(task, data_size, SizeToFloat(block_size));
+ShapeVector GetCopyStrides(const KernelTensor *tensor, const ShapeVector &shape) {
+  const auto &input_shape = tensor->GetShapeVector();
+  const auto &storage = tensor->tensor_storage_info();
+  auto strides = storage == nullptr ? ops::GetOriStrides(input_shape) : storage->strides;
+  if (input_shape != shape) {
+    // Broadcast dimensions reuse the same source element (stride zero).
+    return ops::BroadCastToStrideCalc(input_shape, strides, storage, shape).front()->strides;
+  }
+  return strides;
 }
 
-template <typename T>
-void UncontinugousBroadCastTo(T *input, T *output, const std::vector<int64_t> &input_shape,
-                              const std::vector<int64_t> &output_shape) {
-  int status = static_cast<int>(NNACL_OK);
-  BroadcastShapeInfo shape_info;
-  for (size_t i = 0; i < input_shape.size(); ++i) {
-    shape_info.input_shape_[i] = LongToInt(input_shape[i]);
-  }
-  for (size_t i = 0; i < output_shape.size(); ++i) {
-    shape_info.output_shape_[i] = LongToInt(output_shape[i]);
-  }
-  shape_info.input_shape_size_ = SizeToInt(input_shape.size());
-  shape_info.output_shape_size_ = SizeToInt(output_shape.size());
-
-  if constexpr (std::is_same_v<T, bool>) {
-    status = BroadcastToSize8(input, &shape_info, output);
-  } else if constexpr (std::is_same_v<T, int8_t>) {
-    status = BroadcastToSize8(input, &shape_info, output);
-  } else if constexpr (std::is_same_v<T, int16_t>) {
-    status = BroadcastToSize16(input, &shape_info, output);
-  } else if constexpr (std::is_same_v<T, int32_t>) {
-    status = BroadcastToSize32(input, &shape_info, output);
-  } else if constexpr (std::is_same_v<T, int64_t>) {
-    status = BroadcastToSize64(input, &shape_info, output);
-  } else if constexpr (std::is_same_v<T, uint8_t>) {
-    status = BroadcastToSize8(input, &shape_info, output);
-  } else if constexpr (std::is_same_v<T, uint16_t>) {
-    status = BroadcastToSize16(input, &shape_info, output);
-  } else if constexpr (std::is_same_v<T, uint32_t>) {
-    status = BroadcastToSize32(input, &shape_info, output);
-  } else if constexpr (std::is_same_v<T, uint64_t>) {
-    status = BroadcastToSize64(input, &shape_info, output);
-  } else if constexpr (std::is_same_v<T, float16>) {
-    status = BroadcastToSize16(input, &shape_info, output);
-  } else if constexpr (std::is_same_v<T, bfloat16>) {
-    status = BroadcastToSize16(input, &shape_info, output);
-  } else if constexpr (std::is_same_v<T, float>) {
-    status = BroadcastToSize32(input, &shape_info, output);
-  } else if constexpr (std::is_same_v<T, double>) {
-    status = BroadcastToSize64(input, &shape_info, output);
-  } else if constexpr (std::is_same_v<T, std::complex<float>>) {
-    status = BroadcastToSize64(input, &shape_info, output);
-  } else if constexpr (std::is_same_v<T, std::complex<double>>) {
-    status = BroadcastToSize128(input, &shape_info, output);
-  } else {
-    MS_LOG(EXCEPTION) << "For InplaceCopy, broadcast got a unsupported data type";
-  }
-
-  if (status != static_cast<int>(NNACL_OK)) {
-    MS_LOG(EXCEPTION) << "For InplaceCopy, failed to broadcast 'input' shape:" << input_shape
-                      << " to 'output' shape: " << output_shape << ". Error code: " << status;
-  }
-}
-
-template <typename T>
-void ContinugousBroadCastTo(T *input, T *output, int64_t broadcast_dim, size_t block_size,
-                            const std::vector<int64_t> &input_shape, const std::vector<int64_t> &output_shape) {
-  std::vector<size_t> input_strides(input_shape.size(), 1);
-  std::vector<size_t> output_strides(output_shape.size(), 1);
-  std::vector<std::pair<size_t, size_t>> copy_offsets;
-  int64_t dim_max = SizeToLong(output_shape.size()) - 1;
-  for (int64_t i = dim_max - 1; i >= 0; --i) {
-    input_strides[i] = input_strides[i + 1] * input_shape[i + 1];
-    output_strides[i] = output_strides[i + 1] * output_shape[i + 1];
-  }
-  size_t num_blocks = 1;
-  for (int64_t i = 0; i <= broadcast_dim; ++i) {
-    num_blocks *= output_shape[i];
-  }
-  for (size_t i = 0; i < num_blocks; ++i) {
-    size_t output_offset = i * output_strides[broadcast_dim];
-    size_t input_offset = 0;
-    size_t temp = i;
-    for (int64_t j = broadcast_dim; j >= 0; --j) {
-      size_t dim_index = temp % output_shape[j];
-      if (input_shape[j] != 1) {
-        input_offset += dim_index * input_strides[j];
-      }
-      temp /= output_shape[j];
+std::vector<CopyAxis> BuildCopyAxes(const KernelTensor *dst, const KernelTensor *src) {
+  const auto &shape = dst->GetShapeVector();
+  const auto dst_strides = GetCopyStrides(dst, shape);
+  const auto src_strides = GetCopyStrides(src, shape);
+  std::vector<CopyAxis> axes;
+  axes.reserve(shape.size());
+  for (size_t i = 0; i < shape.size(); ++i) {
+    if (shape[i] > 1) {
+      axes.push_back({LongToSize(shape[i]), LongToSize(dst_strides[i]), LongToSize(src_strides[i])});
     }
-    copy_offsets.emplace_back(std::pair<size_t, size_t>(input_offset, output_offset));
+  }
+  // Traverse the destination's fastest dimension first. Merge axes only when both layouts agree.
+  std::sort(axes.begin(), axes.end(), [](const CopyAxis &a, const CopyAxis &b) { return a.dst_stride < b.dst_stride; });
+  size_t merged = 0;
+  for (const auto &axis : axes) {
+    if (merged != 0) {
+      auto &inner = axes[merged - 1];
+      if (axis.dst_stride == inner.size * inner.dst_stride && axis.src_stride == inner.size * inner.src_stride) {
+        inner.size *= axis.size;
+        continue;
+      }
+    }
+    axes[merged++] = axis;
+  }
+  axes.resize(merged);
+  return axes;
+}
+
+template <typename T>
+T *GetCopyData(const KernelTensor *tensor) {
+  auto *data = static_cast<T *>(tensor->device_ptr());
+  MS_EXCEPTION_IF_NULL(data);
+  const auto &storage = tensor->tensor_storage_info();
+  const size_t capacity = tensor->size() / sizeof(T);
+  if (storage == nullptr) {
+    MS_EXCEPTION_IF_CHECK_FAIL(SizeOf(tensor->GetShapeVector()) <= capacity, "InplaceCopy exceeds tensor storage.");
+    return data;
   }
 
-  constexpr size_t kGrainSize = 32768;
-  constexpr size_t kParallelDataLenThreshold = kGrainSize * sizeof(T);
-  size_t copy_size = block_size * sizeof(T);
-  if (copy_offsets.size() * copy_size > kParallelDataLenThreshold) {
-    auto copy_task = [input, output, &copy_offsets, copy_size](size_t start, size_t end) {
-      for (size_t i = start; i < end; ++i) {
-        size_t remain_size = copy_size;
-        auto dst_ptr = static_cast<char *>(static_cast<void *>(output + copy_offsets[i].second));
-        auto src_ptr = static_cast<char *>(static_cast<void *>(input + copy_offsets[i].first));
-        while (remain_size > SECUREC_MEM_MAX_LEN) {
-          auto ret = memcpy_s(dst_ptr, SECUREC_MEM_MAX_LEN, src_ptr, SECUREC_MEM_MAX_LEN);
-          if (ret != EOK) {
-            MS_LOG(EXCEPTION) << "For InplaceCopy, memcpy_s error. Error no: " << ret << ", dst: " << dst_ptr
-                              << ", src: " << src_ptr << ", data_size: " << SECUREC_MEM_MAX_LEN;
-          }
-          remain_size -= SECUREC_MEM_MAX_LEN;
-          dst_ptr += SECUREC_MEM_MAX_LEN;
-          src_ptr += SECUREC_MEM_MAX_LEN;
-        }
-        if (remain_size != 0U) {
-          auto ret = memcpy_s(dst_ptr, remain_size, src_ptr, remain_size);
-          if (ret != EOK) {
-            MS_LOG(EXCEPTION) << "For InplaceCopy, memcpy_s error. Error no: " << ret << ", dst: " << dst_ptr
-                              << ", src: " << src_ptr << ", data_size: " << remain_size;
-          }
-        }
-      }
+  // Validate the last reachable element, including holes in a strided view.
+  const auto &shape = tensor->GetShapeVector();
+  MS_EXCEPTION_IF_CHECK_FAIL(shape.size() == storage->strides.size(), "InplaceCopy requires one stride per dimension.");
+  size_t last = storage->storage_offset;
+  MS_EXCEPTION_IF_CHECK_FAIL(last < capacity, "InplaceCopy storage offset is out of bounds.");
+  for (size_t i = 0; i < shape.size(); ++i) {
+    if (shape[i] <= 1) {
+      continue;
+    }
+    const size_t steps = LongToSize(shape[i] - 1);
+    const size_t stride = LongToSize(storage->strides[i]);
+    MS_EXCEPTION_IF_CHECK_FAIL(stride <= (capacity - 1 - last) / steps, "InplaceCopy view exceeds tensor storage.");
+    last += steps * stride;
+  }
+  return data + storage->storage_offset;
+}
+
+// In stride order, each new dimension must step beyond the span of the inner ones.
+// This also proves that a slice with holes can be split across workers.
+bool HasDisjointWrites(const std::vector<CopyAxis> &axes) {
+  size_t span = 1;
+  for (const auto &axis : axes) {
+    if (axis.dst_stride < span) {
+      return false;
+    }
+    span += (axis.size - 1) * axis.dst_stride;
+  }
+  return true;
+}
+
+void LaunchCopy(const CTask &task, size_t count, bool parallel) {
+  if (parallel && count > kGrainSize) {
+    ParallelLaunch(task, count, kGrainSize);
+  } else {
+    task(0, count);
+  }
+}
+
+using CopyLoop = std::function<void(size_t, size_t, const CopyAxis &)>;
+void ForEachCopySpan(const std::vector<CopyAxis> &axes, size_t count, bool parallel, const CopyLoop &copy) {
+  if (axes.size() <= 1) {
+    const CopyAxis axis = axes.empty() ? CopyAxis{count, 1, 1} : axes.front();
+    auto task = [&](size_t start, size_t end) {
+      copy(start * axis.dst_stride, start * axis.src_stride, {end - start, axis.dst_stride, axis.src_stride});
     };
-    InplaceCopyParallelLaunch(copy_task, copy_offsets.size());
-  } else {
-    for (size_t i = 0; i < copy_offsets.size(); ++i) {
-      auto ret = memcpy_s(output + copy_offsets[i].second, copy_size, input + copy_offsets[i].first, copy_size);
-      if (ret != EOK) {
-        MS_LOG(EXCEPTION) << "ContinugousBroadCastTo memcpy_s error. Error no: " << ret << ".";
+    LaunchCopy(task, count, parallel);
+    return;
+  }
+
+  const auto &inner = axes.front();
+  ShapeVector shape;
+  std::array<ShapeVector, 2> strides;
+  for (size_t i = axes.size() - 1; i > 0; --i) {
+    shape.push_back(SizeToLong(axes[i].size));
+    strides[0].push_back(SizeToLong(axes[i].dst_stride));
+    strides[1].push_back(SizeToLong(axes[i].src_stride));
+  }
+  // Each worker can begin or end partway through the innermost span.
+  auto task = [&](size_t start, size_t end) {
+    BroadcastIterator iter(shape, strides);
+    iter.SetPos(start / inner.size);
+    size_t first = start % inner.size;
+    while (start < end) {
+      const auto length = std::min(inner.size - first, end - start);
+      copy(iter.GetInputPosA() + first * inner.dst_stride, iter.GetInputPosB() + first * inner.src_stride,
+           {length, inner.dst_stride, inner.src_stride});
+      start += length;
+      first = 0;
+      iter.GenNextPos();
+    }
+  };
+  LaunchCopy(task, count, parallel);
+}
+
+bool IsContiguous(const KernelTensor *tensor) {
+  const auto &storage = tensor->tensor_storage_info();
+  return storage == nullptr || storage->is_contiguous;
+}
+
+template <typename Dst, typename Src>
+void CopyTensor(const KernelTensor *dst, const KernelTensor *src) {
+  const auto &dst_shape = dst->GetShapeVector();
+  const auto &src_shape = src->GetShapeVector();
+  ops::CheckInplaceCopyShape(dst_shape, src_shape);
+  const size_t count = SizeOf(dst_shape);
+  if (count == 0) {
+    return;
+  }
+  auto *out = GetCopyData<Dst>(dst);
+  const auto *in = GetCopyData<Src>(src);
+  if (dst_shape == src_shape && IsContiguous(dst) && IsContiguous(src)) {
+    if constexpr (std::is_same_v<Dst, Src>) {
+      if (out != in) {
+        LaunchCopy([&](size_t start, size_t end) { std::copy_n(in + start, end - start, out + start); }, count, true);
+      }
+    } else {
+      Cast(in, out, count);
+    }
+    return;
+  }
+
+  const auto axes = BuildCopyAxes(dst, src);
+  // Dense partial overlaps are rejected before launch. For other aliases the
+  // read and write order matters, so use scalar accesses on a single worker.
+  const bool shared = dst->device_ptr() == src->device_ptr();
+  const bool parallel = !shared && HasDisjointWrites(axes);
+  ForEachCopySpan(axes, count, parallel, [out, in, shared](size_t dst_pos, size_t src_pos, const CopyAxis &axis) {
+    if constexpr (std::is_same_v<Dst, Src>) {
+      if (!shared && axis.dst_stride == 1 && axis.src_stride == 1) {
+        std::copy_n(in + src_pos, axis.size, out + dst_pos);
+        return;
       }
     }
-  }
+    for (size_t i = 0; i < axis.size; ++i) {
+      out[dst_pos + i * axis.dst_stride] = CastElement<Dst>(in[src_pos + i * axis.src_stride]);
+    }
+  });
 }
 }  // namespace
 
 bool InplaceCopyCpuKernelMod::Init(const std::vector<KernelTensor *> &inputs,
                                    const std::vector<KernelTensor *> &outputs) {
-  if (!MatchKernelFunc(kernel_name_, inputs, outputs)) {
-    return false;
-  }
-
-  return true;
-}
-
-int InplaceCopyCpuKernelMod::Resize(const std::vector<KernelTensor *> &inputs,
-                                    const std::vector<KernelTensor *> &outputs) {
-  if (auto ret = KernelMod::Resize(inputs, outputs); ret != KRET_OK) {
-    return ret;
-  }
-
-  self_shape_ = inputs[kIndex0]->GetShapeVector();
-  self_dtype_ = inputs[kIndex0]->dtype_id();
-
-  value_shape_ = inputs[kIndex1]->GetShapeVector();
-  value_dtype_ = inputs[kIndex1]->dtype_id();
-
-  mode_ = static_cast<int>(self_dtype_ != value_dtype_) + (static_cast<int>(self_shape_ != value_shape_) << 1);
-  is_empty_ = std::any_of(self_shape_.begin(), self_shape_.end(), [](auto dim) { return dim == 0; });
-  if (!is_empty_ && self_shape_ != value_shape_) {
-    size_t value_rank = value_shape_.size();
-    size_t self_rank = self_shape_.size();
-    if (self_rank < value_rank) {
-      MS_LOG(EXCEPTION) << "For '" << kernel_name_
-                        << "', the rank of 'value' must be less than 'variable', but got the dimension of 'value': "
-                        << value_shape_ << " and 'variable': " << self_shape_ << ".";
-    }
-    if (self_rank > MAX_SHAPE_SIZE) {
-      MS_LOG(EXCEPTION) << "For '" << kernel_name_
-                        << "', the rank of 'variable' must be less than 8, but got the dimension of 'variable': "
-                        << self_shape_ << ".";
-    }
-    size_t offset = self_rank - value_rank;
-    for (size_t i = 0; i < value_rank; ++i) {
-      if (value_shape_[i] != self_shape_[i + offset] && value_shape_[i] != 1) {
-        MS_LOG(EXCEPTION)
-          << "For '" << kernel_name_ << "', when the " << i
-          << "'th, the shape of 'value' must be 1 and equal to the shape of 'variable', but got the shape of 'value': "
-          << value_shape_ << ", and the shape of 'variable': " << self_shape_;
-      }
-    }
-  }
-
-  return KRET_OK;
+  return MatchKernelFunc(kernel_name_, inputs, outputs);
 }
 
 template <typename S, typename T>
 bool InplaceCopyCpuKernelMod::LaunchKernel(const std::vector<kernel::KernelTensor *> &inputs,
                                            const std::vector<kernel::KernelTensor *> &,
                                            const std::vector<kernel::KernelTensor *> &outputs) {
-  auto *self = GetDeviceAddress<S>(inputs, kIndex0);
-  auto *value = GetDeviceAddress<T>(inputs, kIndex1);
-  auto *output = GetDeviceAddress<S>(outputs, kIndex0);
-  MS_EXCEPTION_IF_NULL(self);
-  MS_EXCEPTION_IF_NULL(value);
-  MS_EXCEPTION_IF_NULL(output);
-
-  if (is_empty_) {
-    return true;
-  }
-
-  switch (static_cast<InplaceCopyMode>(mode_)) {
-    case NoCastAndNoBroadCast: {
-      auto *new_value = GetDeviceAddress<S>(inputs, kIndex1);
-      MS_EXCEPTION_IF_NULL(new_value);
-      InplaceCopySameDtypeSameShape(new_value, self, inputs[kIndex1]->size(), inputs[kIndex0]->size());
-      break;
-    }
-    case CastAndNoBroadCast:
-      Cast(value, self, inputs[kIndex0]->size() / sizeof(S));
-      break;
-    case NoCastAndBroadCast: {
-      auto *new_value = GetDeviceAddress<S>(inputs, kIndex1);
-      MS_EXCEPTION_IF_NULL(new_value);
-      InplaceCopyBroadcastTo(new_value, self, value_shape_, self_shape_);
-      break;
-    }
-    case CastAndBroadCast: {
-      S *cast_temp = new S[inputs[kIndex1]->size() / sizeof(T)];
-      Cast(value, cast_temp, inputs[kIndex1]->size() / sizeof(T));
-      InplaceCopyBroadcastTo(cast_temp, self, value_shape_, self_shape_);
-      delete[] cast_temp;
-      break;
-    }
-    default:
-      MS_LOG(EXCEPTION) << "For '" << kernel_name_ << ", mode is invalid, but got " << mode_;
-  }
-  // copy self to output if they have different addresses.
-  if (output != self) {
-    InplaceCopySameDtypeSameShape(self, output, inputs[kIndex0]->size(), outputs[kIndex0]->size());
+  CopyTensor<S, T>(inputs[kIndex0], inputs[kIndex1]);
+  if (outputs[kIndex0]->device_ptr() != inputs[kIndex0]->device_ptr()) {
+    CopyTensor<S, S>(outputs[kIndex0], inputs[kIndex0]);
   }
   return true;
-}
-
-template <typename T>
-void InplaceCopyCpuKernelMod::InplaceCopySameDtypeSameShape(T *input, T *output, size_t input_size,
-                                                            size_t output_size) {
-  if (output_size != input_size) {
-    MS_LOG(EXCEPTION) << "For '" << kernel_name_
-                      << ", an unexpected kernel has been launched, but got dst(type: " << typeid(T).name()
-                      << ", mem_size: " << output_size << "), src(type: " << typeid(T).name()
-                      << ", mem_size: " << input_size << ").";
-  }
-
-  constexpr size_t kDataLenThreshold = 32768 * sizeof(T);
-  auto data_size = output_size;
-  if (data_size <= kDataLenThreshold) {
-    auto ret = memcpy_s(output, data_size, input, data_size);
-    if (ret != EOK) {
-      MS_LOG(EXCEPTION) << "For '" << kernel_name_ << "', memcpy_s error. Error no: " << ret << ", dst: " << output
-                        << ", src: " << input << ", data_size: " << data_size;
-    }
-  } else {
-    auto inplace_copy_task = [this, input, output](size_t start, size_t end) {
-      size_t remain_size = LongToSize((SizeToLong(end) - SizeToLong(start))) * sizeof(T);
-      auto dst_ptr = static_cast<char *>(static_cast<void *>(output + start));
-      auto src_ptr = static_cast<char *>(static_cast<void *>(input + start));
-      while (remain_size > SECUREC_MEM_MAX_LEN) {
-        auto ret = memcpy_s(dst_ptr, SECUREC_MEM_MAX_LEN, src_ptr, SECUREC_MEM_MAX_LEN);
-        if (ret != EOK) {
-          MS_LOG(EXCEPTION) << "For InplaceCopy, memcpy_s error. Error no: " << ret << ", dst: " << dst_ptr
-                            << ", src: " << src_ptr << ", data_size: " << SECUREC_MEM_MAX_LEN;
-        }
-        remain_size -= SECUREC_MEM_MAX_LEN;
-        dst_ptr += SECUREC_MEM_MAX_LEN;
-        src_ptr += SECUREC_MEM_MAX_LEN;
-      }
-      if (remain_size != 0U) {
-        auto ret = memcpy_s(dst_ptr, remain_size, src_ptr, remain_size);
-        if (ret != EOK) {
-          MS_LOG(EXCEPTION) << "For InplaceCopy, memcpy_s error. Error no: " << ret << ", dst: " << dst_ptr
-                            << ", src: " << src_ptr << ", data_size: " << remain_size;
-        }
-      }
-    };
-    InplaceCopyParallelLaunch(inplace_copy_task, data_size / sizeof(T));
-  }
-}
-
-template <typename T>
-void InplaceCopyCpuKernelMod::InplaceCopyBroadcastTo(T *input, T *output, const std::vector<int64_t> &input_shape,
-                                                     const std::vector<int64_t> &output_shape) {
-  auto pad_input_shape = input_shape;
-  auto input_rank = input_shape.size();
-  auto output_rank = output_shape.size();
-  if (input_rank != output_rank) {
-    std::vector<int64_t> padding_dims(SizeToLong(output_rank) - SizeToLong(input_rank), 1);
-    pad_input_shape.insert(pad_input_shape.begin(), padding_dims.begin(), padding_dims.end());
-  }
-  int64_t broadcast_dim = -1;
-  for (int64_t i = SizeToLong(output_shape.size()) - 1; i >= 0; --i) {
-    if (pad_input_shape[i] != output_shape[i]) {
-      broadcast_dim = i;
-      break;
-    }
-  }
-  size_t block_size = 1;
-  for (int64_t i = broadcast_dim; i < SizeToLong(pad_input_shape.size()); ++i) {
-    block_size *= pad_input_shape[i];
-  }
-
-  constexpr size_t kContinugousBlockSize = 128;
-  if (block_size > kContinugousBlockSize) {
-    ContinugousBroadCastTo(input, output, broadcast_dim, block_size, pad_input_shape, output_shape);
-  } else {
-    UncontinugousBroadCastTo(input, output, pad_input_shape, output_shape);
-  }
 }
 
 #define INPLACE_COPY_CPU_KERNEL_REG(SELF_DTYPE, VALUE_DTYPE, S, T) \
@@ -348,7 +234,7 @@ void InplaceCopyCpuKernelMod::InplaceCopyBroadcastTo(T *input, T *output, const 
       .AddInputAttr(kObjectTypeNumber, kNumberTypeBool)            \
       .AddOutputAttr(SELF_DTYPE)                                   \
       .AddOutInRef(0, 0),                                          \
-      &InplaceCopyCpuKernelMod::LaunchKernel<S, T>                 \
+    &InplaceCopyCpuKernelMod::LaunchKernel<S, T>,                  \
   }
 
 #define INPLACE_COPY_CPU_KERNEL_REG_BY_SELF(SELF_DTYPE, S)                                 \

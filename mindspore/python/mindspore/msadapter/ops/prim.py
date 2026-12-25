@@ -22,15 +22,6 @@ def _device(a):
     return a.device
 
 
-class _DevicePacket(OpOverloadPacket):
-    """Keep the same overload object across lookups in SAC's ignore set."""
-
-    default = OpOverload("prim::device", _device)
-
-    def __call__(self, a):
-        return self.default(a)
-
-
-device = _DevicePacket()
+device = OpOverloadPacket(OpOverload("prim::device", _device))
 
 __all__ = ["device"]

@@ -32,8 +32,6 @@ class InplaceCopyCpuKernelMod : public NativeCpuKernelMod, public MatchKernelHel
 
   bool Init(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &outputs) override;
 
-  int Resize(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &outputs) override;
-
   bool Launch(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &workspace,
               const std::vector<KernelTensor *> &outputs) override {
     MS_EXCEPTION_IF_NULL(kernel_func_);
@@ -50,17 +48,6 @@ class InplaceCopyCpuKernelMod : public NativeCpuKernelMod, public MatchKernelHel
   bool LaunchKernel(const std::vector<kernel::KernelTensor *> &inputs,
                     const std::vector<kernel::KernelTensor *> &workspace,
                     const std::vector<kernel::KernelTensor *> &outputs);
-  template <typename T>
-  void InplaceCopySameDtypeSameShape(T *input, T *output, size_t input_size, size_t output_size);
-  template <typename T>
-  void InplaceCopyBroadcastTo(T *input, T *output, const std::vector<int64_t> &input_shape,
-                              const std::vector<int64_t> &output_shape);
-  std::vector<int64_t> self_shape_ = {};
-  std::vector<int64_t> value_shape_ = {};
-  TypeId self_dtype_;
-  TypeId value_dtype_;
-  int mode_;
-  bool is_empty_;
 };
 }  // namespace inplace_copy_cpu
 }  // namespace kernel

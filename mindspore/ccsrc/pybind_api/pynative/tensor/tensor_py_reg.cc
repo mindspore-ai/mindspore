@@ -21,6 +21,7 @@
 #include <tuple>
 #include <string>
 #include <memory>
+#include <optional>
 #include <utility>
 
 #include "ir/tensor_new.h"
@@ -40,15 +41,18 @@
 #include "include/utils/exception.h"
 #include "include/utils/pyobj_manager.h"
 #include "include/utils/python_attr.h"
+#include "include/utils/pynative/common_utils.h"
 #include "include/runtime/pipeline/pipeline.h"
 #include "include/pynative/utils/runtime/op_executor.h"
 #include "include/frontend/jit/trace/trace_recorder_interface.h"
 #include "pybind_api/pynative/tensor/storage/storage_py.h"
 #include "mindspore/ccsrc/pynative/backward/backward_node_py.h"
+#include "pynative/backward/grad_utils.h"
 #include "include/pynative/forward/pyboost/converter.h"
 #include "include/pynative/forward/pyboost/fallback.h"
 #include "include/utils/pynative/dispatch/ms_dispatch.h"
 #include "include/utils/pynative/dispatch/ms_dispatch_py_obj.h"
+#include "include/utils/pynative/variable.h"
 #include "mindspore/ops/include/view/view_strides_calculator.h"
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
 #include "include/pynative/utils/runtime/op_runner.h"
@@ -348,7 +352,11 @@ extern int TensorPython_set_shape(PyObject *self, PyObject *list_obj, void *) {
     shape.push_back(value);
   }
 
-  obj->value.GetTensor()->set_shape(shape);
+  const auto &tensor = obj->value.GetTensor();
+  if (tensor->need_pipeline_sync()) {
+    runtime::Pipeline::Get().WaitForward();
+  }
+  tensor->set_shape(shape);
   return 0;
   HANDLE_MS_EXCEPTION_RET_FAIL_END
 }
@@ -736,17 +744,11 @@ extern PyObject *TensorPython_is_meta(PyObject *self, void *) {
   HANDLE_MS_EXCEPTION_END
 }
 
-static PyObject *TensorPython_get_SubclassConstructed(PyObject *self, void *) {
-  return PyBool_FromLong(reinterpret_cast<PyType<TensorPy> *>(self)->value.IsSubclassConstructed());
-}
-
 static PyGetSetDef PyTensorPython_getseters[] = {
   {"param_info", (getter)TensorPython_get_paramInfo, (setter)TensorPython_set_paramInfo, "paramInfo of the tensor",
    nullptr},
   {"init_finished", (getter)TensorPython_get_InitFinish, nullptr,
    "Indicates whether the Tensor initialization is finished.", NULL},
-  {"_subclass_constructed", (getter)TensorPython_get_SubclassConstructed, nullptr,
-   "Whether this wrapper was initialized by _make_subclass.", nullptr},
   {"const_arg", (getter)TensorPython_get_ConstArg, (setter)TensorPython_set_ConstArg,
    "Whether the tensor is a constant when it is used for the argument of a network.", NULL},
   {"init", (getter)TensorPython_get_init, (setter)TensorPython_set_init, "The information of init data.", NULL},
@@ -925,89 +927,83 @@ extern int TensorPy_pyinit(PyObject *obj, PyObject *args, PyObject *kwargs) {
   HANDLE_MS_EXCEPTION_RET_FAIL_END
 }
 
-PyObject *TensorPy_init_subclass_grad(PyObject *self, PyObject *require_grad) {
-  HANDLE_MS_EXCEPTION
-  if (!PyBool_Check(require_grad)) {
-    PyErr_SetString(PyExc_TypeError, "requires_grad must be a bool");
-    return nullptr;
+namespace {
+TensorPtr CopyTensorForSubclass(const TensorPtr &source_tensor, std::optional<bool> require_grad) {
+  if (!require_grad.has_value()) {
+    // Preserve shared autograd state for existing two-argument callers.
+    if (source_tensor->auto_grad_meta_data() == nullptr) {
+      source_tensor->set_auto_grad_meta_data(std::make_shared<pynative::autograd::AutoGradMetaData>());
+    }
+    return std::make_shared<Tensor>(*source_tensor);
   }
-  auto obj = reinterpret_cast<PyType<TensorPy> *>(self);
-  if (!obj->value.IsSubclassConstructed()) {
-    PyErr_SetString(PyExc_RuntimeError, "Only native-created subclasses support this initializer");
-    return nullptr;
+
+  if (*require_grad && !pynative::autograd::impl::IsDifferentiable(source_tensor->data_type())) {
+    MS_EXCEPTION(RuntimeError) << "Only Tensors of floating point and complex dtype can require gradients";
   }
-  if (obj->value.has_side_effect()) {
-    runtime::Pipeline::Get().WaitFrontend();
+
+  auto subclass_tensor = pynative::CommonUtils::ShallowCopyAndDetachForTensor(source_tensor);
+  if (*require_grad) {
+    (void)pynative::AutoGradUtil::SetValueGradInfo(subclass_tensor, InputType::kInput);
   }
-  // Explicit initialization creates a leaf without changing the shared source metadata.
-  auto tensor = std::make_shared<Tensor>(*obj->value.GetTensor());
-  tensor->set_auto_grad_meta_data(nullptr);
-  tensor->clear_param_info();
-  tensor->set_requires_grad(require_grad == Py_True);
-  obj->value.SetTensor(tensor);
-  Py_RETURN_NONE;
-  HANDLE_MS_EXCEPTION_END
+  return subclass_tensor;
 }
+}  // namespace
 
 PyObject *TensorPy_make_subclass(PyTypeObject *, PyObject *args, PyObject *kwargs) {
   HANDLE_MS_EXCEPTION
   PyObject *cls_obj = nullptr;
-  PyObject *local_tensor_obj = nullptr;
-  PyObject *require_grad = nullptr;
-  static const char *kws[] = {"cls", "data", "require_grad", nullptr};
-  if (!PyArg_ParseTupleAndKeywords(args, kwargs, "OO|O:_make_subclass", const_cast<char **>(kws), &cls_obj,
-                                   &local_tensor_obj, &require_grad)) {
-    return nullptr;
-  }
-  if (!PyType_Check(cls_obj) || !PyType_IsSubtype(reinterpret_cast<PyTypeObject *>(cls_obj), TensorPyType)) {
-    PyErr_SetString(PyExc_TypeError, "cls must be a Tensor subclass");
-    return nullptr;
-  }
-  if (require_grad != nullptr && !PyBool_Check(require_grad)) {
-    PyErr_SetString(PyExc_TypeError, "require_grad must be a bool");
-    return nullptr;
-  }
-  if (!tensor::IsPyObjectTensorPy(local_tensor_obj)) {
-    PyErr_SetString(PyExc_TypeError, "local_tensor must be a Tensor");
+  PyObject *data_obj = nullptr;
+  PyObject *require_grad_obj = nullptr;
+  static const char *keywords[] = {"cls", "data", "require_grad", nullptr};
+
+  if (!PyArg_ParseTupleAndKeywords(args, kwargs, "OO|O:_make_subclass", const_cast<char **>(keywords), &cls_obj,
+                                   &data_obj, &require_grad_obj)) {
     return nullptr;
   }
 
-  auto local_tensor = ConvertPyObjectToTensor(local_tensor_obj);
-  MS_EXCEPTION_IF_NULL(local_tensor);
-  // Preserve the historical two-argument dispatch wrapper contract.
-  if (require_grad == nullptr && local_tensor->auto_grad_meta_data() == nullptr) {
-    local_tensor->set_auto_grad_meta_data(std::make_shared<pynative::autograd::AutoGradMetaData>());
+  if (!PyType_Check(cls_obj) || !PyType_IsSubtype(reinterpret_cast<PyTypeObject *>(cls_obj), GetTensorPyType())) {
+    MS_EXCEPTION(TypeError) << "cls must be a Tensor type";
   }
-  auto new_tensor = std::make_shared<Tensor>(*local_tensor);
-  if (require_grad != nullptr) {
-    // Share storage/version, but give the explicit leaf its own autograd and parameter metadata.
-    new_tensor->set_auto_grad_meta_data(nullptr);
-    new_tensor->clear_param_info();
-    new_tensor->set_requires_grad(require_grad == Py_True);
+
+  if (!tensor::IsPyObjectTensorPy(data_obj)) {
+    MS_EXCEPTION(TypeError) << "data must be a Tensor";
   }
+
+  std::optional<bool> require_grad;
+  if (require_grad_obj != nullptr) {
+    if (!PyBool_Check(require_grad_obj)) {
+      MS_EXCEPTION(TypeError) << "require_grad must be a bool";
+    }
+    require_grad = require_grad_obj == Py_True;
+  }
+
+  const auto source_tensor = ConvertPyObjectToTensor(data_obj);
+  MS_EXCEPTION_IF_NULL(source_tensor);
+  const auto subclass_tensor = CopyTensorForSubclass(source_tensor, require_grad);
+
+  auto *type = reinterpret_cast<PyTypeObject *>(cls_obj);
+  auto *py_obj = type->tp_alloc(type, 0);
+  if (py_obj == nullptr) {
+    return nullptr;
+  }
+  auto *wrapper = reinterpret_cast<PyType<TensorPy> *>(py_obj);
+  new (&wrapper->value) TensorPy(subclass_tensor);
+  auto result = SafePtr1(py_obj);
+  wrapper->value.SetInitFinished(true);
 
   auto ms_dispatch_attr = FastGetPyObjectAttr(cls_obj, pynative::GetMsDispatchStr().c_str());
   if (ms_dispatch_attr.ptr() != nullptr) {
-    MS_LOG(DEBUG) << "Set ms_dispatch flag to " << new_tensor->ToString();
-    new_tensor->set_has_ms_dispatch(true);
-    TensorPybind::SetUserData(new_tensor, py::str(pynative::GetMsDispatchStr()), ms_dispatch_attr);
-    // NOTE: Do NOT also stash source_py_obj on ``new_tensor`` here.
-    // ``new_tensor`` is held by ``obj->value`` (shared_ptr), so a
-    // source_py_obj user_data carrying ``obj`` would form a refcount
-    // cycle: Python obj -> C++ tensor -> Python obj.  source_py_obj is
+    MS_LOG(DEBUG) << "Set ms_dispatch flag to " << subclass_tensor->ToString();
+    subclass_tensor->set_has_ms_dispatch(true);
+    TensorPybind::SetUserData(subclass_tensor, py::str(pynative::GetMsDispatchStr()), ms_dispatch_attr);
+    // NOTE: Do NOT also stash source_py_obj on ``subclass_tensor`` here.
+    // ``subclass_tensor`` is held by ``wrapper->value`` (shared_ptr), so a
+    // source_py_obj user_data carrying ``py_obj`` would form a refcount
+    // cycle: Python obj -> C++ tensor -> Python obj. source_py_obj is
     // populated only on separate shadow tensors at Python/C++ return
     // boundaries where the lifetime is short and the cycle resolves naturally.
   }
-  auto type = reinterpret_cast<PyTypeObject *>(cls_obj);
-  PyObject *obj = type->tp_alloc(type, 0);
-  if (obj == nullptr) {
-    return nullptr;
-  }
-  auto v = reinterpret_cast<PyType<TensorPy> *>(obj);
-  new (&v->value) TensorPy(new_tensor);
-  v->value.SetInitFinished(true);
-  v->value.SetSubclassConstructed();
-  return obj;
+  return result.release();
   HANDLE_MS_EXCEPTION_END
 }
 
@@ -1087,18 +1083,33 @@ extern PyObject *TensorPython_repr(PyObject *self, PyObject *args) {
   HANDLE_MS_EXCEPTION_END
 }
 
-extern PyObject *TensorPython_from_numpy(PyObject *self, PyObject *args) {
+static PyObject *TensorPython_new_tensor(PyObject *self, PyObject *args, PyObject *kwargs) {
   HANDLE_MS_EXCEPTION
-  PyObject *numpy_array;
-  if (!PyArg_ParseTuple(args, "O", &numpy_array)) {
+  static const char *keywords[] = {"data", "dtype", "device", "requires_grad", nullptr};
+  PyObject *data = nullptr;
+  PyObject *dtype = Py_None;
+  PyObject *device = Py_None;
+  PyObject *requires_grad = Py_False;
+  if (!PyArg_ParseTupleAndKeywords(args, kwargs, "O|$OOO:new_tensor", const_cast<char **>(keywords), &data, &dtype,
+                                   &device, &requires_grad)) {
     return nullptr;
   }
-  if (!py::isinstance<py::array>(numpy_array)) {
+  auto input = py::reinterpret_borrow<py::object>(data);
+  return TensorPybind::NewTensor(self, input, dtype, device, requires_grad).release().ptr();
+  HANDLE_MS_EXCEPTION_END
+}
+
+static PyObject *TensorPython_from_numpy(PyObject *, PyObject *args) {
+  HANDLE_MS_EXCEPTION
+  PyObject *array = nullptr;
+  if (!PyArg_ParseTuple(args, "O", &array)) {
+    return nullptr;
+  }
+  if (!py::isinstance<py::array>(array)) {
     PyErr_SetString(PyExc_TypeError, "Expected a NumPy array.");
     return nullptr;
   }
-  py::array input = py::cast<py::array>(numpy_array);
-  return tensor::PackTensor(tensor::MakeTensorOfNumpy(input));
+  return TensorPybind::FromNumpy(py::reinterpret_borrow<py::array>(array)).release().ptr();
   HANDLE_MS_EXCEPTION_END
 }
 
@@ -1818,8 +1829,6 @@ extern PyObject *TensorPython_Set(PyObject *self, PyObject *args, PyObject *kwar
 }
 
 static PyMethodDef Tensor_methods[] = {
-  {"_init_subclass_grad", (PyCFunction)TensorPy_init_subclass_grad, METH_O,
-   "Initialize independent subclass leaf gradient metadata"},
   {"_make_subclass", (PyCFunction)TensorPy_make_subclass, METH_STATIC | METH_VARARGS | METH_KEYWORDS,
    "Make subclass of Tensor"},
   {"_update_data", (PyCFunction)TensorPy_update_data, METH_VARARGS, "Update data of Tensor"},
@@ -1863,6 +1872,8 @@ static PyMethodDef Tensor_methods[] = {
                                 )mydelimiter"},
   {"data_sync", (PyCFunction)TensorPython_data_sync, METH_VARARGS, "Synchronize data with optional wait"},
   {"__repr__", (PyCFunction)TensorPython_repr, METH_NOARGS, "Return the string representation of the tensor."},
+  {"new_tensor", (PyCFunction)TensorPython_new_tensor, METH_VARARGS | METH_KEYWORDS,
+   "Copy data into a new leaf, defaulting to the dtype and device of this tensor."},
   {"from_numpy", TensorPython_from_numpy, METH_STATIC | METH_VARARGS, R"mydelimiter(
                                 Creates a Tensor from a numpy.ndarray without copy.
 
