@@ -87,9 +87,11 @@ def test_msa_torch_foreach_lerp_exports(inplace, ascend_runtime):
     end = [msa.Tensor(item).to(ascend_runtime) for item in end_np]
     if inplace:
         weight = 0.25
+        versions = [getattr(item, "_version") for item in start]
         result = torch._foreach_lerp_(start, end, weight)
         ms.runtime.synchronize()
         assert result is start
+        assert [getattr(item, "_version") for item in start] == [version + 1 for version in versions]
         actual = start
     else:
         weight = 0.3
@@ -101,3 +103,40 @@ def test_msa_torch_foreach_lerp_exports(inplace, ascend_runtime):
     for output, start_value, end_value in zip(actual, start_np, end_np):
         expected = start_value + weight * (end_value - start_value)
         np.testing.assert_allclose(output.asnumpy(), expected, rtol=1e-5, atol=1e-6)
+
+
+@arg_mark(plat_marks=["platform_ascend"], level_mark="level1", card_mark="onecard", mem_peak=1.0)
+def test_msa_torch_foreach_lerp_inplace_leaf_rejected(ascend_runtime):
+    """
+    Feature: torch._foreach_lerp_ in-place leaf checks through MSAdapter.
+    Description: Mutate a leaf tensor that requires grad inside a differentiation function.
+    Expectation: The invalid in-place leaf usage is rejected before backward.
+    """
+    def function(value):
+        other = value * 0.5
+        torch._foreach_lerp_([value], [other], 0.25)
+        return value.sum()
+
+    with pytest.raises(RuntimeError):
+        ms.grad(function)(msa.Tensor([1., 2.], ms.float32).to(ascend_runtime))
+        ms.runtime.synchronize()
+
+
+@arg_mark(plat_marks=["platform_ascend"], level_mark="level1", card_mark="onecard", mem_peak=1.0)
+def test_msa_torch_foreach_lerp_inplace_backward(ascend_runtime):
+    """
+    Feature: torch._foreach_lerp_ reverse mode through MSAdapter.
+    Description: Differentiate mutated non-leaf tensor lists created from leaf inputs.
+    Expectation: Input gradients match the pre-update lerp coefficients.
+    """
+    first = msa.Tensor(np.array([1., 2.], np.float32)).to(ascend_runtime).requires_grad_(True)
+    second = msa.Tensor(np.array([3., 4.], np.float32)).to(ascend_runtime).requires_grad_(True)
+    other = msa.Tensor(np.array([5., 6.], np.float32)).to(ascend_runtime).requires_grad_(True)
+    values = [first * 2.0, second * 3.0]
+    ends = [other, other + 1.0]
+    torch._foreach_lerp_(values, ends, 0.25)
+    (values[0].sum() + values[1].sum()).backward()
+    ms.runtime.synchronize()
+    np.testing.assert_allclose(first.grad.asnumpy(), np.full((2,), 1.5, np.float32), rtol=1e-5, atol=1e-5)
+    np.testing.assert_allclose(second.grad.asnumpy(), np.full((2,), 2.25, np.float32), rtol=1e-5, atol=1e-5)
+    np.testing.assert_allclose(other.grad.asnumpy(), np.full((2,), 0.5, np.float32), rtol=1e-5, atol=1e-5)

@@ -95,9 +95,12 @@ def test_foreach_lerp_inplace_scalar(dtype):
     other_np = _numpy_list(2, (3, 3), 6)
     input_t = _as_tensors(input_np, dtype)
     other_t = _as_tensors(other_np, dtype)
+    versions = [getattr(item, "_version") for item in input_t]
     weight = 0.25
     result = mint._foreach_lerp_(input_t, other_t, weight)
+    ms.runtime.synchronize()
     assert result is input_t
+    assert [getattr(item, "_version") for item in input_t] == [version + 1 for version in versions]
     for t, s, e in zip(input_t, input_np, other_np):
         _close(t.asnumpy(), s + weight * (e - s), dtype)
 
@@ -117,10 +120,88 @@ def test_foreach_lerp_inplace_list(dtype):
     input_t = _as_tensors(input_np, dtype)
     other_t = _as_tensors(other_np, dtype)
     weight_t = _as_tensors(weight_np, dtype)
+    versions = [getattr(item, "_version") for item in input_t]
     result = mint._foreach_lerp_(input_t, other_t, weight_t)
+    ms.runtime.synchronize()
     assert result is input_t
+    assert [getattr(item, "_version") for item in input_t] == [version + 1 for version in versions]
     for t, s, e, w in zip(input_t, input_np, other_np, weight_np):
         _close(t.asnumpy(), s + w * (e - s), dtype)
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=1024.0)
+@pytest.mark.parametrize('kind', ['scalar', 'list'])
+def test_foreach_lerp_inplace_leaf_rejected(kind):
+    """Feature: mint._foreach_lerp_ leaf checks.
+
+    Description: Mutate a leaf that requires grad through the scalar or list overload.
+
+    Expectation: The same invalid in-place leaf usage is rejected before backward.
+    """
+    def function(value):
+        other = mint.mul(value, 0.5)
+        if kind == 'scalar':
+            mint._foreach_lerp_([value], [other], 0.25)
+        else:
+            mint._foreach_lerp_([value], [other], [mint.mul(value, 0.1)])
+        return mint.sum(value)
+
+    with pytest.raises(RuntimeError):
+        ms.grad(function)(Tensor([1., 2.], ms.float32))
+        ms.runtime.synchronize()
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=1024.0)
+def test_foreach_lerp_inplace_scalar_grad():
+    """Feature: mint._foreach_lerp_ reverse mode with scalar weight.
+
+    Description: Differentiate mutated non-leaf tensor lists with a scalar weight.
+
+    Expectation: Gradients match the pre-update lerp coefficients for every input.
+    """
+    def function(first, second, other):
+        values = [mint.mul(first, 2.), mint.mul(second, 3.)]
+        ends = [other, mint.add(other, 1.)]
+        mint._foreach_lerp_(values, ends, 0.25)
+        return mint.sum(values[0]) + mint.sum(values[1])
+
+    first = Tensor([1., 2.], ms.float32)
+    second = Tensor([3., 4.], ms.float32)
+    other = Tensor([5., 6.], ms.float32)
+    d_first, d_second, d_other = ms.grad(function, (0, 1, 2))(first, second, other)
+    np.testing.assert_allclose(d_first.asnumpy(), np.full((2,), 1.5, np.float32), rtol=1e-5, atol=1e-5)
+    np.testing.assert_allclose(d_second.asnumpy(), np.full((2,), 2.25, np.float32), rtol=1e-5, atol=1e-5)
+    np.testing.assert_allclose(d_other.asnumpy(), np.full((2,), 0.5, np.float32), rtol=1e-5, atol=1e-5)
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=1024.0)
+def test_foreach_lerp_inplace_list_grad():
+    """Feature: mint._foreach_lerp_ reverse mode with tensor-list weight.
+
+    Description: Differentiate mutated non-leaf tensor lists with per-element tensor weights.
+
+    Expectation: Gradients for inputs and weights match the pre-update lerp formula.
+    """
+    def function(first, second, other, weight0, weight1):
+        values = [mint.mul(first, 2.), mint.mul(second, 3.)]
+        ends = [other, mint.add(other, 1.)]
+        mint._foreach_lerp_(values, ends, [weight0, weight1])
+        return mint.sum(values[0]) + mint.sum(values[1])
+
+    first_np = np.array([1., 2.], np.float32)
+    second_np = np.array([3., 4.], np.float32)
+    other_np = np.array([5., 6.], np.float32)
+    weight0_np = np.array([0.2, 0.3], np.float32)
+    weight1_np = np.array([0.4, 0.1], np.float32)
+    grads = ms.grad(function, (0, 1, 2, 3, 4))(
+        Tensor(first_np, ms.float32), Tensor(second_np, ms.float32), Tensor(other_np, ms.float32),
+        Tensor(weight0_np, ms.float32), Tensor(weight1_np, ms.float32))
+    d_first, d_second, d_other, d_weight0, d_weight1 = [grad.asnumpy() for grad in grads]
+    np.testing.assert_allclose(d_first, 2. * (1. - weight0_np), rtol=1e-5, atol=1e-5)
+    np.testing.assert_allclose(d_second, 3. * (1. - weight1_np), rtol=1e-5, atol=1e-5)
+    np.testing.assert_allclose(d_other, weight0_np + weight1_np, rtol=1e-5, atol=1e-5)
+    np.testing.assert_allclose(d_weight0, other_np - 2. * first_np, rtol=1e-5, atol=1e-5)
+    np.testing.assert_allclose(d_weight1, (other_np + 1.) - 3. * second_np, rtol=1e-5, atol=1e-5)
 
 
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=1024.0)
