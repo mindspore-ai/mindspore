@@ -54,7 +54,7 @@ execute_process(
     OUTPUT_VARIABLE GIT_COMMIT_ID
     WORKING_DIRECTORY ${MS_ROOT_DIR}
     ERROR_QUIET)
-string(REPLACE " " "" GIT_COMMIT_ID ${GIT_COMMIT_ID})
+string(REPLACE " " "" GIT_COMMIT_ID "${GIT_COMMIT_ID}")
 
 set(ENV{BACKEND_POLICY} ${CPACK_MS_BACKEND})
 set(ENV{MS_PACKAGE_NAME} ${CPACK_MS_PACKAGE_NAME})
@@ -148,4 +148,17 @@ if(CPACK_ENABLE_SYM_FILE)
         WORKING_DIRECTORY ${MS_ROOT_DIR})
     file(REMOVE_RECURSE ${MS_ROOT_DIR}/debug_info)
     file(REMOVE_RECURSE ${CPACK_MS_OUTPUT_DIR}/${PACKAGE_NAME}-${VERSION}-${PY_TAGS}-${PLATFORM_TAG})
+endif()
+
+# CI archives output/mindspore*.whl* after both native and unified builds.
+# Link the directory so a later wheel replacement also updates the archive view.
+if(CPACK_MS_OUTPUT_DIR STREQUAL "${MS_ROOT_DIR}/build/abi1/output")
+    set(archive_dir "${MS_ROOT_DIR}/output")
+    if(IS_DIRECTORY "${archive_dir}" AND NOT IS_SYMLINK "${archive_dir}")
+        # rmdir only succeeds for an empty directory. Preserve existing ABI 0 packages.
+        execute_process(COMMAND rmdir "${archive_dir}" ERROR_QUIET)
+    endif()
+    if(NOT EXISTS "${archive_dir}" AND NOT IS_SYMLINK "${archive_dir}")
+        file(CREATE_LINK "build/abi1/output" "${archive_dir}" SYMBOLIC)
+    endif()
 endif()
