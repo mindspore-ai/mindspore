@@ -54,6 +54,7 @@
       "third_party",
       "mindspore/ccsrc/CMakeLists.txt",
       ".gitmodules",
+      ".lfsconfig",
       "mindspore/include",
       "mindspore/ccsrc/include",
       "mindspore/ccsrc/cmake",
@@ -145,7 +146,8 @@
       "tests/ops_common.py",
       "tests/st",
       "tests/vm_impl",
-      "tests/perf_test"
+      "tests/perf_test",
+      "tests/models"
     ],
     "LLT": [
       "Smoke_CPU_Win_Level0"
@@ -174,6 +176,7 @@
       "setup.py",
       "mindspore/core/mindrt/CMakeLists.txt",
       ".gitmodules",
+      ".lfsconfig",
       "mindspore/include",
       "mindspore/ccsrc/include",
       "mindspore/ccsrc/cmake",
@@ -321,6 +324,7 @@
       "setup.py",
       "mindspore/core/mindrt/CMakeLists.txt",
       ".gitmodules",
+      ".lfsconfig",
       "mindspore/include",
       "mindspore/ccsrc/include",
       "mindspore/ccsrc/cmake",
@@ -444,6 +448,7 @@
       "setup.py",
       "mindspore/core/mindrt/CMakeLists.txt",
       ".gitmodules",
+      ".lfsconfig",
       "mindspore/include",
       "mindspore/ccsrc/include",
       "mindspore/ccsrc/cmake",
@@ -565,6 +570,7 @@
       "mindspore/ccsrc/availability",
       "mindspore/core/mindrt/CMakeLists.txt",
       ".gitmodules",
+      ".lfsconfig",
       "mindspore/ccsrc/include",
       "mindspore/ccsrc/backend/common",
       "mindspore/ccsrc/backend/ms_backend",
