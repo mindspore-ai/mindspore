@@ -72,7 +72,8 @@ def check_environment():
 
 def _torch_values(torch, dtype, T, N, H):
     """Deterministic inputs; inv_norm/probs stay FP32 exactly as the contract requires."""
-    gen = torch.Generator().manual_seed(20261201 + T * 100 + N * 10 + H)
+    default_device = torch.get_default_device() if hasattr(torch, "get_default_device") else "cpu"
+    gen = torch.Generator(device=default_device).manual_seed(20261201 + T * 100 + N * 10 + H)
     name = getattr(torch, dtype)
     main = ("partial_block", "block_res", "proj_weight", "norm_weight", "grad_hidden_states")
     values = {"partial_block": torch.randn((T, H), generator=gen, dtype=torch.float32),
