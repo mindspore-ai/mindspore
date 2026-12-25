@@ -74,7 +74,7 @@ def lightning_indexer_metadata(num_heads_q, num_heads_k, head_dim, topk, *, cu_s
 
     Returns:
         Tensor, int32 metadata descriptor whose element count matches the
-        installed ops-transformer component (``(1024,)`` on 9.2.1 and
+        installed ops-transformer component (``(1024,)`` on 9.2.0/9.2.1 and
         ``(2048,)`` on the 9.3.0 release line, including 9.3.0-beta.1;
         their initialized prefixes contain 864 and 1280 elements respectively;
         the pinned source snapshot 0b08075

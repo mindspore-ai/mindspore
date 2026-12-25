@@ -19,7 +19,7 @@ def metadata_contract():
     if status:
         raise RuntimeError(f"Cannot query ops_transformer component version: {status}")
     release = version.value.decode("ascii")
-    if release == "9.2.1":
+    if release in ("9.2.0", "9.2.1") or release.startswith(("9.2.0-", "9.2.1-")):
         return 1024, (36 + 72) * 8
     if release == "9.3.0" or release.startswith("9.3.0-"):
         return 2048, (80 + 80) * 8

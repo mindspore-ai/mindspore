@@ -29,7 +29,7 @@ namespace {
 namespace ascend = mindspore::device::ascend;
 
 // The component ABI, rather than the SoC or toolkit version, owns this size.
-// ops-transformer 9.2.1 and pinned 0b08075 use 1024 slots (36/72 cores);
+// ops-transformer 9.2.0, 9.2.1 and pinned 0b08075 use 1024 slots (36/72 cores);
 // the official v9.3.0-beta.1 release line uses 2048 slots (80/80 cores).
 int64_t MetadataCapacity() {
   using VersionFunc = int (*)(char *, char *);
@@ -44,7 +44,7 @@ int64_t MetadataCapacity() {
     MS_LOG(EXCEPTION) << "Cannot query ops_transformer component version: " << status;
   }
   const std::string release(version.data());
-  if (release == "9.2.1") {
+  if (release == "9.2.0" || release.rfind("9.2.0-", 0) == 0 || release == "9.2.1" || release.rfind("9.2.1-", 0) == 0) {
     return 1024;
   }
   // Keep the release version and its prereleases on the same 9.3.0 ABI;
@@ -53,7 +53,7 @@ int64_t MetadataCapacity() {
     return 2048;
   }
   MS_LOG(EXCEPTION) << "Unrecognized ops_transformer metadata ABI for component " << release
-                    << "; expected the 9.2.1 or 9.3.0 release line.";
+                    << "; expected the 9.2.0, 9.2.1 or 9.3.0 release line.";
 }
 
 // Descriptor roles in ACLNN argument order; also the order of the runner inputs.

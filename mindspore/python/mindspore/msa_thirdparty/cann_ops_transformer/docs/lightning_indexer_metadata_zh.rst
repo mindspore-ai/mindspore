@@ -15,9 +15,9 @@ cann_ops_transformer.lightning_indexer_metadata
         CANN 版本；仅安装 Python 包 ``cann_ops_transformer`` 不提供该内核。
         共享 MSAdapter 桥接库随 Ascend MindSpore 预编译，首次调用时加载，不执行 JIT。
         输出 ``metadata`` 的元素数由实际安装的 CANN 原生产物决定；当前验证的
-        按 ops-transformer 组件 ABI 分配：9.2.1 返回 ``(1024,)``，9.3.0 发布线
+        按 ops-transformer 组件 ABI 分配：9.2.0/9.2.1 返回 ``(1024,)``，9.3.0 发布线
         （包含 9.3.0-beta.1）返回 ``(2048,)``，不按芯片型号决定。
-        9.2.1 的已初始化前缀为 ``864`` 个 int32；下述 ``1280`` 前缀属于 9.3.0 ABI。
+        9.2.0/9.2.1 的已初始化前缀为 ``864`` 个 int32；下述 ``1280`` 前缀属于 9.3.0 ABI。
         内核只写入自身 ``LiV2Metadata`` 结构覆盖的前缀
         （已安装 CANN 9.3.0-beta.1 内核为 ``80`` 个 AI Core × ``8`` +
         ``80`` 个 AI Vector Core × ``8`` = ``1280`` 个 int32）；
@@ -55,7 +55,7 @@ cann_ops_transformer.lightning_indexer_metadata
 
     返回：
         Tensor，int32 的 ``metadata``，元素数与实际安装的 CANN 原生产物一致
-        （9.2.1 为 ``(1024,)``，9.3.0 发布线为 ``(2048,)``）；其中仅内核写入的
+        （9.2.0/9.2.1 为 ``(1024,)``，9.3.0 发布线为 ``(2048,)``）；其中仅内核写入的
         前缀元素（分别为 ``864`` 和 ``1280`` 个）
         是确定性调度数据，其后元素内容未定义。
 
