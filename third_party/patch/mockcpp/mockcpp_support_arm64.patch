@@ -7,14 +7,14 @@ Subject: [PATCH] mockcpp patch
  include/mockcpp/JmpCode.h |  1 +
  include/mockcpp/mockcpp.h |  6 +++-
  src/JmpCode.cpp           | 16 ++++++++-
- src/JmpCodeAARCH64.h      | 69 +++++++++++++++++++++++++++++++++++++++
+ src/JmpCodeAARCH64.h      | 70 +++++++++++++++++++++++++++++++++++++++
  src/JmpCodeARM32.h        | 36 ++++++++++++++++++++
  src/JmpCodeArch.h         | 20 +++++++++++-
  src/JmpCodeX64.h          |  3 +-
  src/JmpCodeX86.h          |  3 +-
  src/JmpOnlyApiHook.cpp    |  1 +
  src/UnixCodeModifier.cpp  |  2 ++
- 10 files changed, 152 insertions(+), 5 deletions(-)
+ 10 files changed, 153 insertions(+), 5 deletions(-)
  create mode 100644 src/JmpCodeAARCH64.h
  create mode 100644 src/JmpCodeARM32.h
 
@@ -89,10 +89,10 @@ index 35794fb..6aac228 100644
 +MOCKCPP_NS_END
 diff --git a/src/JmpCodeAARCH64.h b/src/JmpCodeAARCH64.h
 new file mode 100644
-index 0000000..4f5e90b
+index 0000000..f6be207
 --- /dev/null
 +++ b/src/JmpCodeAARCH64.h
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,70 @@
 +/***
 +   mockcpp is a C/C++ mock framework.
 +   Copyright [2008] [Darwin Yuan <darwin.yuan@gmail.com>]
@@ -140,8 +140,9 @@ index 0000000..4f5e90b
 +#define L1_INV_I_CACHE _IOWR('S', 0x03, struct l2cache_addr_range)
 +#define D_TO_I_CACHE_FLUSH_RANGE _IOWR('S', 0x04, struct l2cache_addr_range)
 +
++// AAPCS64 permits x16 (IP0) as scratch across a call. The callee must preserve x23.
 +const unsigned char jmpCodeTemplate[] =
-+   { 0x57, 0x00, 0x00, 0x58, 0xe0, 0x02, 0x1f, 0xd6, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
++   { 0x50, 0x00, 0x00, 0x58, 0x00, 0x02, 0x1f, 0xd6, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 +
 +#define SET_SJMP_CODE(base, from, to) do { \
 +      using instruct_t = signed int; \
