@@ -3,6 +3,7 @@
 # View-like operators intentionally propagate the Torch-style ``_base`` attribute.
 # pylint: disable=protected-access
 import numbers
+import warnings
 from collections.abc import Iterable
 import numpy as np
 from msadapter.configs import MS27
@@ -11,6 +12,7 @@ from mindspore import ops
 from mindspore.ops._primitive_cache import _get_cache_prim
 from mindspore.ops.operations._grad_ops import StridedSliceGrad
 
+from .._C import is_grad_enabled
 from ..configs import use_pyboost, on_orange_pi, HAS_OP_PLUGIN, use_native_view, use_mint_pynative
 from ..overrides import (
     get_dispatch_flags,
@@ -20,7 +22,7 @@ from ..overrides import (
 from .other import broadcast_tensors
 from ._inner import get_item
 from ._inner import call_ms_func, _copy_out
-from ._promotion import promote_tensors
+from ._promotion import promote_dtype, promote_tensors
 
 # adjoint
 
@@ -284,8 +286,58 @@ def squeeze(input, dim=None):
 
 # stack
 has_stack = hasattr(mindspore.mint, 'stack')
+def _stack_out(out, value):
+    """Respect PyTorch's output casting rules before resizing or writing out."""
+    if ((value.is_complex() and not out.is_complex()) or
+            (value.is_floating_point() and not (out.is_floating_point() or out.is_complex())) or
+            (out.dtype == mindspore.bool_ and value.dtype != mindspore.bool_)):
+        raise TypeError(f"stack(): input types can't be cast to the desired output type {out.dtype}")
+    if out.dtype != value.dtype:
+        value = value.to(dtype=out.dtype, device=out.device.type)
+    if out.shape != value.shape:
+        if out.numel():
+            warnings.warn("An output with one or more elements was resized to match the stack result.", stacklevel=3)
+        out.data = out.new_empty(value.shape, device=out.device.type)
+    return _copy_out(out, value)
+
+
+def _stack_cpu(tensors, dim, out):
+    """Stack host tensors without switching the process-wide Ascend context."""
+    if not tensors:
+        raise RuntimeError("stack expects a non-empty TensorList")
+    if not isinstance(dim, numbers.Integral) or isinstance(dim, bool):
+        raise TypeError("stack(): argument 'dim' must be int")
+    rank = tensors[0].ndim + 1
+    if not -rank <= dim < rank:
+        raise IndexError(f"Dimension out of range (expected to be in range of [{-rank}, {rank - 1}], but got {dim})")
+    if any(tensor.shape != tensors[0].shape for tensor in tensors[1:]):
+        raise RuntimeError("stack expects each tensor to be equal size")
+    if out is not None and not out.is_cpu:
+        raise RuntimeError("stack expects all tensors to be on the same device")
+    if out is not None and is_grad_enabled() and any(t.requires_grad for t in (*tensors, out)):
+        raise RuntimeError("stack(): functions with out=... arguments don't support automatic differentiation")
+    common_dtype = tensors[0].dtype
+    for tensor in tensors[1:]:
+        common_dtype = promote_dtype(common_dtype, tensor.dtype)
+    promoted = tuple(
+        tensor if tensor.dtype == common_dtype else
+        tensor.to(dtype=common_dtype, device=tensor.device.type)
+        for tensor in tensors
+    )
+    # Never retarget the shared primitive cached by ops.stack.
+    stack_prim = ops.Stack(axis=int(dim % rank)).set_device("CPU")
+    result = stack_prim(promoted)
+    return result if out is None else _stack_out(out, result)
+
+
 def stack(tensors, dim=0, *, out=None):
     if (HAS_OP_PLUGIN or use_pyboost()) and has_stack:
+        # StackExt has no CPU kernel without the plugin. DataLoader inputs can
+        # still be on the host when the current execution device is Ascend.
+        if (not HAS_OP_PLUGIN and isinstance(tensors, (list, tuple)) and
+                not any(get_dispatch_flags((tensors, out))) and
+                all(isinstance(t, mindspore.Tensor) and t.is_cpu for t in tensors)):
+            return _stack_cpu(tensors, dim, out)
         return call_ms_func(mindspore.mint.stack, tensors, dim, out=out)
     return call_ms_func(ops.stack, tensors, dim, out=out)
 
