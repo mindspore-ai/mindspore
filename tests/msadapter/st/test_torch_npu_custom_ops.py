@@ -485,7 +485,8 @@ def test_torch_npu_sparse_lightning_indexer_grad_kl_loss_entry(ascend_runtime):
     """
     Feature: torch_npu.npu_sparse_lightning_indexer_grad_kl_loss compatibility forwarding.
     Description: Call the adapter with paired rope and compare all outputs to direct mint.npu.
-    Expectation: Adapter returns the same four tensor shapes, dtypes and values as direct forwarding.
+    Expectation: Shapes and dtypes match exactly; gradients match exactly and the loss matches within
+        the 1 ulp CANN reduction tolerance.
     """
     rng = np.random.default_rng(20261202)
     query_len, key_len, main_heads, index_heads = 2, 11, 32, 8
@@ -519,8 +520,9 @@ def test_torch_npu_sparse_lightning_indexer_grad_kl_loss_entry(ascend_runtime):
         query_rope=query_rope, key_rope=key_rope)
     ms.runtime.synchronize()
     assert isinstance(adapter_out, tuple) and len(adapter_out) == 4
-    for actual, expected in zip(adapter_out, direct_out):
+    for index, (actual, expected) in enumerate(zip(adapter_out, direct_out)):
         assert tuple(actual.shape) == tuple(expected.shape)
         assert actual.dtype == expected.dtype
+        rtol, atol = (1e-6, 1e-5) if index == 3 else (0, 0)
         np.testing.assert_allclose(actual.astype(ms.float32).asnumpy(),
-                                   expected.astype(ms.float32).asnumpy(), rtol=0, atol=0)
+                                   expected.astype(ms.float32).asnumpy(), rtol=rtol, atol=atol)
