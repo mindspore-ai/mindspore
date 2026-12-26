@@ -1,5 +1,8 @@
 """Torch-compatible ``_C`` namespace backed by MindSpore."""
 
+from contextlib import nullcontext
+from enum import Enum
+
 import msadapter
 from msadapter._C._vitals import read_vitals, set_vital, vitals_enabled  # pylint: disable=unused-import
 from msadapter.overrides import (  # pylint: disable=unused-import
@@ -22,6 +25,19 @@ from mindspore._c_expression import FunctionBase as _FunctionBase
 
 # The raw native swap, for subclasses that keep their Python state in place.
 from mindspore._c_expression import _swap_tensor_impl  # pylint: disable=unused-import
+
+
+class DispatchKey(Enum):
+    """Dispatch key used when detaching cached checkpoint outputs."""
+
+    ADInplaceOrView = "ADInplaceOrView"  # pylint: disable=invalid-name
+
+
+def _SetExcludeDispatchKeyGuard(key, excluded):  # pylint: disable=invalid-name
+    """Native detach already shares the version counter; no key must be excluded."""
+    if key is DispatchKey.ADInplaceOrView and excluded is False:
+        return nullcontext()
+    raise NotImplementedError("MSAdapter does not support excluding dispatch keys")
 
 
 class _DeviceMeta(type):

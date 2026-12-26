@@ -8,6 +8,7 @@ from mindspore.ops.auto_generate import sigmoid_grad_op
 from .array import *
 from .blas import *
 from .comparison import *
+from .comparison import _topk_op
 from .pointwise import *
 from .creation import *
 from .random import *
@@ -64,6 +65,8 @@ _ATEN_IMPLS = {
 
 
 class _AtenNamespace:
+    topk = _topk_op
+
     def __getattr__(self, name):
         return _AtenOp(name, _ATEN_IMPLS.get(name))
 
