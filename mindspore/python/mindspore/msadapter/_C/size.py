@@ -9,6 +9,8 @@ def _get_tuple_numel(input):
 
 
 class Size(tuple):
+    __module__ = "torch"
+
     def __new__(cls, shape=(), check_shape=True):
         _shape = shape
 
