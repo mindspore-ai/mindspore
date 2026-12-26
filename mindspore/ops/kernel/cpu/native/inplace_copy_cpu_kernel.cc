@@ -44,6 +44,25 @@ void InplaceCopyParallelLaunch(const CTask &task, size_t data_size) {
   ParallelLaunch(task, data_size, SizeToFloat(block_size));
 }
 
+std::vector<int64_t> GetContiguousStrides(const std::vector<int64_t> &shape) {
+  std::vector<int64_t> strides(shape.size(), 1);
+  for (int64_t i = SizeToLong(shape.size()) - 2; i >= 0; --i) {
+    strides[i] = strides[i + 1] * shape[i + 1];
+  }
+  return strides;
+}
+
+size_t GetShapeNumel(const std::vector<int64_t> &shape) {
+  size_t numel = 1;
+  for (auto dim : shape) {
+    if (dim <= 0) {
+      return 0;
+    }
+    numel *= LongToSize(dim);
+  }
+  return numel;
+}
+
 template <typename T>
 void UncontinugousBroadCastTo(T *input, T *output, const std::vector<int64_t> &input_shape,
                               const std::vector<int64_t> &output_shape) {
@@ -218,6 +237,76 @@ int InplaceCopyCpuKernelMod::Resize(const std::vector<KernelTensor *> &inputs,
 }
 
 template <typename S, typename T>
+void InplaceCopyCpuKernelMod::InplaceCopyWithStrides(const std::vector<kernel::KernelTensor *> &inputs,
+                                                     const std::vector<kernel::KernelTensor *> &outputs) {
+  auto *dst = GetDeviceAddress<S>(inputs, kIndex0);
+  auto *src = GetDeviceAddress<T>(inputs, kIndex1);
+  MS_EXCEPTION_IF_NULL(dst);
+  MS_EXCEPTION_IF_NULL(src);
+  const auto &dst_storage = inputs[kIndex0]->tensor_storage_info();
+  const auto &src_storage = inputs[kIndex1]->tensor_storage_info();
+  auto dst_strides = dst_storage != nullptr ? dst_storage->strides : GetContiguousStrides(self_shape_);
+  auto src_strides = src_storage != nullptr ? src_storage->strides : GetContiguousStrides(value_shape_);
+  if (dst_strides.size() != self_shape_.size()) {
+    dst_strides = GetContiguousStrides(self_shape_);
+  }
+  if (src_strides.size() != value_shape_.size()) {
+    src_strides = GetContiguousStrides(value_shape_);
+  }
+  size_t dst_offset = dst_storage != nullptr ? dst_storage->storage_offset : 0;
+  size_t src_offset = src_storage != nullptr ? src_storage->storage_offset : 0;
+  int64_t dst_rank = SizeToLong(self_shape_.size());
+  int64_t src_rank = SizeToLong(value_shape_.size());
+  size_t numel = GetShapeNumel(self_shape_);
+  if (numel == 0) {
+    return;
+  }
+  std::unique_ptr<T[]> src_values = std::make_unique<T[]>(numel);
+  for (size_t linear = 0; linear < numel; ++linear) {
+    size_t temp = linear;
+    size_t src_index = src_offset;
+    for (int64_t i = dst_rank - 1; i >= 0; --i) {
+      int64_t dim = self_shape_[i];
+      int64_t coord = SizeToLong(temp % LongToSize(dim));
+      temp /= LongToSize(dim);
+      int64_t src_dim_index = i - (dst_rank - src_rank);
+      if (src_dim_index >= 0) {
+        int64_t src_dim = value_shape_[src_dim_index];
+        int64_t src_coord = (src_dim == 1) ? 0 : coord;
+        src_index += LongToSize(src_coord * src_strides[src_dim_index]);
+      }
+    }
+    src_values[linear] = src[src_index];
+  }
+  auto write_value = [&](size_t linear, S value) {
+    size_t temp = linear;
+    size_t dst_index = dst_offset;
+    for (int64_t i = dst_rank - 1; i >= 0; --i) {
+      int64_t dim = self_shape_[i];
+      int64_t coord = SizeToLong(temp % LongToSize(dim));
+      temp /= LongToSize(dim);
+      dst_index += LongToSize(coord * dst_strides[i]);
+    }
+    dst[dst_index] = value;
+  };
+  if constexpr (std::is_same_v<S, T>) {
+    for (size_t linear = 0; linear < numel; ++linear) {
+      write_value(linear, src_values[linear]);
+    }
+  } else {
+    std::unique_ptr<S[]> dst_values = std::make_unique<S[]>(numel);
+    Cast(src_values.get(), dst_values.get(), numel);
+    for (size_t linear = 0; linear < numel; ++linear) {
+      write_value(linear, dst_values[linear]);
+    }
+  }
+  auto *output = GetDeviceAddress<S>(outputs, kIndex0);
+  if (output != nullptr && output != dst) {
+    InplaceCopySameDtypeSameShape(dst, output, inputs[kIndex0]->size(), outputs[kIndex0]->size());
+  }
+}
+
+template <typename S, typename T>
 bool InplaceCopyCpuKernelMod::LaunchKernel(const std::vector<kernel::KernelTensor *> &inputs,
                                            const std::vector<kernel::KernelTensor *> &,
                                            const std::vector<kernel::KernelTensor *> &outputs) {
@@ -229,6 +318,11 @@ bool InplaceCopyCpuKernelMod::LaunchKernel(const std::vector<kernel::KernelTenso
   MS_EXCEPTION_IF_NULL(output);
 
   if (is_empty_) {
+    return true;
+  }
+
+  if (inputs[kIndex0]->tensor_storage_info() != nullptr || inputs[kIndex1]->tensor_storage_info() != nullptr) {
+    InplaceCopyWithStrides<S, T>(inputs, outputs);
     return true;
   }
 
@@ -340,6 +434,7 @@ void InplaceCopyCpuKernelMod::InplaceCopyBroadcastTo(T *input, T *output, const 
   }
 }
 
+// clang-format off
 #define INPLACE_COPY_CPU_KERNEL_REG(SELF_DTYPE, VALUE_DTYPE, S, T) \
   {                                                                \
     KernelAttr()                                                   \
@@ -350,6 +445,7 @@ void InplaceCopyCpuKernelMod::InplaceCopyBroadcastTo(T *input, T *output, const 
       .AddOutInRef(0, 0),                                          \
       &InplaceCopyCpuKernelMod::LaunchKernel<S, T>                 \
   }
+// clang-format on
 
 #define INPLACE_COPY_CPU_KERNEL_REG_BY_SELF(SELF_DTYPE, S)                                 \
   INPLACE_COPY_CPU_KERNEL_REG(SELF_DTYPE, kNumberTypeBool, S, bool),                       \

@@ -42,7 +42,7 @@ class CpuFallbackInputsTest : public testing::Test {
 
 /// Feature: Native CPU fallback eligibility.
 /// Description: Use actual OpDef registrations for ordinary, missing and View operators.
-/// Expectation: Missing/ordinary definitions are enabled; View and recursive operators are excluded.
+/// Expectation: Missing/ordinary definitions are enabled; View, strided-copy and recursive operators are excluded.
 TEST_F(CpuFallbackInputsTest, Policy) {
   ASSERT_EQ(ops::GetOpDef("CpuFallbackUTMissingOp"), nullptr);
   ASSERT_NE(ops::GetOpDef("MatMulExt"), nullptr);
@@ -52,6 +52,7 @@ TEST_F(CpuFallbackInputsTest, Policy) {
   EXPECT_FALSE(PrepareCpuFallbackEnabled("RealView"));
   EXPECT_FALSE(PrepareCpuFallbackEnabled("Contiguous"));
   EXPECT_FALSE(PrepareCpuFallbackEnabled("Copy"));
+  EXPECT_FALSE(PrepareCpuFallbackEnabled("InplaceCopy"));
 }
 
 /// Feature: Native CPU Tensor preparation.

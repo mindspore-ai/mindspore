@@ -13,6 +13,7 @@ PyObject* TensorMethod${cpp_func_name}(PyObject* self, PyObject* py_args, PyObje
     return py::reinterpret_steal<py::object>(TensorMethod${cpp_func_name}(self.ptr(), args.ptr(), kwargs.ptr()));
   };
 
+  ${mark_side_effect}
   #ifndef ENABLE_TEST
     auto backend = DeviceManagerConf::GetInstance()->device_type();
     ${dispatch_lambda_def}
