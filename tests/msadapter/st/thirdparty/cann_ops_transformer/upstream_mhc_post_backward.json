@@ -1,0 +1,61 @@
+{
+  "repository": "https://gitcode.com/cann/ops-transformer",
+  "commit": "0b08075141913daeaf1e856faf7480ed393c8949",
+  "operator_directory": "mhc/mhc_post_backward",
+  "public_name": "cann_ops_transformer.ops.mhc_post_backward",
+  "device_op": "MhcPostBackward",
+  "aclnn": "aclnnMhcPostBackward",
+  "files": {
+    "LICENSE": "89b1c114df62cfd183004f38d18d07f186436c3b37203dd69c3e84becf9d2282",
+    "README.md": "a80bc4e2093982d25d2c6a0e7677d734288a7785dedb6a2b06cd6338d36899d3",
+    "golden.py": "ad0a81101ed3fa9a2dd415d116f7ffe3a2f8b4d6a2e529dc2669e09f129feef1"
+  },
+  "source_paths": {
+    "LICENSE": "LICENSE",
+    "README.md": "mhc/mhc_post_backward/README.md",
+    "golden.py": "mhc/mhc_post_backward/tests/assets/golden.py"
+  },
+  "test_source_boundary": {
+    "upstream_atk_cases": [],
+    "upstream_python_accuracy_suite": null,
+    "reason": "The frozen snapshot commit 0b08075 has no ATK JSON, no candidate YAML and no Python accuracy suite for this operator: tests/test_config.yaml declares mhc_post_backward with test.examples=true and test.ut=false, so upstream gates it on the C++ ACLNN example plus op_host gtests. The only numeric upstream asset is tests/assets/golden.py (torch composition of the documented formulas with a cross_check/L1 tolerance declaration).",
+    "numeric_standard": "paired acceptance: real torch_npu cann_ops_transformer.mhc_post_backward versus MSAdapter on the same saved inputs, compared with the verbatim upstream golden formula and its declared cross_check/L1 standard; CPU runs are diagnostic only",
+    "contract_basis": "README.md formulas/parameter table plus the ACLNN shape/dtype rules in op_host/op_api/aclnn_mhc_post_backward.cpp drive the MS-owned contract cases"
+  },
+  "cpu_versions": {
+    "ATK": "26.9.8",
+    "torch": "2.13.0+cpu",
+    "numpy": "1.26.4"
+  },
+  "atk_files": {
+    "tasks/dataset/base_dataset.py": "f498f21b4c0a899b5eafe13a37eb339fe5bb8344cde1366d322c07173882eee7",
+    "tasks/post_process/single_benchmark_compare.py": "d8e9694c997985213cb5408c8991feec0fb7fd456765fa7c1f89ed15934d1cbb",
+    "configs/single_benchmark_config.py": "ee8eac5384bf31bbdd5617524692b27b897e6f7b37647ef6a6267a688c49575c",
+    "configs/dataset_config.py": "d6f1dc760da8427763901c7e3f99a1afde3c0afdaf40902a42f35474b3fadcaa",
+    "tasks/opp_tasks.py": "11e84cf2e1615b48025082862c9c7b8f65c38ed5edae94b8c67c3c5329526490"
+  },
+  "uncopied_upstream_references": {
+    "files": {
+      "test_aclnn_mhc_post_backward.cpp": "dfbd17a954bec0c7e9256a39b9f2a89f23ee524efdcfb1d3c0ddc92a4006c1c6",
+      "test_mhc_post_backward_tiling.cpp": "c973fe05c3469b4a5139e7a4be4d7d4a6b8a189ec6812da8d83916e65a1c7717",
+      "test_aclnn_mhc_post_backward.cpp (op_api gtest)": "d69bccfae4105ba6fb1d92d8f027c5098840528b81feee477175f95dc9fae9ff",
+      "aclnnMhcPostBackward.md": "07eb4bff3732d100b04b59a3795e97803e8e31209c48739b123e9fdb661a6328",
+      "mhc_post_backward_binary.json (ascend950)": "332c87b39cad912d78dda2a28fb3da4d3a512a577417d6d30850e2597268d03d"
+    },
+    "source_paths": {
+      "test_aclnn_mhc_post_backward.cpp": "mhc/mhc_post_backward/examples/test_aclnn_mhc_post_backward.cpp",
+      "test_mhc_post_backward_tiling.cpp": "mhc/mhc_post_backward/tests/ut/op_host/test_mhc_post_backward_tiling.cpp",
+      "test_aclnn_mhc_post_backward.cpp (op_api gtest)": "mhc/mhc_post_backward/tests/ut/op_host/op_api/test_aclnn_mhc_post_backward.cpp",
+      "aclnnMhcPostBackward.md": "mhc/mhc_post_backward/docs/aclnnMhcPostBackward.md",
+      "mhc_post_backward_binary.json (ascend950)": "mhc/mhc_post_backward/op_host/config/ascend950/mhc_post_backward_binary.json"
+    },
+    "reason": "These are recorded by path and sha256 instead of vendored. The C++ gtest files and the ACLNN example are upstream sources written in the upstream tree's own style, are not clang-format clean under this repository's .clang-format, and the project check formats every changed C/C++ file; they also carry no numeric assertion, so they are shape/rejection references only. The ACLNN markdown contract is referenced from README.md rather than duplicated. The ascend950 binary config documents the A5 key set that this installed CANN artifact does not ship."
+  },
+  "local_adjustments": {
+    "files": [
+      "upstream/mhc_post_backward/README.md"
+    ],
+    "scope": "Only test-design docstrings or Markdown presentation; executable test statements, parameters, references and comparison standards are unchanged.",
+    "hash_scope": "Existing files hashes identify the original pinned upstream bytes, not locally annotated or formatted copies."
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "repository": "https://gitcode.com/cann/ops-transformer",
+  "commit": "0b08075141913daeaf1e856faf7480ed393c8949",
+  "operator_module": "attention/lightning_indexer_v2",
+  "cases": "test_lightning_indexer_v2_paramset.py",
+  "entry": "test_lightning_indexer_v2_single.py",
+  "golden": "lightning_indexer_v2_golden.py",
+  "comparison": "result_compare_method.py",
+  "files": {
+    "LICENSE": "89b1c114df62cfd183004f38d18d07f186436c3b37203dd69c3e84becf9d2282",
+    "test_lightning_indexer_v2_paramset.py": "04127539eb629a8c3b5fc3c4d9436836c79432d74fec66788a289699f63e1c38",
+    "test_lightning_indexer_v2_single.py": "972042eca6d7b75a7a479a9fd7bbc69c0bb091505cb4bca5acc0cf42e5f8f20c",
+    "lightning_indexer_v2_golden.py": "052c5c11cf6442eed0d958dee8919ce931b48b072f63f3412c18399712c48632",
+    "liv2_parameter_normalization.py": "7fe0c7483b02369f1128f01362f7d87e86d282b98e9831c286dce3560c5d4895",
+    "result_compare_method.py": "5d43e4a8294e954f769d494049cfc8eb2ab3f9d6699edd20bbf337c67611503b",
+    "pytest.ini": "dc4eaddb80bcdc9d4633f954647361a3cc16d117565dc2bad2c2ab2aa2e2433c"
+  },
+  "source_paths": {
+    "LICENSE": "LICENSE",
+    "test_lightning_indexer_v2_paramset.py": "attention/lightning_indexer_v2/tests/pytest/test_lightning_indexer_v2_paramset.py",
+    "test_lightning_indexer_v2_single.py": "attention/lightning_indexer_v2/tests/pytest/test_lightning_indexer_v2_single.py",
+    "lightning_indexer_v2_golden.py": "attention/lightning_indexer_v2/tests/pytest/lightning_indexer_v2_golden.py",
+    "liv2_parameter_normalization.py": "attention/lightning_indexer_v2/tests/pytest/liv2_parameter_normalization.py",
+    "result_compare_method.py": "attention/lightning_indexer_v2/tests/pytest/result_compare_method.py",
+    "pytest.ini": "attention/lightning_indexer_v2/tests/pytest/pytest.ini"
+  },
+  "notes": [
+    "No ATK JSON or ATK executor exists for this operator in the frozen snapshot; the original test form is plain pytest with a CPU golden.",
+    "The copied entry imports torch_npu and calls the DUT directly, so the MSAdapter run rebinds the same case/standard through lightning_indexer_paired.py and test_lightning_indexer.py instead of executing the copied file verbatim.",
+    "The copied golden/compare files stay as the recorded upstream standard (rtol=0.005, atol=1e-4 for values, sorted top-k set equality for indices).",
+    "Metadata length is a provider contract, not a frozen-source constant: the frozen example allocates a (1024,) int32 buffer, but the installed CANN 9.3.0-beta.1 A2 tiling rejects it with EZ0015 'The dim 0 of metadata must be 2048', and the same failure reproduces on real torch_npu. Cases therefore pass a (2048,) int32 zero-filled buffer, which is bit-identical to lightning_indexer_metadata's output on this host.",
+    "The frozen A2 (DAV_2201) host checker treats metadata as optional, so one declared case exercises the metadata-absent call path."
+  ],
+  "local_adjustments": {
+    "files": [
+      "upstream/lightning_indexer_v2/test_lightning_indexer_v2_single.py"
+    ],
+    "scope": "Only test-design docstrings or Markdown presentation; executable test statements, parameters, references and comparison standards are unchanged.",
+    "hash_scope": "Existing files hashes identify the original pinned upstream bytes, not locally annotated or formatted copies."
+  }
+}

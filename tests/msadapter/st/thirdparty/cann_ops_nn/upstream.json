@@ -1,0 +1,38 @@
+{
+  "repository": "https://gitcode.com/cann/ops-nn",
+  "commit": "b7af75e68cc07c0912f9e020bce639e53de60700",
+  "cases": "atk_aclnnSituGlu.json",
+  "executor": "executor_aclnnSituGlu.py",
+  "network": "test_situ_glu_network.py",
+  "files": {
+    "LICENSE": "cb282ac2b66d7d6734c3fb354db792b28cf23ab29fbc16d5cfd8bd542bedeb1e",
+    "test_situ_glu_network.py": "b162083d088c35b71465e9470cea90e1aae817287d79ba0d6fbfa660cc65b991",
+    "executor_aclnnSituGlu.py": "9e8cf70a2b8671b8d13c33c1cf7f1e94d106ac0d7881a023805b32547eca1b20",
+    "atk_aclnnSituGlu.json": "59d99be2656f5ebebc8805bececb7a19a43fbae5373529a3e3e7ccad5d29bae3"
+  },
+  "source_paths": {
+    "LICENSE": "LICENSE",
+    "test_situ_glu_network.py": "activation/situ_glu/tests/pytest/test_situ_glu_network.py",
+    "executor_aclnnSituGlu.py": "activation/situ_glu/tests/st/aclnnSituGlu/executor_aclnnSituGlu.py",
+    "atk_aclnnSituGlu.json": "activation/situ_glu/tests/st/aclnnSituGlu/atk_aclnnSituGlu.json"
+  },
+  "cpu_versions": {
+    "ATK": "26.9.8",
+    "torch": "2.13.0+cpu",
+    "numpy": "1.26.4"
+  },
+  "atk_files": {
+    "tasks/dataset/base_dataset.py": "f498f21b4c0a899b5eafe13a37eb339fe5bb8344cde1366d322c07173882eee7",
+    "tasks/post_process/single_benchmark_compare.py": "d8e9694c997985213cb5408c8991feec0fb7fd456765fa7c1f89ed15934d1cbb",
+    "configs/single_benchmark_config.py": "ee8eac5384bf31bbdd5617524692b27b897e6f7b37647ef6a6267a688c49575c",
+    "configs/dataset_config.py": "d6f1dc760da8427763901c7e3f99a1afde3c0afdaf40902a42f35474b3fadcaa",
+    "tasks/opp_tasks.py": "11e84cf2e1615b48025082862c9c7b8f65c38ed5edae94b8c67c3c5329526490"
+  },
+  "local_adjustments": {
+    "files": [
+      "upstream/situ_glu/test_situ_glu_network.py"
+    ],
+    "scope": "Only test-design docstrings or Markdown presentation; executable test statements, parameters, references and comparison standards are unchanged.",
+    "hash_scope": "Existing files hashes identify the original pinned upstream bytes, not locally annotated or formatted copies."
+  }
+}

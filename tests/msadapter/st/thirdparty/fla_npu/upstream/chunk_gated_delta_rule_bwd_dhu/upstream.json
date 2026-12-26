@@ -1,0 +1,49 @@
+{
+  "repository": "https://github.com/flashserve/flash-linear-attention-npu",
+  "commit": "131fd3e937bd7607e372cf80c1022a80ed5fb853",
+  "cases": "atk_chunk_gated_delta_rule_bwd_dhu.json",
+  "executor": "executor_chunk_gated_delta_rule_bwd_dhu.py",
+  "reference": "reference_cpu.py",
+  "files": {
+    "LICENSE": "5e408422d37691beb3cec0f22c3de6deeb42eba3a12ad64a42885a3b3fdbcb58",
+    "NOTICE": "3723c0aef6eeced66291ca08db26a477495758d5e3a60878223177981f14b308",
+    "atk_chunk_gated_delta_rule_bwd_dhu.json": "f4381c9d02cd3df719342b6dcf88b8f965f6c5d386666430c83487c45f66555c",
+    "executor_chunk_gated_delta_rule_bwd_dhu.py": "d077665bb7120f18567c3ed46d0172a6e4920ad7df683d16cbc33442e043cc45",
+    "chunk_gated_delta_rule_bwd_dhu.yaml": "bfdd4a01ca7eca0dd71904620d6e958edf6ff4900f28e57ed41a0f7ed810c5bd",
+    "_ascendc_common_executor.py": "8ed2e8df4b16efc44f673a4a13bf39eea08e0282a0c4fd97786a9acdebf8c0f4",
+    "test_chunk_gated_delta_rule_bwd_dhu.py": "6b3181fc8544eea20b64a1303c06aaae490ff3b2837bd336ee7088ef93cbdc6c",
+    "test_dht.py": "408c9e2011394ca81fb5590cb829e1e50210b4d642f265c181596c7519169217",
+    "reference_cpu.py": "154c284c0f1ad8b24f55a138f4a92c2f9a7a801a2fce31e4e9b9964b9608ff43"
+  },
+  "origins": {
+    "LICENSE": "LICENSE",
+    "NOTICE": "NOTICE",
+    "atk_chunk_gated_delta_rule_bwd_dhu.json": "tests/atk/chunk_gated_delta_rule_bwd_dhu/atk_chunk_gated_delta_rule_bwd_dhu.json",
+    "executor_chunk_gated_delta_rule_bwd_dhu.py": "tests/atk/chunk_gated_delta_rule_bwd_dhu/executor_chunk_gated_delta_rule_bwd_dhu.py",
+    "chunk_gated_delta_rule_bwd_dhu.yaml": "tests/atk/chunk_gated_delta_rule_bwd_dhu/chunk_gated_delta_rule_bwd_dhu.yaml",
+    "_ascendc_common_executor.py": "tests/atk/common/_ascendc_common_executor.py",
+    "test_chunk_gated_delta_rule_bwd_dhu.py": "fla/ops/ascendc/gdn/chunk_gdn_bwd/chunk_gated_delta_rule_bwd_dhu/test/test_chunk_gated_delta_rule_bwd_dhu.py",
+    "test_dht.py": "fla/ops/ascendc/gdn/chunk_gdn_bwd/chunk_gated_delta_rule_bwd_dhu/test/test_dht.py",
+    "reference_cpu.py": "torch_custom/fla_npu/test/test_bwd_dhu.py"
+  },
+  "notes": "Vendored from the frozen snapshot; local non-executable annotations are listed in local_adjustments. reference_cpu.py is the optional CPU diagnostic the upstream ATK executor calls; the primary comparison is real torch_npu on the same saved inputs. The upstream ATK executor resolves its ATK helper and CPU golden through repository-relative paths that only exist in the upstream checkout, so the paired plugin reuses the same vendored helpers and case manifest rather than rewriting the original file.",
+  "cpu_versions": {
+    "ATK": "26.9.8",
+    "torch": "2.13.0+cpu",
+    "numpy": "1.26.4"
+  },
+  "atk_files": {
+    "tasks/dataset/base_dataset.py": "f498f21b4c0a899b5eafe13a37eb339fe5bb8344cde1366d322c07173882eee7",
+    "tasks/post_process/mixed_tolerance_benchmark_compare.py": "2c3dbaec8b114cf846be5c493822d23074edbed11f50a30e6d28f2ba14f274be",
+    "tasks/post_process/single_benchmark_compare.py": "d8e9694c997985213cb5408c8991feec0fb7fd456765fa7c1f89ed15934d1cbb",
+    "configs/mixed_tolerance_benchmark_config.py": "99bd0d7a6466f0083677b554077359f4299d1eb5f0eeded86b2549008f464de9"
+  },
+  "local_adjustments": {
+    "files": [
+      "test_chunk_gated_delta_rule_bwd_dhu.py",
+      "test_dht.py"
+    ],
+    "scope": "Only test-design docstrings or Markdown presentation; executable test statements, parameters, references and comparison standards are unchanged.",
+    "hash_scope": "Existing files hashes identify the original pinned upstream bytes, not locally annotated or formatted copies."
+  }
+}

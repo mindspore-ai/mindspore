@@ -1,0 +1,33 @@
+{
+  "repository": "https://gitcode.com/cann/ops-transformer",
+  "commit": "0b08075141913daeaf1e856faf7480ed393c8949",
+  "snapshot": "cann_ops_transformer",
+  "operator": "sparse_flash_attention_grad",
+  "cases": "paramset.py",
+  "files": {
+    "paramset.py": "1714cb3ead52bf837870ddee0471e0ca226c25b99beb0e81d350c71881c47901",
+    "golden.py": "62c31e8ac033c7559932e694e58d2c461db68c21dbd7e23f560098935c5a0f2a",
+    "LICENSE": "89b1c114df62cfd183004f38d18d07f186436c3b37203dd69c3e84becf9d2282"
+  },
+  "source_paths": {
+    "paramset.py": "attention/sparse_flash_attention/tests/pytest/sparse_flash_attention_paramset.py",
+    "golden.py": "attention/sparse_flash_attention/tests/assets/impl/golden.py",
+    "LICENSE": "LICENSE"
+  },
+  "case_origin": {
+    "shapes_and_attrs": "attention/sparse_flash_attention/tests/pytest/sparse_flash_attention_paramset.py (fixed forward parameter space: layout, B/S1/S2/N1/N2/D/K, dtype, sparse_mode, rope_head_dim)",
+    "backward_input_semantics": "attention/sparse_flash_attention_grad/examples/test_aclnn_sparse_flash_attention_grad.cpp and docs/aclnnSparseFlashAttentionGradV2.md",
+    "operator_limits": "attention/sparse_flash_attention_grad/README.md (D=512, Dr=64, N2=1, N1 in 1/2/4/8/16/32/64/128, sparseMode 0/3, sparseBlockSize on A2 {1,8,16,32,64})",
+    "note": "This operator has no tests/st ATK archive in the frozen snapshot; the pinned cases below are derived from the fixed upstream parameter space and documented contract, and every input is generated deterministically on CPU so both ends receive bit-identical tensors."
+  },
+  "cpu_versions": {
+    "ATK": "26.9.8",
+    "torch": "2.13.0+cpu",
+    "numpy": "1.26.4"
+  },
+  "atk_files": {
+    "configs/single_benchmark_config.py": "ee8eac5384bf31bbdd5617524692b27b897e6f7b37647ef6a6267a688c49575c",
+    "tasks/post_process/single_benchmark_compare.py": "d8e9694c997985213cb5408c8991feec0fb7fd456765fa7c1f89ed15934d1cbb",
+    "tasks/dataset/base_dataset.py": "f498f21b4c0a899b5eafe13a37eb339fe5bb8344cde1366d322c07173882eee7"
+  }
+}

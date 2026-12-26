@@ -1,0 +1,47 @@
+{
+  "repository": "https://gitcode.com/cann/ops-transformer",
+  "commit": "0b08075141913daeaf1e856faf7480ed393c8949",
+  "operator_directory": "mhc/block_attention_residuals",
+  "cases": null,
+  "executor": null,
+  "note": "The frozen snapshot ships no ATK JSON and no kernel UT for this operator (tests/test_config.yaml sets examples=True, ut=False). The only fixed upstream test assets are the ACLNN example and the torch API document, copied verbatim below. The case matrix in block_attention_residuals_reference.py is MS-owned: case 0 reproduces the example's canonical shapes and attributes, the rest extend that contract over the declared dtype/shape scope.",
+  "files": {
+    "LICENSE": "89b1c114df62cfd183004f38d18d07f186436c3b37203dd69c3e84becf9d2282",
+    "test_aclnn_block_attention_residuals.cpp": "24ec0bf9aa6970b75e58d555833ee53be9a52d223499a59fd721085a6c402611",
+    "torchapi_block_attention_residuals.md": "797a951f30c434b0b59b5a347f0764cb2c5cfc37694d440ad85fe0ade132b794"
+  },
+  "source_paths": {
+    "LICENSE": "LICENSE",
+    "test_aclnn_block_attention_residuals.cpp": "mhc/block_attention_residuals/examples/test_aclnn_block_attention_residuals.cpp",
+    "torchapi_block_attention_residuals.md": "mhc/block_attention_residuals/docs/torchapi_block_attention_residuals.md"
+  },
+  "native_provider": {
+    "kind": "cann_component",
+    "cann": "9.3.0-beta.1",
+    "library_sha256": "e83815cc99ccdab81b151289e9d148a9f3fc0839836935abf5d9791188b161de",
+    "header_sha256": "8a4910ff529c573a157d519d2886ed5a21691a3eb77d7a3502d6d9e6ac713c8e",
+    "kernel_soc": "ascend910b (def.cpp also registers ascend910_93; only A2 was measured here)",
+    "python_wheel": "cann_ops_transformer 1.0.0 py3-none-any ships no OPP or .so and only JIT-builds torch bridges",
+    "library_name": "libopapi_transformer.so",
+    "cann_root_note": "resolved at runtime from the installed CANN; this is a CANN component, not a wheel"
+  },
+  "cpu_versions": {
+    "ATK": "26.9.8",
+    "torch": "2.13.0+cpu",
+    "numpy": "1.26.4"
+  },
+  "atk_files": {
+    "tasks/dataset/base_dataset.py": "f498f21b4c0a899b5eafe13a37eb339fe5bb8344cde1366d322c07173882eee7",
+    "tasks/post_process/single_benchmark_compare.py": "d8e9694c997985213cb5408c8991feec0fb7fd456765fa7c1f89ed15934d1cbb",
+    "configs/single_benchmark_config.py": "ee8eac5384bf31bbdd5617524692b27b897e6f7b37647ef6a6267a688c49575c",
+    "configs/dataset_config.py": "d6f1dc760da8427763901c7e3f99a1afde3c0afdaf40902a42f35474b3fadcaa",
+    "tasks/opp_tasks.py": "11e84cf2e1615b48025082862c9c7b8f65c38ed5edae94b8c67c3c5329526490"
+  },
+  "local_adjustments": {
+    "files": [
+      "upstream/block_attention_residuals/torchapi_block_attention_residuals.md"
+    ],
+    "scope": "Only test-design docstrings or Markdown presentation; executable test statements, parameters, references and comparison standards are unchanged.",
+    "hash_scope": "Existing files hashes identify the original pinned upstream bytes, not locally annotated or formatted copies."
+  }
+}

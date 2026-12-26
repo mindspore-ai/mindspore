@@ -1,0 +1,45 @@
+{
+  "repository": "https://gitcode.com/cann/ops-transformer",
+  "upstream_snapshot": "cann_ops_transformer",
+  "commit": "0b08075141913daeaf1e856faf7480ed393c8949",
+  "cases": "ttk_aclnn_mhc_pre_sinkhorn.csv",
+  "row_count": 50,
+  "a2_row_count": 50,
+  "default_seed": 20261201,
+  "files": {
+    "LICENSE": "89b1c114df62cfd183004f38d18d07f186436c3b37203dd69c3e84becf9d2282",
+    "ttk_aclnn_mhc_pre_sinkhorn.csv": "b631b1168e3b5c97de74ee7bc634f64cdc24a1ec9c5721c64e770e072930d49c",
+    "golden.py": "a96f59ce40508f0fc27d205c8d91f0e9745aa9a93360b84d0d3f1cf506dffdac",
+    "torchapi_mhc_pre_sinkhorn.md": "a5c1222736b5b2b0508faa57d9b53ed741b6d42799bb7197c42ab228437f5d19"
+  },
+  "source_paths": {
+    "LICENSE": "LICENSE",
+    "ttk_aclnn_mhc_pre_sinkhorn.csv": "mhc/mhc_pre_sinkhorn/tests/st/ttk_aclnn_mhc_pre_sinkhorn.csv",
+    "golden.py": "mhc/mhc_pre_sinkhorn/tests/assets/golden.py",
+    "torchapi_mhc_pre_sinkhorn.md": "mhc/mhc_pre_sinkhorn/docs/torchapi_mhc_pre_sinkhorn.md"
+  },
+  "cpu_versions": {
+    "ATK": "26.9.8",
+    "torch": "2.13.0+cpu",
+    "numpy": "1.26.4"
+  },
+  "atk_files": {
+    "tasks/dataset/base_dataset.py": "f498f21b4c0a899b5eafe13a37eb339fe5bb8344cde1366d322c07173882eee7",
+    "tasks/post_process/single_benchmark_compare.py": "d8e9694c997985213cb5408c8991feec0fb7fd456765fa7c1f89ed15934d1cbb",
+    "configs/single_benchmark_config.py": "ee8eac5384bf31bbdd5617524692b27b897e6f7b37647ef6a6267a688c49575c",
+    "configs/dataset_config.py": "d6f1dc760da8427763901c7e3f99a1afde3c0afdaf40902a42f35474b3fadcaa",
+    "configs/case_config.py": "d62ff59cac15cad6f9318600920be1e93bf731710e90f3e5babe4096583070bd"
+  },
+  "comparison_source": "mhc/mhc_pre_sinkhorn/tests/st/ttk_aclnn_mhc_pre_sinkhorn.csv precision_tolerances / absolute_precision columns (per-output (rtol, atol)); the ATK main standard compares real torch_npu vs MSAdapter on the same saved inputs, CPU golden is diagnostic only",
+  "a2_scope_note": "rank-3 TND rows are Ascend950-only and excluded from this A2 denominator; all 50 frozen ACLNN rows are rank-4 BSND so the A2 count equals the CSV row count",
+  "local_adjustments": {
+    "files": [
+      "upstream/mhc_pre_sinkhorn/torchapi_mhc_pre_sinkhorn.md"
+    ],
+    "adjusted_hashes": {
+      "upstream/mhc_pre_sinkhorn/torchapi_mhc_pre_sinkhorn.md": "14b0290f1c2ef6bcb1e7a8d01ef2b4035e6cd642e5ed376e282e6bec3fc362a0"
+    },
+    "scope": "Only test-design docstrings or Markdown presentation; executable test statements, parameters, references and comparison standards are unchanged.",
+    "hash_scope": "Existing files hashes identify the original pinned upstream bytes, not locally annotated or formatted copies."
+  }
+}
