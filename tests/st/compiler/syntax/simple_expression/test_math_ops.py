@@ -350,14 +350,7 @@ def test_number_sub_number():
     assert result2 == expect
 
 
-@arg_mark(plat_marks=['platform_ascend910b', 'platform_gpu'], level_mark='level0', card_mark='onecard',
-          mem_peak=2048.25)
-def test_tensor_sub_tensor():
-    """
-    Feature: simple expression
-    Description: test sub operator.
-    Expectation: No exception
-    """
+def _check_tensor_sub_tensor():
     input_x = Tensor(np.array([[2, 2], [3, 3]]))
     input_y = Tensor(np.array([[1, 2], [-3, 3]]))
     result1 = input_x - input_y
@@ -366,6 +359,26 @@ def test_tensor_sub_tensor():
     expect = Tensor(np.array([[1, 0], [6, 0]]))
     assert np.all(result1.asnumpy() == expect.asnumpy())
     assert np.all(result2.asnumpy() == expect.asnumpy())
+
+
+@arg_mark(plat_marks=['platform_gpu'], level_mark='level0', card_mark='onecard')
+def test_tensor_sub_tensor():
+    """
+    Feature: simple expression
+    Description: test tensor subtraction on GPU.
+    Expectation: Both forms of subtraction return the expected tensor.
+    """
+    _check_tensor_sub_tensor()
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=2048.25)
+def test_tensor_sub_tensor_ascend910b():
+    """
+    Feature: simple expression
+    Description: test tensor subtraction on Ascend 910B.
+    Expectation: Both forms of subtraction return the expected tensor.
+    """
+    _check_tensor_sub_tensor()
 
 
 @arg_mark(plat_marks=['platform_ascend910b', 'platform_gpu'], level_mark='level2', card_mark='onecard')

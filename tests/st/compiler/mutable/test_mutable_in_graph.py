@@ -1783,7 +1783,7 @@ def test_return_scalar_not_top_cell():
     assert isinstance(out, int) and out == 25
 
 
-@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=2.00)
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=2.00)
 def test_output_mutable_list():
     """
     Feature: Support mutable in graph.

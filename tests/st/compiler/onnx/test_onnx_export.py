@@ -314,7 +314,7 @@ class DivsNet(nn.Cell):
         z = x / self.y
         return z
 
-@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=4.0)
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
 def test_export_onnx_010():
     """
     Feature: Onnx
@@ -337,7 +337,7 @@ def test_export_onnx_010():
         if os.path.exists(onnx_file):
             os.remove(onnx_file)
 
-@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=4.0)
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
 def test_export_onnx_011():
     """
     Feature: Onnx
@@ -369,7 +369,7 @@ class LessScalarNet(nn.Cell):
         z = x < self.y
         return z
 
-@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=4.0)
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
 def test_export_onnx_012():
     """
     Feature: Onnx
@@ -392,7 +392,7 @@ def test_export_onnx_012():
         if os.path.exists(onnx_file):
             os.remove(onnx_file)
 
-@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=4.0)
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=4.0)
 def test_export_onnx_013():
     """
     Feature: Onnx
