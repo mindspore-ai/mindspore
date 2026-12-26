@@ -100,6 +100,9 @@ mindspore::tensor::TensorPtr reshape_impl_inner(const mindspore::tensor::TensorP
   } else {
     device_target = GetDeviceTarget();
   }
+  if (device_target != device::DeviceType::kMeta && HasMetaInput(input)) {
+    device_target = device::DeviceType::kMeta;
+  }
 
   if (MS_LIKELY(storage_info)) {
     auto output = reshape_view_internal(input, shape, storage_info, device_target);
