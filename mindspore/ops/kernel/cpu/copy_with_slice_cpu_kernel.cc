@@ -26,6 +26,7 @@ using complex64 = std::complex<float>;
 using complex128 = std::complex<double>;
 std::unordered_map<TypeId, CopyWithSliceCpuKernel::CopyWithSliceFunc> CopyWithSliceCpuKernel::func_list_ = {
   {kNumberTypeFloat16, &CopyWithSliceCpuKernel::LaunchCopyWithSliceImpl<float16>},
+  {kNumberTypeBFloat16, &CopyWithSliceCpuKernel::LaunchCopyWithSliceImpl<uint16_t>},
   {kNumberTypeFloat32, &CopyWithSliceCpuKernel::LaunchCopyWithSliceImpl<float>},
   {kNumberTypeFloat64, &CopyWithSliceCpuKernel::LaunchCopyWithSliceImpl<double>},
   {kNumberTypeInt8, &CopyWithSliceCpuKernel::LaunchCopyWithSliceImpl<int8_t>},

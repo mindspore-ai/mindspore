@@ -16,6 +16,7 @@
 
 #include "mindspore/ops/kernel/cpu/pyboost/customize/inplace_copy.h"
 #include <memory>
+#include "kernel/cpu/copy_with_slice_cpu_kernel.h"
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
 #include "include/runtime/hardware_abstract/device_context/device_context_manager.h"
 
@@ -33,6 +34,25 @@ void InplaceCopyCPUCustomize(const std::shared_ptr<OpRunner> &op, const TensorPt
     const auto &outputs = op->outputs();
     // Malloc for input tensors
     PyBoostUtils::MallocOpInputs(device_context, dst, src);
+
+    if (PyBoostUtils::CanCopyCpuView(dst, src)) {
+      // Views share the base allocation. Copy their logical elements with the
+      // view offsets/strides instead of using the whole allocation's byte size.
+      if (dst->DataSize() == 0) {
+        return;
+      }
+      auto dst_storage_info = dst->storage_info();
+      if (dst_storage_info == nullptr) {
+        dst_storage_info = std::make_shared<TensorStorageInfo>(dst->shape(), dst->stride(), dst->shape(), dst->stride(),
+                                                               dst->is_contiguous());
+      }
+      CopyWithSliceCpuKernel copy_kernel;
+      if (!copy_kernel.LaunchCopyWithSlice(dst->data_type(), src->storage_info(), src->device_address(),
+                                           dst_storage_info, dst->device_address())) {
+        MS_LOG(EXCEPTION) << "InplaceCopy CPU view copy failed.";
+      }
+      return;
+    }
 
     const auto &input_address_info =
       PyBoostUtils::GetAddressInfo(device_context, op->stream_id(), op->input_abs(), dst, src, non_blocking);

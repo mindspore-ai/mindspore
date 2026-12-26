@@ -3,6 +3,7 @@ uniform_:
   py_method: tensor_uniform_
   kwonlyargs: generator
   Ascend: pyboost
-  CPU: py_method
-  GPU: py_method
+  # Let native dispatch select Meta for a meta input under a real device context.
+  CPU: pyboost
+  GPU: pyboost
   interface: tensor, function

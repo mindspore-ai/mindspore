@@ -8,7 +8,7 @@
     return ${return_values};
   }
   static const bool prepare_cpu_inputs = PrepareCpuFallbackEnabled(op_name());
-  if (prepare_cpu_inputs) {
+  if (${prepare_cpu_inputs}) {
     bool changed = false;
     auto inputs = PrepareCpuFallbackInputs(std::make_tuple(${call_args}), &changed);
     if (changed) {

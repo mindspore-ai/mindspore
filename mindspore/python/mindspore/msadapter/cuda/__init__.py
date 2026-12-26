@@ -7,7 +7,7 @@ from msadapter._device import _device_target_and_index
 
 import mindspore
 from mindspore import Tensor, _c_expression
-from mindspore import default_generator, get_rng_state, set_rng_state, manual_seed
+from mindspore import default_generator, manual_seed
 from mindspore.runtime import (
     launch_blocking, dispatch_threads_num, set_cpu_affinity, set_kernel_launch_group,
     set_kernel_launch_capture, Stream, communication_stream, set_cur_stream, current_stream,
@@ -20,6 +20,7 @@ from mindspore.runtime import (
 from mindspore.runtime import StreamCtx as stream
 
 from . import memory, config, tunable, random
+from .random import get_rng_state, set_rng_state
 from .memory import (
     ctypes, CUDAPluggableAllocator, max_memory_reserved, memory_allocated,
     memory_reserved, memory_summary, reset_max_memory_allocated,

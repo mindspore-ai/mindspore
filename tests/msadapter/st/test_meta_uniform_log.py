@@ -138,17 +138,17 @@ def test_meta_inplace_copy_direction():
 def test_meta_uniform_keeps_argument_checks():
     """
     Feature: Meta uniform native validation.
-    Description: Pass an invalid bound type and an unsupported complex input dtype.
-    Expectation: Native argument and dtype validation are not skipped by the meta route.
+    Description: Pass an invalid bound type, then initialize a complex meta tensor.
+    Expectation: Invalid bounds are rejected and complex metadata is preserved as in Torch.
     """
     source = msa.empty((2,), device="meta")
     with pytest.raises(TypeError):
         source.uniform_("invalid", 16)
         _pynative_executor.sync()
     complex_source = msa.empty((2,), device="meta", dtype=msa.complex64)
-    with pytest.raises(TypeError):
-        complex_source.uniform_(1, 16)
-        _pynative_executor.sync()
+    result = complex_source.uniform_(1, 16)
+    _pynative_executor.sync()
+    assert result is complex_source and result.is_meta and result.dtype == msa.complex64
 
 
 @arg_mark(plat_marks=["platform_ascend"], level_mark="level0", card_mark="onecard", mem_peak=0.1)

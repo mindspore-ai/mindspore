@@ -390,27 +390,32 @@ def new(self, data=None):
 Tensor.new = new
 StubTensor.new = new
 
-if not HAS_OP_PLUGIN:
-    npu_fill_ = Tensor.fill_
+_native_fill_ = Tensor.fill_
 
-    CACHE_DEVICE_TARGET = None
-    def fill_(self, data=None):
-        """Fill the tensor in place with a scalar value."""
-        if data is None:
-            raise ValueError("fill_(): data cannot be None.")
-        global CACHE_DEVICE_TARGET
-        if CACHE_DEVICE_TARGET is None or CACHE_DEVICE_TARGET == "CPU":
-            CACHE_DEVICE_TARGET = mindspore.get_context('device_target')
-        if CACHE_DEVICE_TARGET == 'CPU':
-            np_data = np.ones(self.shape, dtype=np.float32) * data
-            tensor_data = mindspore.Tensor(np_data, dtype=self.dtype)
-            self.copy_(tensor_data)
-        else:
-            npu_fill_(self, data)
-        return self
 
-    Tensor.fill_ = fill_
-    StubTensor.fill_ = fill_
+@register_to_tensor()
+def fill_(self, data):
+    """Fill the destination in place, keeping CPU scalars at their original precision."""
+    if data is None:
+        raise ValueError("fill_(): data cannot be None.")
+    if self.device.type == "cpu":
+        if not HAS_OP_PLUGIN:
+            self.copy_(mindspore.Tensor(np.full(self.shape, data), dtype=self.dtype, device="CPU"))
+            return self
+        if self.dtype == mindspore.float64 and isinstance(data, float):
+            # The native Python scalar overload converts a float through FP32.
+            data = mindspore.Tensor(np.asarray(data, dtype=np.float64), device="CPU")
+    return _native_fill_(self, data)
+
+
+_native_copy_ = Tensor.copy_
+
+
+@register_to_tensor()
+def copy_(self, src, non_blocking=False):
+    """Keep native autograd checks and the original Python object for meta copies."""
+    result = _native_copy_(self, src, non_blocking=non_blocking)
+    return self if self.is_meta else result
 
 
 def _compare_on_input_device(method):
@@ -681,11 +686,12 @@ if MS271:
         """Retain the source of metadata-only transfers without a native gradient edge."""
 
         @staticmethod
-        def forward(ctx, source, dtype):
+        def forward(ctx, source, output):
             """Save the source placement for backward."""
             ctx.source_device = source._ms_device
             ctx.source_dtype = source.dtype
-            return _ms_to(source, device="meta", dtype=dtype)
+            # Returning an input directly would mark the conversion as a custom view.
+            return output.detach()
 
         @staticmethod
         def backward(ctx, grad_output):
@@ -713,7 +719,7 @@ if MS271:
                 return self
         if result is not self and self.requires_grad and msadapter.is_grad_enabled():
             if (result.is_floating_point() or result.is_complex()) and result.grad_fn is None:
-                return _ToMeta.apply(self, result.dtype)
+                return _ToMeta.apply(self, result)
         return result
 else:
     @register_to_tensor(func_name="to")
@@ -780,9 +786,9 @@ def new_ones(self, *size, dtype=None, device=None, requires_grad=False, layout=N
         dtype = self.dtype
     if device is None:
         device = self.device
-    if isinstance(size[0], tuple):
+    if isinstance(size[0], (tuple, list)):
         size = size[0]
-    return msadapter.ones(*size, dtype=dtype, device=device, requires_grad=requires_grad)
+    return msadapter.ones(size, dtype=dtype, device=device, requires_grad=requires_grad)
 
 @register_to_tensor()
 def new_zeros(self, *size, dtype=None, device=None, requires_grad=False, layout=msadapter.strided, pin_memory=False):
@@ -790,9 +796,9 @@ def new_zeros(self, *size, dtype=None, device=None, requires_grad=False, layout=
         dtype = self.dtype
     if device is None:
         device = self.device
-    if isinstance(size[0], tuple):
+    if isinstance(size[0], (tuple, list)):
         size = size[0]
-    return msadapter.zeros(*size, dtype=dtype, device=device, requires_grad=requires_grad)
+    return msadapter.zeros(size, dtype=dtype, device=device, requires_grad=requires_grad)
 
 
 ori_new_full = Tensor.new_full

@@ -1,6 +1,6 @@
 MS_LOG(DEBUG) << op_name() << " call start";
 
-InferOutput(${call_args});
+${infer_output}
 
 CheckInferShapeDynamic(op_name(), outputs_);
 

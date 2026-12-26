@@ -283,33 +283,39 @@ def test_inplace_copy_after_set_(mode):
 @arg_mark(plat_marks=['cpu_linux'],
           level_mark='level0',
           card_mark='onecard')
-@pytest.mark.parametrize('mode', [ms.PYNATIVE_MODE])
-def test_inplace_copy_errors_after_set_with_unequal_mem_size(mode):
+@pytest.mark.parametrize('offset, length, step, source_view', [
+    (0, 6, 1, False),
+    (1, 6, 1, False),
+    (0, 4, 2, False),
+    (1, 4, 2, True),
+])
+def test_inplace_copy_after_set_cpu_view(offset, length, step, source_view):
     """
     Feature: Tensor.set_
-    Description: Verify the CPU inplace copy exception result after Tensor.set_ with unequal_mem_size of copy side
-    Expectation: success
+    Description: Copy into a CPU view backed by a larger storage, including offset and strided views.
+    Expectation: Only the logical destination elements change in the shared storage.
     """
     ms.set_device('CPU')
-    ms.set_context(mode=mode)
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    expected = np.arange(1, 9, dtype=np.int32)
+    base = Tensor(expected.copy())
+    dst = mint.empty((0,), dtype=base.dtype, device=base.device)
+    dst = SetWithTensorOrStorageCustom()(dst, base.storage(), offset, (length,), (step,))
+    values = np.arange(6, 6 + length, dtype=np.int32)
+    if source_view:
+        source_data = np.full(2 * length, -1, dtype=np.int32)
+        source_data[1::2] = values
+        src = Tensor(source_data)[1::2]
+    else:
+        src = Tensor(values)
 
-    set_func_storage_custom = SetWithTensorOrStorageCustom()
+    result = dst.copy_(src)
+    _pynative_executor.sync()
 
-    t1 = Tensor([1, 2, 3, 4, 5, 6, 7, 8], dtype=ms.int32)
-    storage = t1.storage()
-    shape = (6,)
-    stride = t1.stride()
-    t2 = mint.empty((0,), dtype=t1.dtype, device=t1.device)
-
-    t2 = set_func_storage_custom(t2, storage, 0, shape, stride)
-
-    t3 = Tensor([6, 7, 8, 9, 10, 11], dtype=ms.int32)
-
-    # test inplace copy_ exception after set_ with unequal_mem_size of copy side
-    with pytest.raises(RuntimeError) as err:
-        t2.copy_(t3)
-        _pynative_executor.sync()
-    assert "an unexpected kernel has been launched" in str(err.value)
+    expected[offset:offset + length * step:step] = values
+    assert result.data_ptr() == dst.data_ptr()
+    np.testing.assert_array_equal(dst.asnumpy(), values)
+    np.testing.assert_array_equal(base.asnumpy(), expected)
 
 
 @arg_mark(plat_marks=['cpu_linux'],

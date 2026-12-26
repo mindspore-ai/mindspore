@@ -362,8 +362,12 @@ class PyboostOpCppGenerator:
                 is_ascend_comm_op, customize_func, call_args, op_proto)
             if self.device == 'ascend' and not is_ascend_comm_op:
                 call_func_outputs = '__result'
+            prepare_cpu_inputs = 'prepare_cpu_inputs'
+            if self.device == 'cpu' and operator_name == 'inplace_copy':
+                prepare_cpu_inputs += ' && !PyBoostUtils::CanCopyCpuView(input_tensor, src_tensor)'
             call_impl = self.PYBOOST_CUSTOMIZE_CALL_TEMPLATE.replace(
                 call_args=call_args,
+                prepare_cpu_inputs=prepare_cpu_inputs,
                 return_values=call_func_outputs,
                 standalone_call=standalone_call,
                 check_expression=check_inplace_func,
@@ -645,9 +649,16 @@ class AclnnOpCppCodeGenerator:
                 call_args_with_type = op_parser.parse_call_args_with_types()
             inplace_process = _generate_inplace_process_cpp_code(op_proto)
             meta_inplace_process = _generate_meta_inplace_process(op_proto)
+            infer_output = f"InferOutput({', '.join(call_args)});"
+            if self.device == 'meta' and op_proto.op_name in ('inplace_uniform', 'inplace_normal'):
+                # Meta random kernels are no-ops that preserve the input's version/autograd metadata.
+                check_args = 'CheckMetaNormal(input_tensor, std);\n' if op_proto.op_name == 'inplace_normal' else ''
+                infer_output = check_args + 'outputs_ = {input_tensor};'
+                meta_inplace_process = ''
             inplace_indices = get_inplace_indices(op_proto)
             inplace_indices_str = ', '.join(str(i) for i in inplace_indices)
             call_impl = self.PYBOOST_CALL_TEMPLATE.replace(aclnn_name=aclnn_name,
+                                                           infer_output=infer_output,
                                                            call_args=call_args,
                                                            call_tensors=call_args_tensor,
                                                            value_tuple_convert=value_tuple_convert,

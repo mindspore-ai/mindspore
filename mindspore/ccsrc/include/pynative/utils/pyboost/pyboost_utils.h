@@ -44,6 +44,13 @@ using Tensor = tensor::Tensor;
 
 class PYBOOST_API PyBoostUtils {
  public:
+  // The CPU slice kernel can copy these views directly. Materializing the destination loses the write.
+  static bool CanCopyCpuView(const tensor::TensorPtr &dst, const tensor::TensorPtr &src) {
+    return (dst->storage_info() != nullptr || src->storage_info() != nullptr) &&
+           dst->device_type() == device::DeviceType::kCPU && src->device_type() == device::DeviceType::kCPU &&
+           dst->data_type() == src->data_type() && dst->shape() == src->shape();
+  }
+
   static AbstractBasePtr InferByOpDef(const PrimitivePtr &prim, const std::vector<AbstractBasePtr> &input_abs);
 
   static void DispatchRun(const std::shared_ptr<runtime::PyBoostDeviceTask> &task);

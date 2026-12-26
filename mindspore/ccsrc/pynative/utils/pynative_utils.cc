@@ -400,6 +400,21 @@ tensor::TensorPtr Common::StubNodeToTensor(const ValuePtr &v) {
   MS_LOG(EXCEPTION) << "It should be stub tensor, but got " << v->ToString();
 }
 
+std::pair<tensor::TensorPtr, tensor::TensorPtr> Common::ConvertInplaceCopyInputs(const ValuePtr &input,
+                                                                                 const ValuePtr &src,
+                                                                                 bool requires_grad) {
+  auto dst_tensor = StubNodeToTensor(input);
+  auto src_tensor = StubNodeToTensor(src);
+  MS_EXCEPTION_IF_NULL(dst_tensor);
+  MS_EXCEPTION_IF_NULL(src_tensor);
+  if ((dst_tensor->storage_info() == nullptr && src_tensor->storage_info() == nullptr) ||
+      kernel::pyboost::PyBoostUtils::CanCopyCpuView(dst_tensor, src_tensor)) {
+    return {dst_tensor, src_tensor};
+  }
+  return {ConvertStubNodeToTensor(input, true, requires_grad, true),
+          ConvertStubNodeToTensor(src, true, requires_grad, true)};
+}
+
 tensor::TensorPtr Common::ConvertStubNodeToTensor(const ValuePtr &v, bool need_contiguous, bool requires_grad,
                                                   bool is_inplace) {
   const auto &tensor = StubNodeToTensor(v);

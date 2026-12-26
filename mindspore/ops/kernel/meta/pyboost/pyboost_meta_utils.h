@@ -21,10 +21,22 @@
 #include "include/runtime/hardware_abstract/device_context/device_context_manager.h"
 #include "mindspore/ops/ops_utils/op_utils.h"
 #include "mindspore/core/include/utils/shape_utils.h"
+#include "include/pynative/utils/pyboost/pyboost_utils.h"
 
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
+
+inline void CheckMetaNormal(const tensor::TensorPtr &input, const ScalarPtr &std) {
+  auto std_value = GetScalarCastValue<double>("InplaceNormal", std);
+  if (!(std_value >= 0.0)) {
+    MS_EXCEPTION(RuntimeError) << "normal expects std >= 0.0, but found std " << std_value;
+  }
+  if (!PyBoostUtils::IsFloat(input) && !PyBoostUtils::IsComplex(input)) {
+    MS_EXCEPTION(RuntimeError) << "normal expects a floating-point or complex dtype, but got "
+                               << input->Dtype()->ToString();
+  }
+}
 
 inline void CheckInferShapeDynamic(std::string op_name, std::vector<tensor::TensorPtr> outputs_) {
   auto backend = DeviceManagerConf::GetInstance()->device_type();

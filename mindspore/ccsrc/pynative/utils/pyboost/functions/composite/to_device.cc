@@ -54,6 +54,10 @@ tensor::TensorPtr to_device(const mindspore::tensor::TensorPtr &self,
   }
 
   if (device_value == device::DeviceType::kMeta) {
+    if (!copy_value && self->data_type() == dtype_value && self->device_address() != nullptr &&
+        self->device_address()->GetDeviceType() == device::DeviceType::kMeta) {
+      return self;
+    }
     ShapeVector shape = self->shape();
     auto data_size = SizeOf(shape) * abstract::TypeIdSize(dtype_value);
     auto device_address = std::make_shared<DeviceAddress>(nullptr, data_size, device::DeviceType::kMeta, 0);

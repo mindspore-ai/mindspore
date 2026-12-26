@@ -26,6 +26,7 @@
 #include "include/pynative/utils/pyboost/grad_functions/pyboost_grad_functions.h"
 #include "mindspore/ccsrc/include/pynative/utils/pyboost/functions/auto_generate/functions.h"
 #include "include/pynative/utils/pyboost/functions/auto_grad_guard.h"
+#include "include/pynative/utils/pyboost/functions/dispatch.h"
 #include "ir/dtype/tensor_type.h"
 #include "include/utils/pynative/abstract_converter.h"
 #include "ops_utils/op_utils.h"

@@ -30,6 +30,10 @@ class TestAscendVmmAdapter : public UT::Common {
   virtual ~TestAscendVmmAdapter() = default;
 
   void SetUp() override {
+    aclrtGetDevice_ = [](int32_t *id) {
+      *id = 1;
+      return ACL_SUCCESS;
+    };
     mindspore::device::ascend::aclrtUnmapMem_ = aclrtUnmapMem;
     mindspore::device::ascend::aclrtReserveMemAddress_ = aclrtReserveMemAddress;
     mindspore::device::ascend::aclrtMallocPhysical_ = aclrtMallocPhysical;
@@ -38,7 +42,13 @@ class TestAscendVmmAdapter : public UT::Common {
     mindspore::device::ascend::aclrtReleaseMemAddress_ = aclrtReleaseMemAddress;
     common::ResetConfig("MS_ALLOC_CONF");
   }
-  void TearDown() override {}
+  void TearDown() override {
+    aclrtGetDevice_ = saved_get_device_;
+    aclrtMallocPhysical_ = saved_malloc_physical_;
+  }
+
+  aclrtGetDeviceFunObj saved_get_device_{aclrtGetDevice_};
+  aclrtMallocPhysicalFunObj saved_malloc_physical_{aclrtMallocPhysical_};
 
   AscendVmmAdapter ascend_vmm_adapter_;
 };
@@ -159,6 +169,33 @@ TEST_F(TestAscendVmmAdapter, test_find_vmm_segment) {
   DeviceMemPtr addr3 = reinterpret_cast<DeviceMemPtr>(size + 233);
   DeviceMemPtr ret_addr = ascend_vmm_adapter_.FindVmmSegment(addr3);
   EXPECT_EQ(ret_addr, addr);
+}
+
+/// Feature: Ascend VMM physical memory allocation.
+/// Description: The allocator thread is bound to a nonzero logical NPU.
+/// Expectation: The physical memory request uses the device reported by ACL.
+TEST_F(TestAscendVmmAdapter, test_mmap_uses_bound_device) {
+  const auto size = ascend_vmm_adapter_.vmm_align_size_;
+  DeviceMemPtr addr = reinterpret_cast<DeviceMemPtr>(size);
+  ASSERT_EQ(ascend_vmm_adapter_.AllocDeviceMem(size, &addr), size);
+  int32_t requested_device = -1;
+  aclrtMallocPhysical_ = [&requested_device](aclrtDrvMemHandle *, size_t, const aclrtPhysicalMemProp *prop, uint64_t) {
+    requested_device = prop->location.id;
+    return ACL_SUCCESS;
+  };
+  EXPECT_EQ(ascend_vmm_adapter_.MmapDeviceMem(size, addr, SIZE_MAX), size);
+  EXPECT_EQ(requested_device, 1);
+}
+
+/// Feature: Ascend VMM physical memory allocation.
+/// Description: The runtime cannot identify the allocator thread's device.
+/// Expectation: Stop before attempting an allocation on a guessed device.
+TEST_F(TestAscendVmmAdapter, test_mmap_device_query_failure) {
+  const auto size = ascend_vmm_adapter_.vmm_align_size_;
+  DeviceMemPtr addr = reinterpret_cast<DeviceMemPtr>(size);
+  ASSERT_EQ(ascend_vmm_adapter_.AllocDeviceMem(size, &addr), size);
+  aclrtGetDevice_ = [](int32_t *) { return ACL_ERROR_INVALID_PARAM; };
+  EXPECT_ANY_THROW(ascend_vmm_adapter_.MmapDeviceMem(size, addr, SIZE_MAX));
 }
 
 /// Feature: test ascend vmm adapter.
