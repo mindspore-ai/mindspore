@@ -130,8 +130,8 @@ def test_reshape_mint():
 def test_squeeze_mint():
     """
     Feature: test squeeze mint api.
-    Description: test squeeze mint api.
-    Expectation: success.
+    Description: Compile squeeze without the unsupported-view warning.
+    Expectation: The graph succeeds and no unsupported-view warning is emitted.
     """
 
     file_name = "test_mint_view_inner.py"
@@ -153,7 +153,8 @@ def test_squeeze_mint():
     assert os.path.exists(log_file_name)
     with open(log_file_name, "r") as f_first:
         data_first = f_first.read()
-    assert "The mint interface squeeze was called" in data_first
+    assert out.close() is None, data_first
+    assert "The mint interface squeeze was called" not in data_first
     os.remove(log_file_name)
 
 
