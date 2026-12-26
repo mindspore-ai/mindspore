@@ -106,6 +106,27 @@ def test_msa_torch_foreach_lerp_exports(inplace, ascend_runtime):
 
 
 @arg_mark(plat_marks=["platform_ascend"], level_mark="level1", card_mark="onecard", mem_peak=1.0)
+@pytest.mark.parametrize("inplace", [False, True])
+@pytest.mark.parametrize("mismatch", ["tensors1", "weight"])
+def test_msa_torch_foreach_lerp_length_mismatch(inplace, mismatch, ascend_runtime):
+    """
+    Feature: torch._foreach_lerp/_foreach_lerp_ length mismatch contract through MSAdapter.
+    Description: Pass mismatched tensor-list lengths through the torch entry points.
+    Expectation: Raises RuntimeError matching PyTorch before running the operator.
+    """
+    start = [msa.Tensor(np.ones((2, 2), np.float32)).to(ascend_runtime) for _ in range(2)]
+    if mismatch == "tensors1":
+        end = [msa.Tensor(np.ones((2, 2), np.float32)).to(ascend_runtime)]
+        weight = 0.5
+    else:
+        end = [msa.Tensor(np.ones((2, 2), np.float32)).to(ascend_runtime) for _ in range(2)]
+        weight = [msa.Tensor(np.ones((2, 2), np.float32)).to(ascend_runtime)]
+    entry = torch._foreach_lerp_ if inplace else torch._foreach_lerp
+    with pytest.raises(RuntimeError, match="Tensor lists must have the same number of tensors"):
+        entry(start, end, weight)
+
+
+@arg_mark(plat_marks=["platform_ascend"], level_mark="level1", card_mark="onecard", mem_peak=1.0)
 def test_msa_torch_foreach_lerp_inplace_leaf_rejected(ascend_runtime):
     """
     Feature: torch._foreach_lerp_ in-place leaf checks through MSAdapter.

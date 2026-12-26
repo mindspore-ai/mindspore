@@ -116,7 +116,7 @@ channels_last_3d = memory_format.channels_last_3d
 # Canonical package registration and Torch proxy activation must precede these exports.
 # pylint: disable=wrong-import-position,wrong-import-order
 from mindspore.runtime import Stream
-from mindspore.mint import _foreach_lerp, _foreach_lerp_
+from mindspore.mint import _foreach_lerp as _mint_foreach_lerp, _foreach_lerp_ as _mint_foreach_lerp_
 from mindspore.ops.function import nn_func
 from mindspore.ops import auto_generate as gen
 from mindspore._c_expression import run_backward
@@ -179,6 +179,32 @@ from msadapter.nn.functional import log_softmax, layer_norm
 from msadapter import compiler
 # pylint: enable=wrong-import-position,wrong-import-order
 _disable_dynamo = _dynamo.disable
+
+
+def _check_foreach_lerp_lengths(input, tensors1, weight):
+    """Align foreach_lerp sequence length errors with PyTorch RuntimeError."""
+    if not isinstance(input, (list, tuple)) or not isinstance(tensors1, (list, tuple)):
+        return
+    if len(input) != len(tensors1):
+        raise RuntimeError(
+            f"Tensor lists must have the same number of tensors, got {len(input)} and {len(tensors1)}")
+    if isinstance(weight, (list, tuple)) and len(input) != len(weight):
+        raise RuntimeError(
+            f"Tensor lists must have the same number of tensors, got {len(input)} and {len(weight)}")
+
+
+def _foreach_lerp(input, tensors1, weight):
+    _check_foreach_lerp_lengths(input, tensors1, weight)
+    return _mint_foreach_lerp(input, tensors1, weight)
+
+
+def _foreach_lerp_(input, tensors1, weight):
+    _check_foreach_lerp_lengths(input, tensors1, weight)
+    return _mint_foreach_lerp_(input, tensors1, weight)
+
+
+_foreach_lerp.__doc__ = _mint_foreach_lerp.__doc__
+_foreach_lerp_.__doc__ = _mint_foreach_lerp_.__doc__
 
 # Clipping must use the native batched reduction and scaling together.
 if hasattr(mindspore.mint, "_foreach_norm"):
