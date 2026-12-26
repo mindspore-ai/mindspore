@@ -188,6 +188,8 @@ AtbContextManager &AtbContextManager::GetInstance() {
 atb::Context *AtbContextManager::GetContext(const aclrtStream &stream) {
   auto &atb_context = context_map_[stream];
   if (atb_context == nullptr) {
+    // Bind a dual-ABI symbol eagerly in both ATB plugins, before using the C++ vtable.
+    MS_LOG(INFO) << "Creating ATB context, version " << atb::Utils::GetAtbVersion();
     auto create_status = atb::CreateContext(&atb_context);
     if (create_status != 0) {
       MS_LOG(EXCEPTION) << "Create atb context failed.";

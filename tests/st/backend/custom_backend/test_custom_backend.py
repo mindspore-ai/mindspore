@@ -14,6 +14,8 @@
 # ============================================================================
 """test custom backend"""
 import os
+import subprocess
+import sys
 
 import mindspore
 from mindspore import jit, mint
@@ -180,16 +182,20 @@ def test_real_custom_backend_run():
     """
     mindspore_root = get_mindspore_root()
     # build the plugin
-    ret = os.system(f"cd resources; cmake . -DMINDSPORE_ROOT={mindspore_root}; make -j8")
-    assert ret == 0
-    os.path.isfile("resources/libcustom_backend.so")
+    abi = int(mindspore.compiled_with_cxx11_abi())
+    subprocess.run(["cmake", ".", f"-DMINDSPORE_ROOT={mindspore_root}", f"-DENABLE_GLIBCXX={abi}"],
+                   cwd="resources", check=True)
+    subprocess.run(["cmake", "--build", ".", "--parallel", "8"], cwd="resources", check=True)
+    assert os.path.isfile("resources/libcustom_backend.so")
 
     # load plugin and run
-    os.system("GLOG_v=1 pytest -sv test_custom_backend.py::test_real_custom_backend > log_real_custom_backend.txt 2>&1")
-    ret = os.popen("grep -E 'MSCustomBackendBase|Backend build graph' log_real_custom_backend.txt").read()
+    result = subprocess.run([sys.executable, "-m", "pytest", "-sv", "test_custom_backend.py::test_real_custom_backend"],
+                            env={**os.environ, "GLOG_v": "1"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, check=False)
+    ret = result.stdout
+    assert result.returncode == 0, ret
     assert "MSCustomBackendBase use the origin ms_backend to build the graph." in ret
     assert "MSCustomBackendBase use the origin ms_backend to run the graph." in ret
     # my_custom_backend use the ms_backend to build the graph.
     assert "Backend build graph, backend name: my_custom_backend" in ret
     assert "Backend build graph, backend name: ms_backend" in ret
-    os.system("rm log_real_custom_backend.txt")

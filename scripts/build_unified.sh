@@ -3,6 +3,17 @@
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 build_dir="$root/build"
+ms_output="$root/output"
+# Match the native build's staging and output paths, including when an old
+# ABI 0 wheel is still present in output/.
+case "${ENABLE_GLIBCXX:-ON}" in
+    ON|on|1)
+        if [[ "$(uname -s)" == Linux ]]; then
+            build_dir="$build_dir/abi1"
+            ms_output="$build_dir/output"
+        fi
+        ;;
+esac
 python_command=${MS_PYTHON_EXECUTABLE:-python}
 torch_npu_args=()
 ms_args=()
@@ -115,7 +126,7 @@ if ! $device_selected; then
     fi
 fi
 bash build.sh ${ms_args[@]+"${ms_args[@]}"}
-ms_wheels=("$root"/output/*.whl)
+ms_wheels=("$ms_output"/*.whl)
 [[ ${#ms_wheels[@]} == 1 ]] || { echo 'Expected one native MindSpore wheel' >&2; exit 1; }
 if [[ -z "$torch_npu_url" ]]; then
     (
@@ -144,4 +155,4 @@ if [[ $("$python_command" -c 'import numpy; print(numpy.__version__.split(".")[0
 fi
 "$python_command" scripts/packaging/merge_whl.py ${requirements[@]+"${requirements[@]}"} \
     --module-wheel "${torch_npu_wheels[0]}" --op-plugin-dir "$plugin_payload_dir" \
-    --work-dir "$build_dir" --output-dir "$root/output" "${ms_wheels[0]}"
+    --work-dir "$build_dir" --output-dir "$ms_output" "${ms_wheels[0]}"

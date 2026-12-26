@@ -42,11 +42,12 @@ bool LaunchAtb(const std::string &atb_name, ParamType *param, const device::Devi
     std::string cur_so_path;
     (void)plugin_loader::PluginLoader::GetPluginPath(&cur_so_path);
     auto target_so_path = cur_so_path + "/ascend/" + "libmindspore_pyboost_atb_kernels.so";
-    auto ret = dlopen(target_so_path.c_str(), RTLD_LAZY | RTLD_LOCAL);
+    auto ret = dlopen(target_so_path.c_str(), RTLD_NOW | RTLD_LOCAL);
     auto err_msg = dlerror();
     if (!ret) {
-      MS_LOG(WARNING) << "Load ATB so " << target_so_path << " failed, error: " << err_msg
-                      << " , you can enable ATB by install the nnal package and source the set_env.sh in nnal.";
+      MS_LOG(WARNING) << "Cannot load " << target_so_path << " for ABI " << _GLIBCXX_USE_CXX11_ABI << ". " << err_msg
+                      << " Source nnal/atb/set_env.sh --cxx_abi=" << _GLIBCXX_USE_CXX11_ABI
+                      << " before starting the process.";
       return false;
     }
     atb_runner = Factory<ATBRunnerBase>::Instance().Create(atb_name + "ATBRunner");

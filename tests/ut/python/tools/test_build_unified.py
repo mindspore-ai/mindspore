@@ -31,8 +31,12 @@ class NativeBuildFlowTest(unittest.TestCase):
         self.write('build.sh', '''#!/bin/bash
 printf 'mindspore %s ABI=%s\n' "$*" "${_GLIBCXX_USE_CXX11_ABI:-unset}" >> "$TRACE"
 [[ "${FAIL_STAGE:-}" != ms ]] || exit 17
-mkdir -p output
-printf native-ms > output/mindspore-test.whl
+out=output
+if [[ "$(uname -s)" == Linux && "${ENABLE_GLIBCXX:-ON}" == ON ]]; then
+    out=build/abi1/output
+fi
+mkdir -p "$out"
+printf native-ms > "$out/mindspore-test.whl"
 ''')
         self.write('third_party/torch_npu/ci/build.sh', '''#!/bin/bash
 printf 'torch_npu %s ABI=%s MAX_JOBS=%s\n' "$*" "${_GLIBCXX_USE_CXX11_ABI:-unset}" "${MAX_JOBS:-unset}" >> "$TRACE"
@@ -53,7 +57,10 @@ assert '' not in sys.argv[1:], 'Unexpected empty argument'
 with open(os.environ['TRACE'], 'a') as f:
     f.write('merge ' + ' '.join(sys.argv[1:]) + '\\n')
 assert pathlib.Path(sys.argv[-1]).read_text() == 'native-ms'
-assert pathlib.Path(sys.argv[sys.argv.index('--work-dir') + 1]) == pathlib.Path.cwd() / 'build'
+work_dir = pathlib.Path.cwd() / 'build'
+if sys.platform.startswith('linux') and os.getenv('ENABLE_GLIBCXX', 'ON') == 'ON':
+    work_dir = work_dir / 'abi1'
+assert pathlib.Path(sys.argv[sys.argv.index('--work-dir') + 1]) == work_dir
 assert pathlib.Path(sys.argv[sys.argv.index('--output-dir') + 1]) == pathlib.Path(sys.argv[-1]).parent
 assert pathlib.Path(sys.argv[sys.argv.index('--module-wheel') + 1]).read_text() == 'native-torch_npu'
 assert pathlib.Path(sys.argv[sys.argv.index('--op-plugin-dir') + 1]).is_dir()
@@ -61,6 +68,7 @@ assert pathlib.Path(sys.argv[sys.argv.index('--op-plugin-dir') + 1]).is_dir()
         self.env = dict(os.environ, PATH=str(self.root / 'bin') + ':' + os.environ['PATH'],
                         TRACE=str(self.root / 'trace'), MS_PYTHON_EXECUTABLE=sys.executable)
         self.env.pop('_GLIBCXX_USE_CXX11_ABI', None)
+        self.env.pop('ENABLE_GLIBCXX', None)
         self.env.pop('MAX_JOBS', None)
         self.env.pop('CONDA_PREFIX', None)
         self.env.pop('VIRTUAL_ENV', None)
@@ -90,6 +98,29 @@ assert pathlib.Path(sys.argv[sys.argv.index('--op-plugin-dir') + 1]).is_dir()
         self.assertLess(trace.index('mindspore '), trace.index('torch_npu '))
         self.assertLess(trace.index('torch_npu '), trace.index('op_plugin '))
         self.assertLess(trace.index('op_plugin '), trace.index('merge '))
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux libstdc++ only')
+    def test_abi1_uses_isolated_native_wheel(self):
+        """An ABI 0 wheel left in output/ must not be merged into an ABI 1 package."""
+        self.env['ENABLE_GLIBCXX'] = 'ON'
+        (self.root / 'output').mkdir()
+        self.write('output/old.whl', 'abi0')
+        self.write('build.sh', 'mkdir -p build/abi1/output\nprintf native-ms > build/abi1/output/new.whl\n')
+        result, trace = self.run_build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(str(self.root / 'build/abi1/output/new.whl'), trace)
+        self.assertEqual((self.root / 'output/old.whl').read_text(), 'abi0')
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux libstdc++ only')
+    def test_explicit_abi0_uses_legacy_output(self):
+        """Opting out must not pick up a previously built ABI 1 wheel."""
+        self.env['ENABLE_GLIBCXX'] = 'OFF'
+        (self.root / 'build/abi1/output').mkdir(parents=True)
+        self.write('build/abi1/output/old.whl', 'abi1')
+        result, trace = self.run_build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(str(self.root / 'output/mindspore-test.whl'), trace)
+        self.assertEqual((self.root / 'build/abi1/output/old.whl').read_text(), 'abi1')
 
     def test_default_build_compiles_source_without_download(self):
         """The unchanged build command compiles both modules without querying a release."""
@@ -141,7 +172,8 @@ destination.write_text('native-torch_npu')
         self.assertLess(trace.index('download '), trace.index('mindspore '))
         self.assertLess(trace.index('mindspore '), trace.index('merge '))
         download_dir = Path(trace.splitlines()[0].removeprefix('download '))
-        self.assertEqual(download_dir.parent, self.root / 'build')
+        build_dir = self.root / ('build/abi1' if sys.platform.startswith('linux') else 'build')
+        self.assertEqual(download_dir.parent, build_dir)
         self.assertFalse(download_dir.exists())
 
     def test_prebuilt_failures_stop_and_clean_download(self):

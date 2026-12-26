@@ -26,6 +26,7 @@
 #include <list>
 
 #include "atb/atb_infer.h"
+#include "atb/utils.h"
 #include "include/pynative/utils/pyboost/custom/pyboost_extension.h"
 #include "kernel/ascend/visible.h"
 
@@ -145,6 +146,7 @@ class OPS_ASCEND_API AtbContextManager {
     std::lock_guard<std::mutex> lock(ctx_mutex_);
     auto &ctx = ctx_map_[stream];
     if (ctx == nullptr) {
+      MS_LOG(INFO) << "ATB version: " << atb::Utils::GetAtbVersion();
       auto st = atb::CreateContext(&ctx);
       CHECK_ATB_RET("", st, CreateContext);
       st = ctx->SetExecuteStream(static_cast<aclrtStream>(stream));

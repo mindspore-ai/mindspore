@@ -500,7 +500,7 @@ graphStatus Vector(int64_t dim, Shape &out) {
 
 static graphStatus GetShapeDataFromShapeTensor(Operator &op, const string &dst_name, int64_t rank,
                                                std::vector<int64_t> &data) {
-  auto shape_data_desc = op.GetInputDesc(dst_name);
+  auto shape_data_desc = op.GetInputDescByName(dst_name.c_str());
 
   std::vector<std::string> input_infer_depends = {dst_name};
   PREPARE_DYNAMIC_SHAPE(input_infer_depends);

@@ -24,7 +24,8 @@ DfGraphPtr BuildMDDatasetGraph(const DatasetGraphParam &param) {
   MS_LOG(INFO) << "BuildMDDatasetGraph.";
 
   // InitData
-  auto d = ::ge::op::InitData("init_data_tmp").set_attr_channel_name(param.queue_name());
+  auto d = ::ge::op::InitData("init_data_tmp");
+  (void)d.SetAttr("channel_name", param.queue_name().c_str());
 
   // set graph inputs & outputs
   std::vector<::ge::Operator> inputs{d};

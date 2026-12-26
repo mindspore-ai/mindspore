@@ -63,7 +63,7 @@ uint32_t FFTBaseCpuKernel::FFTBaseComputeR2C(CpuKernelContext &ctx) {
   std::size_t norm_index = kFftNormIndex;
   auto op_name = GetOpName(ctx);
 
-  int64_t n;
+  int64_t n{0};
   bool n_is_none =
     (ctx.Input(kFftNIndex) == nullptr) || (CpuKernelUtils::GetTensorName(ctx.Input(kFftNIndex)) != kInputNName);
   if (n_is_none) {
@@ -133,7 +133,7 @@ uint32_t FFTBaseCpuKernel::FFTBaseComputeC2R(CpuKernelContext &ctx) {
   auto op_name = GetOpName(ctx);
 
   // step1：optional input will be null, we need to adapt the corresponding input index
-  int64_t n;
+  int64_t n{0};
   bool n_is_none =
     (ctx.Input(kFftNIndex) == nullptr) || (CpuKernelUtils::GetTensorName(ctx.Input(kFftNIndex)) != kInputNName);
   if (n_is_none) {
@@ -208,7 +208,7 @@ uint32_t FFTBaseCpuKernel::FFTBaseComputeC2C(CpuKernelContext &ctx) {
   std::size_t norm_index = kFftNormIndex;
   auto op_name = GetOpName(ctx);
 
-  int64_t n;
+  int64_t n{0};
   bool n_is_none =
     (ctx.Input(kFftNIndex) == nullptr) || (CpuKernelUtils::GetTensorName(ctx.Input(kFftNIndex)) != kInputNName);
   if (n_is_none) {
