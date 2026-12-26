@@ -415,8 +415,6 @@ def test_dataset_with_independent_process_with_dict():
     epoch = 0
     shapes_count = [0, 0, 0, 0, 0]
     assert dataset.get_dataset_size() == 10
-    assert dataset.output_shapes() == [[0], [0], [548, 507, 3], [1]]
-    assert dataset.output_types() == [np.dtype(object), np.dtype(object), np.uint8, np.float32]
     assert dataset.get_col_names() == ["attr", "attr2", "data", "label"]
     assert dataset.get_batch_size() == 1
     new_dict = copy.deepcopy(python_dict)
@@ -442,6 +440,12 @@ def test_dataset_with_independent_process_with_dict():
     assert sum(shapes_count) == 30
     assert count == 30
     assert epoch == 3
+    ds_iter.stop()
+
+    # Both getters read a sample in the parent. Run them after iteration so Resize
+    # does not start OpenCV worker threads before the independent dataset forks.
+    assert dataset.output_shapes() == [[0], [0], [548, 507, 3], [1]]
+    assert dataset.output_types() == [np.dtype(object), np.dtype(object), np.uint8, np.float32]
     ds.config.set_prefetch_size(prefetch_size)
     del os.environ["MS_INDEPENDENT_DATASET"]
 
