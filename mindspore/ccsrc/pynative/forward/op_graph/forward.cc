@@ -580,6 +580,11 @@ bool ForwardExecutor::ProcessViewOp(const FrontendOpRunInfoPtr &op_run_info,
   InferOutputAbstract(op_run_info);
   runtime::KernelTaskType task_type = GetViewOpTaskType(op_run_info->base_op_run_info.op_name);
 
+  // A metadata-only view aliases its input even when automatic host copies are enabled.
+  if (task_type == runtime::KernelTaskType::kNORMAL_VIEW_TASK && IsMetaInput(view_input_tensor)) {
+    op_run_info->base_op_run_info.device_target = device::DeviceType::kMeta;
+  }
+
   // Create view output tensor
   CreateViewOpOutputs(op_run_info, view_input_tensor, task_type, storage_infos, is_tuple_output);
 

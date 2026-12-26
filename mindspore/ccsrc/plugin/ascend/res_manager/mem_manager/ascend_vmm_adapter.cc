@@ -169,9 +169,14 @@ size_t AscendVmmAdapter::MmapDeviceMem(const size_t size, const DeviceMemPtr add
   MS_EXCEPTION_IF_NULL(addr);
   MS_LOG(DEBUG) << "VMM MmapDeviceMem size:" << size << ", addr:" << addr
                 << ", cached_handle_sets_ size : " << cached_handle_sets_.size() << ".";
-  auto context = MsContext::GetInstance();
-  MS_EXCEPTION_IF_NULL(context);
-  auto device_id = context->get_param<uint32_t>(MS_CTX_DEVICE_ID);
+  // A temporary CPU scope can override MS_CTX_DEVICE_ID while the Ascend allocator
+  // is still bound to the NPU that owns this virtual address range.
+  int32_t device_id = -1;
+  const auto get_device_ret = CALL_ASCEND_API(aclrtGetDevice, &device_id);
+  if (get_device_ret != ACL_SUCCESS) {
+    MS_EXCEPTION(DeviceProcessError) << "Failed to get the Ascend device for VMM allocation, ret[" << get_device_ret
+                                     << "].";
+  }
 
   auto vmm_start_addr = FindVmmSegment(addr);
   if (vmm_start_addr == nullptr) {

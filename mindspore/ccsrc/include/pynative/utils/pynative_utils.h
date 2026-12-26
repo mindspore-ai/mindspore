@@ -49,6 +49,9 @@ struct Common {
   static ValuePtr StubNodeToValue(const ValuePtr &val);
   static void StubNodeToValue(const FrontendOpRunInfoPtr &op_run_info);
   static tensor::TensorPtr StubNodeToTensor(const ValuePtr &value);
+  static std::pair<tensor::TensorPtr, tensor::TensorPtr> ConvertInplaceCopyInputs(const ValuePtr &input,
+                                                                                  const ValuePtr &src,
+                                                                                  bool requires_grad);
   PYNATIVE_EXPORT static tensor::TensorPtr ConvertStubNodeToTensor(const ValuePtr &v, bool need_contiguous,
                                                                    bool requires_grad, bool is_inplace = false);
   PYNATIVE_EXPORT static std::optional<tensor::TensorPtr> ConvertStubNodeToTensor(const std::optional<ValuePtr> &v,

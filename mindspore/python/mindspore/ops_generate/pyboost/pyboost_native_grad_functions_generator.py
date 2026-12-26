@@ -86,17 +86,20 @@ class PyboostGradFunctionsCppGenerator(BaseGenerator):
 
             op_args_str = [op_arg.arg_name for op_arg in op_proto.op_args]
             convert_value_type_str = self._convert_native_value_type(op_proto)
-            convert_value_type_str += self._contiguous_tensor_value(op_proto, "device_target_")
+            device_target = "device_target_" if op_proto.op_view or op_proto.op_dispatch.is_comm_op else "device_target"
+            convert_value_type_str += self._contiguous_tensor_value(op_proto, device_target)
             call_args_str = self._get_call_args(op_proto)
             call_args_with_type = self._get_call_args_with_type(op_proto)
 
             first_var_name = op_proto.op_args[0].arg_name
             output_expr = self._get_output_expr(op_proto)
+            meta_inputs = ', '.join(f'{arg}->Value()' for arg in op_args_str)
 
             pyboost_func_str += \
                 self._get_native_grad_function_template(op_proto).replace(func_name=op_proto.op_class.name,
                                                                           op_name=op_proto.op_class.name,
                                                                           op_args=op_args_str,
+                                                                          meta_inputs=meta_inputs,
                                                                           convert_body=convert_value_type_str,
                                                                           call_args=call_args_str,
                                                                           call_args_with_type=call_args_with_type,

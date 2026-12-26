@@ -260,6 +260,9 @@ class PyboostFunctionsImplGenerator(BaseGenerator):
         Returns:
             str: The generated conversion stub code as a string.
         """
+        if op_proto.op_name == 'inplace_copy':
+            return ('auto [input_tensor, src_tensor] = PyNativeAlgo::Common::ConvertInplaceCopyInputs('
+                    'input, src, op_run_info->requires_grad);\n')
         convert_stub_str = ''
         need_contiguous = 'true'
         is_inplace = 'false'
