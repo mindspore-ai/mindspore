@@ -143,6 +143,10 @@ def _rebuild_tensor_v2(storage, storage_offset, size, stride, requires_grad, bac
     return Tensor.from_numpy(array)
 
 
+# The torch proxy resolves this public name to this exact function object.
+_rebuild_tensor_v2.__module__ = "torch._utils"
+
+
 def dtype_to_nptype(dtype):
     """
     Convert MindSpore dtype to numpy data type.
