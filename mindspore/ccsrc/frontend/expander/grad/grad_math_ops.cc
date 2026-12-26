@@ -4992,6 +4992,68 @@ REG_BPROP_BUILDER("ForeachLerpList").SetBody(BODYFUNC(ib) {
   return {ib->MakeTuple(dself_list), ib->MakeTuple(dtensors1_list), ib->MakeTuple(dweight_list)};
 });
 
+REG_BPROP_BUILDER("InplaceForeachLerpScalar").SetUnusedInputs({i0, i3}).SetBody(BODYFUNC(ib) {
+  const auto &self = ib->GetInput(i0);
+  const auto &tensors1 = ib->GetInput(i1);
+  const auto &weight = ib->GetInput(i2);
+  const auto &dout = ib->GetInput(i4);
+  auto self_abs = self->abstract();
+  MS_EXCEPTION_IF_NULL(self_abs);
+  auto self_seq = self_abs->cast<abstract::AbstractSequencePtr>();
+  MS_EXCEPTION_IF_NULL(self_seq);
+  auto num = self_seq->size();
+  auto val = GetScalarValue<float>(weight->BuildValue());
+  NodePtrList dself_list;
+  NodePtrList dtensors1_list;
+  for (size_t i = 0; i < num; ++i) {
+    auto self_i = ib->TupleGetItem(self, i);
+    auto tensors1_i = ib->TupleGetItem(tensors1, i);
+    auto dout_i = ib->TupleGetItem(dout, i);
+    NodePtr dself = val.has_value() ? ib->Muls(dout_i, ib->Value<float>(1.0 - static_cast<double>(val.value())))
+                                    : ib->Muls(dout_i, ib->ScalarSub(ib->Value<float>(1.0), weight));
+    auto dtensors1 = ib->Muls(dout_i, weight);
+    dself = BroadcastReduceToInputShape(ib, self_i, dout_i, dself);
+    dtensors1 = BroadcastReduceToInputShape(ib, tensors1_i, dout_i, dtensors1);
+    dself_list.push_back(dself);
+    dtensors1_list.push_back(dtensors1);
+  }
+  return {ib->MakeTuple(dself_list), ib->MakeTuple(dtensors1_list), ib->OutZeros(weight)};
+});
+
+REG_BPROP_BUILDER("InplaceForeachLerpList")
+  .CloneInplaceInput()
+  .SetBody(BODYFUNC(ib) {
+  const auto &self = ib->GetInput(i0);
+  const auto &tensors1 = ib->GetInput(i1);
+  const auto &weight = ib->GetInput(i2);
+  const auto &dout = ib->GetInput(i4);
+  auto self_abs = self->abstract();
+  MS_EXCEPTION_IF_NULL(self_abs);
+  auto self_seq = self_abs->cast<abstract::AbstractSequencePtr>();
+  MS_EXCEPTION_IF_NULL(self_seq);
+  auto num = self_seq->size();
+  NodePtrList dself_list;
+  NodePtrList dtensors1_list;
+  NodePtrList dweight_list;
+  for (size_t i = 0; i < num; ++i) {
+    auto self_i = ib->TupleGetItem(self, i);
+    auto tensors1_i = ib->TupleGetItem(tensors1, i);
+    auto weight_i = ib->TupleGetItem(weight, i);
+    auto dout_i = ib->TupleGetItem(dout, i);
+    auto one = ib->Tensor(1.0, ib->GetDtype(weight_i));
+    auto dself = ib->Mul(dout_i, ib->Sub(one, weight_i));
+    auto dtensors1 = ib->Mul(dout_i, weight_i);
+    auto dweight = ib->Mul(dout_i, ib->Sub(tensors1_i, self_i));
+    dself = BroadcastReduceToInputShape(ib, self_i, dout_i, dself);
+    dtensors1 = BroadcastReduceToInputShape(ib, tensors1_i, dout_i, dtensors1);
+    dweight = BroadcastReduceToInputShape(ib, weight_i, dout_i, dweight);
+    dself_list.push_back(dself);
+    dtensors1_list.push_back(dtensors1);
+    dweight_list.push_back(dweight);
+  }
+  return {ib->MakeTuple(dself_list), ib->MakeTuple(dtensors1_list), ib->MakeTuple(dweight_list)};
+});
+
 REG_BPROP_BUILDER("TridiagonalMatMul").SetUnusedInputs({i4}).SetBody(BODYFUNC(ib) {
   auto LeftShift = [](BpropBuilder *ib, const NodePtr &x) {
     auto x_shape = ib->GetShape(x);
