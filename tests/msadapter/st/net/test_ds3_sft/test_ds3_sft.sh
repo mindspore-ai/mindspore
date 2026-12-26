@@ -1,10 +1,9 @@
 #!/bin/bash
+set -eo pipefail
+: "${MS_DATASET_ROOT:?Start this case with run_ms_determin.sh or pytest}"
 export CUDA_DEVICE_MAX_CONNECTIONS=1
 export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
 export HCCL_CONNECT_TIMEOUT=3600
-
-source ../../../../scripts/set_path.sh
-MindSpeed_LLM_PATH=../../../../MindSpeed-Core-MS/MindSpeed-LLM
 
 NPUS_PER_NODE=8
 MASTER_ADDR=localhost
@@ -13,12 +12,8 @@ NNODES=1
 NODE_RANK=0
 WORLD_SIZE=$(($NPUS_PER_NODE*$NNODES))
 
-# please fill these path configurations
-CKPT_SAVE_DIR="/home/workspace/mindspore_dataset/msadapter/test_input/net/test_ds3_sft/output_ds3_sft"
-DATA_PATH="/home/workspace/mindspore_dataset/msadapter/test_input/net/test_ds3_sft/finetune_dataset/alpaca"
-TOKENIZER_PATH="/home/workspace/mindspore_dataset/msadapter/test_input/net/test_ds3_sft/tokenizer"
-CKPT_LOAD_DIR="/home/workspace/mindspore_dataset/msadapter/test_input/net/test_ds3_sft/load"
-
+DATA_PATH="${MS_DATASET_ROOT}/test_ds3_sft/finetune_dataset/alpaca"
+TOKENIZER_PATH="${MS_DATASET_ROOT}/test_ds3_sft/tokenizer"
 
 TP=2
 PP=2
@@ -29,12 +24,12 @@ CP_TYPE='ulysses_cp_algo'
 NUM_LAYERS=4
 SEQ_LEN=4096
 MBS=1
-GBS=4
+GBS=8
 
 DISTRIBUTED_ARGS="
     --node_rank $NODE_RANK \
     --master_addr $MASTER_ADDR \
-    --master_port $MASTER_PORT
+    --master_port $MASTER_PORT \
     --worker_num $WORLD_SIZE \
     --local_worker_num $NPUS_PER_NODE \
     --log_dir=msrun_log \
@@ -44,9 +39,9 @@ DISTRIBUTED_ARGS="
 "
 
 MLA_ARGS="
-    --multi-latent-attention \
-    --qk-pos-emb-head-dim 64 \
-    --qk-head-dim 128 \
+    --multi-head-latent-attention \
+    --qk-rope-head-dim 64 \
+    --qk-nope-head-dim 128 \
     --q-lora-rank 1536 \
     --kv-lora-rank 512 \
     --v-head-dim 128 \
@@ -56,25 +51,25 @@ MLA_ARGS="
 MOE_ARGS="
     --moe-grouped-gemm \
     --moe-permutation-async-comm \
-    --moe-token-dispatcher-type alltoall_seq \
+    --moe-token-dispatcher-type alltoall \
     --first-k-dense-replace 1 \
     --moe-layer-freq 1 \
     --n-shared-experts 1 \
     --num-experts 16 \
     --moe-router-topk 8 \
-    --moe-ffn-hidden-size 2048 \
+    --moe-intermediate-size 2048 \
     --moe-router-load-balancing-type none \
-    --moe-router-group-topk 4 \
-    --moe-router-num-groups 8 \
-    --moe-router-topk-scaling-factor 2.5 \
+    --topk-group 4 \
+    --n-group 8 \
+    --routed-scaling-factor 2.5 \
     --seq-aux \
     --moe-router-score-function sigmoid \
     --moe-router-enable-expert-bias \
 "
 
 ROPE_ARGS="
-    --beta-fast 32 \
-    --beta-slow 1 \
+    --rope-scaling-beta-fast 32 \
+    --rope-scaling-beta-slow 1 \
     --rope-scaling-factor 40 \
     --rope-scaling-mscale 1.0 \
     --rope-scaling-mscale-all-dim  1.0 \
@@ -88,8 +83,8 @@ GPT_ARGS="
     --recompute-granularity full \
     --recompute-method block \
     --recompute-num-layers 3 \
+    --no-gradient-accumulation-fusion \
     --use-distributed-optimizer \
-    --reuse-fp32-param \
     --use-flash-attn \
     --shape-order BNSD \
     --use-mcore-models \
@@ -157,7 +152,6 @@ OUTPUT_ARGS="
     --no-save-optim \
     --no-save-rng \
 "
-#    --load ${CKPT_LOAD_DIR} \
 
 FINETUNE_ARGS="
     --finetune \
@@ -167,7 +161,7 @@ FINETUNE_ARGS="
     --prompt-type deepseek3 \
 "
 
-msrun $DISTRIBUTED_ARGS ${MindSpeed_LLM_PATH}/posttrain_gpt.py \
+msrun $DISTRIBUTED_ARGS "$(dirname "$0")/../run_deterministic.py" "${MindSpeed_LLM_PATH}/posttrain_gpt.py" \
     $GPT_ARGS \
     $DATA_ARGS \
     $OUTPUT_ARGS \
@@ -176,5 +170,4 @@ msrun $DISTRIBUTED_ARGS ${MindSpeed_LLM_PATH}/posttrain_gpt.py \
     $MOE_ARGS \
     $FINETUNE_ARGS \
     --distributed-backend nccl \
-    --ai-framework mindspore \
-    | tee tune_deepseek3.txt
+    --ai-framework mindspore
