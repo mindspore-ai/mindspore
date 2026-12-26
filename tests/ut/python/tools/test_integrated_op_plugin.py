@@ -51,8 +51,7 @@ def test_bundled_plugin_loads_before_setting_path(tmp_path, monkeypatch):
         assert loader.initialize()
         assert loader.is_enabled()
         assert loader.initialize()
-    load.assert_called_once()
-    assert loader._path == str(library)
+    load.assert_called_once_with(str(library), mode=loader.ctypes.RTLD_LOCAL)
     assert loader.os.environ['MS_OP_PLUGIN_PATH'] == str(library)
 
 
@@ -191,13 +190,13 @@ int main(int argc, char **argv) {
   return 0;
 }
 ''')
-    library = tmp_path / 'plugin.so'
-    executable = tmp_path / 'host'
-    subprocess.run([compiler, '-std=c++17', '-D_GLIBCXX_USE_CXX11_ABI=1', '-fPIC', '-shared',
-                    '-I', str(header_root), str(plugin), '-o', str(library)], check=True)
-    subprocess.run([compiler, '-std=c++17', '-D_GLIBCXX_USE_CXX11_ABI=0',
-                    '-I', str(header_root), str(host), '-ldl', '-o', str(executable)], check=True)
-    subprocess.run([str(executable), str(library)], check=True)
+    for abi in (0, 1):
+        flags = [compiler, '-std=c++17', f'-D_GLIBCXX_USE_CXX11_ABI={abi}', '-I', str(header_root)]
+        subprocess.run(flags + ['-fPIC', '-shared', str(plugin), '-o', str(tmp_path / f'plugin{abi}.so')], check=True)
+        subprocess.run(flags + [str(host), '-ldl', '-o', str(tmp_path / f'host{abi}')], check=True)
+    for host_abi in (0, 1):
+        for plugin_abi in (0, 1):
+            subprocess.run([str(tmp_path / f'host{host_abi}'), str(tmp_path / f'plugin{plugin_abi}.so')], check=True)
 
 
 def test_rejects_already_loaded_incompatible_torch_library(tmp_path):
@@ -239,29 +238,39 @@ else:
     subprocess.run([sys.executable, '-c', program, str(library), str(package / '_op_plugin.py')], check=True)
 
 
-def test_installed_torch_must_match_bundled_build(tmp_path):
+def test_installed_torch_must_match_bundled_build(tmp_path, monkeypatch):
     """
     Feature: Installed Torch compatibility with the bundled CPU plugin.
     Description: Check mismatched Torch versions, matching libraries and a modified runtime library.
     Expectation: Matching Torch builds pass; version and library hash mismatches raise errors.
     """
-    loader, _ = make_loader(tmp_path)
+    loader, package = make_loader(tmp_path)
+    monkeypatch.delenv('MS_OP_PLUGIN_PATH', raising=False)
+    bundle = package / '_bundled' / 'ms_op_plugin'
+    bundle.mkdir(parents=True)
+    (bundle / 'libms_op_plugin.so').touch()
     manifest = {'torch_version': '2.13.0+cpu', 'libraries': {}}
     distribution = mock.Mock(version='2.12.0')
-    with mock.patch.object(loader.importlib.metadata, 'distribution', return_value=distribution):
-        with pytest.raises(RuntimeError, match='conflicts with the bundled'):
-            loader._check_installed_torch(manifest)
-    distribution.version = manifest['torch_version']
     distribution.locate_file.side_effect = lambda name: tmp_path / name
     (tmp_path / 'torch/lib').mkdir(parents=True)
     for name in ('libtorch_cpu.so', 'libc10.so'):
         (tmp_path / 'torch/lib' / name).write_bytes(name.encode())
         manifest['libraries'][name] = hashlib.sha256(name.encode()).hexdigest()
-    with mock.patch.object(loader.importlib.metadata, 'distribution', return_value=distribution):
-        loader._check_installed_torch(manifest)
-        (tmp_path / 'torch/lib/libc10.so').write_bytes(b'different')
+    (bundle / 'component.json').write_text(json.dumps(manifest))
+    handle = mock.Mock(GetRegisteredOpCount=Function(), GetAllRegisteredOps=Function())
+    with mock.patch.object(loader.importlib.metadata, 'distribution', return_value=distribution), \
+            mock.patch.object(loader, '_check_loaded_torch'), \
+            mock.patch.object(loader.ctypes, 'CDLL', return_value=handle) as load:
+        with pytest.raises(RuntimeError, match='conflicts with the bundled'):
+            loader.initialize()
+        distribution.version = manifest['torch_version']
+        library = tmp_path / 'torch/lib/libc10.so'
+        library.write_bytes(b'different')
         with pytest.raises(RuntimeError, match='does not match'):
-            loader._check_installed_torch(manifest)
+            loader.initialize()
+        load.assert_not_called()
+        library.write_bytes(b'libc10.so')
+        assert loader.initialize()
 
 
 def test_component_staging_reuses_upstream_runtime_collector(tmp_path, monkeypatch):
@@ -314,7 +323,7 @@ def test_component_torch_selection_rejects_missing_or_accelerator_torch(tmp_path
     output = tmp_path / 'torch-build-args.txt'
     monkeypatch.setattr(target.sys, 'argv', ['build_torch_variant.py', '--output', str(output), '--require-cpu'])
     for info in (None, {'build_type': 'accelerator'}):
-        monkeypatch.setattr(target, 'probe_torch', lambda: info)
+        monkeypatch.setattr(target, 'probe_torch', mock.Mock(return_value=info))
         with pytest.raises(RuntimeError, match='requires an installed CPU Torch'):
             target.main()
         assert not output.exists()

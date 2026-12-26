@@ -23,6 +23,7 @@
 #ifndef ENABLE_LITE_ACL
 #include "pybind11/pybind11.h"
 #endif
+#include "plugin/ascend/res_manager/op_adapter/ge_string_utils.h"
 #include "utils/log_adapter.h"
 #include "utils/config_manager.h"
 #include "sys/time.h"
@@ -47,7 +48,7 @@ std::shared_ptr<::ge::Session> GraphRunner::NewSession(const SessionOptions &ses
   auto ms_context = MsContext::GetInstance();
   MS_EXCEPTION_IF_NULL(ms_context);
   if (ms_context->backend_policy() == "ge" || ms_context->backend_policy() == "ms") {
-    ret = std::make_shared<::ge::Session>(sess_options);
+    ret = std::make_shared<::ge::Session>(ge_compat::Options(sess_options));
     if (ret == nullptr) {
       MS_LOG(EXCEPTION) << "Create GE session failed!";
     }
@@ -124,7 +125,8 @@ Status GraphRunner::AddGraph(const std::string &name) {
   if (!wrap_ptr->is_added_to_ge_session_ && !wrap_ptr->export_air_) {
     MS_LOG(INFO) << "Add the graph " << (*wrap_ptr).name_ << " to GE, it's id is: " << (*wrap_ptr).id_;
     MS_EXCEPTION_IF_NULL(sess_);
-    auto ret = sess_->AddGraph(static_cast<uint32_t>(wrap_ptr->id_), *(wrap_ptr->graph_ptr_), wrap_ptr->options_);
+    auto ret = sess_->AddGraph(static_cast<uint32_t>(wrap_ptr->id_), *(wrap_ptr->graph_ptr_),
+                               ge_compat::Options(wrap_ptr->options_));
     if (ret != ge::GRAPH_SUCCESS) {
       MS_LOG(ERROR) << "AddGraph to Ge Session failed, ret: " << ret;
       return Status::FAILED;
@@ -556,7 +558,7 @@ string GraphRunner::ExportDFGraph(const std::string &file_name, const std::strin
 
   if (is_save_to_file) {
     // save to file
-    if (ge_graph->SaveToFile(file_name) != 0) {
+    if (ge_graph->SaveToFile(file_name.c_str()) != 0) {
       MS_LOG(EXCEPTION) << "Export air model failed.";
     }
     return "";

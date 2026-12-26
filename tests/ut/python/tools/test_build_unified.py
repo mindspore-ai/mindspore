@@ -53,7 +53,10 @@ assert '' not in sys.argv[1:], 'Unexpected empty argument'
 with open(os.environ['TRACE'], 'a') as f:
     f.write('merge ' + ' '.join(sys.argv[1:]) + '\\n')
 assert pathlib.Path(sys.argv[-1]).read_text() == 'native-ms'
-assert pathlib.Path(sys.argv[sys.argv.index('--work-dir') + 1]) == pathlib.Path.cwd() / 'build'
+work_dir = pathlib.Path.cwd() / 'build'
+if os.getenv('ENABLE_GLIBCXX') == 'ON':
+    work_dir = work_dir / 'abi1'
+assert pathlib.Path(sys.argv[sys.argv.index('--work-dir') + 1]) == work_dir
 assert pathlib.Path(sys.argv[sys.argv.index('--output-dir') + 1]) == pathlib.Path(sys.argv[-1]).parent
 assert pathlib.Path(sys.argv[sys.argv.index('--module-wheel') + 1]).read_text() == 'native-torch_npu'
 assert pathlib.Path(sys.argv[sys.argv.index('--op-plugin-dir') + 1]).is_dir()
@@ -61,6 +64,7 @@ assert pathlib.Path(sys.argv[sys.argv.index('--op-plugin-dir') + 1]).is_dir()
         self.env = dict(os.environ, PATH=str(self.root / 'bin') + ':' + os.environ['PATH'],
                         TRACE=str(self.root / 'trace'), MS_PYTHON_EXECUTABLE=sys.executable)
         self.env.pop('_GLIBCXX_USE_CXX11_ABI', None)
+        self.env.pop('ENABLE_GLIBCXX', None)
         self.env.pop('MAX_JOBS', None)
         self.env.pop('CONDA_PREFIX', None)
         self.env.pop('VIRTUAL_ENV', None)
@@ -90,6 +94,18 @@ assert pathlib.Path(sys.argv[sys.argv.index('--op-plugin-dir') + 1]).is_dir()
         self.assertLess(trace.index('mindspore '), trace.index('torch_npu '))
         self.assertLess(trace.index('torch_npu '), trace.index('op_plugin '))
         self.assertLess(trace.index('op_plugin '), trace.index('merge '))
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux libstdc++ only')
+    def test_abi1_uses_isolated_native_wheel(self):
+        """An ABI 0 wheel left in output/ must not be merged into an ABI 1 package."""
+        self.env['ENABLE_GLIBCXX'] = 'ON'
+        (self.root / 'output').mkdir()
+        self.write('output/old.whl', 'abi0')
+        self.write('build.sh', 'mkdir -p build/abi1/output\nprintf native-ms > build/abi1/output/new.whl\n')
+        result, trace = self.run_build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(str(self.root / 'build/abi1/output/new.whl'), trace)
+        self.assertEqual((self.root / 'output/old.whl').read_text(), 'abi0')
 
     def test_default_build_compiles_source_without_download(self):
         """The unchanged build command compiles both modules without querying a release."""

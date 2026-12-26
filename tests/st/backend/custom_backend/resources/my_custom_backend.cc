@@ -25,15 +25,15 @@ constexpr auto kCustomBackendName = "my_custom_backend";
 // Use the built-in ms_backend to test the custom backend.
 class MSCustomBackendBase : public BackendBase {
  public:
-  BackendGraphId Build(const FuncGraphPtr &func_graph, const BackendJitConfig &backend_jit_config) {
+  BackendGraphId Build(const FuncGraphPtr &func_graph, const BackendJitConfig &backend_jit_config) override {
     MS_LOG(WARNING) << "MSCustomBackendBase use the origin ms_backend to build the graph.";
-    mindspore::backend::BackendManager::GetInstance().Build(func_graph, backend_jit_config, "ms_backend");
+    return BackendManager::GetInstance().Build(func_graph, backend_jit_config, "ms_backend").second;
   }
 
   // The backend graph Run interface by the graph_id which are generated through the graph Build interface above.
-  RunningStatus Run(BackendGraphId graph_id, const VectorRef &inputs, VectorRef *outputs) {
+  RunningStatus Run(BackendGraphId graph_id, const VectorRef &inputs, VectorRef *outputs) override {
     MS_LOG(WARNING) << "MSCustomBackendBase use the origin ms_backend to run the graph.";
-    mindspore::backend::BackendManager::GetInstance().Run(BackendType::kMSBackend, graph_id, inputs, outputs);
+    return BackendManager::GetInstance().Run(BackendType::kMSBackend, graph_id, inputs, outputs);
   }
 };
 MS_REGISTER_BACKEND(kCustomBackendName, MSCustomBackendBase);

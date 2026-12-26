@@ -98,24 +98,10 @@ target_link_libraries(pass
     ${MINDSPORE_LIB_DIRS}/libmindspore_common.so
 )
 
-# Default settings
-option(ENABLE_GLIBCXX "enable_glibcxx" OFF)
-
-# System-related overrides
-if(NOT CMAKE_SYSTEM_NAME MATCHES "Linux")
-    set(ENABLE_GLIBCXX ON)
-endif()
-
-# Environment variable overrides
-if(DEFINED ENV{ENABLE_GLIBCXX})
-    set(ENABLE_GLIBCXX $ENV{ENABLE_GLIBCXX})
-endif()
-
-# ABI flag settings
-if(CMAKE_SYSTEM_NAME MATCHES "Linux")
-    if(NOT ENABLE_GLIBCXX)
-        add_compile_definitions(_GLIBCXX_USE_CXX11_ABI=0)
-    endif()
+# The test passes the installed MindSpore ABI. Use the environment only for standalone builds.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    option(ENABLE_GLIBCXX "Use the C++11 libstdc++ ABI" "$ENV{ENABLE_GLIBCXX}")
+    target_compile_definitions(pass PRIVATE _GLIBCXX_USE_CXX11_ABI=$<BOOL:${ENABLE_GLIBCXX}>)
 endif()
 
 # Set compilation options
@@ -125,13 +111,6 @@ target_compile_options(pass PRIVATE
     -Wall
     -Wextra
 )
-
-# Use ABI settings consistent with MindSpore
-if(CMAKE_SYSTEM_NAME MATCHES "Linux")
-    if(NOT ENABLE_GLIBCXX)
-        target_compile_definitions(pass PRIVATE _GLIBCXX_USE_CXX11_ABI=0)
-    endif()
-endif()
 
 # Set compilation definitions
 target_compile_definitions(pass PRIVATE

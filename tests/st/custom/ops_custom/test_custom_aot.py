@@ -13,12 +13,13 @@
 # limitations under the License.
 # ============================================================================
 
+"""System tests for ahead-of-time compiled custom operators."""
 import os
 import platform
 import subprocess
 import numpy as np
 from tests.mark_utils import arg_mark
-from mindspore import context, Tensor
+from mindspore import compiled_with_cxx11_abi, context, Tensor
 from mindspore.common import dtype as mstype
 from mindspore.nn import Cell
 import mindspore.ops as ops
@@ -28,7 +29,7 @@ from mindspore.ops.operations import _inner_ops as inner
 
 class AOTSingleOutputNet(Cell):
     def __init__(self, func, out_shapes, out_types, reg=None):
-        super(AOTSingleOutputNet, self).__init__()
+        super().__init__()
 
         self.program = ops.Custom(func, out_shapes, out_types, "aot", reg_info=reg)
 
@@ -38,7 +39,7 @@ class AOTSingleOutputNet(Cell):
 
 class AOTSingleOutputWithAttrNet(Cell):
     def __init__(self, func, out_shapes, out_types, reg=None):
-        super(AOTSingleOutputWithAttrNet, self).__init__()
+        super().__init__()
 
         self.program = ops.Custom(func, out_shapes, out_types, "aot", reg_info=reg)
 
@@ -48,7 +49,7 @@ class AOTSingleOutputWithAttrNet(Cell):
 
 class AOTSingleOutputDynNet(Cell):
     def __init__(self, func, out_types, reg=None):
-        super(AOTSingleOutputDynNet, self).__init__()
+        super().__init__()
 
         self.program = ops.Custom(func, None, out_types, "aot", reg_info=reg)
         self.convert_to_dynamic = inner.ConvertToDynamic(
@@ -75,7 +76,8 @@ def get_cuda_bare_metal_version():
 
 def get_file_path_gpu(cuda, so):
     dir_path = os.path.dirname(os.path.realpath(__file__))
-    cmd = "nvcc -D_GLIBCXX_USE_CXX11_ABI=0 --shared -Xcompiler -fPIC  -o " + dir_path + "/aot_test_files/" + so + \
+    abi = int(compiled_with_cxx11_abi())
+    cmd = f"nvcc -D_GLIBCXX_USE_CXX11_ABI={abi} --shared -Xcompiler -fPIC  -o " + dir_path + "/aot_test_files/" + so + \
           " " + dir_path + "/aot_test_files/" + cuda
     func_path = dir_path + "/aot_test_files/" + so
     return cmd, func_path
@@ -83,8 +85,9 @@ def get_file_path_gpu(cuda, so):
 
 def get_file_path_cpu(cc, so):
     dir_path = os.path.dirname(os.path.realpath(__file__))
-    cmd = "g++ -D_GLIBCXX_USE_CXX11_ABI=0 -std=c++17 --shared -fPIC -o " + dir_path + "/aot_test_files/" + so + " " + \
-          dir_path + "/aot_test_files/" + cc
+    abi = int(compiled_with_cxx11_abi())
+    cmd = f"g++ -D_GLIBCXX_USE_CXX11_ABI={abi} -std=c++17 --shared -fPIC -o " + dir_path + \
+          "/aot_test_files/" + so + " " + dir_path + "/aot_test_files/" + cc
     func_path = dir_path + "/aot_test_files/" + so
     return cmd, func_path
 
@@ -305,7 +308,7 @@ def test_hetero_square_mul():
 
 class SquareGradNet(Cell):
     def __init__(self, func, out_shapes, out_types, bprop, reg):
-        super(SquareGradNet, self).__init__()
+        super().__init__()
         self.square = ops.Custom(func, out_shapes, out_types, "aot", bprop, reg)
 
     def construct(self, x):
@@ -389,7 +392,7 @@ def test_square_aot_bprop():
 
 class AOTMultiOutputNet(Cell):
     def __init__(self, func, out_shapes, out_types, bprop=None, reg=None):
-        super(AOTMultiOutputNet, self).__init__()
+        super().__init__()
 
         self.program = ops.Custom(func, out_shapes, out_types, "aot", bprop, reg)
         self.add = ops.Add()

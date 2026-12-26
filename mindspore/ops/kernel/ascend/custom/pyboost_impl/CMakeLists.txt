@@ -2,7 +2,7 @@
 add_subdirectory(aclnn)
 
 # nnal is an optional package
-if(EXISTS ${ASCEND_NNAL_ATB_PATH})
+if(TARGET mindspore::atb)
     add_subdirectory(atb)
 endif()
 

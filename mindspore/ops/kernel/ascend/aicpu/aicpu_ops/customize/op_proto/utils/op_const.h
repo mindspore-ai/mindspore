@@ -22,6 +22,7 @@
 #ifndef CANN_CUSTOMIZE_OPS_CONST_H_
 #define CANN_CUSTOMIZE_OPS_CONST_H_
 
+#include <string>
 #include <vector>
 #include "graph/operator.h"
 #include "op_util.h"
@@ -49,7 +50,7 @@ inline void GetDataToVector(const uint8_t *const_data, size_t data_size, std::ve
 template <typename T>
 bool GetConstIntData(const ge::Operator &paras, const std::string &const_input_name, std::vector<T> &values) {
   Tensor const_tensor;
-  auto status = paras.GetInputConstData(const_input_name, const_tensor);
+  auto status = paras.GetInputConstData(const_input_name.c_str(), const_tensor);
   if (status == GRAPH_FAILED) {
     OP_LOGW("GetConstIntData", "constvalue [%s] is not exists.", const_input_name.c_str());
     return false;
@@ -96,7 +97,7 @@ bool GetConstIntData(const ge::Operator &paras, const std::string &const_input_n
 template <typename T>
 bool GetConstInt(const ge::Operator &paras, const std::string &const_input_name, T &value) {
   Tensor const_tensor;
-  if (paras.GetInputConstData(const_input_name, const_tensor) == GRAPH_FAILED) {
+  if (paras.GetInputConstData(const_input_name.c_str(), const_tensor) == GRAPH_FAILED) {
     OP_LOGW("GetConstIntData", "constvalue [%s] is not exists.", const_input_name.c_str());
     return false;
   }

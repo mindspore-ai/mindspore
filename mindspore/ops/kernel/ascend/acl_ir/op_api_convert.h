@@ -26,7 +26,6 @@
 #include <memory>
 #include <algorithm>
 #include <functional>
-#include <regex>
 #include <utility>
 #include <tuple>
 #include "kernel/ascend/visible.h"

@@ -214,7 +214,7 @@ if(ENABLE_D)
         COMPONENT mindspore
         NAMELINK_SKIP
     )
-    if(EXISTS ${ASCEND_NNAL_ATB_PATH})
+    if(TARGET mindspore::atb)
         install(
                 TARGETS mindspore_atb_kernels mindspore_pyboost_atb_kernels LIBRARY
                 DESTINATION ${INSTALL_PLUGIN_DIR}/ascend
@@ -234,13 +234,14 @@ if(ENABLE_D)
                 COMPONENT mindspore
         )
     endif()
-    if(ENABLE_MPI)
+    # libmindspore_ascend depends on libd_collective even without MPI.
+    if(TARGET d_collective)
         install(
                 TARGETS d_collective
                 DESTINATION ${INSTALL_PLUGIN_DIR}/ascend
                 COMPONENT mindspore
         )
-        if(DEFINED ENV{MS_INTERNAL_KERNEL_HOME})
+        if(ENABLE_MPI AND DEFINED ENV{MS_INTERNAL_KERNEL_HOME})
             install(
                     TARGETS mindspore_internal_kernels LIBRARY
                     DESTINATION ${INSTALL_PLUGIN_DIR}/ascend

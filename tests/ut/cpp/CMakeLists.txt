@@ -8,9 +8,6 @@ project(ut)
 
 set(PROJECT_DIR "${PROJECT_SOURCE_DIR}/../../..")
 add_compile_definitions(ENABLE_DUMP_IR)
-if(NOT ENABLE_GLIBCXX)
-    add_compile_definitions(_GLIBCXX_USE_CXX11_ABI=0)
-endif()
 
 if(DEFINED ENV{MS_INTERNAL_KERNEL_HOME})
     add_compile_definitions(ENABLE_INTERNAL_KERNELS)
