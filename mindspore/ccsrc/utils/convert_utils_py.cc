@@ -177,9 +177,7 @@ py::object CSRTensorToPyData(const tensor::CSRTensorPtr &csr_tensor) {
 }
 
 py::object COOTensorToPyData(const tensor::COOTensorPtr &coo_tensor) {
-  auto ref = py::tuple(1);
-  ref[0] = coo_tensor;
-  return ref[0];
+  return py::module_::import("mindspore.common._sparse_tensor").attr("COOTensor")(py::arg("coo_tensor") = coo_tensor);
 }
 
 py::object TensorToPyData(const tensor::TensorPtr &tensor, const AbstractBasePtr &abs) {
@@ -1051,6 +1049,8 @@ void ConvertPybindTupleGradToCValue(const py::tuple &input_tuple, std::vector<Va
     const auto item = input_tuple[i];
     if (tensor::IsTensorPy(item)) {
       value = pynative::ConvertPyObjectToTensorWithSourcePyObj(py::reinterpret_borrow<py::object>(item));
+    } else if (py::isinstance<tensor::COOTensor>(item)) {
+      value = py::cast<tensor::COOTensorPtr>(item);
     } else if (py::isinstance<py::none>(item)) {
       value = kNone;
     } else {

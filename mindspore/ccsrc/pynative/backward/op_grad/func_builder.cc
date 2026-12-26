@@ -253,6 +253,22 @@ NodePtr FuncBuilder::EmitOp(const PrimitivePtr &prim, const NodePtrList &inputs)
   runtime::ProfilerRecorder profiler(runtime::ProfilerModule::kPynative, runtime::ProfilerEvent::kEmitOp, prim->name(),
                                      false);
   MS_LOG(DEBUG) << "Emit op " << prim->name();
+  if (prim->name() == "MakeCOOTensor") {
+    MS_EXCEPTION_IF_CHECK_FAIL(inputs.size() == 3, "MakeCOOTensor expects indices, values and dense shape");
+    auto indices = inputs[0]->Value()->cast<tensor::TensorPtr>();
+    auto values = inputs[1]->Value()->cast<tensor::TensorPtr>();
+    auto shape = GetValue<ShapeVector>(inputs[2]->Value());
+    MS_EXCEPTION_IF_NULL(indices);
+    MS_EXCEPTION_IF_NULL(values);
+    return NewFuncNode(std::make_shared<tensor::COOTensor>(indices, values, shape), nullptr, InputType::kOpOutput);
+  }
+  if (prim->name() == "Mul" && inputs.size() == 2 &&
+      (inputs[0]->Value()->isa<tensor::COOTensor>() || inputs[1]->Value()->isa<tensor::COOTensor>())) {
+    return Mul(inputs[0], inputs[1]);
+  }
+  if (prim->name() == "Muls" && inputs.size() == 2 && inputs[0]->Value()->isa<tensor::COOTensor>()) {
+    return Muls(inputs[0], inputs[1]);
+  }
   auto real_inputs = pass_forward_->PassForOpInput(prim, inputs);
   std::vector<ValuePtr> op_inputs;
   op_inputs.reserve(real_inputs.size());
@@ -314,7 +330,9 @@ NodePtr FuncBuilder::Shape(const NodePtr &node, bool tensor) {
 
 void FuncBuilder::MarkSharedGradTensor(const NodePtr &lhs, const NodePtr &rhs) {
   if (lhs.get() == rhs.get()) {
-    auto tensor = lhs->Value()->cast<tensor::TensorPtr>();
+    const auto &value = lhs->Value();
+    auto tensor = value->isa<tensor::COOTensor>() ? value->cast<tensor::COOTensorPtr>()->GetValues()
+                                                  : value->cast<tensor::TensorPtr>();
     MS_EXCEPTION_IF_NULL(tensor);
     tensor->set_user_data("kSharedGradTensor", std::make_shared<bool>(true));
   }
@@ -383,6 +401,12 @@ NodePtr FuncBuilder::Cast(const NodePtr &node, const TypePtr &type) {
   if (node->dtype()->type_id() == type->type_id()) {
     return node;
   }
+  if (node->Value()->isa<tensor::COOTensor>()) {
+    auto sparse = node->Value()->cast<tensor::COOTensorPtr>();
+    auto values = AutoGradUtil::Cast(sparse->GetValues(), type);
+    return NewFuncNode(std::make_shared<tensor::COOTensor>(sparse->GetIndices(), values, sparse->shape()), nullptr,
+                       InputType::kOpOutput);
+  }
   return NativeFunc::Cast(node, Value(static_cast<int64_t>(type->type_id())));
 }
 
@@ -447,6 +471,22 @@ NodePtr FuncBuilder::Sub(const NodePtr &lhs, const NodePtr &rhs) {
 }
 NodePtr FuncBuilder::Mul(const NodePtr &lhs, const NodePtr &rhs) {
   auto [input, other] = UnifyDtype(lhs, rhs);
+  auto sparse = input->Value()->cast<tensor::COOTensorPtr>();
+  auto dense = other;
+  if (sparse == nullptr) {
+    sparse = other->Value()->cast<tensor::COOTensorPtr>();
+    dense = input;
+  }
+  if (sparse != nullptr) {
+    MS_EXCEPTION_IF_CHECK_FAIL(!dense->Value()->isa<tensor::COOTensor>(),
+                               "Multiplication of two sparse gradients is not supported");
+    auto indices = NewFuncNode(sparse->GetIndices(), nullptr, InputType::kOpOutput);
+    auto values = NewFuncNode(sparse->GetValues(), nullptr, InputType::kOpOutput);
+    auto scale = GatherNd(BroadcastTo(dense, sparse == input->Value() ? input : other), indices);
+    auto result = NativeFunc::Mul(values, scale)->Value()->cast<tensor::TensorPtr>();
+    return NewFuncNode(std::make_shared<tensor::COOTensor>(sparse->GetIndices(), result, sparse->shape()), nullptr,
+                       InputType::kOpOutput);
+  }
   return NativeFunc::Mul(input, other);
 }
 NodePtr FuncBuilder::Div(const NodePtr &lhs, const NodePtr &rhs) {
@@ -2234,7 +2274,16 @@ NodePtr FuncBuilder::Zeros(const NodePtr &size, const NodePtr &dtype) {
   return NativeFunc::Zeros(size, dtype, EmitValue(kNone));
 }
 
-NodePtr FuncBuilder::Muls(const NodePtr &input, const NodePtr &other) { return NativeFunc::Muls(input, other); }
+NodePtr FuncBuilder::Muls(const NodePtr &input, const NodePtr &other) {
+  if (input->Value()->isa<tensor::COOTensor>()) {
+    auto sparse = input->Value()->cast<tensor::COOTensorPtr>();
+    auto values = NewFuncNode(sparse->GetValues(), nullptr, InputType::kOpOutput);
+    auto result = NativeFunc::Muls(values, other)->Value()->cast<tensor::TensorPtr>();
+    return NewFuncNode(std::make_shared<tensor::COOTensor>(sparse->GetIndices(), result, sparse->shape()), nullptr,
+                       InputType::kOpOutput);
+  }
+  return NativeFunc::Muls(input, other);
+}
 
 NodePtr FuncBuilder::NLLLossGrad(const NodePtr &logits, const NodePtr &loss_grad, const NodePtr &labels,
                                  const NodePtr &weight, const NodePtr &total_weight, const NodePtr &reduction,

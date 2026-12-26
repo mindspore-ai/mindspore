@@ -114,6 +114,8 @@ struct AutoGradUtil {
   static ValuePtr ShallowCopyAndDetach(const ValuePtr &value);
   static TensorPtr ViewAsSelfWithNoGrad(const TensorPtr &self);
   static TensorPtr Add(const TensorPtr &input, const TensorPtr &other);
+  static ValuePtr Add(const ValuePtr &input, const ValuePtr &other);
+  static ValuePtr Clone(const ValuePtr &input);
   static TensorPtr Clone(const TensorPtr &input);
   static std::vector<autograd::TensorMeta> GenerateInputsMeta(const std::vector<autograd::Edge> &inputs);
   static ValuePtrList AutoCastAndReduce(const ValuePtrList &gradients,
