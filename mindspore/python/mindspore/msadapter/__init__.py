@@ -387,11 +387,14 @@ def npu_apply_fused_adamw_v2(param: Tensor,
                              ):
     """Apply the MindSpore AdamW operator to the supplied state tensors."""
     success = True
-    state_step = state_step - 1
-    if max_exp_avg_sq is None:
-        max_exp_avg_sq = exp_avg_sq
-    _get_adamw_op()(param, exp_avg, exp_avg_sq, max_exp_avg_sq, grad, state_step,
-                    lr, beta1, beta2, weight_decay, eps, amsgrad, maximize)
+    # Optimizer updates are not part of the autograd graph: a later forward/backward
+    # through the updated parameter must not traverse this AdamW update.
+    with no_grad():
+        state_step = state_step - 1
+        if max_exp_avg_sq is None:
+            max_exp_avg_sq = exp_avg_sq
+        _get_adamw_op()(param, exp_avg, exp_avg_sq, max_exp_avg_sq, grad, state_step,
+                        lr, beta1, beta2, weight_decay, eps, amsgrad, maximize)
     return success
 
 def _softmax_backward_data(grad_output, output, dim, input_dtype):
