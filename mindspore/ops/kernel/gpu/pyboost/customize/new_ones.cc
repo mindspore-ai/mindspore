@@ -33,7 +33,7 @@ void NewOnesGPUCustomize(const std::shared_ptr<OpRunner> &op, const TensorPtr &i
   }
 
   auto ones_op = CREATE_PYBOOST_OP(Ones, device::DeviceType::kGPU);
-  auto ones_out = ones_op->Call(size, use_dtype);
+  auto ones_out = ones_op->Call(size, use_dtype, std::nullopt);
   op->set_outputs({ones_out});
 
   MS_LOG(DEBUG) << "NewOnes Call end";

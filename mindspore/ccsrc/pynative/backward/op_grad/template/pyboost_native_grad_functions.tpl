@@ -99,7 +99,7 @@ ValuePtr NativeFunc::ConvertNode2Value(const NodePtr &node) {
     MS_EXCEPTION_IF_NULL(tensor_dtype);
     auto dtype = tensor_dtype->element();
     auto shape = PyNativeAlgo::Common::BuildShape(abs);
-    auto zero_node = Zeros(func_impl->NewFuncNode(MakeValue(shape), nullptr, InputType::kConstant), func_impl->NewFuncNode(MakeValue(static_cast<int64_t>(dtype->type_id())), nullptr, InputType::kConstant));
+    auto zero_node = Zeros(func_impl->NewFuncNode(MakeValue(shape), nullptr, InputType::kConstant), func_impl->NewFuncNode(MakeValue(static_cast<int64_t>(dtype->type_id())), nullptr, InputType::kConstant), func_impl->EmitValue(kNone));
     return zero_node->Value();
   }
   return node->Value();

@@ -34,7 +34,7 @@ tensor::TensorPtr DropoutGradExtAscendCustomize(const TensorPtr &input, const Te
     return clone(input);
   }
   if (p_value == 1.0) {
-    return zeros_like_ext(input, std::nullopt);
+    return zeros_like_ext(input, std::nullopt, std::nullopt);
   }
   auto output = InferOutput<1>(prim::kPrimDropoutGradExt, input, mask, p);
   TensorToDevice(input, mask);

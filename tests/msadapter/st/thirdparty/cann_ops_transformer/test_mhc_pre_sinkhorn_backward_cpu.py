@@ -56,12 +56,14 @@ def _run_device(torch, arrays, hc_eps):
     from cann_ops_transformer.ops.mhc_pre_sinkhorn_backward import mhc_pre_sinkhorn_backward
 
     tensors = {}
+    device = _device()
     for name in NAMES:
         array = arrays[name]
         if name in ("grad_hin", "x"):
-            tensors[name] = torch.tensor(array, dtype=torch.uint16).view(torch.bfloat16)
+            tensor = torch.tensor(array, dtype=torch.uint16).view(torch.bfloat16)
         else:
-            tensors[name] = torch.from_numpy(array)
+            tensor = torch.from_numpy(array)
+        tensors[name] = tensor.to(f"npu:{device}")
     result = mhc_pre_sinkhorn_backward(*[tensors[name] for name in NAMES], hc_eps)
     import mindspore as ms
 

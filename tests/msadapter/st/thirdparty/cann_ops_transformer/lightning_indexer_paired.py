@@ -132,8 +132,9 @@ def extend_inputs(directory, case, backend, torch, device):
     path = directory / "metadata.npy"
     if digest(path) != record["sha256"]:
         raise ValueError("Shared Indexer metadata changed")
+    del backend
     value = torch.from_numpy(np.load(path, allow_pickle=False).copy())
-    return {"metadata": value.to(f"npu:{device}") if backend == "torch_npu" else value}
+    return {"metadata": value.to(f"npu:{device}")}
 
 
 def api(backend, upstream_module):

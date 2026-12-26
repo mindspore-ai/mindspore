@@ -55,7 +55,8 @@ TEST_P(TestArrayOpExpander, array_op) {
     ConstructGraph c;
     auto x = c.NewTensorInput("x", param.input_type, param.input_shape);
     auto dst_type = c.NewValueNode<int64_t>(param.dst_type->type_id());
-    auto op = c.NewCNodeWithBuildInfo(param.op_name, {x, dst_type});
+    auto device = c.NewValueNode(kNone);
+    auto op = c.NewCNodeWithBuildInfo(param.op_name, {x, dst_type, device});
     c.SetOutput(op);
     auto fg = c.GetGraph();
     RunPass(fg, {std::make_shared<graphkernel::GraphKernelExpanderCloud>()});

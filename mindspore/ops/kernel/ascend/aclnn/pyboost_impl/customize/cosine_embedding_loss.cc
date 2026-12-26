@@ -93,14 +93,14 @@ tensor::TensorPtr CosineEmbeddingLossAscendCustomize(const tensor::TensorPtr &in
     std::make_shared<FP64Imm>(EPSILON), std::make_shared<Int64Imm>(1));
   auto denom = sqrt(mul(mag_square1, mag_square2));
   auto cos = div(prod_sum, denom);
-  auto zeros = zeros_like_ext(cos, std::nullopt);
+  auto zeros = zeros_like_ext(cos, std::nullopt, std::nullopt);
   auto cos_shape = cos->shape();
   std::vector<ValuePtr> cos_shape_ptr;
   for (auto i = 0; i < SizeToLong(cos_shape.size()); i++) {
     cos_shape_ptr.emplace_back(std::make_shared<Int64Imm>(cos_shape[i]));
   }
   auto pos = sub_ext(fill_scalar(std::make_shared<ValueTuple>(cos_shape_ptr), std::make_shared<Int64Imm>(1),
-                                 std::make_shared<Int64Imm>(static_cast<int64_t>(cos->data_type()))),
+                                 std::make_shared<Int64Imm>(static_cast<int64_t>(cos->data_type())), std::nullopt),
                      cos, std::make_shared<Int64Imm>(1));
   auto neg = clamp_min(sub_scalar(cos, margin, std::make_shared<Int64Imm>(1)), std::make_shared<Int64Imm>(0));
   auto output_pos = select(eq_scalar(target_tensor, std::make_shared<Int64Imm>(1)), pos, zeros);

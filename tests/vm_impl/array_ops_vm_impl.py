@@ -17,14 +17,21 @@ import numpy as np
 import mindspore.common.dtype as mstype
 from mindspore.common.tensor import Tensor
 from mindspore.ops import operations as P
-from mindspore.ops.auto_generate import SumExt, OnesLikeExt, ZerosLikeExt, Ones, Zeros, SplitWithSize
-from mindspore._c_expression import typing
+from mindspore.ops.auto_generate import SumExt, OnesLikeExt, ZerosLikeExt, Ones, Zeros, FullLike, SplitWithSize
+from mindspore._c_expression import op_enum, typing
 from mindspore.ops.operations import _grad_ops as G
 from mindspore.ops.vm_impl_registry import vm_impl_registry as vm_impl_getters
 from .vm_interface import vm
 
 
 # pylint: disable=unused-argument
+META_DEVICE = op_enum.str_to_enum("Ones", "device", "meta")
+
+
+def _is_meta_device(device):
+    return device == META_DEVICE or device == "meta"
+
+
 @vm_impl_getters.register(P.Assign)
 def vm_impl_assign(self):
     """Generate vm_impl function for Assign"""
@@ -184,12 +191,20 @@ dtype_to_nptype_map = {
 def vm_impl_eye(self):
     """Generate vm_impl function for Eye"""
 
-    def vm_impl(n, m, t):
+    def vm_impl(n, m, t, device=None):
+        if _is_meta_device(device):
+            return Tensor(shape=(n, m), dtype=typing.type_id_to_type(t), device="meta")
         np_type = dtype_to_nptype_map[t]
         ret = np.eye(n, m, dtype=np_type)
         return Tensor(ret)
 
     return vm_impl
+
+
+def _to_mstype_dtype(dtype, default_dtype):
+    if dtype is None:
+        return default_dtype
+    return dtype if isinstance(dtype, typing.Type) else typing.type_id_to_type(dtype)
 
 
 @vm_impl_getters.register(P.InvertPermutation)
@@ -432,8 +447,11 @@ def vm_impl_sum_ext(self):
 def vm_impl_ones_like_ext(self):
     """Generate vm_impl function for ZerosLike"""
 
-    def vm_impl(x, dtype):
-        return Tensor(np.ones_like(x.asnumpy()))
+    def vm_impl(x, dtype, device=None):
+        output_dtype = _to_mstype_dtype(dtype, x.dtype)
+        if _is_meta_device(device) or (device is None and x.is_meta):
+            return Tensor(shape=x.shape, dtype=output_dtype, device="meta")
+        return Tensor(np.ones(x.shape, dtype=mstype._dtype_to_nptype(output_dtype)))  # pylint:disable=protected-access
 
     return vm_impl
 
@@ -442,8 +460,27 @@ def vm_impl_ones_like_ext(self):
 def vm_impl_zeros_like_ext(self):
     """Generate vm_impl function for ZerosLike"""
 
-    def vm_impl(x, dtype):
-        return Tensor(np.zeros_like(x.asnumpy()))
+    def vm_impl(x, dtype, device=None):
+        output_dtype = _to_mstype_dtype(dtype, x.dtype)
+        if _is_meta_device(device) or (device is None and x.is_meta):
+            return Tensor(shape=x.shape, dtype=output_dtype, device="meta")
+        return Tensor(np.zeros(x.shape, dtype=mstype._dtype_to_nptype(output_dtype)))  # pylint:disable=protected-access
+
+    return vm_impl
+
+
+@vm_impl_getters.register(FullLike)
+def vm_impl_full_like(self):
+    """Generate vm_impl function for FullLike"""
+
+    def vm_impl(x, fill_value, dtype, device=None):
+        output_dtype = _to_mstype_dtype(dtype, x.dtype)
+        if _is_meta_device(device) or (device is None and x.is_meta):
+            return Tensor(shape=x.shape, dtype=output_dtype, device="meta")
+        if isinstance(fill_value, Tensor):
+            fill_value = fill_value.asnumpy()
+        output = np.full(x.shape, fill_value, dtype=mstype._dtype_to_nptype(output_dtype))  # pylint:disable=protected-access
+        return Tensor(output)
 
     return vm_impl
 
@@ -452,8 +489,11 @@ def vm_impl_zeros_like_ext(self):
 def vm_impl_ones(self):
     """Generate vm_impl function for ZerosLike"""
 
-    def vm_impl(shape, dtype):
-        return Tensor(np.ones(shape, dtype))
+    def vm_impl(shape, dtype, device=None):
+        output_dtype = _to_mstype_dtype(dtype, mstype.float32)
+        if _is_meta_device(device):
+            return Tensor(shape=shape, dtype=output_dtype, device="meta")
+        return Tensor(np.ones(shape, dtype=mstype._dtype_to_nptype(output_dtype)))  # pylint:disable=protected-access
 
     return vm_impl
 
@@ -462,8 +502,11 @@ def vm_impl_ones(self):
 def vm_impl_zeros(self):
     """Generate vm_impl function for ZerosLike"""
 
-    def vm_impl(shape, dtype):
-        return Tensor(np.zeros(shape, dtype))
+    def vm_impl(shape, dtype, device=None):
+        output_dtype = _to_mstype_dtype(dtype, mstype.float32)
+        if _is_meta_device(device):
+            return Tensor(shape=shape, dtype=output_dtype, device="meta")
+        return Tensor(np.zeros(shape, dtype=mstype._dtype_to_nptype(output_dtype)))  # pylint:disable=protected-access
 
     return vm_impl
 

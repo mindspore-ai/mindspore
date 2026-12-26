@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+"""Parallel tests for the LinSpaceExt operator."""
+
 import pytest
 
 import mindspore.common.dtype as mstype
@@ -30,7 +32,7 @@ def setup_function():
 
 class Net(Cell):
     def __init__(self, strategy=None):
-        super(Net, self).__init__()
+        super().__init__()
         if strategy is None:
             self.lin_space = _get_cache_prim(LinSpaceExt)()
         else:
@@ -53,7 +55,7 @@ def test_lin_space_ext_data_parallel():
     net = Net()
     phase = compile_net(net, start, end, x, mstype.float32)
     validator = ParallelValidator(net, phase)
-    assert validator.check_node_inputs('LinSpaceExt-0', ['ScalarAdd-0', 'ScalarAdd-1', 1, 43])
+    assert validator.check_node_inputs('LinSpaceExt-0', ['ScalarAdd-0', 'ScalarAdd-1', 1, 43, 'None'])
 
 
 def test_lin_space_ext_parallel_all_constant_input():
@@ -70,7 +72,7 @@ def test_lin_space_ext_parallel_all_constant_input():
     net = Net(strategy)
     phase = compile_net(net, start, end, x, mstype.float32)
     validator = ParallelValidator(net, phase)
-    assert validator.check_node_inputs('LinSpaceExt-0', ['ScalarAdd-0', 'ScalarAdd-1', 1, 43])
+    assert validator.check_node_inputs('LinSpaceExt-0', ['ScalarAdd-0', 'ScalarAdd-1', 1, 43, 'None'])
 
 
 def test_lin_space_ext_parallel_with_repeated_cal():
@@ -87,7 +89,7 @@ def test_lin_space_ext_parallel_with_repeated_cal():
     net = Net(strategy)
     phase = compile_net(net, start, end, x, mstype.float32)
     validator = ParallelValidator(net, phase)
-    assert validator.check_node_inputs('LinSpaceExt-0', ['ScalarAdd-0', 'ScalarAdd-1', 2, 43])
+    assert validator.check_node_inputs('LinSpaceExt-0', ['ScalarAdd-0', 'ScalarAdd-1', 2, 43, 'None'])
 
 
 def test_lin_space_ext_parallel_with_x_2():
@@ -104,7 +106,7 @@ def test_lin_space_ext_parallel_with_x_2():
     net = Net(strategy)
     phase = compile_net(net, start, end, x, mstype.float32)
     validator = ParallelValidator(net, phase)
-    assert validator.check_node_inputs('LinSpaceExt-0', ['ScalarAdd-0', 'ScalarAdd-1', 1, 43])
+    assert validator.check_node_inputs('LinSpaceExt-0', ['ScalarAdd-0', 'ScalarAdd-1', 1, 43, 'None'])
 
 
 def test_lin_space_ext_parallel_with_x_2_no_dtype_input():
@@ -121,7 +123,7 @@ def test_lin_space_ext_parallel_with_x_2_no_dtype_input():
     net = Net(strategy)
     phase = compile_net(net, start, end, x)
     validator = ParallelValidator(net, phase)
-    assert validator.check_node_inputs('LinSpaceExt-0', ['ScalarAdd-0', 'ScalarAdd-1', 1, 'None'])
+    assert validator.check_node_inputs('LinSpaceExt-0', ['ScalarAdd-0', 'ScalarAdd-1', 1, 'None', 'None'])
 
 
 def test_lin_space_ext_parallel_strategy_wrong():
@@ -154,4 +156,4 @@ def test_lin_space_ext_dynamic_shape():
     net = Net(strategy)
     phase = compile_net(net, start, end, x, mstype.float32)
     validator = ParallelValidator(net, phase)
-    assert validator.check_node_inputs('LinSpaceExt-0', ['ScalarAdd-0', 'ScalarAdd-1', 2, 43])
+    assert validator.check_node_inputs('LinSpaceExt-0', ['ScalarAdd-0', 'ScalarAdd-1', 2, 43, 'None'])

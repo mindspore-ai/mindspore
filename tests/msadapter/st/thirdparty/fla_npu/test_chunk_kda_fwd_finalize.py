@@ -79,7 +79,7 @@ def test_chunk_kda_fwd_finalize(backend, layout, varlen, state_v_first):
     from fla_npu.ops.ascendc import chunk_kda_fwd_finalize
 
     arrays, cu, expected = _make_case(layout, varlen, state_v_first)
-    inputs = [torch.tensor(array, dtype=torch.bfloat16) for array in arrays]
+    inputs = [torch.tensor(array, dtype=torch.bfloat16).npu() for array in arrays]
     output = chunk_kda_fwd_finalize(*inputs, output_layout=layout, state_v_first=state_v_first, cu_seqlens=cu)
     actual = output.astype(ms.float32).asnumpy()
     assert tuple(output.shape) == expected.shape
@@ -100,9 +100,9 @@ def test_chunk_kda_fwd_finalize_metadata_and_stream(backend):
 
     assert chunk_kda_fwd_finalize is npu_chunk_kda_fwd_finalize
     arrays, cu, expected = _make_case("BNSD", True, False)
-    inputs = [torch.tensor(array, dtype=torch.bfloat16) for array in arrays]
+    inputs = [torch.tensor(array, dtype=torch.bfloat16).npu() for array in arrays]
     # Preserve values while presenting non-contiguous qg_scaled strides.
-    inputs[0] = ms.Tensor(arrays[0].transpose(0, 2, 1, 3).copy(), ms.bfloat16).transpose(0, 2, 1, 3)
+    inputs[0] = ms.Tensor(arrays[0].transpose(0, 2, 1, 3).copy(), ms.bfloat16).npu().transpose(0, 2, 1, 3)
     cu_tensor = ms.Tensor(cu, ms.int64)
     indices = ms.Tensor([0, 0, 1, 0, 1, 1, 2, 0], ms.int64)
     ms.runtime.synchronize()
@@ -128,7 +128,7 @@ def test_chunk_kda_fwd_finalize_invalid_layout(backend, layout, message):
     from fla_npu.ops.ascendc import chunk_kda_fwd_finalize
 
     arrays, _, _ = _make_case("BNSD", False, False)
-    inputs = [torch.tensor(array, dtype=torch.bfloat16) for array in arrays]
+    inputs = [torch.tensor(array, dtype=torch.bfloat16).npu() for array in arrays]
     ms.runtime.synchronize()
     with pytest.raises(RuntimeError, match=message):
         chunk_kda_fwd_finalize(*inputs, output_layout=layout)

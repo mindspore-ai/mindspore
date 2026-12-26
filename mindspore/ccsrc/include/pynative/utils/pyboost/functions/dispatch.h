@@ -17,9 +17,13 @@
 #ifndef MINDSPORE_MINDSPORE_CCSRC_PYNATIVE_UTILS_PYBOOST_FUNCTIONS_DISPATCH_H_
 #define MINDSPORE_MINDSPORE_CCSRC_PYNATIVE_UTILS_PYBOOST_FUNCTIONS_DISPATCH_H_
 
+#include <optional>
+#include <string>
 #include "runtime/utils/visible.h"
 #include "ir/tensor.h"
 #include "ir/anf.h"
+#include "ir/scalar.h"
+#include "mindapi/base/types.h"
 #include "include/pynative/utils/pyboost/functions/auto_grad_guard.h"
 #include "include/runtime/utils/dispatch/dispatch_env.h"
 
@@ -133,6 +137,38 @@ bool IsMetaInput(const T &input) {
 template <typename... Args>
 bool HasMetaInput(const Args &...args) {
   return (IsMetaInput(args) || ...);
+}
+
+inline device::DeviceType GetDeviceTargetFromDeviceArg(device::DeviceType device_target,
+                                                       device::DeviceType current_device,
+                                                       const std::optional<Int64ImmPtr> &device,
+                                                       const std::string &op_name) {
+  if (!device.has_value()) {
+    return device_target;
+  }
+  device::DeviceType requested_device;
+  switch (GetValue<int64_t>(device.value())) {
+    case DEVICE_ASCEND:
+    case DEVICE_NPU_LOWER:
+      requested_device = device::DeviceType::kAscend;
+      break;
+    case DEVICE_CPU:
+    case DEVICE_CPU_LOWER:
+      requested_device = device::DeviceType::kCPU;
+      break;
+    case DEVICE_META_LOWER:
+      return device::DeviceType::kMeta;
+    default:
+      MS_LOG(EXCEPTION) << "Only support ['CPU', 'Ascend', 'cpu', 'npu', 'meta'] for device";
+  }
+
+  if (requested_device != current_device) {
+    MS_EXCEPTION(RuntimeError) << "For '" << op_name << "', creating a tensor on '"
+                               << device::GetDeviceNameByType(requested_device)
+                               << "' is not supported when the current "
+                               << "device is '" << device::GetDeviceNameByType(current_device) << "'.";
+  }
+  return requested_device;
 }
 
 inline void CheckDeviceCount(uint32_t device_mask) {

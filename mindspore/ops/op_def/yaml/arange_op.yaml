@@ -11,6 +11,10 @@ arange:
             dtype: TypeId
             arg_handler: dtype_to_type_id
             default: None
+        device:
+            dtype: int
+            arg_handler: str_to_enum
+            default: None
     args_signature:
         dtype_group: (start, end, step)
     returns:

@@ -395,6 +395,7 @@ def extend_inputs(directory, case, backend, torch, device):
     The cache is byte-identical for both ends; it is reconstructed into this
     framework's target device exactly like the payload tensors.
     """
+    del backend
     caches = load_forward_cache(directory, case["payload"])
     bf16 = case["case"]["dtype"] == "bfloat16"
     extra = {}
@@ -407,7 +408,7 @@ def extend_inputs(directory, case, backend, torch, device):
             t = torch.from_numpy(array.copy()).view(torch.bfloat16)
         else:
             t = torch.from_numpy(array.copy())
-        extra[name] = t.to(f"npu:{device}") if backend == "torch_npu" else t
+        extra[name] = t.to(f"npu:{device}")
     return extra
 
 

@@ -59,7 +59,7 @@ ValuePtrList SelectExtViewBackwardNode::CallBackward(const ValuePtrList &grads) 
   auto grad = grads.at(0)->cast<TensorPtr>();
   MS_EXCEPTION_IF_NULL(grad);
   auto dtype = std::make_shared<Int64Imm>(grad->data_type());
-  auto grad_input = kernel::pyboost::zeros(size, dtype);
+  auto grad_input = kernel::pyboost::zeros(size, dtype, std::nullopt);
   auto select_part = kernel::pyboost::select_ext_view(grad_input, dim_, index_);
   (void)kernel::pyboost::inplace_copy(select_part, grad, std::make_shared<BoolImm>(true));
   return {grad_input};
@@ -71,7 +71,7 @@ ValuePtrList SliceExtViewBackwardNode::CallBackward(const ValuePtrList &grads) {
   auto grad = grads.at(0)->cast<TensorPtr>();
   MS_EXCEPTION_IF_NULL(grad);
   auto dtype = std::make_shared<Int64Imm>(grad->data_type());
-  auto grad_input = kernel::pyboost::zeros(size, dtype);
+  auto grad_input = kernel::pyboost::zeros(size, dtype, std::nullopt);
   auto slice_part = kernel::pyboost::slice_ext_view(grad_input, dim_, start_, end_, step_);
   (void)kernel::pyboost::inplace_copy(slice_part, grad, std::make_shared<BoolImm>(true));
   return {grad_input};
@@ -94,7 +94,7 @@ inline static ValuePtrList SplitWithSizeBackward(const ValuePtrList &grads, cons
       const auto &length = split_sizes[i];
       auto grad_size = self_shape;
       grad_size[real_dim] = length;
-      real_grads[i] = kernel::pyboost::zeros(PackToValue(grad_size), grad_dtype);
+      real_grads[i] = kernel::pyboost::zeros(PackToValue(grad_size), grad_dtype, std::nullopt);
     }
   }
 

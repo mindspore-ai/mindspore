@@ -23,7 +23,8 @@ namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr ArangeAscendCustomize(const ScalarPtr &start, const ScalarPtr &end, const ScalarPtr &step,
-                                        const std::optional<Int64ImmPtr> &dtype);
+                                        const std::optional<Int64ImmPtr> &dtype,
+                                        const std::optional<Int64ImmPtr> &device);
 }  // namespace pyboost
 }  // namespace kernel
 }  // namespace mindspore

@@ -28,8 +28,10 @@ namespace mindspore {
 namespace ops {
 class OPS_API FillScalarFuncImpl : public FillFuncImpl {
  public:
+  using FillFuncImpl::InferShape;
   TypePtr InferType(const PrimitivePtr &primitive, const std::vector<AbstractBasePtr> &input_args) const override;
   // simply infer
+  ShapeArray InferShape(const PrimitivePtr &primitive, const ValuePtrList &input_values) const override;
   TypePtrList InferType(const PrimitivePtr &primitive, const ValuePtrList &input_values) const override;
 };
 }  // namespace ops

@@ -25,8 +25,9 @@
 namespace mindspore {
 namespace kernel {
 namespace pyboost {
-tensor::TensorPtr OnesAscendCustomize(const ValueTuplePtr &size, const std::optional<Int64ImmPtr> &dtype) {
-  auto output = InferOutput<1>(prim::kPrimOnes, size, dtype);
+tensor::TensorPtr OnesAscendCustomize(const ValueTuplePtr &size, const std::optional<Int64ImmPtr> &dtype,
+                                      const std::optional<Int64ImmPtr> &device) {
+  auto output = InferOutput<1>(prim::kPrimOnes, size, dtype, device);
   TensorMalloc(output);
   // Use scalar fill to avoid the AiCPU OnesLike fallback for int64 on Ascend.
   if (output->data_type() == kNumberTypeInt64) {

@@ -142,7 +142,7 @@ def test_output_contract(backend, dtype_name, proj_2d):
     dtype = reference.torch_dtype(torch, dtype_name)
     arrays = _frame_array(3, 2, 16, dtype_name, 41 + (1 if proj_2d else 0))
     proj = arrays["proj_weight"] if proj_2d else arrays["proj_weight"].reshape(-1)
-    values = [torch.tensor(array, dtype=dtype) for array in
+    values = [torch.tensor(array, dtype=dtype).npu() for array in
               (arrays["partial_block"], arrays["block_res"], proj, arrays["norm_weight"])]
     output = block_attention_residuals(*values)
     assert tuple(output.shape) == (3, 16)
@@ -165,7 +165,7 @@ def test_cpu_diagnostic_reported_separately(backend, dtype_name):
 
     arrays = _frame_array(4, 3, 32, dtype_name, 51)
     dtype = reference.torch_dtype(torch, dtype_name)
-    values = [torch.tensor(arrays[name], dtype=dtype) for name in
+    values = [torch.tensor(arrays[name], dtype=dtype).npu() for name in
               ("partial_block", "block_res", "proj_weight", "norm_weight")]
     actual = block_attention_residuals(*values).astype(ms.float32).asnumpy()
     expected = reference.reference(arrays)
@@ -187,15 +187,15 @@ def test_non_contiguous_inputs(backend):
 
     arrays = _frame_array(5, 3, 32, "float32", 61)
     dtype = torch.float32
-    contiguous = [torch.tensor(arrays[name], dtype=dtype) for name in
+    contiguous = [torch.tensor(arrays[name], dtype=dtype).npu() for name in
                   ("partial_block", "block_res", "proj_weight", "norm_weight")]
     expected = block_attention_residuals(*contiguous).asnumpy()
 
-    padded_history = torch.zeros((5, 5, 32), dtype=dtype)
+    padded_history = torch.zeros((5, 5, 32), dtype=dtype).npu()
     padded_history[:, 1:-1, :] = contiguous[1]
-    padded_prefix = torch.zeros((10, 32), dtype=dtype)
+    padded_prefix = torch.zeros((10, 32), dtype=dtype).npu()
     padded_prefix[::2] = contiguous[0]
-    padded_norm = torch.zeros((64,), dtype=dtype)
+    padded_norm = torch.zeros((64,), dtype=dtype).npu()
     padded_norm[::2] = contiguous[3]
     slices = [padded_prefix[::2], padded_history[:, 1:-1, :], contiguous[2], padded_norm[::2]]
     for index in (0, 1, 3):
@@ -217,7 +217,7 @@ def test_token_edges(backend, tokens):
     from cann_ops_transformer import block_attention_residuals
 
     arrays = _frame_array(tokens, 2, 16, "float16", 71 + tokens)
-    values = [torch.tensor(arrays[name], dtype=torch.float16) for name in
+    values = [torch.tensor(arrays[name], dtype=torch.float16).npu() for name in
               ("partial_block", "block_res", "proj_weight", "norm_weight")]
     output = block_attention_residuals(*values)
     assert tuple(output.shape) == (tokens, 16)
@@ -237,7 +237,7 @@ def test_valid_block_num_and_eps_options(backend):
     from cann_ops_transformer import block_attention_residuals
 
     arrays = _frame_array(2, 3, 16, "float32", 81)
-    values = [torch.tensor(arrays[name], dtype=torch.float32) for name in
+    values = [torch.tensor(arrays[name], dtype=torch.float32).npu() for name in
               ("partial_block", "block_res", "proj_weight", "norm_weight")]
     default = block_attention_residuals(*values, valid_block_num=-1).asnumpy()
     explicit = block_attention_residuals(*values, valid_block_num=3).asnumpy()
@@ -266,7 +266,7 @@ def test_rejected_ranks(backend, target, shape, message):
     from cann_ops_transformer import block_attention_residuals
 
     arrays = _frame_array(2, 4, 16, "float32", 91)
-    values = [torch.tensor(arrays[name], dtype=torch.float32) for name in
+    values = [torch.tensor(arrays[name], dtype=torch.float32).npu() for name in
               ("partial_block", "block_res", "proj_weight", "norm_weight")]
     values[0 if target == "partial" else 1] = torch.zeros(shape, dtype=torch.float32)
     with pytest.raises(RuntimeError, match=message):
@@ -325,7 +325,7 @@ def test_rejected_valid_block_num(backend):
     from cann_ops_transformer import block_attention_residuals
 
     arrays = _frame_array(2, 3, 16, "float32", 101)
-    values = [torch.tensor(arrays[name], dtype=torch.float32) for name in
+    values = [torch.tensor(arrays[name], dtype=torch.float32).npu() for name in
               ("partial_block", "block_res", "proj_weight", "norm_weight")]
     with pytest.raises(RuntimeError, match="valid_block_num"):
         _rejected(ms, block_attention_residuals, *values, valid_block_num=2)
@@ -364,7 +364,7 @@ def test_rejected_norm_eps(backend, eps):
     from cann_ops_transformer import block_attention_residuals
 
     arrays = _frame_array(2, 3, 16, "float32", 111)
-    values = [torch.tensor(arrays[name], dtype=torch.float32) for name in
+    values = [torch.tensor(arrays[name], dtype=torch.float32).npu() for name in
               ("partial_block", "block_res", "proj_weight", "norm_weight")]
     with pytest.raises(RuntimeError, match="norm_eps"):
         _rejected(ms, block_attention_residuals, *values, norm_eps=eps)
@@ -382,10 +382,10 @@ def test_rejected_weight_shapes(backend):
     from cann_ops_transformer import block_attention_residuals
 
     arrays = _frame_array(2, 3, 16, "float32", 121)
-    partial = torch.tensor(arrays["partial_block"], dtype=torch.float32)
-    history = torch.tensor(arrays["block_res"], dtype=torch.float32)
-    good_proj = torch.tensor(arrays["proj_weight"], dtype=torch.float32)
-    good_norm = torch.tensor(arrays["norm_weight"], dtype=torch.float32)
+    partial = torch.tensor(arrays["partial_block"], dtype=torch.float32).npu()
+    history = torch.tensor(arrays["block_res"], dtype=torch.float32).npu()
+    good_proj = torch.tensor(arrays["proj_weight"], dtype=torch.float32).npu()
+    good_norm = torch.tensor(arrays["norm_weight"], dtype=torch.float32).npu()
     with pytest.raises(RuntimeError, match="proj_weight"):
         _rejected(ms, block_attention_residuals, partial, history, torch.zeros((2, 16)), good_norm)
     with pytest.raises(RuntimeError, match="norm_weight"):
@@ -404,10 +404,10 @@ def test_rejected_dtype_mismatch(backend):
     from cann_ops_transformer import block_attention_residuals
 
     arrays = _frame_array(2, 3, 16, "float32", 131)
-    partial = torch.tensor(arrays["partial_block"], dtype=torch.float32)
-    history = torch.tensor(arrays["block_res"], dtype=torch.float16)
-    proj = torch.tensor(arrays["proj_weight"], dtype=torch.float32)
-    norm = torch.tensor(arrays["norm_weight"], dtype=torch.float32)
+    partial = torch.tensor(arrays["partial_block"], dtype=torch.float32).npu()
+    history = torch.tensor(arrays["block_res"], dtype=torch.float16).npu()
+    proj = torch.tensor(arrays["proj_weight"], dtype=torch.float32).npu()
+    norm = torch.tensor(arrays["norm_weight"], dtype=torch.float32).npu()
     with pytest.raises(RuntimeError, match="dtype must match"):
         _rejected(ms, block_attention_residuals, partial, history, proj, norm)
 
@@ -424,8 +424,8 @@ def test_rejected_undefined_input(backend):
     from cann_ops_transformer import block_attention_residuals
 
     arrays = _frame_array(2, 3, 16, "float32", 141)
-    history = torch.tensor(arrays["block_res"], dtype=torch.float32)
-    proj = torch.tensor(arrays["proj_weight"], dtype=torch.float32)
-    norm = torch.tensor(arrays["norm_weight"], dtype=torch.float32)
+    history = torch.tensor(arrays["block_res"], dtype=torch.float32).npu()
+    proj = torch.tensor(arrays["proj_weight"], dtype=torch.float32).npu()
+    norm = torch.tensor(arrays["norm_weight"], dtype=torch.float32).npu()
     with pytest.raises(RuntimeError, match="defined"):
         _rejected(ms, block_attention_residuals, None, history, proj, norm)

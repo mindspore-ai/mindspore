@@ -757,9 +757,9 @@ std::pair<std::vector<TypeId>, std::vector<TypeId>> GetInputTypeFromAbstractBase
       auto abs_tuple = std::dynamic_pointer_cast<abstract::AbstractTuple>(abs);
       if (abs_tuple->elements().empty()) {
         input_dtype.emplace_back(kTypeUnknown);
-        continue;
+      } else {
+        input_dtype.emplace_back(abs_tuple->elements()[0]->BuildType()->type_id());
       }
-      input_dtype.emplace_back(abs_tuple->elements()[0]->BuildType()->type_id());
     } else {
       input_dtype.emplace_back(GetTypeIdFromAbstractTensor(abs));
     }

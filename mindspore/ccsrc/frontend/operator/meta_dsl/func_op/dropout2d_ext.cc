@@ -110,12 +110,12 @@ BeginFunction(Dropout2dExt, input, p, training, inplace, generator) {
 
   auto return_zeros = [&]() {
     auto zeros_output = [&]() {
-      auto zeros_tensor = Call(Prim(Zeros), Value<std::vector<int64_t>>({}), input_dtype);
+      auto zeros_tensor = Call(Prim(Zeros), Value<std::vector<int64_t>>({}), input_dtype, Value(kNone));
       auto zeros_output = Call(Prim(Mul), input, zeros_tensor);
       Return(zeros_output);
     };
     auto inplace_zeros_output = [&]() {
-      auto zeros_tensor = Call(Prim(Zeros), Value<std::vector<int64_t>>({}), input_dtype);
+      auto zeros_tensor = Call(Prim(Zeros), Value<std::vector<int64_t>>({}), input_dtype, Value(kNone));
       auto inplace_zeros_output = Call(Prim(InplaceMul), input, zeros_tensor);
       Return(inplace_zeros_output);
     };

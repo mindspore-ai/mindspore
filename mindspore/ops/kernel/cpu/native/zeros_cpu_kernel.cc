@@ -22,7 +22,7 @@ namespace mindspore {
 namespace kernel {
 namespace zeros_cpu {
 namespace {
-constexpr size_t kZerosInputsNum = 2;
+constexpr size_t kZerosInputsNum = 3;
 constexpr size_t kZerosOutputsNum = 1;
 }  // namespace
 
@@ -60,6 +60,7 @@ bool ZerosCpuKernelMod::LaunchKernel(const std::vector<kernel::KernelTensor *> &
 #define ZEROS_CPU_REG(MS_T, MS_S, T)                           \
   KernelAttr()                                                 \
     .AddInputAttr(kObjectTypeTuple, MS_T)                      \
+    .AddOptionalInputAttr(kObjectTypeNumber, kNumberTypeInt64) \
     .AddOptionalInputAttr(kObjectTypeNumber, kNumberTypeInt64) \
     .AddOutputAttr(MS_S),                                      \
     &ZerosCpuKernelMod::LaunchKernel<T>

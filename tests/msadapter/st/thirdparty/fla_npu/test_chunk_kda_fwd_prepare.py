@@ -138,8 +138,9 @@ def test_chunk_kda_fwd_prepare_contract(backend, layout, varlen, mode):
     from chunk_kda_fwd_prepare_runtime import record
 
     data = _case(layout, varlen)
-    tensors = {name: torch.tensor(data[name], dtype=torch.bfloat16) for name in ("q", "k", "v", "g")}
-    tensors["beta"] = torch.tensor(data["beta"], dtype=torch.bfloat16)
+    tensors = {name: torch.tensor(data[name], dtype=torch.bfloat16).npu()
+               for name in ("q", "k", "v", "g")}
+    tensors["beta"] = torch.tensor(data["beta"], dtype=torch.bfloat16).npu()
     result = chunk_kda_fwd_prepare(tensors["q"], tensors["k"], tensors["v"], tensors["g"], tensors["beta"],
                                    1.0, layout=layout, cu_seqlens=data["cu"], backward_mode=mode)
     assert isinstance(result, tuple) and len(result) == 13
@@ -189,8 +190,9 @@ def test_chunk_kda_fwd_prepare_gate_and_norm(backend, layout, varlen):
     from chunk_kda_fwd_prepare_runtime import record
 
     data = _case(layout, varlen)
-    tensors = {name: torch.tensor(data[name], dtype=torch.bfloat16) for name in ("q", "k", "v", "g")}
-    tensors["beta"] = torch.tensor(data["beta"], dtype=torch.bfloat16)
+    tensors = {name: torch.tensor(data[name], dtype=torch.bfloat16).npu()
+               for name in ("q", "k", "v", "g")}
+    tensors["beta"] = torch.tensor(data["beta"], dtype=torch.bfloat16).npu()
     result = chunk_kda_fwd_prepare(tensors["q"], tensors["k"], tensors["v"], tensors["g"], tensors["beta"], 1.0,
                                    layout=layout, cu_seqlens=data["cu"],
                                    use_qk_l2norm_in_kernel=True, use_beta_sigmoid_in_kernel=True,
@@ -222,8 +224,9 @@ def test_chunk_kda_fwd_prepare_aliases_and_metadata(backend):
 
     assert chunk_kda_fwd_prepare is npu_chunk_kda_fwd_prepare
     data = _case("BNSD", True)
-    tensors = {name: torch.tensor(data[name], dtype=torch.bfloat16) for name in ("q", "k", "v", "g")}
-    tensors["beta"] = torch.tensor(data["beta"], dtype=torch.bfloat16)
+    tensors = {name: torch.tensor(data[name], dtype=torch.bfloat16).npu()
+               for name in ("q", "k", "v", "g")}
+    tensors["beta"] = torch.tensor(data["beta"], dtype=torch.bfloat16).npu()
     # Only cu_seqlens: the adapter must derive the canonical chunk_indices itself.
     ms.runtime.synchronize()
     stream = ms.runtime.Stream()
@@ -254,8 +257,9 @@ def test_chunk_kda_fwd_prepare_view_inputs(backend, layout):
     from chunk_kda_fwd_prepare_runtime import record
 
     data = _case("BNSD", True)
-    dense = {name: torch.tensor(data[name], dtype=torch.bfloat16) for name in ("q", "k", "v", "g")}
-    dense["beta"] = torch.tensor(data["beta"], dtype=torch.bfloat16)
+    dense = {name: torch.tensor(data[name], dtype=torch.bfloat16).npu()
+             for name in ("q", "k", "v", "g")}
+    dense["beta"] = torch.tensor(data["beta"], dtype=torch.bfloat16).npu()
     if layout == "BSND":
         # A transpose view: same storage, sequence-major logical shape.
         views = {name: dense[name].permute(0, 2, 1, 3) for name in ("q", "k", "v", "g")}
@@ -301,8 +305,9 @@ def test_chunk_kda_fwd_prepare_invalid(backend, kwargs, message):
     from fla_npu.ops.ascendc import chunk_kda_fwd_prepare
 
     data = _case("BNSD", False)
-    tensors = {name: torch.tensor(data[name], dtype=torch.bfloat16) for name in ("q", "k", "v", "g")}
-    tensors["beta"] = torch.tensor(data["beta"], dtype=torch.bfloat16)
+    tensors = {name: torch.tensor(data[name], dtype=torch.bfloat16).npu()
+               for name in ("q", "k", "v", "g")}
+    tensors["beta"] = torch.tensor(data["beta"], dtype=torch.bfloat16).npu()
     with pytest.raises(ValueError, match=message):
         chunk_kda_fwd_prepare(tensors["q"], tensors["k"], tensors["v"], tensors["g"], tensors["beta"],
                               1.0, **kwargs)

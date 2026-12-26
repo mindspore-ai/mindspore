@@ -17,7 +17,6 @@ from __future__ import absolute_import
 import mindspore
 from mindspore.mint._fused_adamw import _fused_adamw_
 from mindspore import ops
-from mindspore.ops._utils.utils import create_meta_tensor, is_meta_creation
 from mindspore.ops.primitive import constexpr
 from mindspore.common.tensor import Tensor
 from mindspore.common.sparse_tensor_factory import (
@@ -1137,9 +1136,7 @@ def ones(size, *, dtype=None, device=None):
         [[1. 1.]
          [1. 1.]]
     """
-    if is_meta_creation("ones", device):
-        return create_meta_tensor(size, dtype if dtype is not None else mindspore.float32)
-    return ops.auto_generate.ones(size, dtype)
+    return ops.auto_generate.ones(size, dtype, device)
 
 
 def permute(input, dims):
@@ -1377,9 +1374,7 @@ def zeros(size, *, dtype=None, device=None):
         [[0. 0.]
          [0. 0.]]
     """
-    if is_meta_creation("zeros", device):
-        return create_meta_tensor(size, dtype if dtype is not None else mindspore.float32)
-    return ops.auto_generate.zeros(size, dtype)
+    return ops.auto_generate.zeros(size, dtype, device)
 
 
 def fix(input):

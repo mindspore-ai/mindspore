@@ -17,7 +17,7 @@ import copy
 import numpy as np
 
 import mindspore.common.dtype as mstype
-from mindspore._c_expression import typing
+from mindspore._c_expression import op_enum, typing
 from mindspore.common.tensor import Tensor
 from mindspore.ops import operations as P
 from mindspore.ops.auto_generate.gen_ops_prim import SubExt
@@ -27,6 +27,18 @@ from tests.vm_impl.vm_interface import vm
 
 
 # pylint: disable=unused-argument
+META_DEVICE = op_enum.str_to_enum("Ones", "device", "meta")
+
+
+def _is_meta_device(device):
+    return device == META_DEVICE or device == "meta"
+
+
+def _to_mstype_dtype(dtype, default_dtype):
+    if dtype is None:
+        return default_dtype
+    return dtype if isinstance(dtype, typing.Type) else typing.type_id_to_type(dtype)
+
 
 @vm_impl_getters.register(P.FloorMod)
 def vm_impl_floor_mod(self):
@@ -58,8 +70,11 @@ def vm_impl_zeroslike(self):
 
 @vm_impl_getters.register(P.Zeros)
 def vm_impl_zeros(self):
-    def vm_impl(x, y):
-        out = np.zeros(x, mstype._dtype_to_nptype(typing.type_id_to_type(y)))  # pylint:disable=protected-access
+    def vm_impl(x, y, device=None):
+        dtype = _to_mstype_dtype(y, mstype.float32)
+        if _is_meta_device(device):
+            return Tensor(shape=x, dtype=dtype, device="meta")
+        out = np.zeros(x, mstype._dtype_to_nptype(dtype))  # pylint:disable=protected-access
         return Tensor(out)
 
     return vm_impl
@@ -67,8 +82,11 @@ def vm_impl_zeros(self):
 
 @vm_impl_getters.register(P.Ones)
 def vm_impl_ones(self):
-    def vm_impl(x, y):
-        out = np.ones(x, mstype._dtype_to_nptype(typing.type_id_to_type(y)))  # pylint:disable=protected-access
+    def vm_impl(x, y, device=None):
+        dtype = _to_mstype_dtype(y, mstype.float32)
+        if _is_meta_device(device):
+            return Tensor(shape=x, dtype=dtype, device="meta")
+        out = np.ones(x, mstype._dtype_to_nptype(dtype))  # pylint:disable=protected-access
         return Tensor(out)
 
     return vm_impl

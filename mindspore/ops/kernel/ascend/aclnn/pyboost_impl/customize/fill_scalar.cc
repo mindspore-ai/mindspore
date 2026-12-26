@@ -25,8 +25,9 @@ namespace mindspore {
 namespace kernel {
 namespace pyboost {
 tensor::TensorPtr FillScalarAscendCustomize(const ValueTuplePtr &size, const ScalarPtr &fill_value,
-                                            const std::optional<Int64ImmPtr> &dtype) {
-  auto output = InferOutput<1>(prim::kPrimFillScalar, size, fill_value, dtype);
+                                            const std::optional<Int64ImmPtr> &dtype,
+                                            const std::optional<Int64ImmPtr> &device) {
+  auto output = InferOutput<1>(prim::kPrimFillScalar, size, fill_value, dtype, device);
   // No need to convert input
   TensorMalloc(output);
   DISPATCH_ACLNN(aclnnInplaceFillScalar, output, fill_value);
