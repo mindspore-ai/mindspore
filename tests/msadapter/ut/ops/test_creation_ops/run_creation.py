@@ -1,3 +1,5 @@
+"""Validate tensor factories and compare them with saved PyTorch results."""
+
 import os
 import time
 import random
@@ -26,6 +28,7 @@ def seed_all(seed=1234):
 
 
 class TestArange(TestCase):
+    """Check range creation with an exclusive upper bound."""
 
     def test_api_completeness(self):
         """
@@ -53,7 +56,7 @@ class TestArange(TestCase):
         y = torch.arange(start=start, end=end, step=step, dtype=dtype)
 
         print("arange: ", y)
-        benchmark = torch.tensor([1., 1.5, 2.], dtype=torch.float32)
+        benchmark = torch.tensor([1., 1.5, 2.], dtype=torch.float32, device=y.device)
         assert torch.equal(y, benchmark)
 
     def test_performance(self, backend):
@@ -85,7 +88,7 @@ class TestArange(TestCase):
         if backend == "torch":
             if not os.path.exists(".tmp"):
                 os.mkdir(".tmp")
-            torch.save(cost_time, f".tmp/cost_time.pt")
+            torch.save(cost_time, ".tmp/cost_time.pt")
 
         elif backend == "mindspore":
             pt_cost_time = 0.04816
@@ -94,7 +97,7 @@ class TestArange(TestCase):
                                  f"ms cost time {cost_time}, and pt cost time {pt_cost_time}.")
 
     def test_precision_pt(self):
-
+        """Save the PyTorch arange output for the precision check."""
         start = 1
         end = 2.5
         step = 0.5
@@ -111,13 +114,10 @@ class TestArange(TestCase):
         if not os.path.exists(".tmp"):
             os.mkdir(".tmp")
 
-        torch.save(save_dict, f".tmp/arange.pt")
+        torch.save(save_dict, ".tmp/arange.pt")
 
     def test_precision_ms(self):
-
-        # load from saved data
-        pt_data = torch.load(os.path.join(test_path, "arange.pt"), map_location="cpu")
-
+        """Check the half-step sequence against the expected values."""
         y_pt = torch.tensor([1., 1.5, 2.])
 
         start = 1
@@ -129,11 +129,11 @@ class TestArange(TestCase):
 
         # check forward precision
         print(f"ms y is {y_ms}, pt y is {y_pt}")
-        if np.allclose(y_ms, y_pt, 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms, y_pt, rtol=0.0, atol=0.0)
 
 
 class TestLinspace(TestCase):
+    """Check evenly spaced values between two endpoints."""
 
     def test_api_completeness(self):
         """
@@ -160,7 +160,7 @@ class TestLinspace(TestCase):
         y = torch.linspace(start=start, end=end, steps=steps, dtype=dtype)
 
         print("linspace: ", y)
-        benchmark = torch.tensor([-10.], dtype=torch.float32)
+        benchmark = torch.tensor([-10.], dtype=torch.float32, device=y.device)
         assert torch.equal(y, benchmark)
 
     def test_performance(self, backend):
@@ -192,7 +192,7 @@ class TestLinspace(TestCase):
         if backend == "torch":
             if not os.path.exists(".tmp"):
                 os.mkdir(".tmp")
-            torch.save(cost_time, f".tmp/cost_time.pt")
+            torch.save(cost_time, ".tmp/cost_time.pt")
 
         elif backend == "mindspore":
             pt_cost_time = 0.15356
@@ -201,7 +201,7 @@ class TestLinspace(TestCase):
                                  f"ms cost time {cost_time}, and pt cost time {pt_cost_time}.")
 
     def test_precision_pt(self):
-
+        """Save the PyTorch linspace output for the precision check."""
         start = -10
         end = 10
         steps = 5
@@ -216,10 +216,10 @@ class TestLinspace(TestCase):
         if not os.path.exists(".tmp"):
             os.mkdir(".tmp")
 
-        torch.save(save_dict, f".tmp/linspace.pt")
+        torch.save(save_dict, ".tmp/linspace.pt")
 
     def test_precision_ms(self):
-
+        """Compare the linspace output with the saved PyTorch reference."""
         # load from saved data
         pt_data = torch.load(os.path.join(test_path, "linspace.pt"), map_location="cpu")
 
@@ -234,11 +234,11 @@ class TestLinspace(TestCase):
 
         # check forward precision
         print(f"ms y is {y_ms}, pt y is {y_pt}")
-        if np.allclose(y_ms, y_pt, 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms, y_pt, rtol=0.0, atol=0.0)
 
 
 class TestOnes(TestCase):
+    """Check allocation of tensors filled with ones."""
 
     def test_api_completeness(self):
         """
@@ -260,7 +260,7 @@ class TestOnes(TestCase):
         y = torch.ones(size, dtype=dtype)
 
         print("ones: ", y)
-        benchmark = torch.tensor([1., 1., 1., 1., 1.], dtype=torch.bfloat16)
+        benchmark = torch.tensor([1., 1., 1., 1., 1.], dtype=torch.bfloat16, device=y.device)
         assert torch.equal(y, benchmark)
 
     def test_performance(self, backend):
@@ -290,7 +290,7 @@ class TestOnes(TestCase):
         if backend == "torch":
             if not os.path.exists(".tmp"):
                 os.mkdir(".tmp")
-            torch.save(cost_time, f".tmp/cost_time.pt")
+            torch.save(cost_time, ".tmp/cost_time.pt")
 
         elif backend == "mindspore":
             pt_cost_time = 0.1599
@@ -299,7 +299,7 @@ class TestOnes(TestCase):
                                  f"ms cost time {cost_time}, and pt cost time {pt_cost_time}.")
 
     def test_precision_pt(self):
-
+        """Save the PyTorch ones output for the precision check."""
         size = 5
         dtype = torch.float32
 
@@ -313,10 +313,10 @@ class TestOnes(TestCase):
         if not os.path.exists(".tmp"):
             os.mkdir(".tmp")
 
-        torch.save(save_dict, f".tmp/ones.pt")
+        torch.save(save_dict, ".tmp/ones.pt")
 
     def test_precision_ms(self):
-
+        """Compare the ones output with the saved PyTorch reference."""
         # load from saved data
         pt_data = torch.load(os.path.join(test_path, "ones.pt"), map_location="cpu")
 
@@ -329,11 +329,11 @@ class TestOnes(TestCase):
 
         # check forward precision
         print(f"ms y is {y_ms}, pt y is {y_pt}")
-        if np.allclose(y_ms, y_pt, 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms, y_pt, rtol=0.0, atol=0.0)
 
 
 class TestOneslike(TestCase):
+    """Check creating ones with the shape of another tensor."""
 
     def test_api_completeness(self):
         """
@@ -355,7 +355,7 @@ class TestOneslike(TestCase):
         y = torch.ones_like(x, dtype=dtype)
 
         print("oneslike: ", y)
-        benchmark = torch.tensor([[1., 1., 1.], [1., 1., 1.]], dtype=torch.bfloat16)
+        benchmark = torch.tensor([[1., 1., 1.], [1., 1., 1.]], dtype=torch.bfloat16, device=y.device)
         assert torch.equal(y, benchmark)
 
     def test_performance(self, backend):
@@ -385,7 +385,7 @@ class TestOneslike(TestCase):
         if backend == "torch":
             if not os.path.exists(".tmp"):
                 os.mkdir(".tmp")
-            torch.save(cost_time, f".tmp/cost_time.pt")
+            torch.save(cost_time, ".tmp/cost_time.pt")
 
         elif backend == "mindspore":
             pt_cost_time = 0.179
@@ -394,7 +394,7 @@ class TestOneslike(TestCase):
                                  f"ms cost time {cost_time}, and pt cost time {pt_cost_time}.")
 
     def test_precision_pt(self):
-
+        """Save the PyTorch ones_like output for the precision check."""
         x = torch.empty(2, 3).npu()
         dtype = torch.float32
 
@@ -408,10 +408,10 @@ class TestOneslike(TestCase):
         if not os.path.exists(".tmp"):
             os.mkdir(".tmp")
 
-        torch.save(save_dict, f".tmp/ones_like.pt")
+        torch.save(save_dict, ".tmp/ones_like.pt")
 
     def test_precision_ms(self):
-
+        """Compare the ones_like output with the saved PyTorch reference."""
         # load from saved data
         pt_data = torch.load(os.path.join(test_path, "ones_like.pt"), map_location="cpu")
 
@@ -424,11 +424,11 @@ class TestOneslike(TestCase):
 
         # check forward precision
         print(f"ms y is {y_ms}, pt y is {y_pt}")
-        if np.allclose(y_ms, y_pt, 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms, y_pt, rtol=0.0, atol=0.0)
 
 
 class TestZeros(TestCase):
+    """Check allocation of tensors filled with zeros."""
 
     def test_api_completeness(self):
         """
@@ -453,7 +453,7 @@ class TestZeros(TestCase):
         y = torch.zeros(size, dtype=dtype, requires_grad=requires_grad)
 
         print("zeros: ", y)
-        benchmark = torch.tensor([0., 0., 0., 0., 0.], dtype=torch.bfloat16)
+        benchmark = torch.tensor([0., 0., 0., 0., 0.], dtype=torch.bfloat16, device=y.device)
         assert torch.equal(y, benchmark)
 
     def test_performance(self, backend):
@@ -484,7 +484,7 @@ class TestZeros(TestCase):
         if backend == "torch":
             if not os.path.exists(".tmp"):
                 os.mkdir(".tmp")
-            torch.save(cost_time, f".tmp/cost_time.pt")
+            torch.save(cost_time, ".tmp/cost_time.pt")
 
         elif backend == "mindspore":
             pt_cost_time = 0.06341
@@ -493,7 +493,7 @@ class TestZeros(TestCase):
                                  f"ms cost time {cost_time}, and pt cost time {pt_cost_time}.")
 
     def test_precision_pt(self):
-
+        """Save the PyTorch zeros output for the precision check."""
         size = 5
         dtype = torch.float32
         requires_grad = True
@@ -508,10 +508,10 @@ class TestZeros(TestCase):
         if not os.path.exists(".tmp"):
             os.mkdir(".tmp")
 
-        torch.save(save_dict, f".tmp/zeros.pt")
+        torch.save(save_dict, ".tmp/zeros.pt")
 
     def test_precision_ms(self):
-
+        """Compare the zeros output with the saved PyTorch reference."""
         # load from saved data
         pt_data = torch.load(os.path.join(test_path, "zeros.pt"), map_location="cpu")
 
@@ -525,11 +525,11 @@ class TestZeros(TestCase):
 
         # check forward precision
         print(f"ms y is {y_ms}, pt y is {y_pt}")
-        if np.allclose(y_ms, y_pt, 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms, y_pt, rtol=0.0, atol=0.0)
 
 
 class TestZeroslike(TestCase):
+    """Check creating zeros with the shape of another tensor."""
 
     def test_api_completeness(self):
         """
@@ -550,7 +550,7 @@ class TestZeroslike(TestCase):
         y = torch.zeros_like(x, dtype=dtype)
 
         print("zeroslike: ", y)
-        benchmark = torch.tensor([[0., 0., 0.], [0., 0., 0.]], dtype=torch.bfloat16)
+        benchmark = torch.tensor([[0., 0., 0.], [0., 0., 0.]], dtype=torch.bfloat16, device=y.device)
         assert torch.equal(y, benchmark)
 
     def test_performance(self, backend):
@@ -580,7 +580,7 @@ class TestZeroslike(TestCase):
         if backend == "torch":
             if not os.path.exists(".tmp"):
                 os.mkdir(".tmp")
-            torch.save(cost_time, f".tmp/cost_time.pt")
+            torch.save(cost_time, ".tmp/cost_time.pt")
 
         elif backend == "mindspore":
             pt_cost_time = 0.06769
@@ -589,7 +589,7 @@ class TestZeroslike(TestCase):
                                  f"ms cost time {cost_time}, and pt cost time {pt_cost_time}.")
 
     def test_precision_pt(self):
-
+        """Save the PyTorch zeros_like output for the precision check."""
         x = torch.empty(2, 3).npu()
         dtype = torch.float32
 
@@ -603,10 +603,10 @@ class TestZeroslike(TestCase):
         if not os.path.exists(".tmp"):
             os.mkdir(".tmp")
 
-        torch.save(save_dict, f".tmp/zeros_like.pt")
+        torch.save(save_dict, ".tmp/zeros_like.pt")
 
     def test_precision_ms(self):
-
+        """Compare the zeros_like output with the saved PyTorch reference."""
         # load from saved data
         pt_data = torch.load(os.path.join(test_path, "zeros_like.pt"), map_location="cpu")
 
@@ -619,11 +619,12 @@ class TestZeroslike(TestCase):
 
         # check forward precision
         print(f"ms y is {y_ms}, pt y is {y_pt}")
-        if np.allclose(y_ms, y_pt, 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms, y_pt, rtol=0.0, atol=0.0)
 
 
 class TestEmptyLike(TestCase):
+    """Check memory pinning for empty_like allocations."""
+
     def test_api_completeness(self):
         """
         Feature: TestEmptyLike.
@@ -634,21 +635,23 @@ class TestEmptyLike(TestCase):
             self.test_pin_memory()
 
     def test_pin_memory(self):
-        input = torch.tensor(10.)
-        x = torch.empty_like(input)
+        """Check the default and explicit pinning options for empty_like."""
+        source = torch.tensor(10.)
+        x = torch.empty_like(source)
         assert not x.is_pinned()
 
-        x = torch.empty_like(input, pin_memory=False)
+        x = torch.empty_like(source, pin_memory=False)
         assert not x.is_pinned()
 
-        x = torch.empty_like(input, device='cpu', pin_memory=True)
+        x = torch.empty_like(source, device='cpu', pin_memory=True)
         assert x.is_pinned()
 
-        x = torch.empty_like(input, device='cpu', pin_memory=False)
+        x = torch.empty_like(source, device='cpu', pin_memory=False)
         assert not x.is_pinned()
 
 
 class TestFrombuffer(TestCase):
+    """Check loading typed tensor values from a buffer."""
 
 
     def test_api_completeness(self):
@@ -660,11 +663,11 @@ class TestFrombuffer(TestCase):
         np_arr = np.array([1.0, 2.0, 3.0, 4.0], dtype=np.float32)
         tensor = torch.frombuffer(np_arr.data, dtype=torch.float32)
         benchmark = torch.tensor([1.0, 2.0, 3.0, 4.0], dtype=torch.float32)
-        assert torch.equal(tensor, benchmark), f"test frombuffer with dtype float32 error"
+        assert torch.equal(tensor, benchmark), "test frombuffer with dtype float32 error"
 
         np_empty_arr = np.array([], dtype=np.float32)
         tensor_empty = torch.frombuffer(np_empty_arr.data, dtype=torch.float32)
-        assert tensor_empty.numel() == 0, f"test frombuffer with empty data error"
+        assert tensor_empty.numel() == 0, "test frombuffer with empty data error"
 
 
     def test_performance(self, backend):
@@ -676,8 +679,8 @@ class TestFrombuffer(TestCase):
         repeat_times = 100
 
         sample_data = torch.arange(0, 10, dtype=torch.float32)
-        buffer = sample_data.numpy().tobytes() 
-        dtype = torch.float32 
+        buffer = sample_data.numpy().tobytes()
+        dtype = torch.float32
 
         start_time = time.time()
         for _ in range(repeat_times):
@@ -690,17 +693,16 @@ class TestFrombuffer(TestCase):
         if backend == "torch":
             if not os.path.exists(".tmp"):
                 os.mkdir(".tmp")
-            torch.save(cost_time, f".tmp/frombuffer_cost_time.pt")
+            torch.save(cost_time, ".tmp/frombuffer_cost_time.pt")
 
         elif backend == "mindspore":
-            pt_cost_time = 0.04 
+            pt_cost_time = 0.04
             if cost_time > pt_cost_time * 1.5:
                 raise ValueError(f"Expect ms cost time <= (pt cost time * 1.2), but got "
                                 f"ms cost time {cost_time}, and pt cost time {pt_cost_time}.")
-        
-    def test_precision_pt(self):
 
-        dtype = torch.float32
+    def test_precision_pt(self):
+        """Save the PyTorch frombuffer output for the precision check."""
         np_arr = np.array([1.0, 2.0, 3.0, 4.0], dtype=np.float32)
         y = torch.frombuffer(np_arr.data, dtype=torch.float32)
 
@@ -711,24 +713,22 @@ class TestFrombuffer(TestCase):
         if not os.path.exists(".tmp"):
             os.mkdir(".tmp")
 
-        torch.save(save_dict, f".tmp/frombuffer.pt")
+        torch.save(save_dict, ".tmp/frombuffer.pt")
 
 
     def test_precision_ms(self):
-
+        """Compare the frombuffer output with the saved PyTorch reference."""
 
         pt_data = torch.load(os.path.join(test_path, "frombuffer.pt"), map_location="cpu")
-        
+
         y_pt = pt_data['y']
 
         np_arr = np.array([1.0, 2.0, 3.0, 4.0], dtype=np.float32)
-        dtype = torch.float32
 
         y_ms = torch.frombuffer(np_arr.data, dtype=torch.float32)
 
         print(f"ms y is {y_ms}, pt y is {y_pt}")
-        if np.allclose(y_ms, y_pt, 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms, y_pt, rtol=0.0, atol=0.0)
 
 
 if __name__ == "__main__":

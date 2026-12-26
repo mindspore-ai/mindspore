@@ -14,12 +14,15 @@
  * limitations under the License.
  */
 #include "include/runtime/utils/runtime_conf/runtime_conf.h"
+#include "include/runtime/utils/dispatch/dispatch_env.h"
 #include "pybind_api/runtime/runtime_api.h"
 
 namespace py = pybind11;
 namespace mindspore {
 namespace runtime {
 void RegRuntimeConf(py::module *m) {
+  (void)m->def("_set_dispatch_mode", &mindspore::SetDispatchMode, py::arg("mode"),
+               "Set cached native device dispatch mode: 0=off, 1=checks, 2=stacks, 3=no checks.");
   (void)py::class_<RuntimeConf, std::shared_ptr<RuntimeConf>>(*m, "RuntimeConf")
     .def_static("get_instance", &RuntimeConf::GetInstance, "Get Runtime Instance")
     .def("set_launch_blocking", &RuntimeConf::set_launch_blocking, "Set launch blocking")

@@ -1,10 +1,12 @@
+"""Check tensor arithmetic, elementwise functions and type conversions."""
+
 import os
 import time
 import random
 import argparse
 import torch
 import torch_npu
-from torch_npu.testing.testcase import TestCase, run_tests
+from torch_npu.testing.testcase import TestCase
 import numpy as np
 
 # load from saved data
@@ -24,6 +26,7 @@ def seed_all(seed=1234):
 
 
 class TestAbs(TestCase):
+    """Check elementwise absolute values."""
 
     def test_api_completeness(self):
         """
@@ -38,6 +41,7 @@ class TestAbs(TestCase):
         assert torch.equal(y, expected), f"for TestAbs, expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check abs on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.empty(2, 3).fill_(float('inf')),
@@ -173,14 +177,17 @@ class TestAbs(TestCase):
             print(f'abs shape {shape} single max memory {max_memory}')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
             if backward_cost_time > pt_backward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms backward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {backward_cost_time}, and pt cost time {pt_backward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms backward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {backward_cost_time}, '
+                                 f'and pt cost time {pt_backward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype=torch.bfloat16):
+        """Save the PyTorch abs output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -214,6 +221,7 @@ class TestAbs(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the abs output and input gradient with the saved PyTorch reference."""
         weight_grad = []
 
         def weight_hook(grad):
@@ -237,17 +245,17 @@ class TestAbs(TestCase):
 
         # check forward precision
         print(f"ms output is {y_ms}, pt output is {y_pt}")
-        if np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
         # check backward precision
         assert weight_grad and weight_grad[0] is not None, f"Expect weight_grad is not None, but got {weight_grad}"
         print(f"ms grad is:\n{weight_grad[0]},\npt grad is:\n{x_grad_pt}")
-        if np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestAbsolute(TestCase):
+    """Check the absolute alias for elementwise magnitude."""
+
     def test_api_completeness(self):
         """
         Feature: TestAbsolute.
@@ -261,6 +269,7 @@ class TestAbsolute(TestCase):
         assert torch.equal(y, expected), f"for TestAbs, expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check absolute on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.empty(2, 3).fill_(float('inf')),
@@ -395,14 +404,17 @@ class TestAbsolute(TestCase):
             print(f'absolute shape {shape} single max memory {max_memory}')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
             if backward_cost_time > pt_backward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms backward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {backward_cost_time}, and pt cost time {pt_backward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms backward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {backward_cost_time}, '
+                                 f'and pt cost time {pt_backward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype):
+        """Save the PyTorch absolute output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -435,6 +447,7 @@ class TestAbsolute(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the absolute output and input gradient with the saved PyTorch reference."""
         weight_grad = []
 
         def weight_hook(grad):
@@ -458,17 +471,16 @@ class TestAbsolute(TestCase):
 
         # check forward precision
         print(f"ms output is {y_ms}, pt output is {y_pt}")
-        if np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
         # check backward precision
         assert weight_grad and weight_grad[0] is not None, f"Expect weight_grad is not None, but got {weight_grad}"
         print(f"ms grad is:\n{weight_grad[0]},\npt grad is:\n{x_grad_pt}")
-        if np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestAdd(TestCase):
+    """Check tensor addition and scaling of the second operand."""
 
     def test_api_completeness(self):
         """
@@ -496,6 +508,7 @@ class TestAdd(TestCase):
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for TestAdd, expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check add on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.empty(2, 3).fill_(float('inf')),
@@ -632,14 +645,17 @@ class TestAdd(TestCase):
             print(f'add shape {shape} single max memory {max_memory}')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
             if backward_cost_time > pt_backward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms backward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {backward_cost_time}, and pt cost time {pt_backward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms backward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {backward_cost_time}, '
+                                 f'and pt cost time {pt_backward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype):
+        """Save the PyTorch add output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -672,6 +688,7 @@ class TestAdd(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the add output and input gradient with the saved PyTorch reference."""
         weight_grad = []
 
         def weight_hook(grad):
@@ -695,17 +712,17 @@ class TestAdd(TestCase):
 
         # check forward precision
         print(f"ms output is {y_ms}, pt output is {y_pt}")
-        if np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
         # check backward precision
         assert weight_grad and weight_grad[0] is not None, f"Expect weight_grad is not None, but got {weight_grad}"
         print(f"ms grad is:\n{weight_grad[0]},\npt grad is:\n{x_grad_pt}")
-        if np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestCeil(TestCase):
+    """Check rounding toward positive infinity."""
+
     def test_api_completeness(self):
         """
         Feature: TestCeil.
@@ -716,7 +733,7 @@ class TestCeil(TestCase):
         y = x.ceil()
         print('ceil:', y)
         expected = torch.tensor([17., 19., 20., 20.])
-        torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for ceil, expected: {expected}, but got {y}"
+        assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for ceil, expected: {expected}, but got {y}"
 
         x = torch.tensor([[-0.6341, -1.4208, -1.0900, 0.5826],
                           [-0.6341, -1.4208, -1.0900, 0.5826]])
@@ -727,6 +744,7 @@ class TestCeil(TestCase):
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for ceil, expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check ceil on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.empty(2, 3).fill_(float('inf')),
@@ -833,9 +851,6 @@ class TestCeil(TestCase):
                 ms.runtime.reset_max_memory_allocated()
 
                 # forward
-                def flag_func():
-                    pass
-
                 forward_start_time = time.time()
                 y = x.ceil()
                 forward_cost_time += (time.time() - forward_start_time)
@@ -864,14 +879,17 @@ class TestCeil(TestCase):
             print(f'ceil shape {shape} single max memory {max_memory}')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
             if backward_cost_time > pt_backward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms backward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {backward_cost_time}, and pt cost time {pt_backward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms backward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {backward_cost_time}, '
+                                 f'and pt cost time {pt_backward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype):
+        """Save the PyTorch ceil output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -905,6 +923,7 @@ class TestCeil(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the ceil output and input gradient with the saved PyTorch reference."""
         weight_grad = []
 
         def weight_hook(grad):
@@ -927,17 +946,16 @@ class TestCeil(TestCase):
 
         # check forward precision
         print(f"ms output is {y_ms}, pt output is {y_pt}")
-        if np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
         # check backward precision
         assert weight_grad and weight_grad[0] is not None, f"Expect weight_grad is not None, but got {weight_grad}"
         print(f"ms grad is:\n{weight_grad[0]},\npt grad is:\n{x_grad_pt}")
-        if np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestClamp(TestCase):
+    """Check bounding values by minimum and maximum limits."""
 
     def test_api_completeness(self):
         """
@@ -951,21 +969,22 @@ class TestClamp(TestCase):
         expected = torch.tensor([-0.5000000000, 0.1581391394, 0.5000000000, 0.3553900421])
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for TestClamp, expected: {expected}, but got {y}"
 
-        x = torch.tensor([2.3016286, 1.2361908, -0.1439718, 0.0350262])
+        x = torch.tensor([2.3016286, 1.2361908, -0.1439718, 0.0350262]).npu()
         min_ = torch.linspace(-1, 1, steps=4)
         y = x.clamp(min=min_)
         print(y)
-        expected = torch.tensor([2.3016286, 1.2361908, 0.3333333, 1.0000000])
+        expected = torch.tensor([2.3016286, 1.2361908, 0.3333333, 1.0000000]).npu()
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for TestClamp, expected: {expected}, but got {y}"
 
-        x = torch.tensor([-1.2858136, 0.4902603, 0.2593709, 0.7027668])
+        x = torch.tensor([-1.2858136, 0.4902603, 0.2593709, 0.7027668]).npu()
         max_ = torch.linspace(-1, 1, steps=4)
         y = x.clamp(max=max_)
         print(y)
-        expected = torch.tensor([-1.2858136, -0.3333333, 0.2593709, 0.7027668])
+        expected = torch.tensor([-1.2858136, -0.3333333, 0.2593709, 0.7027668]).npu()
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for TestClamp, expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check clamp on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.tensor([[0.5000, 0.5000, 0.5000],
@@ -1102,14 +1121,17 @@ class TestClamp(TestCase):
             print(f'clamp shape {shape} single max memory {max_memory}')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
             if backward_cost_time > pt_backward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms backward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {backward_cost_time}, and pt cost time {pt_backward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms backward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {backward_cost_time}, '
+                                 f'and pt cost time {pt_backward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype):
+        """Save the PyTorch clamp output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -1143,6 +1165,7 @@ class TestClamp(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the clamp output and input gradient with the saved PyTorch reference."""
         weight_grad = []
 
         def weight_hook(grad):
@@ -1165,17 +1188,16 @@ class TestClamp(TestCase):
 
         # check forward precision
         print(f"ms output is {y_ms}, pt output is {y_pt}")
-        if np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
         # check backward precision
         assert weight_grad and weight_grad[0] is not None, f"Expect weight_grad is not None, but got {weight_grad}"
         print(f"ms grad is:\n{weight_grad[0]},\npt grad is:\n{x_grad_pt}")
-        if np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestClip(TestCase):
+    """Check lower and upper bounds through the clip alias."""
 
     def test_api_completeness(self):
         """
@@ -1189,21 +1211,22 @@ class TestClip(TestCase):
         expected = torch.tensor([-0.5000000000, 0.1581391394, 0.5000000000, 0.3553900421])
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for TestClip, expected: {expected}, but got {y}"
 
-        x = torch.tensor([2.3016286, 1.2361908, -0.1439718, 0.0350262])
+        x = torch.tensor([2.3016286, 1.2361908, -0.1439718, 0.0350262]).npu()
         min_ = torch.linspace(-1, 1, steps=4)
         y = x.clip(min=min_)
         print(y)
-        expected = torch.tensor([2.3016286, 1.2361908, 0.3333333, 1.0000000])
+        expected = torch.tensor([2.3016286, 1.2361908, 0.3333333, 1.0000000]).npu()
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for TestClip, expected: {expected}, but got {y}"
 
-        x = torch.tensor([-1.2858136, 0.4902603, 0.2593709, 0.7027668])
+        x = torch.tensor([-1.2858136, 0.4902603, 0.2593709, 0.7027668]).npu()
         max_ = torch.linspace(-1, 1, steps=4)
         y = x.clip(max=max_)
         print(y)
-        expected = torch.tensor([-1.2858136, -0.3333333, 0.2593709, 0.7027668])
+        expected = torch.tensor([-1.2858136, -0.3333333, 0.2593709, 0.7027668]).npu()
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for TestClip, expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check clip on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.tensor([[0.5000, 0.5000, 0.5000],
@@ -1311,9 +1334,6 @@ class TestClip(TestCase):
                 ms.runtime.reset_max_memory_allocated()
 
                 # forward
-                def flag_func():
-                    pass
-
                 forward_start_time = time.time()
                 y = x.clip(min=-0.5, max=0.5)
                 forward_cost_time += (time.time() - forward_start_time)
@@ -1342,14 +1362,17 @@ class TestClip(TestCase):
             print(f'clip shape {shape} single max memory {max_memory}')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
             if backward_cost_time > pt_backward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms backward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {backward_cost_time}, and pt cost time {pt_backward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms backward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {backward_cost_time}, '
+                                 f'and pt cost time {pt_backward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype):
+        """Save the PyTorch clip output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -1383,6 +1406,7 @@ class TestClip(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the clip output and input gradient with the saved PyTorch reference."""
         weight_grad = []
 
         def weight_hook(grad):
@@ -1405,17 +1429,16 @@ class TestClip(TestCase):
 
         # check forward precision
         print(f"ms output is {y_ms}, pt output is {y_pt}")
-        if np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
         # check backward precision
         assert weight_grad and weight_grad[0] is not None, f"Expect weight_grad is not None, but got {weight_grad}"
         print(f"ms grad is:\n{weight_grad[0]},\npt grad is:\n{x_grad_pt}")
-        if np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestCos(TestCase):
+    """Check elementwise cosine values."""
 
     def test_api_completeness(self):
         """
@@ -1430,6 +1453,7 @@ class TestCos(TestCase):
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check cos on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.empty(2, 3).fill_(float('nan')),
@@ -1536,9 +1560,6 @@ class TestCos(TestCase):
                 ms.runtime.reset_max_memory_allocated()
 
                 # forward
-                def flag_func():
-                    pass
-
                 forward_start_time = time.time()
                 y = x.cos()
                 forward_cost_time += (time.time() - forward_start_time)
@@ -1567,14 +1588,17 @@ class TestCos(TestCase):
             print(f'cos shape {shape} single max memory {max_memory}')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
             if backward_cost_time > pt_backward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms backward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {backward_cost_time}, and pt cost time {pt_backward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms backward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {backward_cost_time}, '
+                                 f'and pt cost time {pt_backward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype):
+        """Save the PyTorch cos output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -1608,6 +1632,7 @@ class TestCos(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the cos output and input gradient with the saved PyTorch reference."""
         weight_grad = []
 
         def weight_hook(grad):
@@ -1630,17 +1655,16 @@ class TestCos(TestCase):
 
         # check forward precision
         print(f"ms output is {y_ms}, pt output is {y_pt}")
-        if np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
         # check backward precision
         assert weight_grad and weight_grad[0] is not None, f"Expect weight_grad is not None, but got {weight_grad}"
         print(f"ms grad is:\n{weight_grad[0]},\npt grad is:\n{x_grad_pt}")
-        if np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestDiv(TestCase):
+    """Check tensor division and rounding modes."""
 
     def test_api_completeness(self):
         """
@@ -1688,6 +1712,7 @@ class TestDiv(TestCase):
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check div on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.empty(2, 3).fill_(float('inf')),
@@ -1802,9 +1827,6 @@ class TestDiv(TestCase):
                 ms.runtime.reset_max_memory_allocated()
 
                 # forward
-                def flag_func():
-                    pass
-
                 forward_start_time = time.time()
                 y = x1.div(x2)
                 forward_cost_time += (time.time() - forward_start_time)
@@ -1834,14 +1856,17 @@ class TestDiv(TestCase):
                   f'single pt max memory {pt_max_memory[shape]}')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
             if backward_cost_time > pt_backward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms backward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {backward_cost_time}, and pt cost time {pt_backward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms backward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {backward_cost_time}, '
+                                 f'and pt cost time {pt_backward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype):
+        """Save the PyTorch div output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -1878,6 +1903,7 @@ class TestDiv(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the div output and input gradient with the saved PyTorch reference."""
         weight_grad = []
 
         def weight_hook(grad):
@@ -1907,11 +1933,11 @@ class TestDiv(TestCase):
         # check backward precision
         assert weight_grad and weight_grad[0] is not None, f"Expect weight_grad is not None, but got {weight_grad}"
         print(f"ms grad is:\n{weight_grad[0]},\npt grad is:\n{x1_grad_pt}")
-        if np.allclose(weight_grad[0].to(torch.float16), x1_grad_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(weight_grad[0].to(torch.float16), x1_grad_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestDivide(TestCase):
+    """Check elementwise division through the divide alias."""
 
     def test_api_completeness(self):
         """
@@ -1933,6 +1959,7 @@ class TestDivide(TestCase):
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check divide on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.empty(2, 3).fill_(float('inf')),
@@ -2046,9 +2073,6 @@ class TestDivide(TestCase):
                 ms.runtime.reset_max_memory_allocated()
 
                 # forward
-                def flag_func():
-                    pass
-
                 forward_start_time = time.time()
                 y = x1.divide(x2)
                 forward_cost_time += (time.time() - forward_start_time)
@@ -2078,14 +2102,17 @@ class TestDivide(TestCase):
                   f'single pt max memory {pt_max_memory[shape]}')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
             if backward_cost_time > pt_backward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms backward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {backward_cost_time}, and pt cost time {pt_backward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms backward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {backward_cost_time}, '
+                                 f'and pt cost time {pt_backward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype):
+        """Save the PyTorch divide output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -2122,6 +2149,7 @@ class TestDivide(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the divide output and input gradient with the saved PyTorch reference."""
         weight_grad = []
 
         def weight_hook(grad):
@@ -2151,11 +2179,11 @@ class TestDivide(TestCase):
         # check backward precision
         assert weight_grad and weight_grad[0] is not None, f"Expect weight_grad is not None, but got {weight_grad}"
         print(f"ms grad is:\n{weight_grad[0]},\npt grad is:\n{x1_grad_pt}")
-        if np.allclose(weight_grad[0].to(torch.float16), x1_grad_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(weight_grad[0].to(torch.float16), x1_grad_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestExp(TestCase):
+    """Check the elementwise exponential function."""
 
     def test_api_completeness(self):
         """
@@ -2170,6 +2198,7 @@ class TestExp(TestCase):
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check exp on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.empty(2, 3).fill_(float('inf')),
@@ -2276,9 +2305,6 @@ class TestExp(TestCase):
                 ms.runtime.reset_max_memory_allocated()
 
                 # forward
-                def flag_func():
-                    pass
-
                 forward_start_time = time.time()
                 y = x.exp()
                 forward_cost_time += (time.time() - forward_start_time)
@@ -2306,14 +2332,17 @@ class TestExp(TestCase):
 
             print(f'exp shape {shape} single max memory {max_memory}')
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
             if backward_cost_time > pt_backward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms backward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {backward_cost_time}, and pt cost time {pt_backward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms backward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {backward_cost_time}, '
+                                 f'and pt cost time {pt_backward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype):
+        """Save the PyTorch exp output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -2347,6 +2376,7 @@ class TestExp(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the exp output and input gradient with the saved PyTorch reference."""
         weight_grad = []
 
         def weight_hook(grad):
@@ -2369,17 +2399,16 @@ class TestExp(TestCase):
 
         # check forward precision
         print(f"ms output is {y_ms}, pt output is {y_pt}")
-        if np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
         # check backward precision
         assert weight_grad and weight_grad[0] is not None, f"Expect weight_grad is not None, but got {weight_grad}"
         print(f"ms grad is:\n{weight_grad[0]},\npt grad is:\n{x_grad_pt}")
-        if np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestLog(TestCase):
+    """Check elementwise natural logarithms."""
 
     def test_api_completeness(self):
         """
@@ -2394,6 +2423,7 @@ class TestLog(TestCase):
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check log on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.empty(2, 3).fill_(float('inf')),
@@ -2501,9 +2531,6 @@ class TestLog(TestCase):
                 ms.runtime.reset_max_memory_allocated()
 
                 # forward
-                def flag_func():
-                    pass
-
                 forward_start_time = time.time()
                 y = x.log()
                 forward_cost_time += (time.time() - forward_start_time)
@@ -2531,14 +2558,17 @@ class TestLog(TestCase):
 
             print(f'log shape {shape} single max memory {max_memory}')
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
             if backward_cost_time > pt_backward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms backward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {backward_cost_time}, and pt cost time {pt_backward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms backward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {backward_cost_time}, '
+                                 f'and pt cost time {pt_backward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype=torch.bfloat16):
+        """Save the PyTorch log output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -2572,6 +2602,7 @@ class TestLog(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the log output and input gradient with the saved PyTorch reference."""
         weight_grad = []
 
         def weight_hook(grad):
@@ -2595,17 +2626,16 @@ class TestLog(TestCase):
 
         # check forward precision
         print(f"ms output is {y_ms}, pt output is {y_pt}")
-        if np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
         # check backward precision
         assert weight_grad and weight_grad[0] is not None, f"Expect weight_grad is not None, but got {weight_grad}"
         print(f"ms grad is:\n{weight_grad[0]},\npt grad is:\n{x_grad_pt}")
-        if np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestSin(TestCase):
+    """Check elementwise sine values."""
 
     def test_api_completeness(self):
         """
@@ -2620,6 +2650,7 @@ class TestSin(TestCase):
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check sin on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.empty(2, 3).fill_(float('nan')),
@@ -2726,9 +2757,6 @@ class TestSin(TestCase):
                 ms.runtime.reset_max_memory_allocated()
 
                 # forward
-                def flag_func():
-                    pass
-
                 forward_start_time = time.time()
                 y = x.sin()
                 forward_cost_time += (time.time() - forward_start_time)
@@ -2757,14 +2785,17 @@ class TestSin(TestCase):
             print(f'sin shape {shape} single max memory {max_memory}')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
             if backward_cost_time > pt_backward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms backward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {backward_cost_time}, and pt cost time {pt_backward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms backward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {backward_cost_time}, '
+                                 f'and pt cost time {pt_backward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype):
+        """Save the PyTorch sin output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -2798,6 +2829,7 @@ class TestSin(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the sin output and input gradient with the saved PyTorch reference."""
         weight_grad = []
 
         def weight_hook(grad):
@@ -2820,17 +2852,16 @@ class TestSin(TestCase):
 
         # check forward precision
         print(f"ms output is {y_ms}, pt output is {y_pt}")
-        if np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
         # check backward precision
         assert weight_grad and weight_grad[0] is not None, f"Expect weight_grad is not None, but got {weight_grad}"
         print(f"ms grad is:\n{weight_grad[0]},\npt grad is:\n{x_grad_pt}")
-        if np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestSquare(TestCase):
+    """Check elementwise squares."""
 
     def test_api_completeness(self):
         """
@@ -2845,6 +2876,7 @@ class TestSquare(TestCase):
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check square on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.empty(2, 3).fill_(float('inf')),
@@ -2951,9 +2983,6 @@ class TestSquare(TestCase):
                 ms.runtime.reset_max_memory_allocated()
 
                 # forward
-                def flag_func():
-                    pass
-
                 forward_start_time = time.time()
                 y = x.square()
                 forward_cost_time += (time.time() - forward_start_time)
@@ -2982,14 +3011,17 @@ class TestSquare(TestCase):
             print(f'square shape {shape} single max memory {max_memory}')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
             if backward_cost_time > pt_backward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms backward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {backward_cost_time}, and pt cost time {pt_backward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms backward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {backward_cost_time}, '
+                                 f'and pt cost time {pt_backward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype):
+        """Save the PyTorch square output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -3023,6 +3055,7 @@ class TestSquare(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the square output and input gradient with the saved PyTorch reference."""
         weight_grad = []
 
         def weight_hook(grad):
@@ -3045,17 +3078,16 @@ class TestSquare(TestCase):
 
         # check forward precision
         print(f"ms output is {y_ms}, pt output is {y_pt}")
-        if np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
         # check backward precision
         assert weight_grad and weight_grad[0] is not None, f"Expect weight_grad is not None, but got {weight_grad}"
         print(f"ms grad is:\n{weight_grad[0]},\npt grad is:\n{x_grad_pt}")
-        if np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestMul(TestCase):
+    """Check elementwise multiplication."""
 
     def test_api_completeness(self):
 
@@ -3083,6 +3115,7 @@ class TestMul(TestCase):
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check mul on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.empty(2, 3).fill_(float('inf')),
@@ -3225,14 +3258,17 @@ class TestMul(TestCase):
             print(f'mul shape {shape} single ms max memory {max_memory}, '
                   f'single pt max memory {pt_max_memory[shape]}')
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
             if backward_cost_time > pt_backward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms backward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {backward_cost_time}, and pt cost time {pt_backward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms backward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {backward_cost_time}, '
+                                 f'and pt cost time {pt_backward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype):
+        """Save the PyTorch mul output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -3269,6 +3305,7 @@ class TestMul(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the mul output and input gradient with the saved PyTorch reference."""
         weight_grad = []
 
         def weight_hook(grad):
@@ -3294,17 +3331,16 @@ class TestMul(TestCase):
 
         # check forward precision
         print(f"ms output is {y_ms}, pt output is {y_pt}")
-        if np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
         # check backward precision
         assert weight_grad and weight_grad[0] is not None, f"Expect weight_grad is not None, but got {weight_grad}"
         print(f"ms grad is:\n{weight_grad[0]},\npt grad is:\n{x1_grad_pt}")
-        if np.allclose(weight_grad[0].to(torch.float16), x1_grad_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(weight_grad[0].to(torch.float16), x1_grad_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestDim(TestCase):
+    """Check the number of tensor dimensions."""
 
     def test_api_completeness(self):
         """
@@ -3319,6 +3355,7 @@ class TestDim(TestCase):
         assert y == expected, f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check dim on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': 1,
             'inf': 2,
@@ -3375,7 +3412,7 @@ class TestDim(TestCase):
 
             for i in range(repeat_times + 1):
                 forward_start_time = time.time()
-                y = x.dim()
+                _ = x.dim()
                 forward_cost_time += (time.time() - forward_start_time)
 
                 # 跳过第一次
@@ -3386,14 +3423,13 @@ class TestDim(TestCase):
             print(f'dim shape {shape} single forward cost time {forward_cost_time} ms')
 
         elif backend == 'mindspore':
-            import mindspore as ms
             x = torch.randn(shape, dtype=torch.bfloat16, requires_grad=True).npu()
 
             for i in range(repeat_times + 1):
 
                 # forward
                 forward_start_time = time.time()
-                y = x.dim()
+                _ = x.dim()
                 forward_cost_time += (time.time() - forward_start_time)
 
                 # 跳过第一次
@@ -3404,11 +3440,14 @@ class TestDim(TestCase):
             print(f'dim shape {shape} single forward cost time {forward_cost_time} ms')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
 
 
 class TestFloor(TestCase):
+    """Check rounding toward negative infinity."""
+
     def test_api_completeness(self):
         """
         Feature: TestFloor.
@@ -3419,7 +3458,7 @@ class TestFloor(TestCase):
         y = x.floor()
         print('floor:', y)
         expected = torch.tensor([16., 18., 19., 19.])
-        torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for floor, expected: {expected}, but got {y}"
+        assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for floor, expected: {expected}, but got {y}"
 
         x = torch.tensor([[-0.6341, -1.4208, -1.0900, 0.5826],
                           [-0.6341, -1.4208, -1.0900, 0.5826]])
@@ -3430,6 +3469,7 @@ class TestFloor(TestCase):
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"for floor, expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check floor on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.empty(2, 3).fill_(float('inf')),
@@ -3536,9 +3576,6 @@ class TestFloor(TestCase):
                 ms.runtime.reset_max_memory_allocated()
 
                 # forward
-                def flag_func():
-                    pass
-
                 forward_start_time = time.time()
                 y = x.floor()
                 forward_cost_time += (time.time() - forward_start_time)
@@ -3567,14 +3604,17 @@ class TestFloor(TestCase):
             print(f'floor shape {shape} single max memory {max_memory}')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
             if backward_cost_time > pt_backward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms backward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {backward_cost_time}, and pt cost time {pt_backward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms backward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {backward_cost_time}, '
+                                 f'and pt cost time {pt_backward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype):
+        """Save the PyTorch floor output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -3608,6 +3648,7 @@ class TestFloor(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the floor output and input gradient with the saved PyTorch reference."""
         weight_grad = []
 
         def weight_hook(grad):
@@ -3630,17 +3671,16 @@ class TestFloor(TestCase):
 
         # check forward precision
         print(f"ms output is {y_ms}, pt output is {y_pt}")
-        if np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
         # check backward precision
         assert weight_grad and weight_grad[0] is not None, f"Expect weight_grad is not None, but got {weight_grad}"
         print(f"ms grad is:\n{weight_grad[0]},\npt grad is:\n{x_grad_pt}")
-        if np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestItem(TestCase):
+    """Check extraction of a single Python scalar."""
 
     def test_api_completeness(self):
         """
@@ -3655,6 +3695,7 @@ class TestItem(TestCase):
         assert round(y, 1) == expected, f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check item on inputs containing infinities or NaNs."""
         pt_output = {
             'inf': float('inf'),
             'nan': float('nan'),
@@ -3702,7 +3743,7 @@ class TestItem(TestCase):
 
             for i in range(repeat_times + 1):
                 forward_start_time = time.time()
-                y = x.item()
+                _ = x.item()
                 forward_cost_time += (time.time() - forward_start_time)
 
                 # 跳过第一次
@@ -3713,14 +3754,13 @@ class TestItem(TestCase):
             print(f'item shape {shape} single forward cost time {forward_cost_time} ms')
 
         elif backend == 'mindspore':
-            import mindspore as ms
             x = torch.tensor([[1.2]], dtype=torch.bfloat16).npu()
 
             for i in range(repeat_times + 1):
 
                 # forward
                 forward_start_time = time.time()
-                y = x.item()
+                _ = x.item()
                 forward_cost_time += (time.time() - forward_start_time)
 
                 # 跳过第一次
@@ -3730,11 +3770,13 @@ class TestItem(TestCase):
             forward_cost_time = round(forward_cost_time * 1000 / repeat_times, 4)
             print(f'item shape {shape} single forward cost time {forward_cost_time} ms')
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
 
 
 class TestNelement(TestCase):
+    """Check the element count reported by Tensor.nelement."""
 
     def test_api_completeness(self):
         """
@@ -3750,6 +3792,7 @@ class TestNelement(TestCase):
         assert y == expected, f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check nelement on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': 0,
             'inf': 6,
@@ -3806,7 +3849,7 @@ class TestNelement(TestCase):
 
             for i in range(repeat_times + 1):
                 forward_start_time = time.time()
-                y = x.nelement()
+                _ = x.nelement()
                 forward_cost_time += (time.time() - forward_start_time)
 
                 # 跳过第一次
@@ -3817,17 +3860,13 @@ class TestNelement(TestCase):
             print(f'nelement shape {shape} single forward cost time {forward_cost_time} ms')
 
         elif backend == 'mindspore':
-            import mindspore as ms
             x = torch.randn(shape, dtype=torch.bfloat16, requires_grad=True)
 
             for i in range(repeat_times + 1):
 
                 # forward
-                def flag_func():
-                    pass
-
                 forward_start_time = time.time()
-                y = x.nelement()
+                _ = x.nelement()
                 forward_cost_time += (time.time() - forward_start_time)
 
                 # 跳过第一次
@@ -3838,11 +3877,13 @@ class TestNelement(TestCase):
             print(f'nelement shape {shape} single forward cost time {forward_cost_time} ms')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
 
 
 class TestNumel(TestCase):
+    """Check the element count reported by Tensor.numel."""
 
     def test_api_completeness(self):
         """
@@ -3858,6 +3899,7 @@ class TestNumel(TestCase):
         assert y == expected, f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check numel on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': 0,
             'inf': 6,
@@ -3914,7 +3956,7 @@ class TestNumel(TestCase):
 
             for i in range(repeat_times + 1):
                 forward_start_time = time.time()
-                y = x.numel()
+                _ = x.numel()
                 forward_cost_time += (time.time() - forward_start_time)
 
                 # 跳过第一次
@@ -3925,17 +3967,13 @@ class TestNumel(TestCase):
             print(f'numel shape {shape} single forward cost time {forward_cost_time} ms')
 
         elif backend == 'mindspore':
-            import mindspore as ms
             x = torch.randn(shape, dtype=torch.bfloat16, requires_grad=True)
 
             for i in range(repeat_times + 1):
 
                 # forward
-                def flag_func():
-                    pass
-
                 forward_start_time = time.time()
-                y = x.numel()
+                _ = x.numel()
                 forward_cost_time += (time.time() - forward_start_time)
 
                 # 跳过第一次
@@ -3946,11 +3984,13 @@ class TestNumel(TestCase):
             print(f'numel shape {shape} single forward cost time {forward_cost_time} ms')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
 
 
 class TestSize(TestCase):
+    """Check tensor sizes and individual dimension lengths."""
 
     def test_api_completeness(self):
         """
@@ -3966,6 +4006,7 @@ class TestSize(TestCase):
         assert y == expected, f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check size on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.Size([0]),
             'inf': torch.Size([2, 3]),
@@ -4022,7 +4063,7 @@ class TestSize(TestCase):
 
             for i in range(repeat_times + 1):
                 forward_start_time = time.time()
-                y = x.size()
+                _ = x.size()
                 forward_cost_time += (time.time() - forward_start_time)
 
                 # 跳过第一次
@@ -4033,17 +4074,13 @@ class TestSize(TestCase):
             print(f'size shape {shape} single forward cost time {forward_cost_time} ms')
 
         elif backend == 'mindspore':
-            import mindspore as ms
             x = torch.randn(shape, dtype=torch.bfloat16, requires_grad=True)
 
             for i in range(repeat_times + 1):
 
                 # forward
-                def flag_func():
-                    pass
-
                 forward_start_time = time.time()
-                y = x.size()
+                _ = x.size()
                 forward_cost_time += (time.time() - forward_start_time)
 
                 # 跳过第一次
@@ -4054,11 +4091,13 @@ class TestSize(TestCase):
             print(f'size shape {shape} single forward cost time {forward_cost_time} ms')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
 
 
 class TestRound(TestCase):
+    """Check rounding to the nearest value."""
 
     def test_api_completeness(self):
         """
@@ -4088,6 +4127,7 @@ class TestRound(TestCase):
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check round on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.empty(2, 3).fill_(float('inf')),
@@ -4194,9 +4234,6 @@ class TestRound(TestCase):
                 ms.runtime.reset_max_memory_allocated()
 
                 # forward
-                def flag_func():
-                    pass
-
                 forward_start_time = time.time()
                 y = x.round()
                 forward_cost_time += (time.time() - forward_start_time)
@@ -4225,14 +4262,17 @@ class TestRound(TestCase):
             print(f'round shape {shape} single max memory {max_memory}')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
             if backward_cost_time > pt_backward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms backward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {backward_cost_time}, and pt cost time {pt_backward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms backward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {backward_cost_time}, '
+                                 f'and pt cost time {pt_backward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype):
+        """Save the PyTorch round output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -4266,6 +4306,7 @@ class TestRound(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the round output and input gradient with the saved PyTorch reference."""
         weight_grad = []
 
         def weight_hook(grad):
@@ -4288,17 +4329,16 @@ class TestRound(TestCase):
 
         # check forward precision
         print(f"ms output is {y_ms}, pt output is {y_pt}")
-        if np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
         # check backward precision
         assert weight_grad and weight_grad[0] is not None, f"Expect weight_grad is not None, but got {weight_grad}"
         print(f"ms grad is:\n{weight_grad[0]},\npt grad is:\n{x_grad_pt}")
-        if np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestSqrt(TestCase):
+    """Check elementwise square roots."""
 
     def test_api_completeness(self):
         """
@@ -4313,6 +4353,7 @@ class TestSqrt(TestCase):
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check sqrt on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.empty(2, 3).fill_(float('inf')),
@@ -4419,9 +4460,6 @@ class TestSqrt(TestCase):
                 ms.runtime.reset_max_memory_allocated()
 
                 # forward
-                def flag_func():
-                    pass
-
                 forward_start_time = time.time()
                 y = x.sqrt()
                 forward_cost_time += (time.time() - forward_start_time)
@@ -4450,14 +4488,17 @@ class TestSqrt(TestCase):
             print(f'sqrt shape {shape} single max memory {max_memory}')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
             if backward_cost_time > pt_backward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms backward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {backward_cost_time}, and pt cost time {pt_backward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms backward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {backward_cost_time}, '
+                                 f'and pt cost time {pt_backward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype):
+        """Save the PyTorch sqrt output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -4492,6 +4533,7 @@ class TestSqrt(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the sqrt output and input gradient with the saved PyTorch reference."""
         weight_grad = []
 
         def weight_hook(grad):
@@ -4514,16 +4556,16 @@ class TestSqrt(TestCase):
 
         # check forward precision
         print(f"ms output is {y_ms}, pt output is {y_pt}")
-        self.assertEqual(y_ms, y_pt), "=============== Accuracy test fail !!! ==============="
+        self.assertEqual(y_ms, y_pt)
 
         # check backward precision
         assert weight_grad and weight_grad[0] is not None, f"Expect weight_grad is not None, but got {weight_grad}"
         print(f"ms grad is:\n{weight_grad[0]},\npt grad is:\n{x_grad_pt}")
-        if np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestSub(TestCase):
+    """Check subtraction of scalar and tensor operands."""
 
     def test_api_completeness(self):
 
@@ -4547,6 +4589,7 @@ class TestSub(TestCase):
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check sub on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.empty(2, 3).fill_(float('inf')),
@@ -4619,7 +4662,7 @@ class TestSub(TestCase):
             for i in range(repeat_times + 1):
                 torch.npu.reset_max_memory_allocated()
                 forward_start_time = time.time()
-                y = x1.sub(x2)
+                _ = x1.sub(x2)
                 forward_cost_time += (time.time() - forward_start_time)
 
                 max_memory += torch.npu.max_memory_allocated()
@@ -4644,14 +4687,13 @@ class TestSub(TestCase):
 
                 # forward
                 forward_start_time = time.time()
-                y = x1.sub(x2)
+                _ = x1.sub(x2)
                 forward_cost_time += (time.time() - forward_start_time)
 
                 max_memory += ms.runtime.max_memory_allocated()
                 # 跳过第一次
                 if i == 0:
                     forward_cost_time = 0
-                    backward_cost_time = 0
                     max_memory = 0
 
             max_memory /= repeat_times
@@ -4662,12 +4704,13 @@ class TestSub(TestCase):
                   f'single pt max memory {pt_max_memory[shape]}')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype):
-
+        """Save the PyTorch sub output for the precision check."""
         x1 = torch.randn((100, 100), dtype=torch.bfloat16, requires_grad=True).npu()
         x2 = torch.randn((100, 100), dtype=torch.bfloat16, requires_grad=True).npu()
 
@@ -4695,7 +4738,7 @@ class TestSub(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
-
+        """Compare the sub output with the saved PyTorch reference."""
         # load from saved data
         # pt_data = torch.load(f".tmp/{ckpt_name}.pt", map_location="cpu")
         pt_data = torch.load(os.path.join(test_path, f"{ckpt_name}.pt"), map_location="cpu")
@@ -4703,18 +4746,15 @@ class TestSub(TestCase):
         x1_pt, x2_pt, y_pt = pt_data['x1'], pt_data['x2'], pt_data['y']
 
         # forward
-        def flag_func():
-            pass
-
         y_ms = x1_pt.sub(x2_pt)
 
         # check forward precision
         print(f"ms output is {y_ms}, pt output is {y_pt}")
-        if np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestTrunc(TestCase):
+    """Check truncation toward zero."""
 
     def test_api_completeness(self):
         """
@@ -4729,6 +4769,7 @@ class TestTrunc(TestCase):
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check trunc on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.tensor([]),
             'inf': torch.empty(2, 3).fill_(float('inf')),
@@ -4835,9 +4876,6 @@ class TestTrunc(TestCase):
                 ms.runtime.reset_max_memory_allocated()
 
                 # forward
-                def flag_func():
-                    pass
-
                 forward_start_time = time.time()
                 y = x.trunc()
                 forward_cost_time += (time.time() - forward_start_time)
@@ -4866,14 +4904,17 @@ class TestTrunc(TestCase):
             print(f'trunc shape {shape} single max memory {max_memory}')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
             if backward_cost_time > pt_backward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms backward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {backward_cost_time}, and pt cost time {pt_backward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms backward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {backward_cost_time}, '
+                                 f'and pt cost time {pt_backward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype):
+        """Save the PyTorch trunc output and input gradient for the precision check."""
         x_grad = []
 
         def x_hook(grad):
@@ -4907,6 +4948,7 @@ class TestTrunc(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the trunc output and input gradient with the saved PyTorch reference."""
         weight_grad = []
 
         def weight_hook(grad):
@@ -4929,17 +4971,16 @@ class TestTrunc(TestCase):
 
         # check forward precision
         print(f"ms output is {y_ms}, pt output is {y_pt}")
-        if np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
         # check backward precision
         assert weight_grad and weight_grad[0] is not None, f"Expect weight_grad is not None, but got {weight_grad}"
         print(f"ms grad is:\n{weight_grad[0]},\npt grad is:\n{x_grad_pt}")
-        if np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(weight_grad[0].to(torch.float16), x_grad_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 class TestType(TestCase):
+    """Check explicit tensor dtype conversions."""
 
     def test_api_completeness(self):
         """
@@ -4958,6 +4999,7 @@ class TestType(TestCase):
         assert dtype == y.dtype, f"expected: {dtype}, but got {y.dtype}"
 
     def test_api_outlier(self, backend):
+        """Check type on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.bfloat16,
             'inf': torch.bfloat16,
@@ -5014,7 +5056,7 @@ class TestType(TestCase):
 
             for i in range(repeat_times + 1):
                 forward_start_time = time.time()
-                y = x.type(dtype=torch.float16)
+                _ = x.type(dtype=torch.float16)
                 forward_cost_time += (time.time() - forward_start_time)
 
                 # 跳过第一次
@@ -5025,17 +5067,13 @@ class TestType(TestCase):
             print(f'type shape {shape} single forward cost time {forward_cost_time} ms')
 
         elif backend == 'mindspore':
-            import mindspore as ms
             x = torch.randn(shape, dtype=torch.bfloat16, requires_grad=True).npu()
 
             for i in range(repeat_times + 1):
 
                 # forward
-                def flag_func():
-                    pass
-
                 forward_start_time = time.time()
-                y = x.type(dtype=torch.float16)
+                _ = x.type(dtype=torch.float16)
                 forward_cost_time += (time.time() - forward_start_time)
 
                 # 跳过第一次
@@ -5046,11 +5084,13 @@ class TestType(TestCase):
             print(f'type shape {shape} single forward cost time {forward_cost_time} ms')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
 
 
 class TestTypeas(TestCase):
+    """Check conversion to the dtype of a reference tensor."""
 
     def test_api_completeness(self):
         """
@@ -5066,6 +5106,7 @@ class TestTypeas(TestCase):
         assert expected == y.dtype, f"expected: {expected}, but got {y.dtype}"
 
     def test_api_outlier(self, backend):
+        """Check type_as on empty inputs and inputs containing infinities or NaNs."""
         pt_output = {
             'empty': torch.bfloat16,
             'inf': torch.bfloat16,
@@ -5078,11 +5119,11 @@ class TestTypeas(TestCase):
             y = x1.type_as(x2)
             print('torch type_as empty: ', y.dtype)
 
-            x = torch.empty(2, 3).fill_(float('inf')).npu()
+            x1 = torch.empty(2, 3).fill_(float('inf')).npu()
             y = x1.type_as(x2)
             print('torch type_as inf: ', y.dtype)
 
-            x = torch.empty(2, 3).fill_(float('nan')).npu()
+            x1 = torch.empty(2, 3).fill_(float('nan')).npu()
             y = x1.type_as(x2)
             print('torch type_as nan: ', y.dtype)
 
@@ -5124,7 +5165,7 @@ class TestTypeas(TestCase):
             x2 = torch.randn(shape, dtype=torch.bfloat16, requires_grad=True).npu()
             for i in range(repeat_times + 1):
                 forward_start_time = time.time()
-                y = x1.type_as(x2)
+                _ = x1.type_as(x2)
                 forward_cost_time += (time.time() - forward_start_time)
 
                 # 跳过第一次
@@ -5135,17 +5176,13 @@ class TestTypeas(TestCase):
             print(f'type_as shape {shape} single forward cost time {forward_cost_time} ms')
 
         elif backend == 'mindspore':
-            import mindspore as ms
             x1 = torch.randn(shape, dtype=torch.float16, requires_grad=True).npu()
             x2 = torch.randn(shape, dtype=torch.bfloat16, requires_grad=True).npu()
             for i in range(repeat_times + 1):
 
                 # forward
-                def flag_func():
-                    pass
-
                 forward_start_time = time.time()
-                y = x1.type_as(x2)
+                _ = x1.type_as(x2)
                 forward_cost_time += (time.time() - forward_start_time)
 
                 # 跳过第一次
@@ -5156,11 +5193,13 @@ class TestTypeas(TestCase):
             print(f'type_as shape {shape} single forward cost time {forward_cost_time} ms')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
 
 
 class TestMatmul(TestCase):
+    """Check matrix products and their output shapes."""
 
     def test_api_completeness(self):
 
@@ -5186,10 +5225,11 @@ class TestMatmul(TestCase):
                                   [310., 348., 386., 424., 462.]],
                                  [[430., 484., 538., 592., 646.],
                                   [550., 620., 690., 760., 830.],
-                                  [670., 756., 842., 928., 1014.]]], dtype=torch.float16)
+                                  [670., 756., 842., 928., 1014.]]], dtype=torch.float16).npu()
         assert torch.allclose(y, expected, rtol=1e-4, atol=1e-6), f"expected: {expected}, but got {y}"
 
     def test_api_outlier(self, backend):
+        """Check matmul on empty inputs and inputs containing NaNs."""
         pt_output = {
             'empty': torch.tensor([0., 0., 0.]),
             'nan': torch.tensor([float('nan'), float('nan')])
@@ -5249,7 +5289,7 @@ class TestMatmul(TestCase):
             for i in range(repeat_times + 1):
                 torch.npu.reset_max_memory_allocated()
                 forward_start_time = time.time()
-                y = x1.matmul(x2)
+                _ = x1.matmul(x2)
                 forward_cost_time += (time.time() - forward_start_time)
 
                 max_memory += torch.npu.max_memory_allocated()
@@ -5273,7 +5313,7 @@ class TestMatmul(TestCase):
 
                 # forward
                 forward_start_time = time.time()
-                y = x1.matmul(x2)
+                _ = x1.matmul(x2)
                 forward_cost_time += (time.time() - forward_start_time)
 
                 max_memory += ms.runtime.max_memory_allocated()
@@ -5291,12 +5331,13 @@ class TestMatmul(TestCase):
                   f'single pt max memory {pt_max_memory[shape]}')
 
             if forward_cost_time > pt_forward_time_diff_shape[shape] / 0.8:
-                raise ValueError(f'Expect ms forward cost time <= (pt cost time / 0.8), but got '
-                                 f'ms cost time {forward_cost_time}, and pt cost time {pt_forward_time_diff_shape[shape]}.')
-            assert max_memory < pt_max_memory[shape] / 0.8, f'out of memory threshold.'
+                raise ValueError('Expect ms forward cost time <= (pt cost time / 0.8), but got '
+                                 f'ms cost time {forward_cost_time}, '
+                                 f'and pt cost time {pt_forward_time_diff_shape[shape]}.')
+            assert max_memory < pt_max_memory[shape] / 0.8, 'out of memory threshold.'
 
     def test_precision_pt(self, dtype):
-
+        """Save the PyTorch matmul output for the precision check."""
         x1 = torch.randn((10, 100), dtype=torch.bfloat16, requires_grad=True).npu()
         x2 = torch.randn((100, 10), dtype=torch.bfloat16, requires_grad=True).npu()
 
@@ -5324,6 +5365,7 @@ class TestMatmul(TestCase):
         torch.save(save_dict, f".tmp/{ckpt_name}.pt")
 
     def test_precision_ms(self, ckpt_name):
+        """Compare the matmul output with the saved PyTorch reference."""
         # load from saved data
         # pt_data = torch.load(f".tmp/{ckpt_name}.pt", map_location="cpu")
         pt_data = torch.load(os.path.join(test_path, f"{ckpt_name}.pt"), map_location="cpu")
@@ -5335,8 +5377,7 @@ class TestMatmul(TestCase):
 
         # check forward precision
         print(f"ms output is {y_ms}, pt output is {y_pt}")
-        if np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), 0.0, 0.0) == False:
-            assert False, "=============== Accuracy test fail !!! ==============="
+        assert np.allclose(y_ms.to(torch.float16), y_pt.to(torch.float16), rtol=0.0, atol=0.0)
 
 
 if __name__ == "__main__":

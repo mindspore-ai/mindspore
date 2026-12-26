@@ -14,6 +14,10 @@
 # ============================================================================
 """Test DeviceCtx on real devices."""
 
+import os
+import subprocess
+import sys
+
 import numpy as np
 import pytest
 
@@ -38,9 +42,10 @@ class _RecordDispatchMode(MsDispatchMode):
 
 
 def _assert_current_device(device_target):
-    """Check public and internal current-device targets are consistent."""
+    """Check the public device and the runtime agree on both target and index."""
     current_device = ms.get_current_device()
     assert current_device.device_target == device_target
+    assert current_device.device_id == context.get_context("device_id")
     assert context.get_context("device_target") == device_target
     assert DeviceManagerConf.get_instance().get_device_target() == device_target
 
@@ -186,6 +191,64 @@ def _run_backward_and_check(expected_device):
     _assert_tensor_result(value, np.array(16.0, np.float32), expected_device)
     _assert_tensor_result(grads[0], np.array([5.0, 8.0], np.float32), expected_device)
     _assert_tensor_result(grads[1], np.array([1.0, 2.0], np.float32), expected_device)
+
+
+@arg_mark(plat_marks=['cpu_linux'], level_mark='level0', card_mark='onecard')
+def test_device_ctx_default_id():
+    """
+    Feature: DeviceCtx.
+    Description: Override the runtime index and reuse a default CPU scope inside explicit scopes.
+    Expectation: The scope restores the original device configuration, including an inherited index.
+    """
+    # DEVICE_ID is read when the process creates its first runtime context.
+    script = """
+import mindspore as ms
+from mindspore._c_expression import DeviceManagerConf
+conf = DeviceManagerConf.get_instance()
+assert ms.get_current_device().device_id == 1
+ms.set_context(device_id=2)
+assert not conf.is_device_enable()
+with ms.DeviceCtx("CPU", 0):
+    assert ms.get_current_device() == ("CPU", 0)
+assert not conf.is_device_enable()
+assert ms.get_current_device().device_id == 2
+assert ms.get_context("device_id") == 2
+
+ms.set_device("CPU")
+default_scope = ms.DeviceCtx("CPU")
+for _ in range(2):
+    with ms.DeviceCtx("CPU", 0):
+        with default_scope:
+            assert ms.get_current_device() == ("CPU", 2)
+        assert ms.get_current_device() == ("CPU", 0)
+        assert not conf.is_default_device_id()
+    assert ms.get_current_device() == ("CPU", 2)
+    assert conf.is_device_enable()
+    assert conf.is_default_device_id()
+    assert conf.get_device_id() == 0
+    ms.set_device("CPU")
+"""
+    subprocess.run([sys.executable, "-c", script], env=dict(os.environ, DEVICE_ID="1"), check=True)
+
+
+@arg_mark(plat_marks=['platform_ascend'], level_mark='level0', card_mark='onecard')
+def test_device_ctx_reset_after_scope_exit():
+    """
+    Feature: Ascend device cleanup.
+    Description: Initialize the assigned NPU inside a scope and restore a different CPU index before exit.
+    Expectation: Shutdown resets the NPU opened inside the scope.
+    """
+    script = """
+import mindspore as ms
+device_id = ms.get_current_device().device_id
+ms.set_device("CPU", 0 if device_id else 1)
+with ms.DeviceCtx("Ascend", device_id):
+    assert (ms.Tensor([1]) + ms.Tensor([2])).asnumpy().item() == 3
+"""
+    # An exception in the runtime's atexit callback does not change the process exit code.
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    assert "aclrtResetDevice failed" not in result.stderr, result.stderr
 
 
 @arg_mark(plat_marks=['platform_ascend'], level_mark='level0', card_mark='onecard', mem_peak=0.01)

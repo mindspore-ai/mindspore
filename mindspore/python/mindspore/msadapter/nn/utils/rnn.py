@@ -1,15 +1,20 @@
+"""Sequence utilities for recurrent neural networks."""
+
+from typing import Iterable, List, Union
+
 import msadapter
-import mindspore
-from typing import Iterable, List, NamedTuple, Tuple, Union
 from msadapter import Tensor
 from msadapter.configs import HAS_OP_PLUGIN
+
+import mindspore
 
 
 class PackedSequence:
     pass
 
 
-def my_pad_sequence(sequences: List[msadapter.Tensor], batch_first: bool = True, padding_value: float = 0.0, padding_side: str = "right") -> msadapter.Tensor:
+def my_pad_sequence(sequences: List[msadapter.Tensor], batch_first: bool = True,
+                    padding_value: float = 0.0, padding_side: str = "right") -> msadapter.Tensor:
     """
     Pad variable-length tensors without leaving the MindSpore/LibTorch path.
 
@@ -97,8 +102,8 @@ def pad_sequence(
         if isinstance(sequences, msadapter.Tensor):
             sequences = sequences.unbind(0)
 
-    if (HAS_OP_PLUGIN and mindspore.get_context('device_target') == 'CPU' and
-            hasattr(getattr(mindspore, 'mint', None), 'pad_sequence')):
+    if (HAS_OP_PLUGIN and sequences and hasattr(getattr(mindspore, 'mint', None), 'pad_sequence') and
+            all(seq.device.type == 'cpu' for seq in sequences)):
         return mindspore.mint.pad_sequence(
             tuple(sequences), batch_first=batch_first, padding_value=float(padding_value),
             padding_side=padding_side)

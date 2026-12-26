@@ -122,16 +122,19 @@ assert y.item() == 14. and x.grad.numpy().tolist() == [2., 4., 6.]
     _run_python(tmp_path, code.replace("_ENTRY_", entry), extra_path)
 
 
-def test_import_mindspore_keeps_normal_backend_selection(tmp_path):
+def test_import_mindspore_keeps_normal_backend_selection(tmp_path, monkeypatch):
     """
     Feature: Explicit frontend selection.
     Description: Import MindSpore before importing an installed Torch package.
     Expectation: Ordinary MindSpore import does not activate MSA.
     """
+    monkeypatch.setenv("MS_DEV_DISABLE_AUTO_H2D", "0")
     package = tmp_path / "torch"
     package.mkdir()
     (package / "__init__.py").write_text("backend_marker = 'installed-torch'\n")
     _run_python(tmp_path, """
+import os
+assert os.environ["MS_DEV_DISABLE_AUTO_H2D"] == "0"
 assert "msadapter" not in sys.modules and "mindspore.msadapter" not in sys.modules
 import torch
 assert torch.backend_marker == "installed-torch"
@@ -139,16 +142,100 @@ assert str(package_root / "msa_thirdparty") not in sys.path
 """, tmp_path)
 
 
-def test_already_imported_torch_is_rejected(tmp_path):
+@pytest.mark.parametrize("initial_mode", [None, "0", "invalid", "1", "2", "3"])
+def test_adapter_enables_device_dispatch_after_mindspore_import(tmp_path, monkeypatch, initial_mode):
+    """
+    Feature: Adapter import enables native device dispatch.
+    Description: Import the Adapter after the MindSpore runtime has already been used, with
+                 MS_DEV_DISABLE_AUTO_H2D unset or set to "0", "invalid", "1", "2" or "3".
+    Expectation: The environment variable is normalized to "1" unless it is already "1", "2" or "3",
+                 and meta device operators dispatched through the Adapter succeed.
+    """
+    if initial_mode is None:
+        monkeypatch.delenv("MS_DEV_DISABLE_AUTO_H2D", raising=False)
+    else:
+        monkeypatch.setenv("MS_DEV_DISABLE_AUTO_H2D", initial_mode)
+    expected_mode = initial_mode if initial_mode in ("1", "2", "3") else "1"
+    code = """
+import os
+assert os.environ.get("MS_DEV_DISABLE_AUTO_H2D") == _INITIAL_MODE_
+# Exercise the loaded runtime before selecting the Adapter frontend.
+assert ms.mint.ones((2, 3)).asnumpy().tolist() == [[1.] * 3, [1.] * 3]
+from mindspore import msadapter as msa
+assert os.environ["MS_DEV_DISABLE_AUTO_H2D"] == _EXPECTED_MODE_
+source = msa.empty((2, 3), device="meta")
+result = msa.cat((source, source), dim=0).view(-1)
+copied = source.clone()
+ms.runtime.synchronize()
+assert result.is_meta and tuple(result.shape) == (12,)
+assert copied.is_meta and tuple(copied.shape) == (2, 3)
+import msadapter
+import torch
+assert msadapter is msa and torch.Tensor is ms.Tensor
+assert os.environ["MS_DEV_DISABLE_AUTO_H2D"] == _EXPECTED_MODE_
+"""
+    _run_python(tmp_path, code.replace("_INITIAL_MODE_", repr(initial_mode))
+                .replace("_EXPECTED_MODE_", repr(expected_mode)))
+
+
+def test_native_dispatch_mode_setter_updates_cache_without_environment_reads(tmp_path, monkeypatch):
+    """
+    Feature: Set the cached native dispatch mode through _set_dispatch_mode.
+    Description: Call _set_dispatch_mode with 1, 2, 3, the invalid values -1, 4 and "1", and 0, while
+                 MS_DEV_DISABLE_AUTO_H2D is changed between calls.
+    Expectation: Modes 1, 2 and 3 enable dispatch, invalid values raise ValueError or TypeError and keep
+                 the last valid mode, and mode 0 disables dispatch regardless of the environment variable.
+    """
+    monkeypatch.setenv("MS_DEV_DISABLE_AUTO_H2D", "0")
+    _run_python(tmp_path, """
+import os
+from mindspore._c_expression import _set_dispatch_mode
+# Meta inputs always use the meta kernel. Use a real input under a meta
+# default device to distinguish dispatch by input from the default route.
+source = ms.mint.ones((2, 3))
+def cat_on_default_meta():
+    with ms.DeviceCtx("meta", 0):
+        result = ms.mint.cat((source, source), dim=0)
+    ms.runtime.synchronize()
+    assert tuple(result.shape) == (4, 3)
+    return result
+for mode in (1, 2, 3):
+    _set_dispatch_mode(mode)
+    os.environ["MS_DEV_DISABLE_AUTO_H2D"] = "0"
+    assert not cat_on_default_meta().is_meta
+for mode in (-1, 4):
+    try:
+        _set_dispatch_mode(mode)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Invalid dispatch mode was accepted")
+try:
+    _set_dispatch_mode("1")
+except TypeError:
+    pass
+else:
+    raise AssertionError("String dispatch mode was accepted")
+# Failed updates leave the last valid cached mode in effect.
+assert not cat_on_default_meta().is_meta
+_set_dispatch_mode(0)
+os.environ["MS_DEV_DISABLE_AUTO_H2D"] = "1"
+assert cat_on_default_meta().is_meta
+""")
+
+
+def test_already_imported_torch_is_rejected(tmp_path, monkeypatch):
     """
     Feature: Frontend selection before Torch initialization.
     Description: Request MSA after an installed Torch package is already imported.
     Expectation: A clear error leaves the loaded backend and search path unchanged.
     """
+    monkeypatch.setenv("MS_DEV_DISABLE_AUTO_H2D", "0")
     package = tmp_path / "torch"
     package.mkdir()
     (package / "__init__.py").write_text("backend_marker = 'installed-torch'\n")
     _run_python(tmp_path, """
+import os
 import torch
 loaded_torch = torch
 search_path = list(sys.path)
@@ -159,6 +246,7 @@ except RuntimeError as exc:
 else:
     raise AssertionError("An already loaded Torch backend must not be replaced")
 assert sys.modules["torch"] is loaded_torch
+assert os.environ["MS_DEV_DISABLE_AUTO_H2D"] == "0"
 assert "msadapter" not in sys.modules and "mindspore.msadapter" not in sys.modules
 assert sys.path == search_path
 """, tmp_path)

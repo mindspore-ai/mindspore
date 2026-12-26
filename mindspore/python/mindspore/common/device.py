@@ -67,25 +67,27 @@ class DeviceCtx:
         if self.device_id is not None and self.device_id < 0:
             raise ValueError("For DeviceCtx, the device_id must be greater than or equal to 0.")
         device_info = get_current_device()
-        is_default = False
-        if self.device_id is None:
-            self.device_id = 0
-            is_default = True
-        if not _is_same_device(device_info, self.name, self.device_id):
+        # The effective index can come from DEVICE_ID even when the configured index is still zero.
+        conf = DeviceManagerConf.get_instance()
+        was_default = conf.is_default_device_id()
+        saved_config = (conf.get_device_id(), was_default, conf.is_device_enable())
+        is_default = self.device_id is None
+        target_id = device_info.device_id if is_default and was_default else self.device_id
+        if not _is_same_device(device_info, self.name, target_id):
             _wait_pipeline()
         MSContext.get_instance().set_device_target_inner(self.name)
-        DeviceManagerConf.get_instance().set_device(self.name, self.device_id, is_default)
+        conf.set_device(self.name, 0 if is_default else self.device_id, is_default)
         # Push only after the device is switched, otherwise a failed __enter__ would leave a stale entry behind
         # and __exit__ of an enclosing context would restore the wrong device.
-        _DEVICE_STACK.push(device_info)
+        _DEVICE_STACK.push((device_info, saved_config))
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        device_info = _DEVICE_STACK.pop()
+        device_info, saved_config = _DEVICE_STACK.pop()
         try:
             current_device = get_current_device()
             if not _is_same_device(current_device, device_info.device_target, device_info.device_id):
                 _wait_pipeline()
         finally:
             MSContext.get_instance().set_device_target_inner(device_info.device_target)
-            DeviceManagerConf.get_instance().set_device(device_info.device_target, device_info.device_id, False)
+            DeviceManagerConf.get_instance().restore_device(device_info.device_target, *saved_config)

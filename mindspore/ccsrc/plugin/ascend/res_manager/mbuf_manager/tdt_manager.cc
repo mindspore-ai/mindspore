@@ -1,5 +1,5 @@
 /**
- * Copyright 2022-2025 Huawei Technologies Co., Ltd
+ * Copyright 2022-2026 Huawei Technologies Co., Ltd
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,6 +16,7 @@
 
 #include "plugin/ascend/res_manager/mbuf_manager/tdt_manager.h"
 #include <algorithm>
+#include <optional>
 #include <tuple>
 #include <utility>
 #include "pybind11/pybind11.h"
@@ -36,6 +37,7 @@ namespace device {
 namespace ascend {
 namespace {
 std::mutex g_tsd_mutex;
+std::optional<uint32_t> g_tsd_device_id;
 constexpr auto kPrintOpName = "Print";
 constexpr auto kTensorDumpOpName = "TensorDump";
 constexpr auto kTensorDumpChannelName = "ms_tensor_dump";
@@ -90,6 +92,7 @@ bool TdtManager::OpenTsd(const std::shared_ptr<MsContext> &ms_context_ptr) {
     MS_LOG(EXCEPTION) << "Device " << device_id << " call aclrtSetDevice failed, ret[" << static_cast<int>(ret)
                       << "]. The details refer to 'Ascend Error Message'.";
   }
+  g_tsd_device_id = device_id;
   ms_context_ptr->increase_param<uint32_t>(MS_CTX_TSD_REF);
 
   if (!ms_context_ptr->get_param<bool>(MS_CTX_ENABLE_GE_HETEROGENOUS)) {
@@ -140,7 +143,9 @@ bool TdtManager::CloseTsd(const std::shared_ptr<MsContext> &ms_context_ptr, bool
     MbufDataHandlerManager::GetInstance().DestoryPrintHandler();
     MbufDataHandlerManager::GetInstance().DestoryHandler();
     (void)ErrorManagerAdapter::Init();
-    uint32_t device_id = ms_context_ptr->get_param<uint32_t>(MS_CTX_DEVICE_ID);
+    // A DeviceCtx scope can end before teardown. Reset the device selected by OpenTsd.
+    const auto device_id = g_tsd_device_id.value_or(ms_context_ptr->get_param<uint32_t>(MS_CTX_DEVICE_ID));
+    g_tsd_device_id.reset();
     auto ret = CALL_ASCEND_API(aclrtResetDevice, static_cast<int32_t>(device_id));
     if (ret != ACL_SUCCESS) {
       MS_LOG(EXCEPTION) << "Device " << device_id << " call aclrtResetDevice failed, ret[" << static_cast<int>(ret)

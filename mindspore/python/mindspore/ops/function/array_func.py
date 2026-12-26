@@ -123,6 +123,7 @@ zeros_like_ext_ = ZerosLikeExt()
 new_ones_ = NewOnes()
 new_zeros_ = NewZeros()
 fill_scalar_ = FillScalar()
+fill_scalar_ascend_ = FillScalar().set_device("Ascend")
 fill_tensor_ = FillTensor()
 sort_ext_ = SortExt()
 scatter_prim = Scatter()
@@ -801,6 +802,8 @@ def full_ext(size, fill_value, *, dtype=None, device=None):  # pylint: disable=r
         dtype (mindspore.dtype, optional): The specified type of output tensor.
             `bool` and `number` are supported, for details,
             please refer to :class:`mindspore.dtype` . Default: ``None`` .
+        device (str, optional): The output device. In PyNative mode, ``"Ascend"`` and ``"npu"`` can
+            select Ascend even in a CPU scope. Default: ``None`` , which uses the current device.
 
     Returns:
         Tensor.
@@ -824,6 +827,9 @@ def full_ext(size, fill_value, *, dtype=None, device=None):  # pylint: disable=r
          [0. 0. 0.]
          [0. 0. 0.]]
     """
+    # FillScalar has no tensor input to select Ascend when the default device is CPU.
+    if isinstance(device, str) and device in ("Ascend", "npu") and ms.get_current_device().device_target == "CPU":
+        return fill_scalar_ascend_(size, fill_value, dtype)
     if is_meta_creation("full", device):
         return create_meta_tensor(size, dtype if dtype is not None else creation_dtype_from_scalar(fill_value))
     return fill_scalar_(size, fill_value, dtype)
@@ -5804,8 +5810,8 @@ def one_hot_ext(tensor, num_classes):
         [0. 1. 0.]
         [0. 0. 1.]]
     """
-    on_value = Tensor(1, dtype=tensor.dtype)
-    off_value = Tensor(0, dtype=tensor.dtype)
+    on_value = new_ones(tensor, ())
+    off_value = new_zeros(tensor, ())
     return one_hot_ext_impl(tensor, num_classes, on_value, off_value, -1)
 
 

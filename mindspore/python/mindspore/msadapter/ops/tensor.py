@@ -35,8 +35,6 @@ def create_tensor_on_device(data, dtype, device):
         return data.to(device=target, dtype=dtype)
     if target == "meta":
         return mindspore.Tensor(data, dtype=dtype, device="meta")
-    if target != "Ascend" and target == mindspore.get_current_device().device_target:
-        return mindspore.Tensor(data, dtype=dtype)
     if target == "CPU":
         return mindspore.Tensor(data, dtype=dtype, device="CPU")
     return mindspore.Tensor(data, dtype=dtype, device="CPU").to(target)

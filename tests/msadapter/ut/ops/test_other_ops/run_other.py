@@ -54,7 +54,7 @@ class TestTril(TestCase):
         benchmark = torch.tensor([[0, 1, 0, 0],
                                   [4, 5, 6, 0],
                                   [8, 9, 10, 11],
-                                  [12, 13, 14, 15]])
+                                  [12, 13, 14, 15]], device=y.device)
         assert torch.equal(y, benchmark)
 
 
@@ -95,7 +95,7 @@ class TestTriu(TestCase):
         benchmark = torch.tensor([[0, 1, 2, 3],
                                   [0, 0, 6, 7],
                                   [0, 0, 0, 11],
-                                  [0, 0, 0, 0]])
+                                  [0, 0, 0, 0]], device=y.device)
         assert torch.equal(y, benchmark)
 
 
@@ -192,35 +192,35 @@ class TestDiff(TestCase):
         self.assertRaises(TypeError, torch.diff, a, append=[0])
 
         # Module-level out follows Torch; Tensor.diff does not accept out.
-        out = torch.empty(2, dtype=torch.int64)
+        out = torch.empty(2, dtype=torch.int64, device=a.device)
         returned = torch.diff(a, out=out)
         assert returned is out
         assert torch.equal(out, torch.tensor([2, -1]))
-        out_with_wrong_shape = torch.empty(5, dtype=torch.int64)
+        out_with_wrong_shape = torch.empty(5, dtype=torch.int64, device=a.device)
         returned = torch.diff(a, out=out_with_wrong_shape)
         assert returned is out_with_wrong_shape
         assert torch.equal(out_with_wrong_shape, torch.tensor([2, -1]))
         self.assertRaises(TypeError, torch.diff, a, out=[0, 0])
-        self.assertRaises(TypeError, a.diff, out=torch.empty(2))
+        self.assertRaises(TypeError, a.diff, out=torch.empty(2, device=a.device))
 
         # n > 0 out allows Torch safe casts from the result dtype.
-        cast_out = torch.empty(2, dtype=torch.float32)
+        cast_out = torch.empty(2, dtype=torch.float32, device=a.device)
         returned = torch.diff(a, out=cast_out)
         assert returned is cast_out
         assert cast_out.dtype == torch.float32
         assert torch.equal(cast_out, torch.tensor([2.0, -1.0]))
-        self.assertRaises(RuntimeError, torch.diff, a, out=torch.empty(2, dtype=torch.bool))
+        self.assertRaises(RuntimeError, torch.diff, a, out=torch.empty(2, dtype=torch.bool, device=a.device))
         self.assertRaises(
             RuntimeError, torch.diff, torch.tensor([1.0, 3.0, 2.0]),
-            out=torch.empty(2, dtype=torch.int64))
+            out=torch.empty(2, dtype=torch.int64, device=a.device))
 
         # n == 0 out requires an exact dtype match, unlike n > 0.
-        zero_out = torch.empty(3, dtype=torch.int64)
+        zero_out = torch.empty(3, dtype=torch.int64, device=a.device)
         returned = torch.diff(a, n=0, out=zero_out)
         assert returned is zero_out
         assert torch.equal(zero_out, a)
         self.assertRaises(
-            RuntimeError, torch.diff, a, n=0, out=torch.empty(3, dtype=torch.float32))
+            RuntimeError, torch.diff, a, n=0, out=torch.empty(3, dtype=torch.float32, device=a.device))
 
         self.assertRaises(TypeError, torch.diff, a, dim=5, prepend=[0])
         self.assertRaises(RuntimeError, torch.diff, torch.tensor(5))
@@ -276,43 +276,45 @@ class TestDiff(TestCase):
         Description: Check requires_grad, no_grad, prepend/append gradients and n == 0 out behavior.
         Expectation: Behavior matches PyTorch.
         """
-        x = torch.tensor([1., 3., 2.], requires_grad=True)
-        self.assertRaises(RuntimeError, torch.diff, x, out=torch.empty(2))
+        # Exercise Ascend backward with inputs, output buffers and references on the same device.
+        device = "npu"
+        x = torch.tensor([1., 3., 2.], requires_grad=True, device=device)
+        self.assertRaises(RuntimeError, torch.diff, x, out=torch.empty(2, device=device))
         with torch.no_grad():
-            out = torch.empty(2)
+            out = torch.empty(2, device=device)
             result = torch.diff(x, out=out)
             assert result is out
-            assert torch.equal(out, torch.tensor([2., -1.]))
+            assert torch.equal(out, torch.tensor([2., -1.], device=device))
 
-        prepend = torch.tensor([0.], requires_grad=True)
+        prepend = torch.tensor([0.], requires_grad=True, device=device)
         self.assertRaises(
-            RuntimeError, torch.diff, torch.tensor([1., 3., 2.]),
-            prepend=prepend, out=torch.empty(3))
-        append = torch.tensor([4.], requires_grad=True)
+            RuntimeError, torch.diff, torch.tensor([1., 3., 2.], device=device),
+            prepend=prepend, out=torch.empty(3, device=device))
+        append = torch.tensor([4.], requires_grad=True, device=device)
         self.assertRaises(
-            RuntimeError, torch.diff, torch.tensor([1., 3., 2.]),
-            append=append, out=torch.empty(3))
+            RuntimeError, torch.diff, torch.tensor([1., 3., 2.], device=device),
+            append=append, out=torch.empty(3, device=device))
 
-        x = torch.tensor([1., 3., 2.], requires_grad=True)
-        prepend = torch.tensor([0.], requires_grad=True)
+        x = torch.tensor([1., 3., 2.], requires_grad=True, device=device)
+        prepend = torch.tensor([0.], requires_grad=True, device=device)
         torch.diff(x, prepend=prepend).sum().backward()
-        assert torch.equal(x.grad, torch.tensor([0., 0., 1.]))
-        assert torch.equal(prepend.grad, torch.tensor([-1.]))
+        assert torch.equal(x.grad, torch.tensor([0., 0., 1.], device=device))
+        assert torch.equal(prepend.grad, torch.tensor([-1.], device=device))
 
-        x = torch.tensor([1., 3., 2.], requires_grad=True)
-        append = torch.tensor([5.], requires_grad=True)
+        x = torch.tensor([1., 3., 2.], requires_grad=True, device=device)
+        append = torch.tensor([5.], requires_grad=True, device=device)
         torch.diff(x, append=append).sum().backward()
-        assert torch.equal(x.grad, torch.tensor([-1., 0., 0.]))
-        assert torch.equal(append.grad, torch.tensor([1.]))
+        assert torch.equal(x.grad, torch.tensor([-1., 0., 0.], device=device))
+        assert torch.equal(append.grad, torch.tensor([1.], device=device))
 
         # n == 0 out uses copy_ semantics instead of rejecting autograd.
-        x = torch.tensor([1., 3., 2.], requires_grad=True)
-        out = torch.empty(3)
+        x = torch.tensor([1., 3., 2.], requires_grad=True, device=device)
+        out = torch.empty(3, device=device)
         result = torch.diff(x, n=0, out=out)
         assert result is out
         assert result.requires_grad
         result.sum().backward()
-        assert torch.equal(x.grad, torch.tensor([1., 1., 1.]))
+        assert torch.equal(x.grad, torch.tensor([1., 1., 1.], device=device))
 
 
 if __name__ == "__main__":

@@ -1,3 +1,5 @@
+"""Validate pointwise functions against expected tensor values."""
+
 import os
 import argparse
 import torch
@@ -8,6 +10,7 @@ from torch.testing._internal.common_utils import seed_all
 
 
 class TestAbs(TestCase):
+    """Check elementwise absolute values."""
 
     def test_api_completeness(self):
         """
@@ -33,6 +36,7 @@ class TestAbs(TestCase):
 
 
 class TestAdd(TestCase):
+    """Check tensor addition and scaling of the second operand."""
 
     def test_api_completeness(self):
         """
@@ -45,6 +49,7 @@ class TestAdd(TestCase):
         self.test_add_when_given_valid_input_then_return_valid_precision()
 
     def test_add_when_given_valid_input_then_return_expected_value(self):
+        """Check broadcasting when adding a scaled second operand."""
         input_1 = torch.tensor([0.7047168016, 0.6540585160, -0.3598807752, 0.0146041336])
         input_2 = torch.tensor([[0.6164773703],
                                 [0.1437176913],
@@ -76,6 +81,7 @@ class TestAdd(TestCase):
 
 
 class TestClamp(TestCase):
+    """Check bounding values by minimum and maximum limits."""
 
     def test_api_completeness(self):
         """
@@ -83,12 +89,12 @@ class TestClamp(TestCase):
         Description: Exercise the configured operator shapes, dtypes and arguments.
         Expectation: Calls complete and the output shapes and values satisfy the assertions.
         """
-        input_ = torch.tensor([2.3016286, 1.2361908, -0.1439718, 0.0350262])
+        input_ = torch.tensor([2.3016286, 1.2361908, -0.1439718, 0.0350262]).npu()
         min_ = torch.linspace(-1, 1, steps=4)
         output_ = torch.clamp(input_, min=min_)
         print(output_)
 
-        input_ = torch.tensor([-1.2858136, 0.4902603, 0.2593709, 0.7027668])
+        input_ = torch.tensor([-1.2858136, 0.4902603, 0.2593709, 0.7027668]).npu()
         max_ = torch.linspace(-1, 1, steps=4)
         output_ = torch.clamp(input_, max=max_)
         print(output_)
@@ -101,6 +107,7 @@ class TestClamp(TestCase):
 
 
 class TestCos(TestCase):
+    """Check elementwise cosine values."""
 
     def test_api_completeness(self):
         """
@@ -127,6 +134,7 @@ class TestCos(TestCase):
 
 
 class TestDiv(TestCase):
+    """Check tensor division and rounding modes."""
 
     def test_api_completeness(self):
         """
@@ -139,6 +147,7 @@ class TestDiv(TestCase):
         self.test_api_completeness_3()
 
     def test_api_completeness_1(self):
+        """Check division without rounding."""
         input_1 = torch.tensor([[-0.3711, -1.9353, -0.4605, -0.2917],
                                 [0.1815, -1.0111, 0.9805, -1.5923],
                                 [0.1062, 1.4581, 0.7759, -1.2344],
@@ -153,6 +162,7 @@ class TestDiv(TestCase):
         assert torch.allclose(output_, expected, rtol=1e-3, atol=1e-4), f"expected: {expected}, but got {output_}"
 
     def test_api_completeness_2(self):
+        """Check division rounded toward negative infinity."""
         input_1 = torch.tensor([[-0.3711, -1.9353, -0.4605, -0.2917],
                                 [0.1815, -1.0111, 0.9805, -1.5923],
                                 [0.1062, 1.4581, 0.7759, -1.2344],
@@ -167,6 +177,7 @@ class TestDiv(TestCase):
         assert torch.allclose(output_, expected, rtol=1e-3, atol=1e-4), f"expected: {expected}, but got {output_}"
 
     def test_api_completeness_3(self):
+        """Check division rounded toward zero."""
         input_1 = torch.tensor([[-0.3711, -1.9353, -0.4605, -0.2917],
                                 [0.1815, -1.0111, 0.9805, -1.5923],
                                 [0.1062, 1.4581, 0.7759, -1.2344],
@@ -182,6 +193,7 @@ class TestDiv(TestCase):
 
 
 class TestExp(TestCase):
+    """Check the elementwise exponential function."""
 
     def test_api_completeness(self):
         """
@@ -197,6 +209,7 @@ class TestExp(TestCase):
 
 
 class TestLog(TestCase):
+    """Check elementwise natural logarithms."""
 
     def test_api_completeness(self):
         """
@@ -212,6 +225,7 @@ class TestLog(TestCase):
 
 
 class TestLog2(TestCase):
+    """Check elementwise base-two logarithms."""
 
     def test_api_completeness(self):
         """
@@ -227,6 +241,7 @@ class TestLog2(TestCase):
 
 
 class TestLogicalAnd(TestCase):
+    """Check elementwise logical conjunction."""
 
     def test_api_completeness(self):
         """
@@ -267,6 +282,7 @@ class TestLogicalAnd(TestCase):
 
 
 class TestLogicalNot(TestCase):
+    """Check elementwise logical negation."""
 
     def test_api_completeness(self):
         """
@@ -317,6 +333,7 @@ class TestLogicalNot(TestCase):
 
 
 class TestLogicalOr(TestCase):
+    """Check elementwise logical disjunction."""
 
     def test_api_completeness(self):
         """
@@ -363,6 +380,7 @@ class TestLogicalOr(TestCase):
 
 
 class TestMul(TestCase):
+    """Check elementwise multiplication."""
 
     def test_api_completeness(self):
         """
@@ -381,6 +399,7 @@ class TestMul(TestCase):
         assert torch.allclose(output_, expected, rtol=1e-3, atol=1e-4), f"expected: {expected}, but got {output_}"
 
     def test_api_completeness_2(self):
+        """Check multiplication with broadcast operands."""
         input_1 = torch.tensor([[0.2036932],
                                 [-1.4942740],
                                 [1.1691655],
@@ -396,6 +415,7 @@ class TestMul(TestCase):
 
 
 class TestPow(TestCase):
+    """Check raising elements to a power."""
 
     def test_api_completeness(self):
         """
@@ -423,6 +443,7 @@ class TestPow(TestCase):
 
 
 class TestRsqrt(TestCase):
+    """Check elementwise reciprocal square roots."""
 
     def test_api_completeness(self):
         """
@@ -438,6 +459,7 @@ class TestRsqrt(TestCase):
 
 
 class TestSigmoid(TestCase):
+    """Check elementwise sigmoid activation."""
 
     def test_api_completeness(self):
         """
@@ -453,6 +475,7 @@ class TestSigmoid(TestCase):
 
 
 class TestSign(TestCase):
+    """Check the signs of tensor elements."""
 
     def test_api_completeness(self):
         """
@@ -468,6 +491,7 @@ class TestSign(TestCase):
 
 
 class TestSin(TestCase):
+    """Check elementwise sine values."""
 
     def test_api_completeness(self):
         """
@@ -483,6 +507,7 @@ class TestSin(TestCase):
 
 
 class TestSoftmax(TestCase):
+    """Check softmax normalization and output dtype."""
 
     def test_api_completeness(self):
         """
@@ -544,10 +569,12 @@ class TestSoftmax(TestCase):
         output_ = torch.softmax(input=input_, dim=dim, dtype=dtype)
         expected = torch.tensor([[0.2236328, 0.3378906, 0.4394531],
                                  [0.1308594, 0.5546875, 0.3144531]], dtype=torch.bfloat16)
-        assert torch.allclose(output_.float(), expected.float(), rtol=1e-3, atol=1e-4), f"expected: {expected}, but got {output_}"
+        assert torch.allclose(output_.float(), expected.float(), rtol=1e-3, atol=1e-4), (
+            f"expected: {expected}, but got {output_}")
 
 
 class TestSquare(TestCase):
+    """Check elementwise squares."""
 
     def test_api_completeness(self):
         """
@@ -563,6 +590,7 @@ class TestSquare(TestCase):
 
 
 class TestTanh(TestCase):
+    """Check elementwise hyperbolic tangents."""
 
     def test_api_completeness(self):
         """

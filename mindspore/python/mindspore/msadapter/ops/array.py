@@ -22,7 +22,7 @@ from ..overrides import (
 from .other import broadcast_tensors
 from ._inner import get_item
 from ._inner import call_ms_func, _copy_out
-from ._promotion import promote_dtype, promote_tensors
+from ._promotion import npu_scalar, promote_dtype, promote_tensors
 
 # adjoint
 
@@ -444,6 +444,11 @@ def where(condition, *args, out=None):
         return nonzero(condition, as_tuple=True)
     assert len(args) == 2
     input, other = args
+    if condition.device.type == "npu":
+        if isinstance(input, numbers.Real):
+            input = npu_scalar(input, other)
+        if isinstance(other, numbers.Real):
+            other = npu_scalar(other, input)
     output = mindspore.mint.where(condition, input, other)
     if out is not None:
         if out.dtype != output.dtype:

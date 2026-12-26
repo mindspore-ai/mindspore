@@ -30,12 +30,12 @@ def eq(input, other, *, out=None):
 # equal
 has_equal = hasattr(mindspore.mint, 'equal')
 def equal(input, other):
-    if use_pyboost() and has_equal:
+    """Return whether the tensors have the same shape and element values."""
+    if has_equal and (use_pyboost() or (HAS_OP_PLUGIN and input.device.type == other.device.type == 'cpu')):
         return mindspore.mint.equal(input, other)
     if input.shape != other.shape:
         return False
-    out = eq(input, other)
-    return out.all()
+    return bool(eq(input, other).all().item())
 
 # ge
 def ge(input, other):
