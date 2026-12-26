@@ -131,7 +131,7 @@ class Network(nn.Cell):
         return x
 
 
-@arg_mark(plat_marks=["platform_ascend910b"], level_mark="level0", card_mark="onecard", mem_peak=6.00)
+@arg_mark(plat_marks=["platform_ascend910b"], level_mark="level1", card_mark="onecard", mem_peak=6.00)
 def test_swap_offload_store_key_check():
     '''
     Feature: swap.
@@ -234,7 +234,7 @@ def test_parallel_safetensors_with_swap():
 
 
 @arg_mark(plat_marks=["platform_ascend910b"],
-    level_mark="level0",
+    level_mark="level1",
     card_mark="allcards")
 def test_parallel_safetensors_remove_redundancy_match_load_false_with_swap():
     """
