@@ -266,7 +266,7 @@ def test_rejected_ranks(backend, target, shape, message):
     from cann_ops_transformer import block_attention_residuals
 
     arrays = _frame_array(2, 4, 16, "float32", 91)
-    values = [torch.tensor(arrays[name], dtype=torch.float32).npu() for name in
+    values = [torch.tensor(arrays[name], dtype=torch.float32) for name in
               ("partial_block", "block_res", "proj_weight", "norm_weight")]
     values[0 if target == "partial" else 1] = torch.zeros(shape, dtype=torch.float32)
     with pytest.raises(RuntimeError, match=message):
@@ -325,7 +325,7 @@ def test_rejected_valid_block_num(backend):
     from cann_ops_transformer import block_attention_residuals
 
     arrays = _frame_array(2, 3, 16, "float32", 101)
-    values = [torch.tensor(arrays[name], dtype=torch.float32).npu() for name in
+    values = [torch.tensor(arrays[name], dtype=torch.float32) for name in
               ("partial_block", "block_res", "proj_weight", "norm_weight")]
     with pytest.raises(RuntimeError, match="valid_block_num"):
         _rejected(ms, block_attention_residuals, *values, valid_block_num=2)
@@ -364,7 +364,7 @@ def test_rejected_norm_eps(backend, eps):
     from cann_ops_transformer import block_attention_residuals
 
     arrays = _frame_array(2, 3, 16, "float32", 111)
-    values = [torch.tensor(arrays[name], dtype=torch.float32).npu() for name in
+    values = [torch.tensor(arrays[name], dtype=torch.float32) for name in
               ("partial_block", "block_res", "proj_weight", "norm_weight")]
     with pytest.raises(RuntimeError, match="norm_eps"):
         _rejected(ms, block_attention_residuals, *values, norm_eps=eps)
@@ -382,10 +382,10 @@ def test_rejected_weight_shapes(backend):
     from cann_ops_transformer import block_attention_residuals
 
     arrays = _frame_array(2, 3, 16, "float32", 121)
-    partial = torch.tensor(arrays["partial_block"], dtype=torch.float32).npu()
-    history = torch.tensor(arrays["block_res"], dtype=torch.float32).npu()
-    good_proj = torch.tensor(arrays["proj_weight"], dtype=torch.float32).npu()
-    good_norm = torch.tensor(arrays["norm_weight"], dtype=torch.float32).npu()
+    partial = torch.tensor(arrays["partial_block"], dtype=torch.float32)
+    history = torch.tensor(arrays["block_res"], dtype=torch.float32)
+    good_proj = torch.tensor(arrays["proj_weight"], dtype=torch.float32)
+    good_norm = torch.tensor(arrays["norm_weight"], dtype=torch.float32)
     with pytest.raises(RuntimeError, match="proj_weight"):
         _rejected(ms, block_attention_residuals, partial, history, torch.zeros((2, 16)), good_norm)
     with pytest.raises(RuntimeError, match="norm_weight"):
@@ -404,10 +404,10 @@ def test_rejected_dtype_mismatch(backend):
     from cann_ops_transformer import block_attention_residuals
 
     arrays = _frame_array(2, 3, 16, "float32", 131)
-    partial = torch.tensor(arrays["partial_block"], dtype=torch.float32).npu()
-    history = torch.tensor(arrays["block_res"], dtype=torch.float16).npu()
-    proj = torch.tensor(arrays["proj_weight"], dtype=torch.float32).npu()
-    norm = torch.tensor(arrays["norm_weight"], dtype=torch.float32).npu()
+    partial = torch.tensor(arrays["partial_block"], dtype=torch.float32)
+    history = torch.tensor(arrays["block_res"], dtype=torch.float16)
+    proj = torch.tensor(arrays["proj_weight"], dtype=torch.float32)
+    norm = torch.tensor(arrays["norm_weight"], dtype=torch.float32)
     with pytest.raises(RuntimeError, match="dtype must match"):
         _rejected(ms, block_attention_residuals, partial, history, proj, norm)
 
@@ -424,8 +424,8 @@ def test_rejected_undefined_input(backend):
     from cann_ops_transformer import block_attention_residuals
 
     arrays = _frame_array(2, 3, 16, "float32", 141)
-    history = torch.tensor(arrays["block_res"], dtype=torch.float32).npu()
-    proj = torch.tensor(arrays["proj_weight"], dtype=torch.float32).npu()
-    norm = torch.tensor(arrays["norm_weight"], dtype=torch.float32).npu()
+    history = torch.tensor(arrays["block_res"], dtype=torch.float32)
+    proj = torch.tensor(arrays["proj_weight"], dtype=torch.float32)
+    norm = torch.tensor(arrays["norm_weight"], dtype=torch.float32)
     with pytest.raises(RuntimeError, match="defined"):
         _rejected(ms, block_attention_residuals, None, history, proj, norm)
