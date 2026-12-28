@@ -49,9 +49,6 @@
 /mindspore/ops/kernel/cpu/dynamic_akg/ @gaoxiong-1
 /mindspore/ops/kernel/gpu/akg/ @gaoxiong-1
 /mindspore/ops/kernel/gpu/dynamic_akg/ @gaoxiong-1
-/mindspore/ops/api_def/method_doc/ @gemini524
-/mindspore/ops/api_def/function_doc/ @gemini524
-/mindspore/ops/op_def/yaml/doc/ @gemini524
 
 # The maintainers of mindspore/python.
 /mindspore/python/ @haozhang893
@@ -161,7 +158,6 @@
 /.claude/ @chujinjin101
 /CLAUDE.md @chujinjin101
 /cmake/dvm.cmake @gaoxiong-1
-/docs/ @gemini524
 /op_plugin/ @haozhang893
 /README*.md @fangwenyi
 /RELEASE*.md @fangwenyi
