@@ -1,14 +1,16 @@
 """nn functional"""
 
 # Torch-compatible signatures intentionally reuse names such as ``pad``.
-# pylint: disable=redefined-outer-name
+# pylint: disable=redefined-outer-name,redefined-builtin
 import math
+import numbers
 import warnings
 from typing import Optional, Tuple, List
 import msadapter
 import mindspore
 from mindspore import ops, Tensor, mint
 from mindspore.ops._primitive_cache import _get_cache_prim
+from mindspore.ops.function import nn_func
 from mindspore.ops.function.random_func import _get_seed, _set_prim_op_user_data
 from mindspore.ops.operations import nn_ops
 
@@ -1233,12 +1235,203 @@ def fold(input, output_size, kernel_size, dilation=1, padding=0, stride=1):
         return mindspore.mint.nn.functional.fold(input, output_size, kernel_size, dilation, padding, stride)
     return ops.fold(input, output_size, kernel_size, dilation, padding, stride)
 
-def conv1d(input, weight, bias=None, stride=1, padding=0, dilation=1, groups=1):
-    if use_pyboost():
+def _conv1d_param(value, name):
+    """Normalize a one-element convolution parameter like PyTorch."""
+    if isinstance(value, (tuple, list)):
+        if len(value) != 1:
+            raise RuntimeError(
+                f"expected {name} to be a single integer value or a list of 1 values to match the "
+                f"convolution dimensions, but got {name}={list(value)}")
+        value = value[0]
+    if isinstance(value, bool) or not isinstance(value, numbers.Integral):
+        raise TypeError(f"conv1d(): argument '{name}' must be int or tuple of ints, "
+                        f"not {type(value).__name__}")
+    return int(value)
+
+
+def _conv1d_padding(padding):
+    """Normalize the conv1d padding argument without validating string values yet."""
+    if isinstance(padding, str):
+        return padding
+    return _conv1d_param(padding, "padding")
+
+
+def _conv1d_shape_str(shape):
+    """Format a tensor shape with PyTorch-like spacing."""
+    return "[" + ", ".join(str(item) for item in shape) + "]"
+
+
+def _conv1d_dtype_name(dtype):
+    """Return a PyTorch-style dtype label for conv1d errors."""
+    names = {
+        mindspore.float32: "Float",
+        mindspore.float16: "c10::Half",
+        mindspore.bfloat16: "c10::BFloat16",
+        mindspore.float64: "Double",
+        mindspore.int64: "Long",
+        mindspore.int32: "Int",
+        mindspore.int16: "Short",
+        mindspore.int8: "Char",
+        mindspore.uint8: "Byte",
+        mindspore.bool_: "Bool",
+        mindspore.complex64: "ComplexFloat",
+        mindspore.complex128: "ComplexDouble",
+    }
+    return names.get(dtype, str(dtype))
+
+
+def _conv1d_same_device(lhs, rhs):
+    """Compare adapter devices without treating an omitted index as a mismatch."""
+    ldev, rdev = lhs.device, rhs.device
+    if ldev.type != rdev.type:
+        return False
+    return ldev.index is None or rdev.index is None or ldev.index == rdev.index
+
+
+def _conv1d_validate(input, weight, bias, stride, padding, dilation, groups):
+    """Validate conv1d arguments in PyTorch order before backend dispatch."""
+    if not isinstance(input, mindspore.Tensor):
+        raise TypeError(f"conv1d(): argument 'input' must be Tensor, not {type(input).__name__}")
+    if not isinstance(weight, mindspore.Tensor):
+        raise TypeError(f"conv1d(): argument 'weight' must be Tensor, not {type(weight).__name__}")
+    if bias is not None and not isinstance(bias, mindspore.Tensor):
+        raise TypeError(f"conv1d(): argument 'bias' must be Tensor, not {type(bias).__name__}")
+    if bias is not None and bias.dtype != input.dtype:
+        raise RuntimeError(
+            f"Input type ({_conv1d_dtype_name(input.dtype)}) and bias type "
+            f"({_conv1d_dtype_name(bias.dtype)}) should be the same")
+    if input.ndim not in (2, 3):
+        raise RuntimeError(
+            f"Expected 2D (unbatched) or 3D (batched) input to conv1d, "
+            f"but got input of size: {_conv1d_shape_str(input.shape)}")
+    if weight.ndim < 3:
+        raise RuntimeError("weight should have at least three dimensions")
+    if weight.ndim != 3:
+        batched_shape = [1] + list(input.shape) if input.ndim == 2 else list(input.shape)
+        raise RuntimeError(
+            f"Expected {weight.ndim}-dimensional input for {weight.ndim}-dimensional weight "
+            f"{_conv1d_shape_str(weight.shape)}, but got {input.ndim}-dimensional input of size "
+            f"{_conv1d_shape_str(batched_shape)} instead")
+    if isinstance(groups, bool) or not isinstance(groups, numbers.Integral):
+        raise TypeError(f"conv1d(): argument 'groups' must be int, not {type(groups).__name__}")
+    if groups <= 0:
+        raise RuntimeError("non-positive groups is not supported")
+    if weight.shape[0] < groups:
+        raise RuntimeError(
+            f"Given groups={groups}, expected weight to be at least {groups} at dimension 0, "
+            f"but got weight of size {_conv1d_shape_str(weight.shape)} instead")
+    if weight.shape[0] % groups != 0:
+        raise RuntimeError(
+            f"Given groups={groups}, expected weight to be divisible by {groups} at dimension 0, "
+            f"but got weight of size [{_conv1d_shape_str(weight.shape)}] instead")
+    input_channels = input.shape[0] if input.ndim == 2 else input.shape[1]
+    if input_channels != weight.shape[1] * groups:
+        raise RuntimeError(
+            f"Given groups={groups}, weight of size {_conv1d_shape_str(weight.shape)}, expected input"
+            f"{_conv1d_shape_str(input.shape)} to have {weight.shape[1] * groups} channels, but got "
+            f"{input_channels} channels instead")
+    if input.dtype != weight.dtype:
+        raise RuntimeError(
+            f"expected scalar type {_conv1d_dtype_name(input.dtype)} but found "
+            f"{_conv1d_dtype_name(weight.dtype)}")
+    if not _conv1d_same_device(input, weight):
+        raise RuntimeError(f"Input type ({input.dtype}, {input.device}) and weight type "
+                           f"({weight.dtype}, {weight.device}) should be the same")
+    if bias is not None:
+        if not _conv1d_same_device(input, bias):
+            raise RuntimeError(f"Input type ({input.device}) and bias type ({bias.device}) should be the same")
+        if bias.ndim != 1 or bias.numel() != weight.shape[0]:
+            raise RuntimeError(
+                f"Given weight of size {_conv1d_shape_str(weight.shape)}, expected bias to be 1-dimensional with "
+                f"{weight.shape[0]} elements, but got bias of size {_conv1d_shape_str(bias.shape)} instead")
+    if isinstance(padding, str):
+        if padding not in ("same", "valid"):
+            raise RuntimeError(f"Invalid padding string: '{padding}'")
+        if padding == "same" and stride != 1:
+            raise RuntimeError("padding='same' is not supported for strided convolutions")
+    elif padding < 0:
+        raise RuntimeError("negative padding is not supported")
+    if stride <= 0:
+        raise RuntimeError("non-positive stride is not supported")
+    if dilation <= 0:
+        raise RuntimeError(f"dilation should be greater than zero, but got [1, {dilation}]")
+    if not isinstance(padding, str) or padding == "valid":
+        pad_value = padding if isinstance(padding, int) else 0
+        input_length = input.shape[-1]
+        kernel_size = dilation * (weight.shape[-1] - 1) + 1
+        padded_length = input_length + 2 * pad_value
+        if padded_length < kernel_size:
+            raise RuntimeError(
+                f"Calculated padded input size per channel: ({padded_length}). "
+                f"Kernel size: ({kernel_size}). Kernel size can't be greater than actual input size")
+
+
+def _conv1d_via_conv2d(input, weight, bias, stride, padding, dilation, groups):
+    """Run 1-D convolution through mint Conv2D (CPU plugin/LibTorch path)."""
+    unbatched = input.ndim == 2
+    x4 = (input.unsqueeze(0) if unbatched else input).unsqueeze(2)
+    if padding == "same":
+        pad2d = "same"
+    elif padding == "valid":
+        pad2d = 0
+    else:
+        pad2d = (0, padding)
+    out = mint.nn.functional.conv2d(
+        x4, weight.unsqueeze(2), bias=bias, stride=(1, stride),
+        padding=pad2d, dilation=(1, dilation), groups=groups)
+    out = out.squeeze(2)
+    return out.squeeze(0) if unbatched else out
+
+
+def _conv1d_legacy(input, weight, bias, stride, padding, dilation, groups):
+    """Run 1-D convolution through MindSpore's existing nn_func Conv2D fallback."""
+    unbatched = input.ndim == 2
+    x = input.unsqueeze(0) if unbatched else input
+    if isinstance(padding, str):
+        out = nn_func.conv1d(x, weight, bias, stride=stride, pad_mode=padding,
+                             padding=0, dilation=dilation, groups=groups)
+    else:
+        out = nn_func.conv1d(x, weight, bias, stride=stride, pad_mode="pad",
+                             padding=padding, dilation=dilation, groups=groups)
+    return out.squeeze(0) if unbatched else out
+
+
+def _conv1d_dispatch(input, weight, bias, stride, padding, dilation, groups):
+    """Dispatch validated real-valued conv1d inputs to the best available backend."""
+    if input.device.type in ("cpu", "meta") and HAS_OP_PLUGIN:
+        return _conv1d_via_conv2d(input, weight, bias, stride, padding, dilation, groups)
+    if use_pyboost() and input.device.type != "cpu":
         return mindspore.mint.nn.functional.conv1d(input, weight, bias, stride, padding, dilation, groups)
-    raise ValueError(
-        "Requires mindspore >= 2.3.0 by default, or set into pyboost mode by calling "
-        "msadapter.config.set_byboost(True).")
+    return _conv1d_legacy(input, weight, bias, stride, padding, dilation, groups)
+
+
+def _conv1d_complex(input, weight, bias, stride, padding, dilation, groups):
+    """Decompose complex conv1d into real-valued convolutions like PyTorch."""
+    input_real, input_imag = input.real, input.imag
+    weight_real, weight_imag = weight.real, weight.imag
+    bias_real = bias_imag = None
+    if bias is not None:
+        bias_real, bias_imag = bias.real, bias.imag
+
+    def _conv(x, w, b):
+        return _conv1d_dispatch(x, w, b, stride, padding, dilation, groups)
+
+    real_a = _conv(input_real, weight_real, bias_real)
+    real_b = _conv(input_imag, weight_imag, None)
+    sum_bias = bias_real + bias_imag if bias is not None else None
+    sum_conv = _conv(input_real + input_imag, weight_real + weight_imag, sum_bias)
+    return msadapter.complex(real_a - real_b, sum_conv - real_a - real_b)
+
+
+def conv1d(input, weight, bias=None, stride=1, padding=0, dilation=1, groups=1):
+    """Apply a 1-D convolution with PyTorch-compatible validation and backend routing."""
+    stride = _conv1d_param(stride, "stride")
+    padding = _conv1d_padding(padding)
+    dilation = _conv1d_param(dilation, "dilation")
+    _conv1d_validate(input, weight, bias, stride, padding, dilation, groups)
+    if input.dtype in (mindspore.complex64, mindspore.complex128):
+        return _conv1d_complex(input, weight, bias, stride, padding, dilation, groups)
+    return _conv1d_dispatch(input, weight, bias, stride, padding, dilation, groups)
 
 
 def ctc_loss(log_probs, targets, input_lengths, target_lengths, blank=0, reduction='mean', zero_infinity=False):

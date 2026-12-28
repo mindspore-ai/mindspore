@@ -180,7 +180,7 @@ from msadapter import backends, _dynamo, _inductor, _jit_internal, profiler, ver
 # torch imports torch.__future__ eagerly so "torch.__future__" always resolves; do the same.
 from msadapter import __future__  # pylint: disable=unused-import
 from msadapter import _ops
-from msadapter.nn.functional import log_softmax, layer_norm
+from msadapter.nn.functional import conv1d, log_softmax, layer_norm
 from msadapter import compiler
 # pylint: enable=wrong-import-position,wrong-import-order
 _disable_dynamo = _dynamo.disable
