@@ -1,7 +1,9 @@
 """Torch-compatible subclass dispatch helpers for the MSAdapter frontend."""
 
 import contextlib
+from contextvars import ContextVar
 import threading
+import warnings
 import msadapter
 
 
@@ -10,6 +12,7 @@ import msadapter
 # ``__ms_dispatch__`` protocol; these flags let implementations run an operator
 # without re-entering the adapter-level dispatch bridge.
 _DISPATCH_STATE = threading.local()
+_torch_function_mode_stack = ContextVar("msadapter_torch_function_modes", default=())
 
 # Cache the inherited implementation per protocol. The base implementation is
 # assigned when the Tensor class is prepared, so a lazily filled cache avoids a
@@ -87,6 +90,92 @@ class DisableTorchDispatch(_DisableDispatchContext):
     """Disable the ``__torch_dispatch__`` bridge at MSAdapter API entrypoints."""
 
     _state_name = "torch_dispatch_disabled"
+
+
+def _get_current_function_mode():
+    """Return the innermost active TorchFunctionMode, if any."""
+    modes = _torch_function_mode_stack.get()
+    return modes[-1] if modes else None
+
+
+def _get_current_function_mode_stack():
+    """Return active TorchFunctionMode objects from outermost to innermost."""
+    return list(_torch_function_mode_stack.get())
+
+
+def _is_torch_function_mode_enabled():
+    """Return whether a TorchFunctionMode is active in this context."""
+    return _get_current_function_mode() is not None
+
+
+def _len_torch_function_stack():
+    """Return the number of active TorchFunctionMode objects."""
+    return len(_torch_function_mode_stack.get())
+
+
+def _push_mode(mode):
+    """Push a TorchFunctionMode onto the active stack."""
+    _torch_function_mode_stack.set(_torch_function_mode_stack.get() + (mode,))
+
+
+def _pop_mode():
+    """Pop and return the innermost TorchFunctionMode."""
+    modes = _torch_function_mode_stack.get()
+    if not modes:
+        raise RuntimeError("trying to pop from empty mode stack")
+    _torch_function_mode_stack.set(modes[:-1])
+    return modes[-1]
+
+
+@contextlib.contextmanager
+def _pop_mode_temporarily():
+    """Pop the current mode for the duration of the context and restore it."""
+    old = _pop_mode()
+    try:
+        yield old
+    finally:
+        _push_mode(old)
+
+
+class TorchFunctionMode:
+    """Override the meaning of ``__torch_function__``-aware calls in a dynamic scope.
+
+    MSAdapter has no C-level PyTorch dispatcher; modes participate at the
+    Python API entrypoints that already route through ``handle_torch_function``.
+    Nested modes are context-local and compose from innermost to outermost.
+    """
+
+    inner: "TorchFunctionMode"
+
+    def __init__(self) -> None:
+        pass
+
+    def __torch_function__(self, func, types, args=(), kwargs=None):
+        raise NotImplementedError
+
+    def __enter__(self):
+        _push_mode(self)
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        _pop_mode()
+
+    @classmethod
+    def push(cls, *args, **kwargs):
+        warnings.warn(
+            "`Mode.push()` is no longer necessary and can be replaced with just `with Mode()`",
+            stacklevel=2,
+        )
+        return cls(*args, **kwargs)
+
+
+class BaseTorchFunctionMode(TorchFunctionMode):
+    """Pass-through mode forwarding intercepted calls to the default implementation."""
+
+    def __torch_function__(self, func, types, args=(), kwargs=None):
+        if kwargs is None:
+            kwargs = {}
+        return func(*args, **kwargs)
 
 
 def _torch_function_impl(tp):

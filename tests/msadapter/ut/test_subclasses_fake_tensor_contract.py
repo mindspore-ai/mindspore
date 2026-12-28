@@ -18,6 +18,7 @@ MindSpore has no fake-tensor subsystem and this layer does not fake one: the con
 that the imports ``torch``-written code performs succeed, ``is_fake`` stays honest and
 non-raising, and every attempt to construct a fake tensor or fake mode fails loudly.
 """
+# pylint: disable=wrong-import-order
 
 # ``_subclasses`` mirrors a private torch package on purpose, so asserting on it is the contract.
 # pylint: disable=protected-access
@@ -32,7 +33,7 @@ import msadapter._subclasses.fake_tensor as msa_fake_tensor
 import msadapter._subclasses.functional_tensor as msa_functional_tensor
 import torch
 
-from torch._subclasses.fake_tensor import FakeTensor, FakeTensorMode, is_fake
+from torch._subclasses.fake_tensor import FakeTensor, FakeTensorMode, is_fake, unset_fake_temporarily
 from torch._subclasses import FakeTensor as PackageFakeTensor
 from torch._subclasses import FakeTensorMode as PackageFakeTensorMode
 from torch._subclasses.functional_tensor import FunctionalTensor
@@ -55,6 +56,7 @@ def test_import_forms_used_by_hyperparallel():
     assert PackageFakeTensor is FakeTensor is msa_fake_tensor.FakeTensor
     assert PackageFakeTensorMode is FakeTensorMode is msa_fake_tensor.FakeTensorMode
     assert is_fake is msa_fake_tensor.is_fake
+    assert unset_fake_temporarily is msa_fake_tensor.unset_fake_temporarily
     assert torch._subclasses.functional_tensor.FunctionalTensor is FunctionalTensor
     assert msa._subclasses.FakeTensor is FakeTensor
 
@@ -132,8 +134,31 @@ def test_public_exports():
     Description: Reads __all__ of fake_tensor.py, functional_tensor.py and the package.
     Expectation: Each __all__ lists exactly the promised names, and the package binds them all.
     """
-    assert msa_fake_tensor.__all__ == ["FakeTensor", "FakeTensorMode", "is_fake"]
+    assert msa_fake_tensor.__all__ == ["FakeTensor", "FakeTensorMode", "is_fake", "unset_fake_temporarily"]
     assert msa_functional_tensor.__all__ == ["FunctionalTensor"]
     assert msa._subclasses.__all__ == ["FakeTensor", "FakeTensorMode", "FunctionalTensor"]
     for name in msa._subclasses.__all__:
         assert hasattr(msa._subclasses, name)
+
+
+def test_unset_fake_temporarily_is_a_reentrant_noop():
+    """
+    Feature: unset_fake_temporarily import-compatible context manager.
+    Description: Enter nested contexts, propagate an exception, and use it as a decorator.
+    Expectation: Yields None, leaves no fake mode state, and always restores cleanly.
+    """
+    with unset_fake_temporarily() as first:
+        assert first is None
+        with unset_fake_temporarily() as second:
+            assert second is None
+    with pytest.raises(ValueError, match="sentinel"):
+        with unset_fake_temporarily() as value:
+            assert value is None
+            raise ValueError("sentinel")
+
+    @unset_fake_temporarily()
+    def decorated(value):
+        return value + 1
+
+    assert decorated(1) == 2
+    assert unset_fake_temporarily() is not None
