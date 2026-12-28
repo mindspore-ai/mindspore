@@ -22,7 +22,7 @@ import pytest
 # pylint: disable=wrong-import-order
 from mindspore import msadapter
 from tests.mark_utils import arg_mark
-from torch.fx.experimental.proxy_tensor import make_fx
+from torch.fx.experimental.proxy_tensor import get_proxy_mode, make_fx
 from torch.fx.experimental.symbolic_shapes import (
     DimDynamic,
     ShapeEnv,
@@ -51,3 +51,14 @@ def test_fx_experimental_execution_fails_explicitly():
         ShapeEnv()
     with pytest.raises(NotImplementedError, match="symbolic-shape tracing"):
         StatelessSymbolicContext(dynamic_sizes=[DimDynamic.STATIC])
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend"], level_mark="level0", card_mark="onecard")
+def test_get_proxy_mode_reports_no_tracing_mode():
+    """Keep eager callers on the non-tracing path and reject positional arguments."""
+    from msadapter.fx.experimental import proxy_tensor as msa_proxy_tensor
+
+    assert get_proxy_mode is msa_proxy_tensor.get_proxy_mode
+    assert get_proxy_mode() is None
+    with pytest.raises(TypeError):
+        get_proxy_mode("unexpected")
