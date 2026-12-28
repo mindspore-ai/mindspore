@@ -10,6 +10,14 @@ import re
 from types import ModuleType
 
 
+def _is_missing_module(fullname, error):
+    """Return whether ``error`` reports ``fullname`` or one of its parents absent."""
+    missing = error.name
+    if not missing or sys.modules.get(missing) is not None:
+        return False
+    return missing == fullname or fullname.startswith(missing + ".")
+
+
 class RedirectFinder(importlib.abc.MetaPathFinder):
     """Find imports that should resolve to an MSAdapter module."""
 
@@ -18,27 +26,23 @@ class RedirectFinder(importlib.abc.MetaPathFinder):
 
     def find_spec(self, fullname, path, target=None):
         """Return a proxy module spec for redirected imports."""
+        del path, target
         for proxy_prefix, target_prefix in self.redirect_map.items():
             if fullname == proxy_prefix or fullname.startswith(proxy_prefix + "."):
-                target_name = fullname.replace(proxy_prefix, target_prefix, 1)
+                target_name = target_prefix + fullname[len(proxy_prefix):]
                 try:
-                    importlib.import_module(target_name)
-                except Exception as e:
-                    raise e
+                    target_module = importlib.import_module(target_name)
+                except ModuleNotFoundError as error:
+                    if _is_missing_module(target_name, error):
+                        return None
+                    raise
 
                 return importlib.machinery.ModuleSpec(
                     name=fullname,
                     loader=RedirectLoader(target_name),
-                    is_package=self._is_package(target_name),
+                    is_package=hasattr(target_module, "__path__"),
                 )
         return None
-
-    def _is_package(self, module_name):
-        try:
-            module = importlib.import_module(module_name)
-            return hasattr(module, "__path__")
-        except ImportError:
-            return False
 
 
 class RedirectLoader(importlib.abc.Loader):
@@ -50,9 +54,10 @@ class RedirectLoader(importlib.abc.Loader):
     def create_module(self, spec):
         module = ModuleType(spec.name)
         module.__spec__ = spec
-        module.__path__ = []
         module.__loader__ = self
-        module.__package__ = spec.name
+        if spec.submodule_search_locations is not None:
+            module.__path__ = list(spec.submodule_search_locations)
+        module.__package__ = spec.parent
         return module
 
     def module_repr(self, module):
@@ -87,13 +92,15 @@ class RedirectLoader(importlib.abc.Loader):
                 if hasattr(target_module, name):
                     return getattr(target_module, name)
 
+                submodule_name = f"{target_name}.{name}"
                 try:
-                    submodule_name = f"{target_name}.{name}"
                     return importlib.import_module(submodule_name)
-                except ImportError as e:
+                except ModuleNotFoundError as error:
+                    if not _is_missing_module(submodule_name, error):
+                        raise
                     raise AttributeError(
-                        f"Module '{target_name}' has no attribute '{name}'"
-                    ) from e
+                        f"module {self.__name__!r} has no attribute {name!r}"
+                    ) from None
 
             def __setattr__(self, name, value):
                 try:
