@@ -20,7 +20,24 @@ from types import SimpleNamespace
 import pytest
 
 from mindspore import msadapter  # pylint: disable=unused-import
-from msadapter import fx
+from msadapter import fx, library, ops
+
+
+def test_eliminate_dead_code_preserves_registered_inplace_operator():
+    """Preserve an unused side-effectful op looked up again after marking it."""
+    definition = library.Library("fx_dce_fixture", "FRAGMENT")
+    definition.define("copy_(Tensor(a!) target, Tensor source) -> ()")
+    fx.node.has_side_effect(ops.fx_dce_fixture.copy_.default)
+    graph = fx.Graph()
+    target = graph.placeholder("target")
+    source = graph.placeholder("source")
+    inplace = graph.call_function(ops.fx_dce_fixture.copy_.default, (target, source))
+    unused = graph.call_function(operator.neg, (source,))
+    graph.output(target)
+
+    assert graph.eliminate_dead_code()
+    assert inplace in graph.nodes
+    assert unused not in graph.nodes
 
 
 def _binary_graph(target=operator.add):

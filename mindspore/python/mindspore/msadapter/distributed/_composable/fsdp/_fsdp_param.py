@@ -1,4 +1,6 @@
 # mypy: allow-untyped-defs
+"""Parameter sharding, materialization, and storage management for FSDP."""
+
 import inspect
 import itertools
 from dataclasses import dataclass, field
@@ -27,42 +29,40 @@ from ._fsdp_common import (
 )
 
 
-"""
-[Note: FSDP tensors]
-FSDP considers the following tensors:
-- Original parameter: parameter passed to :class:`FSDPParam`, i.e. the one
-  on the module when applying FSDP
-- Sharded parameter: sharding the original parameter on dim-0 (or a
-  user-specified dim) as a DTensor over the main mesh
-- All-gather inputs: the ``msadapter.Tensor`` or ``Tensor`` s passed to all-gather,
-  derived from the sharded parameter
-- All-gather output: the ``msadapter.Tensor`` or ``Tensor`` s resulting from
-  all-gathering the all-gather inputs
-- Unsharded parameter: parameter used for forward/backward computation, derived
-  from the all-gather output; autograd leaf
-
-We define these tensors to describe the general framework that can accommodate
-extensions, where:
-- all-gather-inputs = pre-all-gather-transform(sharded-parameter)
-- unsharded-parameter = post-all-gather-transform(all-gather-outputs)
-
-For the default ``msadapter.Tensor`` case, there is only one all-gather input, and
-it shares the same underlying tensor data as the sharded parameter, meaning
-that they can be thought of as the same tensors. The same applies for the
-all-gather output and unsharded parameter. For non-``msadapter.Tensor`` extensions,
-these equivalences may no longer hold due to the pre/post-all-gather
-transforms, and some may have multiple all-gather inputs/outputs (e.g.
-quantized data and scales).
-
-[Note: FSDP and autograd]
-FSDP dynamically frees and allocates the unsharded parameter. Since autograd
-can pack a reference to it or a view to save for backward, we use storage
-resizing to implement the freeing/allocation since that preserves the aliasing.
-This implies that we construct the unsharded parameter object once and write to
-it in-place thereafter. For the default ``msadapter.Tensor` original parameter
-case, the all-gather output and unsharded parameter share the same
-data, so we use storage resizing on the all-gather output.
-"""
+# [Note: FSDP tensors]
+# FSDP considers the following tensors:
+# - Original parameter: parameter passed to :class:`FSDPParam`, i.e. the one
+#   on the module when applying FSDP
+# - Sharded parameter: sharding the original parameter on dim-0 (or a
+#   user-specified dim) as a DTensor over the main mesh
+# - All-gather inputs: the ``msadapter.Tensor`` or ``Tensor`` s passed to all-gather,
+#   derived from the sharded parameter
+# - All-gather output: the ``msadapter.Tensor`` or ``Tensor`` s resulting from
+#   all-gathering the all-gather inputs
+# - Unsharded parameter: parameter used for forward/backward computation, derived
+#   from the all-gather output; autograd leaf
+#
+# We define these tensors to describe the general framework that can accommodate
+# extensions, where:
+# - all-gather-inputs = pre-all-gather-transform(sharded-parameter)
+# - unsharded-parameter = post-all-gather-transform(all-gather-outputs)
+#
+# For the default ``msadapter.Tensor`` case, there is only one all-gather input, and
+# it shares the same underlying tensor data as the sharded parameter, meaning
+# that they can be thought of as the same tensors. The same applies for the
+# all-gather output and unsharded parameter. For non-``msadapter.Tensor`` extensions,
+# these equivalences may no longer hold due to the pre/post-all-gather
+# transforms, and some may have multiple all-gather inputs/outputs (e.g.
+# quantized data and scales).
+#
+# [Note: FSDP and autograd]
+# FSDP dynamically frees and allocates the unsharded parameter. Since autograd
+# can pack a reference to it or a view to save for backward, we use storage
+# resizing to implement the freeing/allocation since that preserves the aliasing.
+# This implies that we construct the unsharded parameter object once and write to
+# it in-place thereafter. For the default ``msadapter.Tensor` original parameter
+# case, the all-gather output and unsharded parameter share the same
+# data, so we use storage resizing on the all-gather output.
 
 lib = msadapter.library.Library("fsdp", "FRAGMENT")  # noqa: TOR901
 
@@ -72,66 +72,65 @@ lib.define("copy_(Tensor(a!) tensor, Tensor data) -> ()")
 @msadapter.library.impl(lib, "copy_", "Meta")
 @msadapter.library.impl(lib, "copy_", "CUDA")
 @msadapter.library.impl(lib, "copy_", "CPU")
+@msadapter.library.impl(lib, "copy_", "PrivateUse1")
 def copy_(tensor, data):
     tensor.copy_(data)
 
 
-"""
-[Note: Avoiding functionalization for fsdp.copy_ and inductor.resize_storage_bytes_]
-
-Currently we don't functionalize `fsdp.copy_` op or `inductor.resize_storage_bytes_` op
-(i.e. they show up as a mutation op in the middle of the AOT joint graph).
-
-Reason:
-Traceable FSDP2 compiled autograd BWD graph have the following traits:
-(1) Two inputs of the graph were aliased to each other (one from hook closed-over tensors, one from FWD saved tensors).
-(2) One of them is mutated (copy_ and resize_ to handle the all-gathered param).
-(3) They are both subclasses.
-The combination of these traits is not supported by AOTAutograd (it's difficult to reason about subclass aliasing).
-So this doesn't work at all for Traceable FSDP2.
-
-The compromise we use is to avoid functionalization for the FSDP2 copy_ and resize_ ops.
-This avoids the problem above, because from AOTAutograd point-of-view there are no mutations
-that functionalization needs to handle. (Although we need to be careful not to DCE those mutable ops.)
-
-We can avoid this functionalization because:
-(1) The nn.Parameter is never used before its .copy_() is called in eager code (i.e. no alias of it is created),
-so it's safe to call .copy_() in the middle of the graph to update its content and start using the nn.Parameter downstream.
-(2) We always re-allocate the buffer for nn.Parameter to store the AllGather output and to be used in downstream user ops.
-So calling resize-to-0 in the middle of the graph to free nn.Parameter memory after use should always be okay
-(since we always allocate anew next time we need it, we strictly don't need to keep the old tensor storage around anymore).
-
-Q: Wouldn't the extra resize_ and copy_ ops hurt both memory usage and performance?
-A: Yes it would. As an optimization, we have an Inductor post-grad FX pass to remove those resize_ and copy_ ops
-for unsharded params that have this pattern: resize_(full) -> copy_ -> resize_(0).
-
-TODO:
-Now that we are maintaining the invariant of "no aliased + mutated graph inputs" in both the forward and backward,
-it is now more feasible to functionalize all of the mutable FSDP ops. Some of the pros and cons are:
-
-Cons (of functionalizing those ops):
-(1) By not functionalizing them as we are today, we are making it more likely that they will run at the "correct" time
-in the generated code. If we start to functionalize them, we will need to make sure that Inductor reinplaces them
-in a way where it properly moves the mutations back to exactly where they should have run, or we risk suffering worse
-peak memory than eager. (We probably already need to do something similar in Inductor's reinplacing for copy_:
-https://github.com/pytorch/pytorch/issues/135305#issuecomment-2334888089)
-
-Pros (of functionalizing):
-(1) Better safety, we don't need to worry about the graph passes in inductor/partitioning handling input mutations
-mid-graph quite as much (to be fair we've already done some amount of auditing, but we might have to do some more).
-(2) Better perf: each mutation midway through the graph prevents Inductor from pattern matching across it.
-But maybe there are few enough mutations induced by FSDP for this to matter.
-"""
+# [Note: Avoiding functionalization for fsdp.copy_ and inductor.resize_storage_bytes_]
+#
+# Currently we don't functionalize `fsdp.copy_` op or `inductor.resize_storage_bytes_` op
+# (i.e. they show up as a mutation op in the middle of the AOT joint graph).
+#
+# Reason:
+# Traceable FSDP2 compiled autograd BWD graph have the following traits:
+# (1) Two inputs of the graph were aliased to each other (one from hook closed-over tensors, one from FWD saved tensors).
+# (2) One of them is mutated (copy_ and resize_ to handle the all-gathered param).
+# (3) They are both subclasses.
+# The combination of these traits is not supported by AOTAutograd (it's difficult to reason about subclass aliasing).
+# So this doesn't work at all for Traceable FSDP2.
+#
+# The compromise we use is to avoid functionalization for the FSDP2 copy_ and resize_ ops.
+# This avoids the problem above, because from AOTAutograd point-of-view there are no mutations
+# that functionalization needs to handle. (Although we need to be careful not to DCE those mutable ops.)
+#
+# We can avoid this functionalization because:
+# (1) The nn.Parameter is never used before its .copy_() is called in eager code (i.e. no alias of it is created),
+# so it's safe to call .copy_() in the middle of the graph to update its content and start using the nn.Parameter downstream.
+# (2) We always re-allocate the buffer for nn.Parameter to store the AllGather output and to be used in downstream user ops.
+# So calling resize-to-0 in the middle of the graph to free nn.Parameter memory after use should always be okay
+# (since we always allocate anew next time we need it, we strictly don't need to keep the old tensor storage around anymore).
+#
+# Q: Wouldn't the extra resize_ and copy_ ops hurt both memory usage and performance?
+# A: Yes it would. As an optimization, we have an Inductor post-grad FX pass to remove those resize_ and copy_ ops
+# for unsharded params that have this pattern: resize_(full) -> copy_ -> resize_(0).
+#
+# TODO:
+# Now that we are maintaining the invariant of "no aliased + mutated graph inputs" in both the forward and backward,
+# it is now more feasible to functionalize all of the mutable FSDP ops. Some of the pros and cons are:
+#
+# Cons (of functionalizing those ops):
+# (1) By not functionalizing them as we are today, we are making it more likely that they will run at the "correct" time
+# in the generated code. If we start to functionalize them, we will need to make sure that Inductor reinplaces them
+# in a way where it properly moves the mutations back to exactly where they should have run, or we risk suffering worse
+# peak memory than eager. (We probably already need to do something similar in Inductor's reinplacing for copy_:
+# https://github.com/pytorch/pytorch/issues/135305#issuecomment-2334888089)
+#
+# Pros (of functionalizing):
+# (1) Better safety, we don't need to worry about the graph passes in inductor/partitioning handling input mutations
+# mid-graph quite as much (to be fair we've already done some amount of auditing, but we might have to do some more).
+# (2) Better perf: each mutation midway through the graph prevents Inductor from pattern matching across it.
+# But maybe there are few enough mutations induced by FSDP for this to matter.
 
 
 @msadapter.library.impl(lib, "copy_", "Functionalize")
 def copy__functionalize(tensor, data):
-    msadapter._sync(tensor)
-    msadapter._sync(data)
-    tensor_inner = msadapter._from_functional_tensor(tensor)
-    data_inner = msadapter._from_functional_tensor(data)
-    with msadapter._C._ExcludeDispatchKeyGuard(
-        msadapter._C.DispatchKeySet(msadapter._C.DispatchKey.Functionalize)
+    msadapter._sync(tensor)  # pylint: disable=protected-access
+    msadapter._sync(data)  # pylint: disable=protected-access
+    tensor_inner = msadapter._from_functional_tensor(tensor)  # pylint: disable=protected-access
+    data_inner = msadapter._from_functional_tensor(data)  # pylint: disable=protected-access
+    with msadapter._C._ExcludeDispatchKeyGuard(  # pylint: disable=protected-access
+        msadapter._C.DispatchKeySet(msadapter._C.DispatchKey.Functionalize)  # pylint: disable=protected-access
     ):
         msadapter.ops.fsdp.copy_.default(tensor_inner, data_inner)
 
@@ -257,6 +256,7 @@ class FSDPParam:
         device: msadapter.device,
         shard_placement_fn: Optional[Callable],
     ):
+        """Initialize the local parameter shard and its distribution metadata."""
         if param.device != device and param.device.type != "meta":
             raise AssertionError(
                 f"Expects the parameter to already be moved to device {device} but got {param.device}"
@@ -279,7 +279,7 @@ class FSDPParam:
         # <https://github.com/pytorch/pytorch/issues/113045>
         self.is_dtensor = isinstance(param, DTensor)
         if self.is_dtensor:
-            self._tp_spec = cast(DTensor, param)._spec
+            self._tp_spec = cast(DTensor, param)._spec  # pylint: disable=protected-access
             dp_mesh, tp_mesh = (self.mesh_info.mesh, self._tp_spec.mesh)
             dp_global_mesh = _mesh_resources.get_root_mesh(dp_mesh)
             tp_global_mesh = _mesh_resources.get_root_mesh(tp_mesh)
@@ -332,7 +332,7 @@ class FSDPParam:
                         f"tensor dim 0 has size {tensor_size_dim_0} which cannot be "
                         f"evenly sharded into {num_shards} shards."
                     )
-            param_data = cast(DTensor, param)._local_tensor
+            param_data = cast(DTensor, param)._local_tensor  # pylint: disable=protected-access
         else:
             self._spmd_mesh = self.mesh_info.mesh
             if isinstance(self.mesh_info, HSDPMeshInfo):
@@ -398,9 +398,10 @@ class FSDPParam:
         self.sharded_state = ShardedState.SHARDED
 
     def _init_sharded_post_forward_param_metadata(self, param: msadapter.Tensor) -> None:
+        """Record the metadata needed to reshard the parameter after forward."""
         mesh_info = self.post_forward_mesh_info
         assert mesh_info is not None  # mypy
-        param_data = param._local_tensor if isinstance(param, DTensor) else param
+        param_data = param._local_tensor if isinstance(param, DTensor) else param  # pylint: disable=protected-access
         chunks = _chunk_with_empty(param_data, mesh_info.shard_mesh_size, dim=0)
         self.sharded_post_forward_size = _get_dim_chunked_size(
             chunks[mesh_info.shard_mesh_rank],
@@ -422,6 +423,7 @@ class FSDPParam:
         # None indicates that the mixed precision is not enabled
 
     def _init_extensions(self) -> None:
+        """Initialize optional tensor extensions for all-gather."""
         inner_tensor = self._sharded_local_tensor
         has_fsdp_pre_all_gather = hasattr(inner_tensor, "fsdp_pre_all_gather")
         has_fsdp_post_all_gather = hasattr(inner_tensor, "fsdp_post_all_gather")
@@ -442,6 +444,7 @@ class FSDPParam:
         device: msadapter.device,
         force_recreate: bool = False,
     ):
+        """Allocate output buffers for the parameter's all-gather inputs."""
         if not force_recreate and len(self.all_gather_outputs) > 0:
             return  # already initialized
         self.all_gather_outputs = [
@@ -511,6 +514,7 @@ class FSDPParam:
             unsharded_param = _from_local_no_grad(unsharded_param, self._tp_spec)
         if hasattr(self, "_unsharded_param"):
             assert compiled_autograd_enabled()
+            # pylint: disable-next=protected-access
             with msadapter.no_grad(), msadapter.autograd._unsafe_preserve_version_counter(
                 self._unsharded_param
             ):
@@ -541,6 +545,7 @@ class FSDPParam:
         self.sharded_state = ShardedState.SHARDED
 
     def to_sharded_post_forward(self) -> None:
+        """Switch the parameter to its post-forward sharded representation."""
         if self.is_dtensor:
             raise NotImplementedError(
                 "Resharding to smaller mesh with TP is not supported yet"
@@ -575,6 +580,7 @@ class FSDPParam:
         self.sharded_state = ShardedState.SHARDED_POST_FORWARD
 
     def to_unsharded(self) -> None:
+        """Install the unsharded parameter for computation."""
         # Assume that the data has been allocated and all-gathered
         set_requires_grad_if_needed(self.sharded_param, self._unsharded_param)
         self._setattr_on_modules(self._unsharded_param)
@@ -611,6 +617,7 @@ class FSDPParam:
         )
 
     def to_sharded_post_forward_dtensor(self, tensor: msadapter.Tensor) -> DTensor:
+        """Wrap the post-forward local shard as a distributed tensor."""
         if tensor.shape != self.sharded_post_forward_size:
             _raise_assert_with_print(
                 f"Expects size {self.sharded_post_forward_size} but got {tensor.shape}"
@@ -626,6 +633,7 @@ class FSDPParam:
         return _from_local_no_grad(tensor, post_forward_sharding_spec)
 
     def to_accumulated_grad_if_needed(self) -> None:
+        """Move the unsharded gradient to the accumulation dtype when needed."""
         # Access `_unsharded_param` to bypass the sharded state check since we
         # prefer to reshard before upcasting the gradient to save memory
         if (
@@ -651,18 +659,17 @@ class FSDPParam:
             alloc_storage(tensor)
 
     def free_unsharded_param(self) -> None:
+        """Release the storage used by the unsharded parameter."""
         if compiled_autograd_enabled():
-            """
-            Assumptions under compile:
-            - `self._unsharded_param` is NOT an alias of `self.all_gather_outputs`.
-            Instead, we resize `self._unsharded_param` storage size to full and then
-            explicitly *copy* the data from `self.all_gather_outputs` to `self._unsharded_param`
-            in `init_unsharded_param()`. (For full-graph FSDP2 case, we will then remove
-            the resize_ and copy_ ops in a compiler graph pass to recover performance.)
-            - `self.all_gather_outputs` and `self._unsharded_inner_tensors` are NOT
-            graph inputs. They are created within the graph and is guaranteed to be freed
-            by the end of the graph. They don't leak outside of the graph.
-            """
+            # Assumptions under compile:
+            # - `self._unsharded_param` is NOT an alias of `self.all_gather_outputs`.
+            # Instead, we resize `self._unsharded_param` storage size to full and then
+            # explicitly *copy* the data from `self.all_gather_outputs` to `self._unsharded_param`
+            # in `init_unsharded_param()`. (For full-graph FSDP2 case, we will then remove
+            # the resize_ and copy_ ops in a compiler graph pass to recover performance.)
+            # - `self.all_gather_outputs` and `self._unsharded_inner_tensors` are NOT
+            # graph inputs. They are created within the graph and is guaranteed to be freed
+            # by the end of the graph. They don't leak outside of the graph.
             self._unsharded_param.untyped_storage().resize_(0)
             self.all_gather_outputs = []
             self._unsharded_inner_tensors = []
@@ -674,6 +681,7 @@ class FSDPParam:
 
     @property
     def all_gather_inputs(self) -> List[msadapter.Tensor]:  # 1D
+        """Return the flattened inputs for the current sharded state."""
         self._assert_in_states(ShardedState.SHARDED, ShardedState.SHARDED_POST_FORWARD)
         if self.sharded_state == ShardedState.SHARDED:
             if not compiled_autograd_enabled() and hasattr(
@@ -739,7 +747,7 @@ class FSDPParam:
                     self.device, non_blocking=True
                 )
             return [_to_dtype_if_needed(sharded_param_data, self.param_dtype)]
-        elif self.sharded_state == ShardedState.SHARDED_POST_FORWARD:
+        if self.sharded_state == ShardedState.SHARDED_POST_FORWARD:
             if not compiled_autograd_enabled() and hasattr(
                 self._sharded_local_tensor, "fsdp_pre_all_gather"
             ):
@@ -768,6 +776,7 @@ class FSDPParam:
         return self._get_grad_inner_tensor(grad)
 
     def _get_grad_inner_tensor(self, grad: msadapter.Tensor) -> msadapter.Tensor:
+        """Get the local gradient tensor with the expected placements."""
         if self.is_dtensor:
             if isinstance(grad, AsyncCollectiveTensor):
                 grad = grad.wait()
@@ -778,19 +787,19 @@ class FSDPParam:
                     grad.placements
                 ), f"{self._tp_spec=} {grad.placements=}"
                 grad = grad.redistribute(placements=placements)
-            grad = grad._local_tensor
+            grad = grad._local_tensor  # pylint: disable=protected-access
         return grad
 
     @property
     def _sharded_local_tensor(self) -> msadapter.Tensor:
-        return cast(DTensor, self.sharded_param)._local_tensor
+        return cast(DTensor, self.sharded_param)._local_tensor  # pylint: disable=protected-access
 
     @property
     def shard_mesh(self):
         mesh = self.mesh_info.mesh
         if mesh.ndim == 1:
             return mesh
-        elif mesh.ndim == 2:
+        if mesh.ndim == 2:
             assert mesh.mesh_dim_names is not None
             return mesh[mesh.mesh_dim_names[-1]]
         raise ValueError(f"Invalid mesh: {mesh}")
@@ -802,6 +811,7 @@ class FSDPParam:
             )
 
     def reset_sharded_param(self):
+        """Refresh the local shard after the module parameter changes."""
         # For ops like `nn.Module._apply` or `load_state_dict(assign=True)`
         # that change the sharded parameter tensor, we may need to re-pad the
         # sharded local tensor and re-save the reference.
@@ -814,7 +824,7 @@ class FSDPParam:
                     f"instead of {self.sharded_param}"
                 )
             self.sharded_param = new_param
-        local_tensor = new_param._local_tensor
+        local_tensor = new_param._local_tensor  # pylint: disable=protected-access
         if local_tensor.is_meta:
             return
         updated_local_tensor = False
@@ -838,11 +848,11 @@ class FSDPParam:
         assert isinstance(self.sharded_param, DTensor)  # mypy
         if updated_local_tensor:
             # Only change the local tensor object if needed
-            self.sharded_param._local_tensor = local_tensor.narrow(
+            self.sharded_param._local_tensor = local_tensor.narrow(  # pylint: disable=protected-access
                 dim=shard_dim, start=0, length=length
             )
-            assert self.sharded_param._local_tensor.is_contiguous()
-        self._sharding_spec = self.sharded_param._spec
+            assert self.sharded_param._local_tensor.is_contiguous()  # pylint: disable=protected-access
+        self._sharding_spec = self.sharded_param._spec  # pylint: disable=protected-access
 
     def __repr__(self):
         return f"FSDPParam(fqn={self._param_fqn}, orig_size={self._orig_size})"
@@ -866,7 +876,7 @@ def unsafe_setattr_param(
     module: nn.Module, param_name: str, param: nn.Parameter
 ) -> None:
     if getattr(module.__setattr__, "__func__", None) is nn.Module.__setattr__:
-        module._parameters[param_name] = param
+        module._parameters[param_name] = param  # pylint: disable=protected-access
     else:  # slow path
         setattr(module, param_name, param)
 

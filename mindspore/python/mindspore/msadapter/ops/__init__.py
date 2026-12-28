@@ -1,6 +1,6 @@
 """core ops like torch funcional api"""
 import importlib
-
+from msadapter.library import _REGISTRY, _call
 from msadapter.ops import optim, array, blas, comparison, pointwise, creation, random, reduction, other, \
     tensor, spectral, _inner, comm_func, prim
 
@@ -22,9 +22,14 @@ from .comm_func import *
 
 
 def __getattr__(name):
-    """Load functional collective namespaces on demand to avoid import cycles."""
     if name == "_c10d_functional":
         return importlib.import_module(f"{__name__}.{name}")
+    if name.startswith("__"):
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    # The wildcard import from .reduction shadows Python's built-in any().
+    for namespace, _ in _REGISTRY:
+        if namespace == name:
+            return _CustomNamespace(name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
@@ -72,6 +77,41 @@ class _AtenNamespace:
 
 
 aten = _AtenNamespace()
+
+
+class _CustomOperator:
+    """Callable handle for one custom operator schema."""
+
+    def __init__(self, namespace, name):
+        self._namespace = namespace
+        self._name = name
+
+    def __call__(self, *args, **kwargs):
+        return _call(self._namespace, self._name, args, kwargs)
+
+    @property
+    def default(self):
+        return self
+
+
+_CUSTOM_OPERATORS = {}
+
+
+class _CustomNamespace:
+    """Resolve registered operators by name."""
+
+    def __init__(self, namespace):
+        self._namespace = namespace
+
+    def __getattr__(self, name):
+        key = (self._namespace, name)
+        if key not in _REGISTRY:
+            raise AttributeError(f"Operator {self._namespace}::{name} is not registered")
+        try:
+            return _CUSTOM_OPERATORS[key]
+        except KeyError:
+            # FX identifies side-effectful operators by the identity of this handle.
+            return _CUSTOM_OPERATORS.setdefault(key, _CustomOperator(*key))
 
 
 __all__ = ['promote_types']
