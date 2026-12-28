@@ -10,7 +10,8 @@ from msadapter.autograd.grad_mode import no_grad
 from mindspore.communication.comm_func import reduce, _is_split_sizes_empty
 from mindspore.mint.distributed.distributed import _get_all_to_all_single_numel_list
 from mindspore.communication import get_group_size
-from .types import _reduce_op_to_native
+from mindspore.ops import cat
+from .types import AllToAllOptions, _reduce_op_to_native
 try:
     from mindspore.ops.auto_generate.gen_ops_prim import (dist_comm_all_reduce_op, dist_comm_all_gather_op,
                                                         dist_comm_all_gather_into_tensor_op,
@@ -18,7 +19,8 @@ try:
                                                         dist_comm_reduce_scatter_tensor_op, dist_comm_barrier_op,
                                                         dist_comm_scatter_op, dist_comm_gather_op,
                                                         dist_comm_irecv_op, dist_comm_broadcast_op,
-                                                        dist_comm_isend_op, dist_comm_all_to_all_v_single_op)
+                                                        dist_comm_isend_op, dist_comm_all_to_all_v_single_op,
+                                                        dist_comm_all_to_all_v_op)
 except ImportError as err:
     logging.warning("%s, some modules may be unavailable", err)
 
@@ -67,6 +69,53 @@ def str_to_backend_type(backend: str) -> BackendType:
     if backend == "mpi":
         return BackendType.MPI
     return BackendType.CUSTOM
+
+
+_DEFAULT_ALLTOALL_OPTIONS = object()
+
+
+def _check_alltoall_tensor_list(tensors, name):
+    """Validate an all-to-all tensor sequence and return it as a list."""
+    if not isinstance(tensors, (list, tuple)):
+        raise TypeError(
+            f"Invalid function argument. Expected parameter `{name}` of type "
+            f"Sequence[msadapter.Tensor] but got {type(tensors)} instead."
+        )
+    if not all(isinstance(tensor, Tensor) for tensor in tensors):
+        raise TypeError(
+            f"Invalid function argument. Expected parameter `{name}` of type "
+            f"Sequence[msadapter.Tensor] but got {type(tensors)} with elements "
+            f"of type {[type(tensor) for tensor in tensors]}."
+        )
+    return list(tensors)
+
+
+class _AllToAllCopyBackWork:
+    """Forward Work calls and copy contiguous results back when wait completes."""
+
+    def __init__(self, handle, copybacks):
+        self._handle = handle
+        self._copybacks = copybacks
+
+    def _copy_back(self):
+        copybacks, self._copybacks = self._copybacks, []
+        with no_grad():
+            for output, contiguous in copybacks:
+                output.copy_(contiguous)
+
+    def wait(self, *args, **kwargs):
+        result = self._handle.wait(*args, **kwargs)
+        self._copy_back()
+        return result
+
+    def synchronize(self):
+        synchronize = getattr(self._handle, "synchronize", None)
+        result = synchronize() if callable(synchronize) else self._handle.wait()
+        self._copy_back()
+        return result
+
+    def __getattr__(self, name):
+        return getattr(self._handle, name)
 
 
 class ProcessGroup:
@@ -252,6 +301,81 @@ class ProcessGroup:
         _, handle = dist_comm_all_to_all_v_single_op(output, _input, self._name, send_numel_list,
                                                      recv_numel_list, rank_size, split_sizes_empty)
         return handle
+
+    def alltoall(self, output_tensors: List[Tensor], input_tensors: List[Tensor],
+                 opts: Any = _DEFAULT_ALLTOALL_OPTIONS) -> Any:
+        """All-to-all scatter/gather over preallocated output and input tensor lists."""
+        if opts is _DEFAULT_ALLTOALL_OPTIONS:
+            opts = AllToAllOptions()
+        elif not isinstance(opts, AllToAllOptions):
+            raise TypeError(
+                f"alltoall(): argument 'opts' must be AllToAllOptions, not {type(opts).__name__}")
+        output_tensors = _check_alltoall_tensor_list(output_tensors, "output_tensors")
+        input_tensors = _check_alltoall_tensor_list(input_tensors, "input_tensors")
+        if len(output_tensors) != self._size:
+            raise RuntimeError(
+                "output tensor list size "
+                f"{len(output_tensors)} does not match world size {self._size}")
+        if len(input_tensors) != self._size:
+            raise RuntimeError(
+                "input tensor list size "
+                f"{len(input_tensors)} does not match world size {self._size}")
+        if not output_tensors:
+            raise RuntimeError("output and input tensor lists must not be empty")
+        for name, tensors in (("output_tensors", output_tensors),
+                              ("input_tensors", input_tensors)):
+            for tensor in tensors[1:]:
+                if tensor.dtype != tensors[0].dtype:
+                    raise RuntimeError(
+                        "Invalid usage of tensors with different dtypes"
+                        f"Found {tensors[0].dtype} and {tensor.dtype}")
+                if tensor.device != tensors[0].device:
+                    raise RuntimeError(
+                        f"tensors should be on the same device, but got {tensors[0].device} "
+                        f"and {tensor.device} in {name}")
+        if output_tensors[0].dtype != input_tensors[0].dtype:
+            raise RuntimeError("input and output tensors must have the same type")
+        if output_tensors[0].device != input_tensors[0].device:
+            raise RuntimeError("tensors should be on the same device")
+        async_op = opts.asyncOp
+
+        # HCCL pyboost rejects non-contiguous output tensors. Keep tensor identity and
+        # copy back after completion only when the caller supplied non-contiguous outputs.
+        op_outputs = []
+        copybacks = []
+        for output in output_tensors:
+            if output.is_contiguous():
+                op_outputs.append(output)
+            else:
+                contiguous = output.contiguous()
+                op_outputs.append(contiguous)
+                copybacks.append((output, contiguous))
+
+        with no_grad():
+            send_flatten = cat([tensor.contiguous().reshape(-1) for tensor in input_tensors])
+            _, handle = dist_comm_all_to_all_v_op(
+                op_outputs,
+                send_flatten,
+                self._name,
+                [tensor.numel() for tensor in input_tensors],
+                [tensor.numel() for tensor in output_tensors],
+                self._size,
+                bool(async_op),
+            )
+        if copybacks and not bool(async_op):
+            handle.wait()
+            with no_grad():
+                for output, contiguous in copybacks:
+                    output.copy_(contiguous)
+            work = handle
+        elif copybacks:
+            work = _AllToAllCopyBackWork(handle, copybacks)
+        else:
+            work = handle
+        if allow_inflight_collective_as_graph_input():
+            for tensor in output_tensors:
+                register_work(tensor, work)
+        return work
 
     def get_device_types(self) -> List[Any]:
         return list(self.device_types)
