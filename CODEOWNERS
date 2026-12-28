@@ -10,24 +10,32 @@
 * @limingqi107 @chz34
 
 # The maintainers of mindspore/ccsrc.
+/mindspore/ccsrc/backend/ @limingqi107
 /mindspore/ccsrc/backend/ms_backend/graph_fusion/ @gaoxiong-1
 /mindspore/ccsrc/backend/ms_backend/runtime/ @leezy-wuyan
 /mindspore/ccsrc/frontend/ @GinFungYJF
 /mindspore/ccsrc/frontend/expander/grad/ @haozhang893
 /mindspore/ccsrc/frontend/operator/meta_dsl/func_op/ @haozhang893
 /mindspore/ccsrc/frontend/np_dtypes/ @haozhang893
+/mindspore/ccsrc/include/ @limingqi107
 /mindspore/ccsrc/include/utils/expander/ @gaoxiong-1
 /mindspore/ccsrc/minddata/ @jonyguo
+/mindspore/ccsrc/plugin/ @limingqi107
 /mindspore/ccsrc/plugin/ascend/res_manager/op_adapter/ @ustc-hb
 /mindspore/ccsrc/pybind_api/ @chujinjin101
 /mindspore/ccsrc/pybind_api/frontend/ @GinFungYJF
 /mindspore/ccsrc/pybind_api/pynative/ @chujinjin101
+/mindspore/ccsrc/pybind_api/backend/ @limingqi107
+/mindspore/ccsrc/pybind_api/runtime/ @limingqi107
 /mindspore/ccsrc/pybind_api/ops/ @haozhang893
+/mindspore/ccsrc/pybind_api/ops/custom/ @limingqi107
 /mindspore/ccsrc/pynative/utils/pyboost/ @chujinjin101
 /mindspore/ccsrc/pynative/ @chujinjin101
+/mindspore/ccsrc/runtime/ @limingqi107
 /mindspore/ccsrc/runtime/hardware_abstract/kernel_base/graph_fusion/ @gaoxiong-1
 /mindspore/ccsrc/runtime/pipeline/ @chujinjin101
 /mindspore/ccsrc/runtime/pynative/ @chujinjin101
+/mindspore/ccsrc/utils/ @limingqi107
 /mindspore/ccsrc/utils/expander/ @gaoxiong-1
 /mindspore/ccsrc/utils/ir_dump/ @GinFungYJF
 /mindspore/ccsrc/utils/pipeline/ @GinFungYJF
@@ -39,16 +47,30 @@
 
 # The maintainers of mindspore/core.
 /mindspore/core/ @GinFungYJF
+/mindspore/core/device_address/ @limingqi107
+/mindspore/core/include/device_address/ @limingqi107
+/mindspore/core/mindrt/ @limingqi107
 
 # The maintainers of mindspore/ops.
 /mindspore/ops/ @haozhang893
+/mindspore/ops/kernel/ascend/aclop/ @limingqi107
+/mindspore/ops/kernel/ascend/acl_ir/ @limingqi107
 /mindspore/ops/kernel/ascend/akg/ @gaoxiong-1
+/mindspore/ops/kernel/ascend/ascendc/ @limingqi107
+/mindspore/ops/kernel/ascend/custom/ @limingqi107
 /mindspore/ops/kernel/ascend/dvm/ @gaoxiong-1
 /mindspore/ops/kernel/ascend/kernel_packet/ @gaoxiong-1
+/mindspore/ops/kernel/ascend/simu/ @limingqi107
 /mindspore/ops/kernel/cpu/akg/ @gaoxiong-1
+/mindspore/ops/kernel/cpu/custom/ @limingqi107
 /mindspore/ops/kernel/cpu/dynamic_akg/ @gaoxiong-1
+/mindspore/ops/kernel/cpu/native/environ/ @limingqi107
 /mindspore/ops/kernel/gpu/akg/ @gaoxiong-1
+/mindspore/ops/kernel/gpu/custom/ @limingqi107
+/mindspore/ops/kernel/gpu/data/ @limingqi107
 /mindspore/ops/kernel/gpu/dynamic_akg/ @gaoxiong-1
+/mindspore/ops/kernel/gpu/environ/ @limingqi107
+/mindspore/ops/kernel/gpu/trt/ @limingqi107
 
 # The maintainers of mindspore/python.
 /mindspore/python/ @haozhang893
@@ -57,8 +79,11 @@
 /mindspore/python/mindspore/_extends/parallel_compile/ @gaoxiong-1
 /mindspore/python/mindspore/_extends/remote/ @gaoxiong-1
 /mindspore/python/mindspore/common/ @haozhang893
+/mindspore/python/mindspore/custom_compiler/ @limingqi107
 /mindspore/python/mindspore/dataset/ @jonyguo
+/mindspore/python/mindspore/device_context/ @limingqi107
 /mindspore/python/mindspore/graph/ @GinFungYJF
+/mindspore/python/mindspore/hal/ @limingqi107
 /mindspore/python/mindspore/mindrecord/ @jonyguo
 /mindspore/python/mindspore/mint/ @haozhang893
 /mindspore/python/mindspore/mint/optim/ @haozhang893
@@ -76,13 +101,21 @@
 /mindspore/python/mindspore/ops_generate/ @chujinjin101
 /mindspore/python/mindspore/profiler/ @haozhang893
 /mindspore/python/mindspore/rewrite/ @haozhang893
+/mindspore/python/mindspore/runtime/ @limingqi107
 /mindspore/python/mindspore/train/ @haozhang893
+
+# The maintainers of mindspore/include.
+/mindspore/include/ @limingqi107
 
 # The maintainers of tests/torch_npu.
 /tests/torch_npu/ @chujinjin101
 
 # The maintainers of tests/st.
+/tests/st/backend_ascend/ @limingqi107
 /tests/st/compiler/ @GinFungYJF
+/tests/st/custom/py_func/ @limingqi107
+/tests/st/custom/ops_custom/ @limingqi107
+/tests/st/custom/custom_op_builder/kernel_mod/ @limingqi107
 /tests/st/custom/custom_op_builder/pyboost/ @chujinjin101
 /tests/st/container/ @haozhang893
 /tests/st/dataloader/ @jonyguo
@@ -92,11 +125,15 @@
 /tests/st/data_transfer/ @jonyguo
 /tests/st/dynamic_shape/ @haozhang893
 /tests/st/export_and_load/ @haozhang893
+/tests/st/fusion/ @limingqi107
 /tests/st/graph_kernel/ @gaoxiong-1
+/tests/st/hal/ @limingqi107
+/tests/st/mem_reuse/ @limingqi107
 /tests/st/mint/ @haozhang893
 /tests/st/mint/optim/ @haozhang893
 /tests/st/mix_precision/ @haozhang893
 /tests/st/nn/ @haozhang893
+/tests/st/offload/ @limingqi107
 /tests/st/ops/ @haozhang893
 /tests/st/frontend/ @haozhang893
 /tests/st/optimizer/ @haozhang893
@@ -104,22 +141,30 @@
 /tests/st/pi_jit/ @GinFungYJF
 /tests/st/pynative/ @chujinjin101
 /tests/st/rewrite/ @haozhang893
+/tests/st/runtime/ @limingqi107
 /tests/st/tensor/ @chujinjin101
 /tests/st/train/ @haozhang893
 
 # The maintainers of tests/ut/cpp.
+/tests/ut/cpp/backend/ @limingqi107
 /tests/ut/cpp/backend/ms_backend/graph_fusion/ @gaoxiong-1
+/tests/ut/cpp/common/ @limingqi107
 /tests/ut/cpp/common/pynative/ @chujinjin101
 /tests/ut/cpp/dataset/ @jonyguo
 /tests/ut/cpp/frontend/ @GinFungYJF
 /tests/ut/cpp/frontend/np_dtypes/ @haozhang893
+/tests/ut/cpp/kernel/ @limingqi107
 /tests/ut/cpp/mindrecord/ @jonyguo
+/tests/ut/cpp/plugin/ @limingqi107
 /tests/ut/cpp/pybind_api/ @chujinjin101
 /tests/ut/cpp/pybind_api/ir/ @GinFungYJF
+/tests/ut/cpp/pybind_api/runtime/ @limingqi107
 /tests/ut/cpp/pyboost/ @chujinjin101
 /tests/ut/cpp/pynative/ @chujinjin101
+/tests/ut/cpp/runtime/ @limingqi107
 /tests/ut/cpp/runtime/pipeline/ @chujinjin101
 /tests/ut/cpp/runtime/pynative/ @chujinjin101
+/tests/ut/cpp/utils/ @limingqi107
 /tests/ut/cpp/utils/expander/ @gaoxiong-1
 /tests/ut/cpp/utils/ir_dump/ @GinFungYJF
 /tests/ut/cpp/utils/symbol_engine/ @GinFungYJF
@@ -136,8 +181,12 @@
 /tests/ut/python/_extends/graph_kernel/ @gaoxiong-1
 /tests/ut/python/_extends/parallel_compile/ @gaoxiong-1
 /tests/ut/python/_extends/remote/ @gaoxiong-1
+/tests/ut/python/boost/ @limingqi107
 /tests/ut/python/common/ @haozhang893
+/tests/ut/python/custom_compiler/ @limingqi107
 /tests/ut/python/dataset/ @jonyguo
+/tests/ut/python/device_context/ @limingqi107
+/tests/ut/python/hal/ @limingqi107
 /tests/ut/python/mindrecord/ @jonyguo
 /tests/ut/python/mint/ @haozhang893
 /tests/ut/python/multiprocessing/ @haozhang893
@@ -151,14 +200,19 @@
 /tests/ut/python/ops_generate/ @chujinjin101
 /tests/ut/python/profiler/ @haozhang893
 /tests/ut/python/rewrite/ @haozhang893
+/tests/ut/python/runtime/ @limingqi107
 /tests/ut/python/train/ @haozhang893
 /tests/ut/python/ops/composite/ @GinFungYJF
 
 # The maintainers of other code directories.
 /.claude/ @chujinjin101
 /CLAUDE.md @chujinjin101
+/.gitee/ @limingqi107
 /cmake/dvm.cmake @gaoxiong-1
 /op_plugin/ @haozhang893
+/.gitignore @limingqi107
+/.gitattributes @limingqi107
+/.clangformat @limingqi107
 /README*.md @fangwenyi
 /RELEASE*.md @fangwenyi
 /dvm/ @gaoxiong-1
