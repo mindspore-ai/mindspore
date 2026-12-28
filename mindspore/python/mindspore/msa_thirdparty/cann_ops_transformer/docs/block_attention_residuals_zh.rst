@@ -7,9 +7,9 @@ cann_ops_transformer.block_attention_residuals
     用 ``norm_weight * proj_weight`` 投影打分，按行做 softmax 后与 **原始** 值加权融合，返回 ``hidden_states``。
 
     .. note::
-        仅支持 Ascend PyNative 裸前向，无 autograd 规则。上游训练反向接口
-        ``cann_ops_transformer.block_attention_residuals_backward`` 属于另一个公开接口，
-        不在本次适配范围内。反向、高阶梯度与图模式均未接入。
+        支持 Ascend PyNative 一阶自动求导。训练时保存原生前向的归一化系数和概率，
+        并调用 ``block_attention_residuals_backward``。反向要求 ``T >= 64`` 且
+        ``2048 <= H <= 500000``。关闭梯度时不保存辅助输出。不支持高阶梯度。
 
     .. note::
         需要导出 ``aclnnBlockAttentionResiduals`` 的兼容 CANN 组件

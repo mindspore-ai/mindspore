@@ -64,7 +64,11 @@ class BlockAttentionResidualsRunner final : public ms::pynative::PyboostRunner {
     descriptors_.push_back(ResidualTensor(inputs()[2]));
     descriptors_.push_back(ResidualTensor(inputs()[3]));
     descriptors_.push_back(ResidualTensor(outputs()[0]));
-    // Forward only: the ACLNN contract allows null inv_norm/probs when needBackward is false.
+    const bool training = outputs().size() == 3;
+    if (training) {
+      descriptors_.push_back(ResidualTensor(outputs()[1]));
+      descriptors_.push_back(ResidualTensor(outputs()[2]));
+    }
     // Exact installed ABI: int64_t validBlockNum, double normEps, bool needBackward,
     // then three output tensors and the workspace/executor out-parameters.
     using WorkspaceFunc = int (*)(const ascend::aclTensor *, const ascend::aclTensor *, const ascend::aclTensor *,
@@ -81,7 +85,8 @@ class BlockAttentionResidualsRunner final : public ms::pynative::PyboostRunner {
     }
     auto status =
       query(descriptors_[0].get(), descriptors_[1].get(), descriptors_[2].get(), descriptors_[3].get(),
-            valid_block_num_, norm_eps_, false, descriptors_[4].get(), nullptr, nullptr, &workspace_size_, &executor_);
+            valid_block_num_, norm_eps_, training, descriptors_[4].get(), training ? descriptors_[5].get() : nullptr,
+            training ? descriptors_[6].get() : nullptr, &workspace_size_, &executor_);
     if (status != 0) {
       MS_LOG(EXCEPTION) << "aclnnBlockAttentionResidualsGetWorkspaceSize failed: " << status;
     }
@@ -120,9 +125,27 @@ void CheckResidualRanks(const ShapeVector &partial_shape, const ShapeVector &blo
   }
 }
 
-ms::Tensor BlockAttentionResiduals(const ms::Tensor &partial_block, const ms::Tensor &block_res,
-                                   const ms::Tensor &proj_weight, const ms::Tensor &norm_weight,
-                                   int64_t valid_block_num, double norm_eps) {
+void CheckResidualDtypes(const ms::Tensor &partial_block, const ms::Tensor &block_res, const ms::Tensor &proj_weight,
+                         const ms::Tensor &norm_weight) {
+  if (partial_block.data_type() != block_res.data_type() || partial_block.data_type() != proj_weight.data_type() ||
+      partial_block.data_type() != norm_weight.data_type()) {
+    MS_LOG(EXCEPTION) << "block_attention_residuals: block_res, proj_weight and norm_weight dtype must match "
+                         "partial_block; no implicit cast is performed.";
+  }
+  // Only the three dtypes the installed A2 OPP declares are accepted; anything else
+  // is a contract error here rather than an opaque native rejection.
+  const auto dtype = partial_block.data_type();
+  if (dtype != ms::TypeId::kNumberTypeFloat16 && dtype != ms::TypeId::kNumberTypeBFloat16 &&
+      dtype != ms::TypeId::kNumberTypeFloat32) {
+    MS_LOG(EXCEPTION) << "block_attention_residuals: dtype must be float16, bfloat16 or float32, got "
+                      << static_cast<int>(dtype);
+  }
+}
+
+template <bool Training>
+auto BlockAttentionResiduals(const ms::Tensor &partial_block, const ms::Tensor &block_res,
+                             const ms::Tensor &proj_weight, const ms::Tensor &norm_weight,
+                             int64_t valid_block_num, double norm_eps) {
   const auto partial_shape = partial_block.shape();
   const auto block_shape = block_res.shape();
   const auto proj_shape = proj_weight.shape();
@@ -145,29 +168,26 @@ ms::Tensor BlockAttentionResiduals(const ms::Tensor &partial_block, const ms::Te
     MS_LOG(EXCEPTION) << "block_attention_residuals: valid_block_num must be -1 or N=" << block_num << ", got "
                       << valid_block_num;
   }
-  if (partial_block.data_type() != block_res.data_type() || partial_block.data_type() != proj_weight.data_type() ||
-      partial_block.data_type() != norm_weight.data_type()) {
-    MS_LOG(EXCEPTION) << "block_attention_residuals: block_res, proj_weight and norm_weight dtype must match "
-                         "partial_block; no implicit cast is performed.";
-  }
-  // Only the three dtypes the installed A2 OPP declares are accepted; anything else
-  // is a contract error here rather than an opaque native rejection.
-  const auto dtype = partial_block.data_type();
-  if (dtype != ms::TypeId::kNumberTypeFloat16 && dtype != ms::TypeId::kNumberTypeBFloat16 &&
-      dtype != ms::TypeId::kNumberTypeFloat32) {
-    MS_LOG(EXCEPTION) << "block_attention_residuals: dtype must be float16, bfloat16 or float32, got "
-                      << static_cast<int>(dtype);
-  }
+  CheckResidualDtypes(partial_block, block_res, proj_weight, norm_weight);
   if (!std::isfinite(norm_eps) || norm_eps <= 0.0) {
     MS_LOG(EXCEPTION) << "block_attention_residuals: norm_eps must be finite and greater than zero, got " << norm_eps;
   }
   // hidden_states keeps the input dtype; the instance is always the [T,H] fused result.
   auto output = ms::Tensor(partial_block.data_type(), ShapeVector{tokens, hidden_size});
   auto runner = std::make_shared<BlockAttentionResidualsRunner>(valid_block_num, norm_eps);
-  runner->Run({partial_block, block_res, proj_weight, norm_weight}, {output});
-  return output;
+  if constexpr (Training) {
+    const ShapeVector aux_shape{tokens, block_num + 1};
+    auto inv_norm = ms::Tensor(ms::TypeId::kNumberTypeFloat32, aux_shape);
+    auto probs = ms::Tensor(ms::TypeId::kNumberTypeFloat32, aux_shape);
+    runner->Run({partial_block, block_res, proj_weight, norm_weight}, {output, inv_norm, probs});
+    return std::vector<ms::Tensor>{output, inv_norm, probs};
+  } else {
+    runner->Run({partial_block, block_res, proj_weight, norm_weight}, {output});
+    return output;
+  }
 }
 
+template <bool Training>
 auto PyboostBlockAttentionResiduals(const ms::Tensor &partial_block, const ms::Tensor &block_res,
                                     const ms::Tensor &proj_weight, const ms::Tensor &norm_weight,
                                     int64_t valid_block_num, double norm_eps) {
@@ -175,14 +195,15 @@ auto PyboostBlockAttentionResiduals(const ms::Tensor &partial_block, const ms::T
       !norm_weight.is_defined()) {
     MS_LOG(EXCEPTION) << "block_attention_residuals: all four input Tensors must be defined.";
   }
-  return ms::pynative::PyboostRunner::Call<1>(BlockAttentionResiduals, partial_block, block_res, proj_weight,
-                                              norm_weight, valid_block_num, norm_eps);
+  return ms::pynative::PyboostRunner::Call<Training ? 3 : 1>(
+    BlockAttentionResiduals<Training>, partial_block, block_res, proj_weight, norm_weight, valid_block_num, norm_eps);
 }
 }  // namespace
 
 namespace mindspore::msa::cann_ops_transformer {
 void RegisterBlockAttentionResiduals(pybind11::module_ &module) {
-  module.def("block_attention_residuals", &PyboostBlockAttentionResiduals, pybind11::arg("partial_block"),
+  module.def("_block_attention_residuals_train", &PyboostBlockAttentionResiduals<true>);
+  module.def("block_attention_residuals", &PyboostBlockAttentionResiduals<false>, pybind11::arg("partial_block"),
              pybind11::arg("block_res"), pybind11::arg("proj_weight"), pybind11::arg("norm_weight"),
              pybind11::arg("valid_block_num"), pybind11::arg("norm_eps"));
 }

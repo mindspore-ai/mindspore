@@ -1,6 +1,48 @@
+# Copyright 2026 Huawei Technologies Co., Ltd
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ============================================================================
 """MindSpore bridge for the CANN transformer block-attention residuals fusion."""
 
+from mindspore import msadapter as torch
+from mindspore.msa_thirdparty._extension import load_extension
+from .mhc.block_attention_residuals_grad import block_attention_residuals_backward
+
 DEFAULT_NORM_EPS = 1.0e-6
+
+
+class _BlockAttentionResiduals(torch.autograd.Function):  # pylint: disable=abstract-method
+    """Keep native FP32 statistics for first-order training gradients."""
+
+    @staticmethod
+    def forward(ctx, partial, history, projection, norm, valid_block_num, norm_eps):
+        """Save all inputs, including frozen ones used by the other gradients."""
+        ops = load_extension().cann_ops_transformer
+        output, inv_norm, probs = ops._block_attention_residuals_train(  # pylint: disable=protected-access
+            partial, history, projection, norm, valid_block_num, norm_eps)
+        ctx.save_for_backward(partial, history, projection, norm, inv_norm, probs)
+        ctx.valid_block_num = valid_block_num
+        return output
+
+    @staticmethod
+    def backward(ctx, grad_output):
+        """The native gradient kernel requires a two-dimensional projection."""
+        partial, history, projection, norm, inv_norm, probs = ctx.saved_tensors
+        weight = projection.unsqueeze(0) if projection.dim() == 1 else projection
+        dx, dh, dw, dn = block_attention_residuals_backward(
+            partial, history, weight, norm, grad_output.contiguous(), inv_norm, probs,
+            valid_block_num=ctx.valid_block_num)
+        return dx, dh, dw.reshape(projection.shape), dn, None, None
 
 
 def block_attention_residuals(partial_block, block_res, proj_weight, norm_weight, valid_block_num=-1,
@@ -21,10 +63,10 @@ def block_attention_residuals(partial_block, block_res, proj_weight, norm_weight
         hidden\_states_{t,h} = \sum_i probs_{t,i} \, v_{t,i,h}
 
     Note:
-        Supports Ascend PyNative forward execution only. This raw forward API has
-        no autograd rule; upstream exposes the separate public API
-        ``cann_ops_transformer.block_attention_residuals_backward`` for training
-        and it is not part of this adapter. Requires a compatible CANN component
+        Supports first-order autograd on Ascend PyNative. Training uses
+        ``block_attention_residuals_backward`` and requires T >= 64 and
+        2048 <= H <= 500000. Inference does not save statistics.
+        Requires a compatible CANN component
         exporting ``aclnnBlockAttentionResiduals`` (``libopapi_transformer.so``);
         a Python wrapping wheel alone is insufficient. For a custom OPP, configure
         ``ASCEND_CUSTOM_OPP_PATH`` before starting Python. The shared MSAdapter
@@ -69,7 +111,9 @@ def block_attention_residuals(partial_block, block_res, proj_weight, norm_weight
         >>> print(block_attention_residuals(partial, history, proj, norm).shape)
         (2, 64)
     """
-    from mindspore.msa_thirdparty._extension import load_extension
+    inputs = (partial_block, block_res, proj_weight, norm_weight)
+    if torch.is_grad_enabled() and any(getattr(t, "requires_grad", False) for t in inputs):
+        return _BlockAttentionResiduals.apply(*inputs, valid_block_num, norm_eps)
 
     return load_extension().cann_ops_transformer.block_attention_residuals(
         partial_block, block_res, proj_weight, norm_weight, valid_block_num, norm_eps)
