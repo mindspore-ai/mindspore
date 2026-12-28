@@ -186,6 +186,112 @@ def clamp(input, min=None, max=None, *, out=None):
         return call_ms_func(mindspore.mint.clamp, input, min, max, out=out)
     return call_ms_func(ops.clamp, input, min, max, out=out)
 
+
+def _clamp_broadcast_tensors(input_tensor, bound_tensor):
+    """Broadcast clamp operands and raise PyTorch-aligned size-mismatch errors."""
+    from .other import broadcast_tensors
+    try:
+        return broadcast_tensors(input_tensor, bound_tensor)
+    except ValueError as exc:
+        lhs, rhs = list(input_tensor.shape), list(bound_tensor.shape)
+        rank = max(len(lhs), len(rhs))
+        padded_lhs = [1] * (rank - len(lhs)) + lhs
+        padded_rhs = [1] * (rank - len(rhs)) + rhs
+        for axis, (dim_lhs, dim_rhs) in enumerate(zip(padded_lhs, padded_rhs)):
+            if dim_lhs != dim_rhs and dim_lhs != 1 and dim_rhs != 1:
+                axis_from_end = rank - 1 - axis
+                raise RuntimeError(
+                    f"The size of tensor a ({dim_lhs}) must match the size of tensor b ({dim_rhs}) "
+                    f"at non-singleton dimension {axis_from_end}") from exc
+        raise RuntimeError(str(exc)) from exc
+
+
+def _clamp_prepare_bound(input, bound):
+    """Normalize a clamp bound and broadcast Tensor input/bound like PyTorch."""
+    if not isinstance(input, mindspore.Tensor):
+        raise TypeError(f"clamp_max(): argument 'input' must be Tensor, not {type(input).__name__}")
+    if bound is None:
+        raise TypeError("clamp_max(): argument 'max' must be Number or Tensor, not None")
+    bound = normalize_scalar(bound)
+    if isinstance(bound, mindspore.Tensor):
+        input, bound = _clamp_broadcast_tensors(input, bound)
+    return input, bound
+
+
+def _clamp_check_out(input, out, name):
+    """Validate clamp out argument autograd/type rules like PyTorch."""
+    if out is None:
+        return
+    if not isinstance(out, mindspore.Tensor):
+        raise TypeError(f"{name}(): argument 'out' must be Tensor, not {type(out).__name__}")
+    if msadapter.is_grad_enabled() and (
+            getattr(input, "requires_grad", False) or getattr(out, "requires_grad", False)):
+        raise RuntimeError(
+            f"{name}(): functions with out=... arguments don't support automatic differentiation, "
+            "but one of the arguments requires grad.")
+
+
+def clamp_max(input, max, *, out=None):
+    """Clamp all elements of input above by max, matching ``torch.clamp_max``."""
+    _clamp_check_out(input, out, "clamp_max")
+    input, bound = _clamp_prepare_bound(input, max)
+    result = clamp(input, None, bound)
+    if out is not None:
+        out.copy_(result)
+        return out
+    return result
+
+
+def clamp_min(input, min, *, out=None):
+    """Clamp all elements of input below by min, matching ``torch.clamp_min``."""
+    _clamp_check_out(input, out, "clamp_min")
+    if not isinstance(input, mindspore.Tensor):
+        raise TypeError(f"clamp_min(): argument 'input' must be Tensor, not {type(input).__name__}")
+    if min is None:
+        raise TypeError("clamp_min(): argument 'min' must be Number or Tensor, not None")
+    min = normalize_scalar(min)
+    if isinstance(min, mindspore.Tensor):
+        input, min = _clamp_broadcast_tensors(input, min)
+    result = clamp(input, min, None)
+    if out is not None:
+        out.copy_(result)
+        return out
+    return result
+
+
+def _clamp_inplace(input, bound, inplace_name, min_mode=False):
+    """Clamp in place with PyTorch dtype/shape/leaf rules and identity."""
+    if not isinstance(input, mindspore.Tensor):
+        raise TypeError(f"{inplace_name}(): argument 'input' must be Tensor, not {type(input).__name__}")
+    if msadapter.is_grad_enabled() and getattr(input, "requires_grad", False):
+        base = getattr(input, "_base", None)
+        while base is not None:
+            if getattr(base, "is_leaf", False) and getattr(base, "requires_grad", False):
+                raise RuntimeError(
+                    "a view of a leaf Variable that requires grad is being used in an in-place operation.")
+            base = getattr(base, "_base", None)
+        if getattr(input, "is_leaf", False):
+            raise RuntimeError("a leaf Variable that requires grad is being used in an in-place operation.")
+    result = clamp_min(input, bound) if min_mode else clamp_max(input, bound)
+    if tuple(result.shape) != tuple(input.shape):
+        raise RuntimeError(
+            f"output with shape {list(input.shape)} doesn't match the broadcast shape {list(result.shape)}")
+    if result.dtype != input.dtype:
+        raise RuntimeError(
+            f"result type {result.dtype} can't be cast to the desired output type {input.dtype}")
+    input.copy_(result)
+    return input
+
+
+def clamp_max_(input, max):
+    """Clamp input above by max in place and return input."""
+    return _clamp_inplace(input, max, "clamp_max_")
+
+
+def clamp_min_(input, min):
+    """Clamp input below by min in place and return input."""
+    return _clamp_inplace(input, min, "clamp_min_", min_mode=True)
+
 # clip
 has_clip = hasattr(mindspore.mint, 'clip')
 def clip(input, min=None, max=None):
@@ -739,7 +845,7 @@ def relu(input):
 
 __all__ = ['abs', 'absolute', 'acos', 'acosh', 'add', 'addcdiv', 'addcmul', 'angle', 'arccosh', 'arcsin', 'arcsinh',
            'arctan', 'arctan2', 'arctanh', 'arrcos', 'asin', 'asinh', 'atan', 'atan2', 'atanh', 'bitwise_and',
-           'bitwise_left_shift', 'bitwise_or', 'bitwise_right_shift', 'bitwise_xor', 'ceil', 'clamp', 'clip', 'cos',
+           'bitwise_left_shift', 'bitwise_or', 'bitwise_right_shift', 'bitwise_xor', 'ceil', 'clamp', 'clamp_max', 'clamp_max_', 'clamp_min', 'clamp_min_', 'clip', 'cos',
            'cosh', 'deg2rad', 'digamma', 'div', 'divide', 'erf', 'erfc', 'erfinv', 'exp', 'exp2', 'expm1',
            'float_power', 'floor', 'floor_divide', 'fmod', 'frac', 'hypot', 'igamma', 'igammac', 'imag', 'lerp',
            'lgamma', 'log', 'log1p', 'log2', 'logical_and', 'logical_not', 'logical_or', 'logical_xor', 'logit',
