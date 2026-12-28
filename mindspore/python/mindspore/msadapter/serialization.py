@@ -22,7 +22,6 @@ import pickle
 import shutil
 import zipfile
 import tarfile
-import pathlib
 import warnings
 import tempfile
 import operator
@@ -248,7 +247,7 @@ class PyTorchFileWriter:
         self.zipfile.writestr(name, data)
 
     def write_end_of_file(self):
-        pass
+        self.zipfile.close()
 
     def get_all_written_records(self):
         return self.written_records
@@ -424,7 +423,7 @@ def _is_path(name_or_buffer):
     Check if the input is a valid path.
     
     Args:
-        name_or_buffer (str or pathlib.Path): A string representing a file path or a pathlib.Path object.
+        name_or_buffer (str or os.PathLike): A string or path-like object representing a file path.
         
     Returns:
         None: This function does not return any value.
@@ -432,7 +431,7 @@ def _is_path(name_or_buffer):
     Raises:
         None
     """
-    return isinstance(name_or_buffer, (str, pathlib.Path))
+    return isinstance(name_or_buffer, (str, os.PathLike))
 
 def _is_torchscript_zip(zip_file):
     """
@@ -751,9 +750,11 @@ class _open_zipfile_writer_file(_opener):
             super().__init__(PyTorchFileWriter(self.name))
 
     def __exit__(self, *args):
-        self.file_like.write_end_of_file()
-        if self.file_stream is not None:
-            self.file_stream.close()
+        try:
+            self.file_like.write_end_of_file()
+        finally:
+            if self.file_stream is not None:
+                self.file_stream.close()
 
 class _open_zipfile_writer_buffer(_opener):
     def __init__(self, buffer):
@@ -973,9 +974,9 @@ def load(f, map_location=None, pickle_module=pickle, *, weights_only=False, mmap
                 if _is_torchscript_zip(opened_zipfile):
                     raise ValueError('do not support torchscript now')
                 if mmap:
-                    if not isinstance(f, str):
+                    if not _is_path(f):
                         raise ValueError("f must be a string filename in order to use mmap argument")
-                    overall_storage = f
+                    overall_storage = os.fspath(f)
 
                 return _load(opened_zipfile,
                              pickle_module,
@@ -1337,6 +1338,8 @@ def _check_save_filelike(f):
 
 def save(obj, f, pickle_module = pickle, pickle_protocol = 2, _use_new_zipfile_serialization: bool = True, _disable_byteorder_record: bool = False):
     _check_save_filelike(f)
+    if isinstance(f, (str, os.PathLike)):
+        f = os.fspath(f)
     if _use_new_zipfile_serialization:
         with _open_zipfile_writer(f) as opened_zipfile:
             _save(
