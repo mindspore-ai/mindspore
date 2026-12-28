@@ -225,6 +225,15 @@ inline int GetHighPriorityDevice(uint32_t device_mask) {
   return highest_idx;
 }
 
+inline void LogDefaultDeviceFallback(device::DeviceType target) {
+  // Share the diagnostic across argument packs, but never cache the dispatch decision.
+  static thread_local std::optional<device::DeviceType> last_target;
+  if (last_target != target) {
+    MS_LOG(WARNING) << "[Dispatch]No input device found. Use default device " << device::GetDeviceNameByType(target);
+    last_target = target;
+  }
+}
+
 template <bool check_devices = true, typename... Args>
 device::DeviceType get_device(const Args &...args) {
   uint32_t device_mask = 0;
@@ -241,7 +250,7 @@ device::DeviceType get_device(const Args &...args) {
 
   if (device_mask == 0) {
     auto result = kernel::pyboost::OpRunStatus::Get().device_target();
-    MS_LOG(WARNING) << "[Dispatch]No input device found. Use default device " << device::GetDeviceNameByType(result);
+    LogDefaultDeviceFallback(result);
     return result;
   }
 
