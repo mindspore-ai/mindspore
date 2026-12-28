@@ -9,7 +9,8 @@
  *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
@@ -36,6 +37,9 @@ PYBIND11_MODULE(_ms_ops, module) {
   mindspore::msa::cann_ops_transformer::RegisterLightningIndexer(cann_ops_transformer);
   mindspore::msa::cann_ops_transformer::RegisterLightningIndexerMetadata(cann_ops_transformer);
   mindspore::msa::cann_ops_transformer::RegisterSparseFlashAttentionGrad(cann_ops_transformer);
+  mindspore::msa::cann_ops_transformer::RegisterGenericBlockSparseAttention(cann_ops_transformer);
+  mindspore::msa::cann_ops_transformer::RegisterGenericBlockSparseAttentionMetadata(cann_ops_transformer);
+  mindspore::msa::cann_ops_transformer::RegisterGenericBlockSparseAttentionGrad(cann_ops_transformer);
   mindspore::msa::cann_ops_transformer::RegisterMhcPreSinkhorn(cann_ops_transformer);
   mindspore::msa::cann_ops_transformer::RegisterMhcPreSinkhornBackward(cann_ops_transformer);
   mindspore::msa::cann_ops_transformer::RegisterMhcPost(cann_ops_transformer);

@@ -9,7 +9,8 @@
  *
  * Unless required by applicable law or agreed to in writing, software
  * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
@@ -25,6 +26,9 @@ void RegisterBlockAttentionResidualsBackward(pybind11::module_ &module);
 void RegisterLightningIndexer(pybind11::module_ &module);
 void RegisterLightningIndexerMetadata(pybind11::module_ &module);
 void RegisterSparseFlashAttentionGrad(pybind11::module_ &module);
+void RegisterGenericBlockSparseAttention(pybind11::module_ &module);
+void RegisterGenericBlockSparseAttentionMetadata(pybind11::module_ &module);
+void RegisterGenericBlockSparseAttentionGrad(pybind11::module_ &module);
 void RegisterMhcPreSinkhorn(pybind11::module_ &module);
 void RegisterMhcPreSinkhornBackward(pybind11::module_ &module);
 void RegisterMhcPost(pybind11::module_ &module);
