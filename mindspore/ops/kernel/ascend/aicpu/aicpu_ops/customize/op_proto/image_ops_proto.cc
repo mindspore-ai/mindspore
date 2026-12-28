@@ -114,7 +114,7 @@ IMPLEMT_INFERFUNC(ExtractGlimpse, ExtractGlimpseInfer) {
     return GRAPH_FAILED;
   }
   std::string noise;
-  if (op.GetAttr("noise", noise) != GRAPH_SUCCESS) {
+  if (mindspore::ge_compat::GetAttr(op, "noise", noise) != GRAPH_SUCCESS) {
     OP_LOGE(TbeGetName(op), "get attr noise failed");
     return GRAPH_FAILED;
   }

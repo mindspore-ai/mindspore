@@ -92,6 +92,7 @@ class KernelInputInfoImpl : public KernelInputInfo {
 
   std::string GetStrInput(size_t idx) { return inputs_[idx]->GetValueWithCheck<std::string>(); }
   const char *GetStrInputData(size_t idx, size_t *length) override {
+    MS_EXCEPTION_IF_NULL(length);
     string_input_ = GetStrInput(idx);
     *length = string_input_.size();
     return string_input_.data();

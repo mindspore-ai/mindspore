@@ -10,10 +10,6 @@ endif()
 set(glog_CFLAGS "-D_FORTIFY_SOURCE=2 -O2")
 set(glog_lib glog)
 
-if(NOT ENABLE_GLIBCXX)
-    set(glog_CXXFLAGS "${glog_CXXFLAGS} -D_GLIBCXX_USE_CXX11_ABI=0")
-endif()
-
 if(ENABLE_GITEE OR ENABLE_GITEE_EULER) # Channel GITEE_EULER is NOT supported now, use GITEE instead.
     set(REQ_URL "https://gitee.com/mirrors/glog/repository/archive/v0.7.1.tar.gz")
     set(SHA256 "54854d52a4a0f12a7a57f43d22457477281ef373b6487c5ac422e6303d7ff3e8")

@@ -111,10 +111,10 @@ IMPLEMT_COMMON_INFERFUNC(PadInferShape) {
   std::vector<int64_t> paddings;
   if (!ops::GetConstIntData(op, "paddings", paddings)) {
     OP_LOGW(TbeGetName(op), "the node paddings is not const node, will set the output dynamic");
-    auto input_desc = op.GetInputDesc("x");
+    auto input_desc = op.GetInputDescByName("x");
     const auto &input_shape = input_desc.GetShape();
     DataType input_dtype = input_desc.GetDataType();
-    auto output_desc = op.GetOutputDesc("y");
+    auto output_desc = op.GetOutputDescByName("y");
 
     // shape_x is UNKNOWN_RANK
     if (IsUnknownRankShape(input_shape)) {
@@ -183,7 +183,7 @@ IMPLEMT_COMMON_INFERFUNC(PadV3InferShape) {
     OP_LOGI(TbeGetName(op).c_str(), "Get attr [paddings_contiguous] failed");
   }
 
-  auto input_desc = op.GetInputDesc("x");
+  auto input_desc = op.GetInputDescByName("x");
   auto input_shape = input_desc.GetShape().GetDims();
   auto input_shape_max = input_shape.size();
   auto paddings_shape = paddings.size();
@@ -224,10 +224,10 @@ COMMON_INFER_FUNC_REG(PadV3, PadV3InferShape);
 
 // ----------------PadV3Grad Op Begin-------------------
 static graphStatus PadV3GradInferShapeAndType(ge::Operator &op, std::vector<int64_t> &paddings) {
-  auto input_desc = op.GetInputDesc("x");
+  auto input_desc = op.GetInputDescByName("x");
   auto input_shape = input_desc.GetShape().GetDims();
   auto input_dtype = input_desc.GetDataType();
-  auto output_desc = op.GetOutputDesc("y");
+  auto output_desc = op.GetOutputDescByName("y");
   output_desc.SetDataType(input_dtype);
 
   if (!IsUnknown(input_shape)) {

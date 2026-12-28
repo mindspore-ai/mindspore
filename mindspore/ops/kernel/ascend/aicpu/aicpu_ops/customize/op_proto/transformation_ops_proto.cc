@@ -38,7 +38,7 @@ static bool VerifyDepthToSpaceInputShape(const Operator &op, const int64_t &bloc
 
 IMPLEMT_VERIFIER(DepthToSpace, DepthToSpaceVerify) {
   // verify input shape size
-  auto input_desc = op.GetInputDesc("x");
+  auto input_desc = op.GetInputDescByName("x");
   auto input_dims = input_desc.GetShape().GetDims();
   if (!IsUnknownRankShape(input_dims) && (input_dims.size() < 4)) {
     std::string err_msg = GetAttrValueErrMsg("input_dims", std::to_string(input_dims.size()), ConcatString(">=4"));
@@ -58,7 +58,7 @@ IMPLEMT_VERIFIER(DepthToSpace, DepthToSpaceVerify) {
   }
   // verify mode
   std::string mode;
-  if (op.GetAttr("mode", mode) != GRAPH_SUCCESS) {
+  if (mindspore::ge_compat::GetAttr(op, "mode", mode) != GRAPH_SUCCESS) {
     std::string err_msg = GetInputInvalidErrMsg("mode");
     VECTOR_INFER_SHAPE_INNER_ERR_REPORT(TbeGetName(op), err_msg);
     return GRAPH_FAILED;
@@ -71,7 +71,7 @@ IMPLEMT_VERIFIER(DepthToSpace, DepthToSpaceVerify) {
   }
   // verify data_format
   std::string data_format;
-  if (op.GetAttr("data_format", data_format) != GRAPH_SUCCESS) {
+  if (mindspore::ge_compat::GetAttr(op, "data_format", data_format) != GRAPH_SUCCESS) {
     std::string err_msg = GetInputInvalidErrMsg("data_format");
     VECTOR_INFER_SHAPE_INNER_ERR_REPORT(TbeGetName(op), err_msg);
     return GRAPH_FAILED;
@@ -92,12 +92,12 @@ IMPLEMT_VERIFIER(DepthToSpace, DepthToSpaceVerify) {
 }
 
 IMPLEMT_COMMON_INFERFUNC(DepthToSpaceInfer) {
-  auto input_desc = op.GetInputDesc("x");
+  auto input_desc = op.GetInputDescByName("x");
   auto input_dims = input_desc.GetShape().GetDims();
   auto input_dtype = input_desc.GetDataType();
   auto input_format = static_cast<ge::Format>(ge::GetPrimaryFormat(input_desc.GetFormat()));
 
-  auto output_desc = op.GetOutputDesc("y");
+  auto output_desc = op.GetOutputDescByName("y");
   output_desc.SetDataType(input_dtype);
 
   // get attr block_size

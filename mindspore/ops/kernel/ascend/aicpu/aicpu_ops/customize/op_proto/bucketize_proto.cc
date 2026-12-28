@@ -26,7 +26,7 @@ IMPLEMT_INFERFUNC(Bucketize, BucketizeInfer) {
   OP_LOGD(opname, "Enter Bucketize inferfunction!");
 
   // set output shape
-  std::vector<int64_t> x_shape = op.GetInputDesc("x").GetShape().GetDims();
+  std::vector<int64_t> x_shape = op.GetInputDescByName("x").GetShape().GetDims();
   auto output_desc = op.GetOutputDesc(0);
   output_desc.SetShape(Shape(x_shape));
 

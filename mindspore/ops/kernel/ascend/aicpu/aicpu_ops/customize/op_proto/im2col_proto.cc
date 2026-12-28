@@ -60,7 +60,7 @@ CUST_IMPLEMT_VERIFIER(Im2col, CustIm2colVerify) {
   }
 
   std::string padding_mode;
-  if (op.GetAttr("padding_mode", padding_mode) != GRAPH_SUCCESS) {
+  if (mindspore::ge_compat::GetAttr(op, "padding_mode", padding_mode) != GRAPH_SUCCESS) {
     OP_LOGE(TbeGetName(op).c_str(), "Get padding_mode failed!");
     return GRAPH_FAILED;
   }
@@ -88,15 +88,15 @@ IMPLEMT_COMMON_INFERFUNC(CustIm2colInferShape) {
   std::vector<int64_t> dilation;
   dilation = GetAttrValue(op, "dilations");
   std::string padding_mode;
-  if (op.GetAttr("padding_mode", padding_mode) == GRAPH_FAILED) {
+  if (mindspore::ge_compat::GetAttr(op, "padding_mode", padding_mode) == GRAPH_FAILED) {
     OP_LOGE(TbeGetName(op).c_str(), "GetOpAttr ConstValue padding_mode failed!");
     return GRAPH_FAILED;
   }
   std::vector<int64_t> pad;
   pad = GetAttrValue(op, "pads");
 
-  TensorDesc desc_in = op.GetInputDesc("x");
-  TensorDesc desc_out = op.GetOutputDesc("y");
+  TensorDesc desc_in = op.GetInputDescByName("x");
+  TensorDesc desc_out = op.GetOutputDescByName("y");
   auto dtype = desc_in.GetDataType();
   auto shape_in = desc_in.GetShape();
   auto x_format = desc_in.GetOriginFormat();

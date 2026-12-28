@@ -229,7 +229,7 @@ IMPLEMT_INFERFUNC(Meshgrid, MeshgridInfer) {
   }
 
   string indexing = "";
-  if (op.GetAttr("indexing", indexing) != GRAPH_SUCCESS) {
+  if (mindspore::ge_compat::GetAttr(op, "indexing", indexing) != GRAPH_SUCCESS) {
     OP_LOGE("Meshgrid", "Get attr [indexing] failed.");
     return GRAPH_FAILED;
   }

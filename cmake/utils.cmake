@@ -256,6 +256,13 @@ function(mindspore_add_pkg pkg_name)
     string(TOLOWER ${pkg_name} pkg_name)
     message("pkg name:${__FIND_PKG_NAME},${pkg_name}")
 
+    # These packages are built in separate projects. Include the ABI in both the
+    # real compiler flags and the package hash below, even when the compiler defaults to 1.
+    set(_abi_packages absl protobuf protobuf_arm grpc re2 glog opencv gtest mockcpp)
+    if(DEFINED MS_ABI_DEFINE AND pkg_name IN_LIST _abi_packages)
+        string(APPEND ${pkg_name}_CXXFLAGS " -D${MS_ABI_DEFINE}")
+    endif()
+
     set(${pkg_name}_PATCHES_HASH)
     foreach(_PATCH ${PKG_PATCHES})
         file(SHA256 ${_PATCH} _PF_SHA256)

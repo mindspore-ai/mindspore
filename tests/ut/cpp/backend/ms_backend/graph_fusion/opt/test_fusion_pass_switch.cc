@@ -14,62 +14,68 @@
  * limitations under the License.
  */
 
-#include <map>
 #include <limits>
-#include <string>
+#include <memory>
 
 #include "backend/ms_backend/graph_fusion/common/graph_kernel_common_test_suite.h"
-#include "utils/ms_context.h"
-#include "common/graph_optimizer_test_framework.h"
-#include "include/runtime/hardware_abstract/kernel_base/graph_fusion/graph_kernel_flags.h"
 #include "backend/ms_backend/graph_fusion/core/graph_kernel_pass_manager.h"
+#include "backend/ms_backend/graph_fusion/core/update_state_formatter.h"
 #include "include/backend/common/pass_manager/optimizer.h"
-#include "ir/anf.h"
+#ifdef ENABLE_INTERNAL_KERNELS
 #include "pre_activate/common/pattern_to_pattern_pass_utils.h"
-#include "include/utils/anfalgo.h"
-#include "utils/phase.h"
 #include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/add_layer_norm_fusion.h"
+#endif
 
 namespace mindspore::graphkernel::test {
-namespace {
-opt::PassManagerPtr GetControllablePassManager() {
-  auto pm = std::make_shared<graphkernel::GraphKernelPassManager>(std::numeric_limits<size_t>::max(), "test_controll");
-  pm->Add(std::make_shared<opt::AddLayernormFusion>(), graphkernel::OptLevel_0);
-  return pm;
-}
-}  // namespace
-
 struct PassSwitchParams {
   bool switch_off;
 };
 
-/// Feature: Test graph kernel fusion pass switch.
-/// Description: Register fusion pass to graph kernel, switch on or off by flags.
-/// Expectation: Get expected passes by type, control the passes by flags.
 class TestPassSwitch : public GraphKernelCommonTestSuite, public testing::WithParamInterface<PassSwitchParams> {
  public:
-  void SetUp() override {
-    const auto &param = GetParam();
-    bool switch_off = param.switch_off;
-    auto context = MsContext::GetInstance();
-    MS_EXCEPTION_IF_NULL(context);
-    context->set_param<std::string>(MS_CTX_DEVICE_TARGET, kAscendDevice);
-    context->SetMsInternalEnableCustomKernelList();
+  void SetUp() override { SetDeviceTarget(kAscendDevice); }
 
-    if (switch_off) {
-      std::map<std::string, std::string> gk_jit_config;
-      gk_jit_config["graph_kernel_flags"] = "--disable_pass=add_layer_norm_fusion";
-      graphkernel::GraphKernelFlags::SaveJitConfig(gk_jit_config);
-    } else {
-      std::map<std::string, std::string> gk_jit_config;
-      gk_jit_config["graph_kernel_flags"] = "";
-      graphkernel::GraphKernelFlags::SaveJitConfig(gk_jit_config);
-    }
+  void RunFusionPass(const FuncGraphPtr &graph, const opt::PassPtr &pass) {
+    SetGraphKernelFlags(GetParam().switch_off ? "--disable_pass=" + pass->name() : "");
+    // The fusion stage accepts a pass name without a stage prefix.
+    auto pm = std::make_shared<GraphKernelPassManager>(std::numeric_limits<size_t>::max(), "test_fusion");
+    pm->Add(pass, OptLevel_0);
+    opt::GraphOptimizer optimizer;
+    optimizer.AddPassManager(pm);
+    (void)optimizer.Optimize(graph);
   }
 };
 
+/// Feature: Test graph kernel fusion pass switch.
+/// Description: Control a pass by name even when internal kernels are unavailable.
+/// Expectation: Only the enabled pass flattens the tuple input of UpdateState.
 TEST_P(TestPassSwitch, pass_switch) {
-  test::ConstructGraph c;
+  ConstructGraph c;
+  auto x = c.NewTensorInput("x", kFloat32, {2});
+  auto y = c.NewTensorInput("y", kFloat32, {2});
+  auto tuple = c.NewCNode("MakeTuple", {x, y});
+  auto u = c.NewValueNode(kUMonad);
+  u->set_abstract(kUMonad->ToAbstract());
+  auto update = c.NewCNode("UpdateState", {u, tuple});
+  c.SetOutput(update);
+
+  const auto expected =
+    GetParam().switch_off ? AnfNodePtrList{update->input(0), u, tuple} : AnfNodePtrList{update->input(0), u, x, y};
+  RunFusionPass(c.GetGraph(), std::make_shared<SpreadUpdateState>());
+  auto output = c.GetGraph()->output()->cast<CNodePtr>();
+  ASSERT_NE(output, nullptr);
+  EXPECT_EQ(output->inputs(), expected);
+}
+
+#ifdef ENABLE_INTERNAL_KERNELS
+/// Feature: Test the switch with the Ascend AddLayerNorm fusion.
+/// Description: Enable or disable AddLayernormFusion by name.
+/// Expectation: Add and LayerNorm are fused only when the pass is enabled.
+TEST_P(TestPassSwitch, add_layer_norm_fusion) {
+  auto context = MsContext::GetInstance();
+  ASSERT_NE(context, nullptr);
+  context->SetMsInternalEnableCustomKernelList();
+  ConstructGraph c;
   auto input_0 = c.NewTensorInput("input_0", kFloat16, {1, 1024, 11264});
   auto input_1 = c.NewTensorInput("input_1", kFloat16, {1, 1024, 11264});
   auto gamma = c.NewTensorInput("gamma", kFloat16, {11264});
@@ -81,24 +87,15 @@ TEST_P(TestPassSwitch, pass_switch) {
   auto layernorm = c.NewCNode("LayerNorm", {add, gamma, beta, begin_norm_axis, begin_params_axis, eps}, {});
   c.SetOutput(layernorm);
 
-  auto graph = c.GetGraph();
-  UT_CHECK_NULL(graph);
-  auto optimizer = std::make_shared<opt::GraphOptimizer>();
-  auto pm = GetControllablePassManager();
-  optimizer->AddPassManager(pm);
-  (void)optimizer->Optimize(graph);
+  RunFusionPass(c.GetGraph(), std::make_shared<opt::AddLayernormFusion>());
 
   opt::CheckPattern checker;
   checker.src_pattern_.AddVar("input_0").AddVar("input_1").AddVar("gamma").AddVar("beta").AddVar("eps").AddCNode(
     "add_layer_norm", {std::make_shared<Primitive>("AddLayerNorm"), "input_0", "input_1", "gamma", "beta", "eps"});
 
-  const auto &param = GetParam();
-  if (param.switch_off) {
-    EXPECT_FALSE(checker.build_pattern_map(c.GetGraph()->output()));
-  } else {
-    EXPECT_TRUE(checker.build_pattern_map(c.GetGraph()->output()));
-  }
+  EXPECT_EQ(checker.build_pattern_map(c.GetGraph()->output()), !GetParam().switch_off);
 }
+#endif
 
 INSTANTIATE_TEST_CASE_P(TestPassSwitchCases, TestPassSwitch,
                         testing::Values(PassSwitchParams{true}, PassSwitchParams{false}));

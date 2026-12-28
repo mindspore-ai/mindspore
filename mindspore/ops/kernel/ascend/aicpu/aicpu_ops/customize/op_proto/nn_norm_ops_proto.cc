@@ -100,7 +100,7 @@ CUST_IMPLEMT_VERIFIER(MultiMarginLoss, MultiMarginLossVerify) {
     return GRAPH_FAILED;
   }
   std::string reduction;
-  op.GetAttr("reduction", reduction);
+  mindspore::ge_compat::GetAttr(op, "reduction", reduction);
   if ((reduction != "mean") && (reduction != "sum") && (reduction != "none")) {
     OP_LOGE(TbeGetName(op).c_str(), "The val of reduction is invalid.");
     return GRAPH_FAILED;
@@ -122,7 +122,7 @@ IMPLEMT_COMMON_INFERFUNC(MultiMarginLossInferShape) {
   TensorDesc tensordesc_output = op.GetOutputDescByName("y");
   Shape y_shape = Shape(shape_target);
   std::string reduction;
-  op.GetAttr("reduction", reduction);
+  mindspore::ge_compat::GetAttr(op, "reduction", reduction);
   if ((reduction == "mean") || (reduction == "sum")) {
     Shape scalar_shape;
     Scalar(scalar_shape);
@@ -206,7 +206,7 @@ IMPLEMT_COMMON_INFERFUNC(MultiMarginLossGradInferShape) {
     return GRAPH_FAILED;
   }
   std::string reduction;
-  op.GetAttr("reduction", reduction);
+  mindspore::ge_compat::GetAttr(op, "reduction", reduction);
   if ((reduction != "mean") && (reduction != "sum") && (reduction != "none")) {
     string expected_reduction_list = ConcatString("mean, sum, none");
     std::string err_msg = GetInputFormatNotSupportErrMsg("reduction", expected_reduction_list, reduction);
@@ -262,7 +262,7 @@ CUST_IMPLEMT_INFERFUNC(BatchNormGradGrad, BatchNormGradGradInferShape) {
   }
 
   std::string data_format;
-  if (op.GetAttr("data_format", data_format) == GRAPH_SUCCESS) {
+  if (mindspore::ge_compat::GetAttr(op, "data_format", data_format) == GRAPH_SUCCESS) {
     if (data_format != "NHWC" && data_format != "NCHW") {
       string expected_format_list = ConcatString("NHWC, NCHW");
       std::string err_msg = GetInputFormatNotSupportErrMsg("data_format", expected_format_list, data_format);
@@ -419,7 +419,7 @@ IMPLEMT_COMMON_INFERFUNC(MultilabelMarginLossGradInferShape) {
     }
   }
   std::string reduction = "mean";
-  op.GetAttr("reduction", reduction);
+  mindspore::ge_compat::GetAttr(op, "reduction", reduction);
   if ((reduction != "mean") && (reduction != "sum") && (reduction != "none")) {
     string expected_reduction_list = ConcatString("mean, sum, none");
     std::string err_msg = GetInputFormatNotSupportErrMsg("reduction", expected_reduction_list, reduction);

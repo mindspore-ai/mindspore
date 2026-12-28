@@ -97,8 +97,8 @@ bool CheckInputDataType(const Operator &op, const std::string &input_name,
 }
 
 bool CheckTwoInputDtypeSame(const Operator &op, const string &input_name1, const string &input_name2) {
-  DataType input_type_x1 = op.GetInputDesc(input_name1).GetDataType();
-  DataType input_type_x2 = op.GetInputDesc(input_name2).GetDataType();
+  DataType input_type_x1 = op.GetInputDescByName(input_name1.c_str()).GetDataType();
+  DataType input_type_x2 = op.GetInputDescByName(input_name2.c_str()).GetDataType();
   if (input_type_x1 != input_type_x2) {
     VECTOR_INFER_SHAPE_INNER_ERR_REPORT(
       TbeGetName(op), OtherErrMsg(ConcatString("The ", TbeGetName(op),
@@ -318,14 +318,14 @@ bool InferBroadcastshapeForStatic(const Shape &shape_x, const Shape &shape_y, Sh
 bool InferShapeAndTypeTwoInOneOutBroadcast(Operator &op, const string &input_name1, const string &input_name2,
                                            const string &output_name, bool &is_dynamic) {
   PROFILING_PROTO_INIT(TbeGetName(op).c_str());
-  DataType input_dtype = op.GetInputDesc(input_name1).GetDataType();
+  DataType input_dtype = op.GetInputDescByName(input_name1.c_str()).GetDataType();
 
   // output Desc
-  auto tensordesc_output = op.GetOutputDesc(output_name);
+  auto tensordesc_output = op.GetOutputDescByName(output_name.c_str());
   tensordesc_output.SetDataType(input_dtype);
 
-  ge::Shape shapeX = op.GetInputDesc(input_name1).GetShape();
-  ge::Shape shapeY = op.GetInputDesc(input_name2).GetShape();
+  ge::Shape shapeX = op.GetInputDescByName(input_name1.c_str()).GetShape();
+  ge::Shape shapeY = op.GetInputDescByName(input_name2.c_str()).GetShape();
   OP_LOGI(TbeGetName(op).c_str(), "shape %s: %s, shape %s: %s.", input_name1.c_str(), to_string(shapeX).c_str(),
           input_name2.c_str(), to_string(shapeY).c_str());
   std::vector<int64_t> dimsX = shapeX.GetDims();
@@ -344,7 +344,7 @@ bool InferShapeAndTypeTwoInOneOutBroadcast(Operator &op, const string &input_nam
     OP_LOGI(TbeGetName(op).c_str(), "output shape is: %s, output dtype is:%d.",
             to_string(ge::Shape(UNKNOWN_RANK)).c_str(), input_dtype);
     is_dynamic = false;
-    op.UpdateOutputDesc(output_name, tensordesc_output);
+    op.UpdateOutputDesc(output_name.c_str(), tensordesc_output);
     return true;
   }
 
@@ -367,7 +367,7 @@ bool InferShapeAndTypeTwoInOneOutBroadcast(Operator &op, const string &input_nam
     PROFILING_PROTO_AFTER_INFER_SHAPE_REG();
     tensordesc_output.SetShape(ge::Shape(dimVec));
     is_dynamic = false;
-    op.UpdateOutputDesc(output_name, tensordesc_output);
+    op.UpdateOutputDesc(output_name.c_str(), tensordesc_output);
     PROFILING_PROTO_END();
     return true;
   }
@@ -430,18 +430,18 @@ bool InferShapeAndTypeTwoInOneOutBroadcast(Operator &op, const string &input_nam
       return false;
     }
   }
-  op.UpdateOutputDesc(output_name, tensordesc_output);
+  op.UpdateOutputDesc(output_name.c_str(), tensordesc_output);
   return true;
 }
 
 bool InferShapeAndTypeTwoInOneOutBroadcast(Operator &op, const string &input_name1, const string &input_name2,
                                            const string &output_name) {
-  DataType input_dtype = op.GetInputDesc(input_name1).GetDataType();
+  DataType input_dtype = op.GetInputDescByName(input_name1.c_str()).GetDataType();
 
-  auto tensordesc_output = op.GetOutputDesc(output_name);
+  auto tensordesc_output = op.GetOutputDescByName(output_name.c_str());
 
-  ge::Shape shapeX = op.GetInputDesc(input_name1).GetShape();
-  ge::Shape shapeY = op.GetInputDesc(input_name2).GetShape();
+  ge::Shape shapeX = op.GetInputDescByName(input_name1.c_str()).GetShape();
+  ge::Shape shapeY = op.GetInputDescByName(input_name2.c_str()).GetShape();
   OP_LOGI(TbeGetName(op).c_str(), "shape %s: %s, shape %s: %s.", input_name1.c_str(), to_string(shapeX).c_str(),
           input_name2.c_str(), to_string(shapeY).c_str());
   std::vector<int64_t> dimsX = shapeX.GetDims();
@@ -461,7 +461,7 @@ bool InferShapeAndTypeTwoInOneOutBroadcast(Operator &op, const string &input_nam
     tensordesc_output.SetDataType(input_dtype);
     OP_LOGI(TbeGetName(op).c_str(), "output shape is: %s, output dtype is:%d.",
             to_string(ge::Shape(UNKNOWN_RANK)).c_str(), input_dtype);
-    op.UpdateOutputDesc(output_name, tensordesc_output);
+    op.UpdateOutputDesc(output_name.c_str(), tensordesc_output);
     return true;
   }
 
@@ -524,7 +524,7 @@ bool InferShapeAndTypeTwoInOneOutBroadcast(Operator &op, const string &input_nam
   tensordesc_output.SetDataType(input_dtype);
   OP_LOGI(TbeGetName(op).c_str(), "output shape is: %s, output dtype is:%s.", to_string(outputShape).c_str(),
           GeDataTypeToString(input_dtype).c_str());
-  op.UpdateOutputDesc(output_name, tensordesc_output);
+  op.UpdateOutputDesc(output_name.c_str(), tensordesc_output);
 
   return true;
 }
@@ -562,21 +562,21 @@ static void AddToOutputRange(std::vector<std::pair<int64_t, int64_t>> &out_range
 
 bool InferShapeRangeTwoInOneOutBroadcast(Operator &op, const string &input_name1, const string &input_name2,
                                          const string &output_name) {
-  ge::Shape shape_x = op.GetInputDesc(input_name1).GetShape();
-  ge::Shape shape_y = op.GetInputDesc(input_name2).GetShape();
+  ge::Shape shape_x = op.GetInputDescByName(input_name1.c_str()).GetShape();
+  ge::Shape shape_y = op.GetInputDescByName(input_name2.c_str()).GetShape();
 
   std::vector<int64_t> dims_x = shape_x.GetDims();
   std::vector<int64_t> dims_y = shape_y.GetDims();
 
   std::vector<std::pair<int64_t, int64_t>> shape_range_x;
-  op.GetInputDesc(input_name1).GetShapeRange(shape_range_x);
+  op.GetInputDescByName(input_name1.c_str()).GetShapeRange(shape_range_x);
   std::vector<std::pair<int64_t, int64_t>> shape_range_y;
-  op.GetInputDesc(input_name2).GetShapeRange(shape_range_y);
+  op.GetInputDescByName(input_name2.c_str()).GetShapeRange(shape_range_y);
 
   MakeUpShapeRange(dims_x, shape_range_x);
   MakeUpShapeRange(dims_y, shape_range_y);
 
-  ge::Shape shape_out = op.GetOutputDesc(output_name).GetShape();
+  ge::Shape shape_out = op.GetOutputDescByName(output_name.c_str()).GetShape();
   std::vector<int64_t> dims_out = shape_out.GetDims();
   size_t size_shape_out = dims_out.size();
 
@@ -609,9 +609,9 @@ bool InferShapeRangeTwoInOneOutBroadcast(Operator &op, const string &input_name1
     }
   }
   OP_LOGI(TbeGetName(op).c_str(), "elewise out range is %s", to_string(out_range).c_str());
-  auto tensor_out = op.GetOutputDesc(output_name);
+  auto tensor_out = op.GetOutputDescByName(output_name.c_str());
   tensor_out.SetShapeRange(out_range);
-  op.UpdateOutputDesc(output_name, tensor_out);
+  op.UpdateOutputDesc(output_name.c_str(), tensor_out);
 
   return true;
 }
@@ -877,9 +877,9 @@ bool IsEmptyTensor(const std::vector<int64_t> &dims) {
 bool IsUnknownRank(const Operator &op, const std::string &tensor_name, const std::string &types) {
   TensorDesc tensor_desc;
   if (types == "input") {
-    tensor_desc = op.GetInputDesc(tensor_name);
+    tensor_desc = op.GetInputDescByName(tensor_name.c_str());
   } else if (types == "output") {
-    tensor_desc = op.GetOutputDesc(tensor_name);
+    tensor_desc = op.GetOutputDescByName(tensor_name.c_str());
   } else {
     VECTOR_INFER_SHAPE_INNER_ERR_REPORT(TbeGetName(op),
                                         OtherErrMsg(ConcatString("invalid params:", types, " of types to judge.")));
@@ -968,7 +968,7 @@ bool OneInOneOutDynamicInfer(Operator &op, const std::string &input_name,
                              const std::vector<std::string> &output_name_list) {
   // get input desc
   PROFILING_PROTO_INIT(TbeGetName(op).c_str());
-  auto input_desc = op.GetInputDesc(input_name);
+  auto input_desc = op.GetInputDescByName(input_name.c_str());
   vector<int64_t> input_shape = input_desc.GetShape().GetDims();
   DataType input_dtype = input_desc.GetDataType();
 
@@ -979,22 +979,22 @@ bool OneInOneOutDynamicInfer(Operator &op, const std::string &input_name,
 
     auto output_desc = op.GetOutputDesc(0);
     for (const string &output_name : output_name_list) {
-      output_desc = op.GetOutputDesc(output_name);
+      output_desc = op.GetOutputDescByName(output_name.c_str());
       output_desc.SetShape(Shape(input_shape));
       output_desc.SetOriginShape(Shape(input_shape));
       output_desc.SetShapeRange(input_range);
       output_desc.SetDataType(input_dtype);
-      op.UpdateOutputDesc(output_name, output_desc);
+      op.UpdateOutputDesc(output_name.c_str(), output_desc);
     }
   } else {
     auto output_desc = op.GetOutputDesc(0);
     PROFILING_PROTO_AFTER_GET_SHAPE_REG();
     PROFILING_PROTO_AFTER_INFER_SHAPE_REG();
     for (const string &output_name : output_name_list) {
-      output_desc = op.GetOutputDesc(output_name);
+      output_desc = op.GetOutputDescByName(output_name.c_str());
       output_desc.SetShape(Shape(input_shape));
       output_desc.SetDataType(input_dtype);
-      op.UpdateOutputDesc(output_name, output_desc);
+      op.UpdateOutputDesc(output_name.c_str(), output_desc);
     }
     PROFILING_PROTO_END();
   }
@@ -1056,12 +1056,12 @@ void FixShapeRangeWithDims(const std::vector<int64_t> &dims, std::vector<int64_t
 bool TwoInOneOutDynamicInferNoBroadcast(Operator &op, const string &input1_name, const string &input2_name,
                                         const std::vector<string> &output_name_list) {
   // get input1 desc
-  auto input1_desc = op.GetInputDesc(input1_name);
+  auto input1_desc = op.GetInputDescByName(input1_name.c_str());
   vector<int64_t> input1_shape = input1_desc.GetShape().GetDims();
   DataType input_dtype = input1_desc.GetDataType();
 
   // get input2 desc
-  auto input2_desc = op.GetInputDesc(input2_name);
+  auto input2_desc = op.GetInputDescByName(input2_name.c_str());
   vector<int64_t> input2_shape = input2_desc.GetShape().GetDims();
 
   if (IsUnknown(input1_shape) || IsUnknown(input2_shape)) {
@@ -1075,19 +1075,19 @@ bool TwoInOneOutDynamicInferNoBroadcast(Operator &op, const string &input1_name,
 
     // update output desc
     for (const string &output_name : output_name_list) {
-      auto output_desc = op.GetOutputDesc(output_name);
+      auto output_desc = op.GetOutputDescByName(output_name.c_str());
       output_desc.SetShape(Shape(input1_shape));
       output_desc.SetOriginShape(Shape(input1_shape));
       output_desc.SetShapeRange(input1_range);
       output_desc.SetDataType(input_dtype);
-      op.UpdateOutputDesc(output_name, output_desc);
+      op.UpdateOutputDesc(output_name.c_str(), output_desc);
     }
   } else {
     for (const string &output_name : output_name_list) {
-      auto output_desc = op.GetOutputDesc(output_name);
+      auto output_desc = op.GetOutputDescByName(output_name.c_str());
       output_desc.SetShape(Shape(input1_shape));
       output_desc.SetDataType(input_dtype);
-      op.UpdateOutputDesc(output_name, output_desc);
+      op.UpdateOutputDesc(output_name.c_str(), output_desc);
     }
   }
   return true;
@@ -1123,7 +1123,7 @@ bool IsScalar(const ge::Shape &shape) {
 }
 
 void SetOpInferDepends(Operator &op, const std::vector<std::string> &depend_names) {
-  op.SetAttr(ATTR_NAME_OP_INFER_DEPENDS, depend_names);
+  op.SetAttr("_op_infer_depends", mindspore::ge_compat::Attr(depend_names));
 }
 
 void SetIsUnknownDimNum(ge::Shape &shape) {
@@ -1330,5 +1330,4 @@ int64_t GetTrilSize(int64_t row, int64_t col, int64_t offset) {
   return 0;
 }
 
-void SetOpInferDepends(Operator &op, const std::vector<std::string> &depend_names);
 }  // namespace ge

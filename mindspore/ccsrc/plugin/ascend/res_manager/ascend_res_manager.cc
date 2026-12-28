@@ -15,6 +15,7 @@
  */
 
 #include "plugin/ascend/res_manager/ascend_res_manager.h"
+#include "plugin/ascend/res_manager/op_adapter/ge_string_utils.h"
 #ifndef _WIN32
 #include <dlfcn.h>
 #include <libgen.h>
@@ -1985,7 +1986,7 @@ void AscendResManager::InitializeForGe() const {
   {
     // Release GIL before calling into (potentially long-running) C++ code
     GilReleaseWithCheck gil_release;
-    if (::ge::GEInitialize(ge_options) != ::ge::GRAPH_SUCCESS) {
+    if (::ge::GEInitialize(ge_compat::Options(ge_options)) != ::ge::GRAPH_SUCCESS) {
       MS_LOG(EXCEPTION) << "Initialize GE failed!";
     }
   }

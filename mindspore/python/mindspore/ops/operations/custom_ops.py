@@ -25,6 +25,7 @@ import stat
 import inspect
 import importlib
 import platform
+import shlex
 import subprocess
 import shutil
 import threading
@@ -119,6 +120,14 @@ def _is_path_under_custom_aot_generated_dir(file_path):
     return _is_path_under_dir(file_path, os.path.join(cache, 'rank_' + rank_id))
 
 
+def _check_abi_flags(flags, abi):
+    """Do not let extension flags override the ABI of the installed runtime."""
+    flags = " ".join(shlex.split(flags or ""))
+    for action, value in re.findall(r"-([DU])\s*_GLIBCXX_USE_CXX11_ABI\b(?:=([^\s,]+))?", flags):
+        if action == "U" or (value or "1") != str(abi):
+            raise ValueError(f"Custom operator flags conflict with MindSpore's _GLIBCXX_USE_CXX11_ABI={abi}.")
+
+
 def _compile_aot(file):
     """
     Automatically compile the source file for custom aot
@@ -136,30 +145,28 @@ def _compile_aot(file):
     if find_pos == -1:
         raise RuntimeError(
             "Find module mindspore __init__.py file failed!")
-    include_file = "-I{}include/api/".format(res_path[:find_pos])
+    include_file = ["-I{}include/api/".format(res_path[:find_pos]), "-I" + os.path.dirname(os.path.abspath(file))]
 
     file_name = file.split('/')[-1]
-    func_path = cache_path + file_name + ".so"
-    include_file = "{} -I{}".format(include_file, file[:file.rindex('/')])
+    abi = int(ms.compiled_with_cxx11_abi())
+    abi_flag = f"-D_GLIBCXX_USE_CXX11_ABI={abi}"
+    func_path = os.path.join(cache_path, f"{file_name}.abi{abi}.so")
 
     if context.get_context("device_target") == "Ascend":
         ascend_cann_path = os.getenv("ASCEND_OPP_PATH").split('opp')[0]
         ascend_include = os.path.join(ascend_cann_path, "include")
-        include_file = "{} -I{}".format(include_file, ascend_include)
+        include_file.append("-I" + ascend_include)
 
-    include_file = include_file.split(" ")
     if func_path not in Custom.compiled_bin:
-        Custom.compiled_bin.append(func_path)
-
         if file.endswith("cpp") or file.endswith("cc"):
-            cmd = ["g++", "-std=c++17", "--shared", "-fPIC", "-D_GLIBCXX_USE_CXX11_ABI=0"]
+            cmd = ["g++", "-std=c++17", "--shared", "-fPIC", abi_flag]
             cmd += include_file
             cmd += ["-o", func_path, file]
         elif file.endswith("cu"):
             cmd = ["nvcc"]
             cmd += ["--shared", "-Xcompiler", "-fPIC", "-O3", "-gencode", "arch=compute_70, code=sm_70"]
             cmd += ["--use_fast_math", "--expt-relaxed-constexpr"]
-            cmd += ["-D_GLIBCXX_USE_CXX11_ABI=0"]
+            cmd += [abi_flag]
 
             def _get_cuda_bare_metal_version():
                 raw_output = subprocess.check_output(["nvcc", "-V"],
@@ -194,6 +201,7 @@ def _compile_aot(file):
             msg = "Compilation error in compiling {}:\n".format(file)
             msg += out.decode('utf-8')
             raise RuntimeError(msg)
+        Custom.compiled_bin.append(func_path)
 
     return func_path
 
@@ -1278,9 +1286,9 @@ class CustomOpBuilder:
 
             - build_dir (str, optional): The directory used to generate the operator build files.
               If this argument is set, the provided path will be used directly.
-              If not set, a subdirectory named after the operator's name will be created under the path specified by
-              the environment variable `MS_COMPILER_CACHE_PATH` (defaulting to "./kernel_meta"), and the files will
-              be placed in this subdirectory. Default: ``None``.
+              Otherwise the files are placed under <cache>/abi0/<name> or <cache>/abi1/<name> according to
+              the installed MindSpore ABI. MS_COMPILER_CACHE_PATH sets the cache root (default "./kernel_meta").
+              Default: ``None``.
 
             - enable_atb (bool, optional): Whether to call ATB (Ascend Transformer Boost) operator. If set to ``True``,
               the `backend` must be ``Ascend`` or left empty. Default: ``False``.
@@ -1320,6 +1328,8 @@ class CustomOpBuilder:
     def __init__(self, name, sources, backend=None, include_paths=None, cflags=None, ldflags=None, **kwargs):
         self._check_and_get_args(name, sources, backend, include_paths, cflags, ldflags, **kwargs)
 
+        self._cxx11_abi = int(ms.compiled_with_cxx11_abi())
+        _check_abi_flags(self.cflags, self._cxx11_abi)
         self._ms_path = os.path.dirname(os.path.abspath(ms.__file__))
         self.auto_generate = self.name + "_auto_generate"
         if self.enable_atb:
@@ -1342,6 +1352,14 @@ class CustomOpBuilder:
                 self.atb_home_path = os.getenv("ATB_HOME_PATH")
                 if not self.atb_home_path:
                     raise ValueError("Environment variable 'ATB_HOME_PATH' must be set when 'enable_atb' is True.")
+                self.atb_home_path = os.path.realpath(self.atb_home_path)
+                expected = f"cxx_abi_{self._cxx11_abi}"
+                if os.path.basename(self.atb_home_path) != expected:
+                    raise ValueError(f"ATB_HOME_PATH={self.atb_home_path} does not match MindSpore. "
+                                     f"Source nnal/atb/set_env.sh --cxx_abi={self._cxx11_abi}.")
+                for item in ("include/atb/utils.h", "lib/libatb.so"):
+                    if not os.path.isfile(os.path.join(self.atb_home_path, item)):
+                        raise ValueError(f"Missing {item} in ATB_HOME_PATH={self.atb_home_path}.")
 
     def _check_and_get_args(self, name, sources, backend=None, include_paths=None,
                             cflags=None, ldflags=None, **kwargs):
@@ -1507,7 +1525,8 @@ class CustomOpBuilder:
         Returns:
             list[str], A list of C++ compiler flags.
         """
-        flags = [f'-DMS_EXTENSION_NAME={self.name}', '-D_GLIBCXX_USE_CXX11_ABI=0', '-DENABLE_FAST_HASH_TABLE=1']
+        flags = [f'-DMS_EXTENSION_NAME={self.name}', f'-D_GLIBCXX_USE_CXX11_ABI={self._cxx11_abi}',
+                 '-DENABLE_FAST_HASH_TABLE=1']
         flags += ['-std=c++17', '-fstack-protector-all', '-fPIC', '-pie']
         if self.debug_mode:
             flags.append('-g')
@@ -1551,8 +1570,7 @@ class CustomOpBuilder:
             flags.append('-lmindspore_extension_ascend_aclnn')
             if self.enable_atb:
                 flags.append('-lmindspore_extension_ascend_atb')
-                flags.append(f"-L{os.path.abspath(os.path.join(self.atb_home_path, 'lib'))}")
-                flags.append('-latb')
+                flags.append(shlex.quote(os.path.join(self.atb_home_path, 'lib', 'libatb.so')))
             if self.enable_asdsip:
                 flags.append(f"-L{os.path.abspath(os.path.join(self._ms_path, 'lib', 'plugin', 'ascend'))}")
                 flags.append('-lmindspore_extension_ascend_asdsip')
@@ -1584,8 +1602,9 @@ class CustomOpBuilder:
         Returns:
             Module, the loaded custom operator module.
         """
-        if self.name in CustomOpBuilder._loaded_ops:
-            return CustomOpBuilder._loaded_ops[self.name]
+        key = (self.name, self._cxx11_abi)
+        if key in CustomOpBuilder._loaded_ops:
+            return CustomOpBuilder._loaded_ops[key]
 
         module_path = self.build()
         so_module = CustomOpBuilder._import_module(module_path)
@@ -1596,7 +1615,7 @@ class CustomOpBuilder:
             sys.path.append(os.path.join(self.build_dir))
             func_module = self._import_module(module_path, True)
         mod = _MultiSoProxy(func_module, so_module)
-        CustomOpBuilder._loaded_ops[self.name] = mod
+        CustomOpBuilder._loaded_ops[key] = mod
         return mod
 
     @staticmethod
@@ -1629,7 +1648,7 @@ class CustomOpBuilder:
         """Get build directory."""
         if self.build_dir is None:
             build_root = os.path.realpath(os.getenv('MS_COMPILER_CACHE_PATH', "./kernel_meta"))
-            self.build_dir = os.path.join(build_root, self.name)
+            self.build_dir = os.path.join(build_root, f"abi{self._cxx11_abi}", self.name)
         else:
             self.build_dir = os.path.realpath(self.build_dir)
         logger.info(f'Build {self.name} in directory {self.build_dir}')

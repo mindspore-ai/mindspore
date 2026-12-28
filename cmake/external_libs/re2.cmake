@@ -6,10 +6,6 @@ else()
     set(SHA256 "1ae8ccfdb1066a731bba6ee0881baad5efd2cd661acd9569b689f2586e1a50e9")
 endif()
 
-if(NOT ENABLE_GLIBCXX)
-    set(re2_CXXFLAGS "${re2_CXXFLAGS} -D_GLIBCXX_USE_CXX11_ABI=0")
-endif()
-
 mindspore_add_pkg(re2
         VER 20220401
         LIBS re2

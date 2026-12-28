@@ -22,6 +22,7 @@
 #ifndef CUSTOMIZE_OP_PROTO_UTILS_OP_ATTR_H_
 #define CUSTOMIZE_OP_PROTO_UTILS_OP_ATTR_H_
 
+#include <string>
 #include <vector>
 #include "op_log.h"
 #include "graph/operator.h"
@@ -44,7 +45,7 @@ struct AttrBase {
  * @return bool: flag of success or not
  */
 bool GetAttrValue(const Operator &paras, const struct AttrBase &attr_info, int32_t &value) {
-  if (!paras.GetAttr(attr_info.attr_name, value)) {
+  if (paras.GetAttr(attr_info.attr_name.c_str(), value) != GRAPH_SUCCESS) {
     OP_LOGW("GetAttrValue", "Get the attr of %s is failed. return false", attr_info.attr_name.c_str());
     return false;
   }
@@ -60,7 +61,7 @@ bool GetAttrValue(const Operator &paras, const struct AttrBase &attr_info, int32
  * @return bool: flag of success or not
  */
 bool GetAttrValue(const Operator &paras, const struct AttrBase &attr_info, int64_t &value) {
-  if (!paras.GetAttr(attr_info.attr_name, value)) {
+  if (paras.GetAttr(attr_info.attr_name.c_str(), value) != GRAPH_SUCCESS) {
     OP_LOGW("GetAttrValue", "Get the attr of %s is failed. return false", attr_info.attr_name.c_str());
     return false;
   }
@@ -78,7 +79,7 @@ bool GetAttrValue(const Operator &paras, const struct AttrBase &attr_info, int64
  */
 bool GetAttrValue(const Operator &paras, const struct AttrBase &attr_info, int64_t &value,
                   const int64_t default_value) {
-  if (!paras.GetAttr(attr_info.attr_name, value)) {
+  if (paras.GetAttr(attr_info.attr_name.c_str(), value) != GRAPH_SUCCESS) {
     OP_LOGW("GetAttrValue", "Get the attr of %s is failed. set the default value", attr_info.attr_name.c_str());
     value = default_value;
   }
@@ -95,7 +96,7 @@ bool GetAttrValue(const Operator &paras, const struct AttrBase &attr_info, int64
  */
 template <typename T>
 bool GetAttrValue(const Operator &paras, const std::pair<int64_t, std::string> &attr_info, int32_t &value) {
-  if (!paras.GetAttr(attr_info.second, value)) {
+  if (paras.GetAttr(attr_info.second.c_str(), value) != GRAPH_SUCCESS) {
     OP_LOGW("GetAttrValue", "Get the attr of %s is failed. return false", attr_info.second.c_str());
     return false;
   }
@@ -114,7 +115,7 @@ bool GetAttrValue(const Operator &paras, const std::pair<int64_t, std::string> &
 template <typename T>
 bool GetAttrValue(const Operator &paras, const std::pair<int64_t, std::string> &attr_info, int32_t &value,
                   const int32_t default_value) {
-  if (!paras.GetAttr(attr_info.second, value)) {
+  if (paras.GetAttr(attr_info.second.c_str(), value) != GRAPH_SUCCESS) {
     OP_LOGW("GetAttrValue", "Get the attr of %s is failed. set the default value", attr_info.second.c_str());
     value = default_value;
   }
@@ -131,7 +132,7 @@ bool GetAttrValue(const Operator &paras, const std::pair<int64_t, std::string> &
  */
 template <typename T>
 bool GetAttrValue(const Operator &paras, const std::pair<int64_t, std::string> &attr_info, int64_t &value) {
-  if (!paras.GetAttr(attr_info.second, value)) {
+  if (paras.GetAttr(attr_info.second.c_str(), value) != GRAPH_SUCCESS) {
     OP_LOGW("GetAttrValue", "Get the attr of %s is failed. return false", attr_info.second.c_str());
     return false;
   }
@@ -150,7 +151,7 @@ bool GetAttrValue(const Operator &paras, const std::pair<int64_t, std::string> &
 template <typename T>
 bool GetAttrValue(const Operator &paras, const std::pair<int64_t, std::string> &attr_info, int64_t &value,
                   const int64_t default_value) {
-  if (!paras.GetAttr(attr_info.second, value)) {
+  if (paras.GetAttr(attr_info.second.c_str(), value) != GRAPH_SUCCESS) {
     OP_LOGW("GetAttrValue", "Get the attr of %s is failed. set the default value", attr_info.second.c_str());
     value = default_value;
   }
@@ -169,7 +170,7 @@ bool GetAttrValue(const Operator &paras, const std::pair<int64_t, std::string> &
 template <typename T>
 bool GetAttrValue(const Operator &paras, const std::pair<int64_t, std::string> &attr_info, uint32_t &value,
                   const uint32_t default_value) {
-  if (!paras.GetAttr(attr_info.second, value)) {
+  if (paras.GetAttr(attr_info.second.c_str(), value) != GRAPH_SUCCESS) {
     OP_LOGW("GetAttrValue", "Get the attr of %s is failed. set the default value", attr_info.second.c_str());
     value = default_value;
   }
@@ -188,7 +189,7 @@ bool GetAttrValue(const Operator &paras, const std::pair<int64_t, std::string> &
 template <typename T>
 bool GetAttrValue(const Operator &paras, const std::pair<int64_t, std::string> &attr_info, bool &value,
                   const bool default_value) {
-  if (!paras.GetAttr(attr_info.second, value)) {
+  if (paras.GetAttr(attr_info.second.c_str(), value) != GRAPH_SUCCESS) {
     OP_LOGW("GetAttrValue", "Get the attr of %s is failed. set the default value", attr_info.second.c_str());
     value = default_value;
   }
@@ -204,7 +205,7 @@ bool GetAttrValue(const Operator &paras, const std::pair<int64_t, std::string> &
  */
 template <typename T>
 bool GetAttrValue(const Operator &paras, const std::pair<int64_t, std::string> &attr_info, bool &value) {
-  if (!paras.GetAttr(attr_info.second, value)) {
+  if (paras.GetAttr(attr_info.second.c_str(), value) != GRAPH_SUCCESS) {
     OP_LOGW("GetAttrValue", "Get the attr of %s is failed. return false", attr_info.second.c_str());
     return false;
   }
@@ -220,7 +221,7 @@ bool GetAttrValue(const Operator &paras, const std::pair<int64_t, std::string> &
  */
 template <typename T>
 bool GetAttrValue(const Operator &paras, const std::pair<int64_t, std::string> &attr_info, vector<int64_t> &value) {
-  if (!paras.GetAttr(attr_info.second, value)) {
+  if (paras.GetAttr(attr_info.second.c_str(), value) != GRAPH_SUCCESS) {
     OP_LOGW("GetAttrValue", "Get the attr of %s is failed. return false", attr_info.second.c_str());
     return false;
   }
@@ -236,7 +237,7 @@ bool GetAttrValue(const Operator &paras, const std::pair<int64_t, std::string> &
  */
 template <typename T>
 bool GetAttrValue(const Operator &paras, const std::pair<int64_t, std::string> &attr_info, vector<int32_t> &value) {
-  if (!paras.GetAttr(attr_info.second, value)) {
+  if (paras.GetAttr(attr_info.second.c_str(), value) != GRAPH_SUCCESS) {
     OP_LOGW("GetAttrValue", "Get the attr of %s is failed. return false", attr_info.second.c_str());
     return false;
   }
@@ -253,7 +254,7 @@ bool GetAttrValue(const Operator &paras, const std::pair<int64_t, std::string> &
 template <typename T>
 bool GetAttrValue(const Operator &paras, const struct AttrBase &attr_info, int32_t &value,
                   const int32_t default_value) {
-  if (!paras.GetAttr(attr_info.attr_name, value)) {
+  if (paras.GetAttr(attr_info.attr_name.c_str(), value) != GRAPH_SUCCESS) {
     OP_LOGW("GetAttrValue", "Fail to get attr %s automatically. use default value", attr_info.attr_name.c_str());
     value = default_value;
   }
@@ -270,7 +271,7 @@ bool GetAttrValue(const Operator &paras, const struct AttrBase &attr_info, int32
  */
 template <typename T>
 bool GetAttrValue(const Operator &paras, const struct AttrBase &attr_info, float32_t &value) {
-  if (!paras.GetAttr(attr_info.attr_name, value)) {
+  if (paras.GetAttr(attr_info.attr_name.c_str(), value) != GRAPH_SUCCESS) {
     OP_LOGW("GetAttrValue", "Get the attr of %s is failed. return false", attr_info.attr_name.c_str());
     return false;
   }

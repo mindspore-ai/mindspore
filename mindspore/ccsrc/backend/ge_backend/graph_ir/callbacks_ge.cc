@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 #include "backend/ge_backend/graph_ir/callbacks_ge.h"
+#include "plugin/ascend/res_manager/op_adapter/ge_string_utils.h"
 #include "ir/param_info.h"
 #include "backend/ge_backend/graph_ir/utils.h"
 #include "include/utils/python_adapter.h"
@@ -79,14 +80,14 @@ static TensorPtr GetMeTensorTransformed(uint32_t graph_id, const std::string &pa
   return backend::ge_backend::ConvertGeTensor(ge_tensor_ptr, *parameter_shape_ptr, true);
 }
 
-uint32_t CheckpointSaveCallback(uint32_t graph_id, const std::map<std::string, ge::Tensor> &params_list) {
+uint32_t CheckpointSaveCallback(uint32_t graph_id, const std::map<ge::AscendString, ge::Tensor> &params_list) {
   // Acquire GIL before calling Python code
   py::gil_scoped_acquire acquire;
 
   MS_LOG(DEBUG) << "Start the checkpoint save callback function in checkpoint save process.";
   py::list parameter_list = py::list();
   for (auto &item : params_list) {
-    std::string name = item.first;
+    std::string name = ge_compat::ToString(item.first);
     std::shared_ptr<ge::Tensor> ge_tensor_ptr = std::make_shared<ge::Tensor>(item.second);
     if (name.size() > 5 && name.compare(name.size() - 5, 5, "_temp") == 0) {
       continue;
@@ -149,7 +150,7 @@ static TensorPtr GetMeTensorForSummary(const std::string &name, const std::share
 
 // Cache the summary callback data
 // Output Format: [{"name": tag_name, "data": tensor}, {"name": tag_name, "data": tensor},...]
-uint32_t SummarySaveCallback(uint32_t graph_id, const std::map<std::string, ge::Tensor> &params_list) {
+uint32_t SummarySaveCallback(uint32_t graph_id, const std::map<ge::AscendString, ge::Tensor> &params_list) {
   // Acquire GIL before calling Python code
   py::gil_scoped_acquire acquire;
 
@@ -157,7 +158,7 @@ uint32_t SummarySaveCallback(uint32_t graph_id, const std::map<std::string, ge::
   py::list summary_list = py::list();
   MS_LOG(DEBUG) << "Param list size = " << params_list.size();
   for (auto &item : params_list) {
-    std::string tag_name = item.first;
+    std::string tag_name = ge_compat::ToString(item.first);
     std::shared_ptr<ge::Tensor> ge_tensor_ptr = std::make_shared<ge::Tensor>(item.second);
     TensorPtr tensor_ptr = GetMeTensorForSummary(tag_name, ge_tensor_ptr);
     if (tensor_ptr == nullptr) {

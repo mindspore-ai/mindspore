@@ -69,6 +69,7 @@ def build_plugin():
     """
     import time
     import threading
+    from mindspore import compiled_with_cxx11_abi
 
     # Create temporary build directory (shared across session)
     session_id = f"session_{int(time.time())}_{threading.current_thread().ident}"
@@ -106,7 +107,8 @@ def build_plugin():
         "cmake",
         "-S", str(source_dir),
         "-B", str(build_dir),
-        "-DCMAKE_BUILD_TYPE=Release"
+        "-DCMAKE_BUILD_TYPE=Release",
+        f"-DENABLE_GLIBCXX={int(compiled_with_cxx11_abi())}"
     ]
 
     if mindspore_root:

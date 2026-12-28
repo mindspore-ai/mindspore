@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <complex>
 
+#include "plugin/ascend/res_manager/op_adapter/ge_string_utils.h"
 #include "utils/convert_utils.h"
 #include "include/utils/utils.h"
 #include "utils/shape_utils.h"
@@ -244,25 +245,19 @@ GeTensorPtr ConvertStringTensor(const MeTensorPtr &tensor, const std::string &fo
       return nullptr;
     }
     size_t elements_num = (data_buff_size / single_char_offset) / string_max_length;
-    std::vector<std::string> string_vector;
-    char *string_element = new char[string_max_length];
-    size_t string_length = 0;
-    for (size_t i = 0; i < elements_num; i++) {
-      (void)std::fill_n(string_element, string_max_length, '\0');
-      for (size_t j = 0; j < string_max_length; j++) {
-        char char_element = data_ptr[i * string_max_length * single_char_offset + single_char_offset * j];
-        if (static_cast<int>(char_element) == 0) {
+    std::vector<ge::AscendString> string_vector;
+    string_vector.reserve(elements_num);
+    for (size_t i = 0; i < elements_num; ++i) {
+      std::string element;
+      for (size_t j = 0; j < string_max_length; ++j) {
+        const auto ch = data_ptr[(i * string_max_length + j) * single_char_offset];
+        if (ch == 0) {
           break;
-        } else {
-          string_element[j] = char_element;
-          string_length += 1;
         }
+        element.push_back(ch);
       }
-      std::string string_to_add(string_element, string_length);
-      (void)string_vector.emplace_back(string_to_add);
+      string_vector.emplace_back(element.c_str());
     }
-    delete[] string_element;
-    string_element = nullptr;
     tensor_ptr = make_shared<GeTensor>(*desc);
     (void)tensor_ptr->SetData(string_vector);
   } else {
@@ -278,15 +273,12 @@ GeTensorPtr ConvertStringTensor(const MeTensorPtr &tensor, const std::string &fo
       MS_LOG(ERROR) << "Failed to get Tensor Desc. Please check string length";
       return nullptr;
     }
-    char *string_element = new char[string_length];
-    for (size_t i = 0; i < string_length; i++) {
-      string_element[i] = data_ptr[i];
+    if (string_length > data_buff_size) {
+      MS_LOG(ERROR) << "String tensor length exceeds buffer size.";
+      return nullptr;
     }
-    std::string string_to_add(string_element, string_length);
     tensor_ptr = make_shared<GeTensor>(*desc);
-    (void)tensor_ptr->SetData(string_to_add);
-    delete[] string_element;
-    string_element = nullptr;
+    (void)ge_compat::SetStringData(tensor_ptr.get(), std::string(data_ptr, string_length));
   }
   return tensor_ptr;
 }

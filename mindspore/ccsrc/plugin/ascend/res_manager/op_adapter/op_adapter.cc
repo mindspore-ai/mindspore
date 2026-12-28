@@ -98,7 +98,7 @@ std::vector<std::string> GetCustomOpKernelAttrs(const PrimitivePtr &prim) {
 
 void RegisterCustomOp(const PrimitivePtr &prim, const std::string &op_type, const std::vector<std::string> &attr_names,
                       bool is_akg) {
-  if (ge::OperatorFactory::IsExistOp(op_type)) {
+  if (ge::OperatorFactory::IsExistOp(op_type.c_str())) {
     return;
   }
   MS_EXCEPTION_IF_NULL(prim);
@@ -110,8 +110,8 @@ void RegisterCustomOp(const PrimitivePtr &prim, const std::string &op_type, cons
   auto output_names = GetValue<std::vector<std::string>>(output_names_v);
   // Register op create function, which describes how to create a custom op
   ::ge::OperatorCreatorRegister op_create_reg(
-    op_type, [op_type, input_names, output_names, attr_names, is_akg](const std::string &name) {
-      auto op = ge::CustomOperator(name, op_type);
+    op_type.c_str(), [op_type, input_names, output_names, attr_names, is_akg](const ge::AscendString &name) {
+      auto op = ge::CustomOperator(ge_compat::ToString(name), op_type);
       for (const auto &in_name : input_names) {
         op.CustomInputRegister(in_name);
       }
@@ -130,9 +130,9 @@ void RegisterCustomOp(const PrimitivePtr &prim, const std::string &op_type, cons
     });
   // Register op infer shape function
   if (is_akg) {
-    ::ge::InferShapeFuncRegister infer(op_type, CustomAkgOpInferFunc);
+    ::ge::InferShapeFuncRegister infer(op_type.c_str(), CustomAkgOpInferFunc);
   } else {
-    ::ge::InferShapeFuncRegister infer(op_type, CustomTbeAicpuOpInferFunc);
+    ::ge::InferShapeFuncRegister infer(op_type.c_str(), CustomTbeAicpuOpInferFunc);
   }
 }
 
@@ -163,7 +163,7 @@ static inline size_t GetRealAnfInputIndex(const std::vector<int64_t> &real_input
 
 bool OpAdapterImpl::IsCustomOp(const OperatorPtr &op) const {
   MS_EXCEPTION_IF_NULL(op);
-  auto it = cus_input_map_->find(op->GetOpType());
+  auto it = cus_input_map_->find(ge_compat::GetOpType(*op));
   if (it == cus_input_map_->end()) {
     return false;
   }
@@ -324,15 +324,16 @@ Status OpAdapterImpl::SetOpSubgraphFunc(const OperatorPtr &op, const std::shared
 Status OpAdapterImpl::SetCustomOpInput(const CusOperatorPtr &op, int index, const OperatorPtr &input) const {
   MS_EXCEPTION_IF_NULL(op);
   MS_EXCEPTION_IF_NULL(input);
-  auto it = cus_input_map_->find(op->GetOpType());
+  auto it = cus_input_map_->find(ge_compat::GetOpType(*op));
   if (it == cus_input_map_->end()) {
     return NOT_FOUND;
   }
   mindspore::HashMap<int, std::string> &input_map = it->second;
 
   if ((input_map.find(index) != input_map.end())) {
-    MS_LOG(DEBUG) << "Link op " << input->GetName() << " to " << op->GetName() << ":" << input_map[index];
-    (void)op->SetInput(input_map[index], *input);
+    MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*input) << " to " << ge_compat::GetName(*op) << ":"
+                  << input_map[index];
+    (void)op->SetInput(input_map[index].c_str(), *input);
     return SUCCESS;
   }
   return NOT_FOUND;
@@ -342,7 +343,8 @@ Status OpAdapterImpl::SetNormalOpInput(const OperatorPtr &op, int index, const O
   MS_EXCEPTION_IF_NULL(op);
   auto it = input_map_.find(index);
   if (input != nullptr && it != input_map_.end()) {
-    MS_LOG(DEBUG) << "Link op " << input->GetName() << " to " << op->GetName() << ":" << it->second.name;
+    MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*input) << " to " << ge_compat::GetName(*op) << ":"
+                  << it->second.name;
     it->second.set_op(op, input);
     return SUCCESS;
   }
@@ -360,7 +362,7 @@ int OpAdapterImpl::setInput(const OperatorPtr &op, int index, const OperatorPtr 
 
 Status OpAdapterImpl::SetCustomOpInput(const CusOperatorPtr &op, int index, const OutHandler &handle) const {
   MS_EXCEPTION_IF_NULL(op);
-  auto it = cus_input_map_->find(op->GetOpType());
+  auto it = cus_input_map_->find(ge_compat::GetOpType(*op));
   if (it == cus_input_map_->end()) {
     return NOT_FOUND;
   }
@@ -368,12 +370,13 @@ Status OpAdapterImpl::SetCustomOpInput(const CusOperatorPtr &op, int index, cons
   mindspore::HashMap<int, std::string> &input_map = it->second;
   if ((handle.op != nullptr) && (input_map.find(index) != input_map.end())) {
     if (handle.out.empty()) {
-      MS_LOG(DEBUG) << "Link op " << handle.op->GetName() << " to " << op->GetName() << ":" << input_map[index];
-      (void)op->SetInput(input_map[index], *(handle.op));
-    } else {
-      MS_LOG(DEBUG) << "Link op " << handle.op->GetName() << ":" << handle.out << " to " << op->GetName() << ":"
+      MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*handle.op) << " to " << ge_compat::GetName(*op) << ":"
                     << input_map[index];
-      (void)op->SetInput(input_map[index], *(handle.op), handle.out);
+      (void)op->SetInput(input_map[index].c_str(), *(handle.op));
+    } else {
+      MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*handle.op) << ":" << handle.out << " to "
+                    << ge_compat::GetName(*op) << ":" << input_map[index];
+      (void)op->SetInput(input_map[index].c_str(), *(handle.op), handle.out.c_str());
     }
     return SUCCESS;
   }
@@ -385,11 +388,12 @@ Status OpAdapterImpl::SetNormalOpInput(const OperatorPtr &op, int index, const O
   auto it = input_map_.find(index);
   if ((handle.op != nullptr) && (it != input_map_.end())) {
     if (handle.out.empty()) {
-      MS_LOG(DEBUG) << "Link op " << handle.op->GetName() << " to " << op->GetName() << ":" << it->second.name;
+      MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*handle.op) << " to " << ge_compat::GetName(*op) << ":"
+                    << it->second.name;
       it->second.set_op(op, handle.op);
     } else {
-      MS_LOG(DEBUG) << "Link op " << handle.op->GetName() << ":" << handle.out << " to " << op->GetName() << ":"
-                    << it->second.name;
+      MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*handle.op) << ":" << handle.out << " to "
+                    << ge_compat::GetName(*op) << ":" << it->second.name;
       it->second.set_handle(op, handle);
     }
     return SUCCESS;
@@ -426,11 +430,12 @@ int OpAdapterImpl::setInput(const OperatorPtr &op, int index,
       OutHandler h = (*handler_vec)[i];
       MS_EXCEPTION_IF_NULL(h.op);
       if (h.out.empty()) {
-        MS_LOG(DEBUG) << "Link op " << h.op->GetName() << " to " << op->GetName() << ":" << it->second.name;
+        MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*h.op) << " to " << ge_compat::GetName(*op) << ":"
+                      << it->second.name;
         it->second.set_op(op, (i), h.op);
       } else {
-        MS_LOG(DEBUG) << "Link op " << h.op->GetName() << ":" << h.out << " to " << op->GetName() << ":"
-                      << it->second.name;
+        MS_LOG(DEBUG) << "Link op " << ge_compat::GetName(*h.op) << ":" << h.out << " to " << ge_compat::GetName(*op)
+                      << ":" << it->second.name;
         it->second.set_handle(op, i, h);
       }
     }
@@ -456,9 +461,9 @@ std::vector<OutHandler> OpAdapterImpl::getOutputs(const OperatorPtr &op) const {
 
 OutHandler OpAdapterImpl::getCustomOutput(const OperatorPtr &op, int index) const {
   MS_EXCEPTION_IF_NULL(op);
-  auto it = cus_output_map_->find(op->GetOpType());
+  auto it = cus_output_map_->find(ge_compat::GetOpType(*op));
   if (it == cus_output_map_->end()) {
-    MS_LOG(ERROR) << "OpAdpator(" << op->GetName() << ") has both OUTPUT is not supported!";
+    MS_LOG(ERROR) << "OpAdpator(" << ge_compat::GetName(*op) << ") has both OUTPUT is not supported!";
     return OutHandler();
   }
 
@@ -467,14 +472,14 @@ OutHandler OpAdapterImpl::getCustomOutput(const OperatorPtr &op, int index) cons
   if ((output_map.find(index) != output_map.end())) {
     return OutHandler(op, output_map[index]);
   }
-  MS_LOG(ERROR) << "OpAdpator(" << op->GetName() << ") has no OUTPUT index(" << index << ")!";
+  MS_LOG(ERROR) << "OpAdpator(" << ge_compat::GetName(*op) << ") has no OUTPUT index(" << index << ")!";
   return OutHandler();
 }
 
 OutHandler OpAdapterImpl::getNormalOutput(const OperatorPtr &op, int index) {
   MS_EXCEPTION_IF_NULL(op);
   if (!dyn_output_map_.empty() && !output_map_.empty()) {
-    MS_LOG(ERROR) << "OpAdpator(" << op->GetName() << ") has both OUTPUT and DYN_OUTPUT is not supported!";
+    MS_LOG(ERROR) << "OpAdpator(" << ge_compat::GetName(*op) << ") has both OUTPUT and DYN_OUTPUT is not supported!";
     return OutHandler();
   }
   auto it = output_map_.find(index);
@@ -483,7 +488,8 @@ OutHandler OpAdapterImpl::getNormalOutput(const OperatorPtr &op, int index) {
   } else if (!dyn_output_map_.empty()) {
     return OutHandler(op, dyn_output_map_.begin()->second.name + std::to_string(index));
   } else {
-    MS_LOG(ERROR) << "OpAdpator(" << op->GetName() << ") has no OUTPUT and DYN_OUTPUT index(" << index << ")!";
+    MS_LOG(ERROR) << "OpAdpator(" << ge_compat::GetName(*op) << ") has no OUTPUT and DYN_OUTPUT index(" << index
+                  << ")!";
     return OutHandler();
   }
 }
@@ -491,7 +497,7 @@ OutHandler OpAdapterImpl::getNormalOutput(const OperatorPtr &op, int index) {
 std::vector<OutHandler> OpAdapterImpl::getNormalOutputs(const OperatorPtr &op) const {
   MS_EXCEPTION_IF_NULL(op);
   if (!dyn_output_map_.empty() && !output_map_.empty()) {
-    MS_LOG(ERROR) << "OpAdpator(" << op->GetName() << ") has both OUTPUT and DYN_OUTPUT is not supported!";
+    MS_LOG(ERROR) << "OpAdpator(" << ge_compat::GetName(*op) << ") has both OUTPUT and DYN_OUTPUT is not supported!";
     return std::vector<OutHandler>{};
   }
   std::vector<OutHandler> handles;
@@ -499,9 +505,10 @@ std::vector<OutHandler> OpAdapterImpl::getNormalOutputs(const OperatorPtr &op) c
                  [&op](const auto &item) { return OutHandler(op, item.second.name); });
   if (!dyn_output_map_.empty()) {
     for (auto &[i, dyn_out_desc] : dyn_output_map_) {
-      MS_LOG(DEBUG) << "OpAdpator(" << op->GetName() << ", fectch output handle " << i << " from dyn_output_map.";
+      MS_LOG(DEBUG) << "OpAdpator(" << ge_compat::GetName(*op) << ", fectch output handle " << i
+                    << " from dyn_output_map.";
       auto dyn_output_name = dyn_out_desc.name;
-      auto dyn_output_size = op->GetDynamicOutputNum(dyn_output_name);
+      auto dyn_output_size = op->GetDynamicOutputNum(dyn_output_name.c_str());
       for (int i = 0; i < dyn_output_size; i++) {
         handles.emplace_back(OutHandler(op, dyn_output_name + std::to_string(i)));
       }
@@ -513,9 +520,9 @@ std::vector<OutHandler> OpAdapterImpl::getNormalOutputs(const OperatorPtr &op) c
 std::vector<OutHandler> OpAdapterImpl::getCustomOutputs(const OperatorPtr &op) const {
   MS_EXCEPTION_IF_NULL(op);
   std::vector<OutHandler> handles;
-  auto it = cus_output_map_->find(op->GetOpType());
+  auto it = cus_output_map_->find(ge_compat::GetOpType(*op));
   if (it == cus_output_map_->end()) {
-    MS_LOG(ERROR) << "OpAdpator(" << op->GetName() << ")'s OUTPUT is not supported!";
+    MS_LOG(ERROR) << "OpAdpator(" << ge_compat::GetName(*op) << ")'s OUTPUT is not supported!";
     return handles;
   }
   std::transform(it->second.begin(), it->second.end(), std::back_inserter(handles),
@@ -534,15 +541,14 @@ Status OpAdapterImpl::UpdateSingleOutputDesc(const OperatorPtr &op, const abstra
   }
 
   if (IsCustomOp(op)) {
-    if (cus_output_map_->find(op->GetOpType()) == cus_output_map_->end() ||
-        ((*cus_output_map_)[op->GetOpType()].empty())) {
+    const auto it = cus_output_map_->find(ge_compat::GetOpType(*op));
+    if (it == cus_output_map_->end() || it->second.empty()) {
       MS_LOG(ERROR) << "This op does not create custom output map";
       return FAILED;
     }
     auto cus_op = std::dynamic_pointer_cast<CustomOperator>(op);
     MS_EXCEPTION_IF_NULL(cus_op);
-    std::map<int, std::string> output_map = (*cus_output_map_)[op->GetOpType()];
-    (void)cus_op->UpdateOutputDesc(output_map[0], *desc);
+    (void)cus_op->UpdateOutputDesc(it->second.at(0).c_str(), *desc);
     std::vector<std::vector<int64_t>> out_shapes{desc->GetShape().GetDims()};
     std::vector<int32_t> out_formats{static_cast<int32_t>(desc->GetFormat())};
     std::vector<int32_t> out_types{static_cast<int32_t>(desc->GetDataType())};
@@ -564,12 +570,12 @@ Status OpAdapterImpl::UpdateSingleOutputDesc(const OperatorPtr &op, const abstra
 
 size_t OpAdapterImpl::GetCustomOpOutputSize(const CusOperatorPtr &cus_op) const {
   MS_EXCEPTION_IF_NULL(cus_op);
-  if (cus_output_map_->find(cus_op->GetOpType()) == cus_output_map_->end()) {
+  const auto it = cus_output_map_->find(ge_compat::GetOpType(*cus_op));
+  if (it == cus_output_map_->end()) {
     MS_LOG(ERROR) << "This op does not create custom output map";
     return 0;
   }
-  size_t output_size = (*cus_output_map_)[cus_op->GetOpType()].size();
-  return output_size;
+  return it->second.size();
 }
 
 std::shared_ptr<GeTensorDesc> OpAdapterImpl::CreateOutputDesc(const abstract::ShapePtr &shape_ptr, const TypePtr &type,
@@ -602,12 +608,12 @@ Status OpAdapterImpl::UpdateMultiOutputDesc(const OperatorPtr &op, const abstrac
   } else {
     output_size = output_map_.size();
     for (auto &it : dyn_output_map_) {
-      auto dyn_num = op->GetDynamicOutputNum(it.second.name);
-      MS_LOG(DEBUG) << "Op " << op->GetName() << " index " << it.first << ", dynamic output num: " << dyn_num;
+      auto dyn_num = op->GetDynamicOutputNum(it.second.name.c_str());
+      MS_LOG(DEBUG) << "Op " << ge_compat::GetName(*op) << " index " << it.first << ", dynamic output num: " << dyn_num;
       output_size += IntToSize(dyn_num);
       if (LongToSize(it.first) >= dyn_output_num.size()) {
-        MS_LOG(EXCEPTION) << "Op " << op->GetName() << " dyn_output index " << it.first << " is out of range [0,"
-                          << dyn_output_num.size() << "].";
+        MS_LOG(EXCEPTION) << "Op " << ge_compat::GetName(*op) << " dyn_output index " << it.first
+                          << " is out of range [0," << dyn_output_num.size() << "].";
       }
       dyn_output_num[it.first] = dyn_num;
     }
@@ -621,7 +627,7 @@ Status OpAdapterImpl::UpdateMultiOutputDesc(const OperatorPtr &op, const abstrac
   // There are scenarios that output_size is greater than tuple_shape size.
   // Reserved outputs exist in output_map taking BatchNormGrad as an example.
   if (output_size < tuple_shp->shape().size()) {
-    MS_LOG(INFO) << "output_map is smaller than tuple_shape size, node: " << op->GetName();
+    MS_LOG(INFO) << "output_map is smaller than tuple_shape size, node: " << ge_compat::GetName(*op);
     return FAILED;
   }
 
@@ -650,13 +656,13 @@ Status OpAdapterImpl::UpdateMultiOutputDesc(const OperatorPtr &op, const abstrac
 
     auto desc = CreateOutputDesc(dyn_cast<abstract::Shape>(tuple_shp->shape()[i]), type_elem, format);
     if (desc == nullptr) {
-      MS_LOG(WARNING) << "Create op: " << op->GetName() << " output descriptor failed!";
+      MS_LOG(WARNING) << "Create op: " << ge_compat::GetName(*op) << " output descriptor failed!";
       return FAILED;
     }
 
     if (is_custom_op) {
-      (void)std::dynamic_pointer_cast<CustomOperator>(op)->UpdateOutputDesc((*cus_output_map_)[op->GetOpType()][i],
-                                                                            *desc);
+      const auto &name = cus_output_map_->at(ge_compat::GetOpType(*op)).at(i);
+      (void)op->UpdateOutputDesc(name.c_str(), *desc);
       out_shapes.push_back(desc->GetShape().GetDims());
       out_formats.push_back(static_cast<int32_t>(desc->GetFormat()));
       out_types.push_back(static_cast<int32_t>(desc->GetDataType()));
@@ -676,9 +682,9 @@ Status OpAdapterImpl::UpdateMultiOutputDesc(const OperatorPtr &op, const abstrac
         dyn_index = dyn_index + output_map_.size();
         auto iterator = dyn_output_map_.find(dyn_index);
         if (iterator == dyn_output_map_.end()) {
-          MS_LOG(EXCEPTION) << "Failed to find dyn_out_desc index " << dyn_index << " for " << op->GetName();
+          MS_LOG(EXCEPTION) << "Failed to find dyn_out_desc index " << dyn_index << " for " << ge_compat::GetName(*op);
         }
-        MS_LOG(DEBUG) << "Op: " << op->GetName() << ", update_dyn_output_desc index: " << dyn_index
+        MS_LOG(DEBUG) << "Op: " << ge_compat::GetName(*op) << ", update_dyn_output_desc index: " << dyn_index
                       << ", inner index: " << cur_index;
         iterator->second.update_dyn_output_desc(op, SizeToUint(cur_index), *desc);
       }
@@ -771,12 +777,13 @@ void OpAdapterImpl::UpdateCustomOpInputDesc(const CusOperatorPtr &op, const AnfN
   }
   MS_EXCEPTION_IF_NULL(node);
 
-  if (cus_input_map_->find(op->GetOpType()) == cus_input_map_->end() || ((*cus_input_map_)[op->GetOpType()].empty())) {
+  const auto it = cus_input_map_->find(ge_compat::GetOpType(*op));
+  if (it == cus_input_map_->end() || it->second.empty()) {
     MS_LOG(ERROR) << "This op does not create custom input map";
     return;
   }
 
-  mindspore::HashMap<int, std::string> &input_map = (*cus_input_map_)[op->GetOpType()];
+  const auto &input_map = it->second;
   auto inputs = node->cast<CNodePtr>()->inputs();
   for (size_t i = 1; i < inputs.size(); ++i) {
     if (input_map.find(i) != input_map.end()) {
@@ -784,7 +791,7 @@ void OpAdapterImpl::UpdateCustomOpInputDesc(const CusOperatorPtr &op, const AnfN
       if (desc == nullptr) {
         continue;
       }
-      (void)op->UpdateInputDesc(input_map[i], *desc);
+      (void)op->UpdateInputDesc(input_map.at(i).c_str(), *desc);
     }
   }
 }
@@ -808,8 +815,8 @@ void OpAdapterImpl::updateOutputDesc(const OperatorPtr &op, const abstract::Base
     return;
   }
   MS_EXCEPTION_IF_NULL(node);
-  MS_LOG(DEBUG) << "Op name is " << op->GetName() << " anf is " << node->DebugString() << ", shape: " << shp->ToString()
-                << ", type: " << type;
+  MS_LOG(DEBUG) << "Op name is " << ge_compat::GetName(*op) << " anf is " << node->DebugString()
+                << ", shape: " << shp->ToString() << ", type: " << type;
   if (AnfUtils::GetOutputTensorNum(node) == 0) {
     return;
   }
@@ -844,7 +851,7 @@ int OpAdapterImpl::setAttr(const OperatorPtr &op, const std::string &attr_key, c
   auto it = attr_map_.find(attr_key);
   if (it != attr_map_.end()) {
     // switch case for each avalilable attribute type
-    MS_LOG(DEBUG) << "Op: " << op->GetName() << ", set attr: " << attr_key << "(" << it->second.name
+    MS_LOG(DEBUG) << "Op: " << ge_compat::GetName(*op) << ", set attr: " << attr_key << "(" << it->second.name
                   << "), value: " << attr_value->ToString();
     adpt_->AddAttrToDrawGraph(attr_key + std::string("=") + attr_value->ToString());
     if (is_ref) {
@@ -903,33 +910,33 @@ int OpAdapterImpl::SetCustomOpAttr(const CusOperatorPtr &op, const PrimitivePtr 
       continue;
     }
     if (item.second->isa<Int32Imm>()) {
-      (void)op->SetAttr(item.first, GetValue<int32_t>(item.second));
+      (void)op->SetAttr(item.first.c_str(), GetValue<int32_t>(item.second));
     } else if (item.second->isa<Int64Imm>()) {
-      (void)op->SetAttr(item.first, GetValue<int64_t>(item.second));
+      (void)op->SetAttr(item.first.c_str(), GetValue<int64_t>(item.second));
     } else if (item.second->isa<StringImm>()) {
-      (void)op->SetAttr(item.first, GetValue<std::string>(item.second));
+      (void)op->SetAttr(item.first.c_str(), ge_compat::ToGeString(GetValue<std::string>(item.second)));
     } else if (item.second->isa<BoolImm>()) {
-      (void)op->SetAttr(item.first, GetValue<bool>(item.second));
+      (void)op->SetAttr(item.first.c_str(), GetValue<bool>(item.second));
     } else if (item.second->isa<FP32Imm>()) {
-      (void)op->SetAttr(item.first, GetValue<float>(item.second));
+      (void)op->SetAttr(item.first.c_str(), GetValue<float>(item.second));
     } else if (item.second->isa<ValueSequence>()) {
       value_type = SEQUEUE_VALUE;
       auto val_seq = item.second->cast<ValueSequencePtr>();
       if (val_seq->size() == 0) {
         std::vector<int64_t> value;
-        (void)op->SetAttr(item.first, value);
+        (void)op->SetAttr(item.first.c_str(), value);
         continue;
       }
       if ((*val_seq)[0]->isa<StringImm>()) {
-        (void)op->SetAttr(item.first, GetValue<const std::vector<std::string>>(item.second));
+        (void)op->SetAttr(item.first.c_str(), ge_compat::Attr(GetValue<const std::vector<std::string>>(item.second)));
       } else if ((*val_seq)[0]->isa<FP32Imm>()) {
-        (void)op->SetAttr(item.first, GetValue<const std::vector<float>>(item.second));
+        (void)op->SetAttr(item.first.c_str(), GetValue<const std::vector<float>>(item.second));
       } else if ((*val_seq)[0]->isa<Int32Imm>()) {
-        (void)op->SetAttr(item.first, GetValue<const std::vector<int32_t>>(item.second));
+        (void)op->SetAttr(item.first.c_str(), GetValue<const std::vector<int32_t>>(item.second));
       } else if ((*val_seq)[0]->isa<Int64Imm>()) {
-        (void)op->SetAttr(item.first, GetValue<const std::vector<int64_t>>(item.second));
+        (void)op->SetAttr(item.first.c_str(), GetValue<const std::vector<int64_t>>(item.second));
       } else if ((*val_seq)[0]->isa<BoolImm>()) {
-        (void)op->SetAttr(item.first, GetValue<const std::vector<bool>>(item.second));
+        (void)op->SetAttr(item.first.c_str(), GetValue<const std::vector<bool>>(item.second));
       } else {
         MS_LOG(WARNING) << "Unsupported custom attribute type in adaptor, prim name: " << prim->name()
                         << ", attr name: " << item.first << ", value: " << item.second->ToString();
@@ -1032,8 +1039,9 @@ int OpAdapterImpl::SetNormalOpAttr(const OperatorPtr &op, const PrimitivePtr &pr
   auto stream_label_value = prim->GetAttr("_stream_label");
   if (stream_label_value != nullptr) {
     auto stream_label_string = GetValue<std::string>(stream_label_value);
-    MS_LOG(INFO) << "cnode name is : " << op->GetName() << ", stream_label_string is: " << stream_label_string;
-    op->SetAttr("_stream_label", stream_label_string);
+    MS_LOG(INFO) << "cnode name is : " << ge_compat::GetName(*op)
+                 << ", stream_label_string is: " << stream_label_string;
+    op->SetAttr("_stream_label", ge_compat::ToGeString(stream_label_string));
   }
 
   for (auto &it : attr_map_) {

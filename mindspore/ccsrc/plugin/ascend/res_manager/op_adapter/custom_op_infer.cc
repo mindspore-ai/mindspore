@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 #include "utils/log_adapter.h"
+#include "plugin/ascend/res_manager/op_adapter/ge_string_utils.h"
 #include "graph/operator.h"
 
 namespace mindspore::device::ascend {
@@ -52,27 +53,9 @@ bool InferOffline(const ge::Operator &op, std::vector<ge::TensorDesc> *outputs_i
   return true;
 }
 
-std::string GetCustomOpName(const ge::Operator &op) {
-  std::string res;
-  ge::AscendString op_name;
-  if (op.GetName(op_name) != ge::GRAPH_SUCCESS) {
-    return res;
-  }
-  return op_name.GetString();
-}
-
-std::string GetCustomOpType(const ge::Operator &op) {
-  std::string res;
-  ge::AscendString op_type;
-  if (op.GetOpType(op_type) != ge::GRAPH_SUCCESS) {
-    return res;
-  }
-  return op_type.GetString();
-}
-
 std::string GetCustomOpKey(const ge::Operator &op) {
-  auto op_name = GetCustomOpName(op);
-  auto op_type = GetCustomOpType(op);
+  auto op_name = ge_compat::GetName(op);
+  auto op_type = ge_compat::GetOpType(op);
   auto op_key = op_name + "(" + op_type + ")";
   return op_key;
 }
@@ -89,7 +72,7 @@ ge::graphStatus CustomTbeAicpuOpInferFunc(ge::Operator &op) {
     return ge::GRAPH_FAILED;
   }
   // update output desc
-  std::vector<std::string> output_names;
+  std::vector<ge::AscendString> output_names;
   if (op.GetAttr("output_names", output_names) != ge::GRAPH_SUCCESS || output_names.size() != outputs_info.size()) {
     MS_LOG(ERROR) << "For op " << op_key
                   << ", attr 'output_names' size is not equal to outputs_info size: " << output_names.size() << " vs "
@@ -97,7 +80,11 @@ ge::graphStatus CustomTbeAicpuOpInferFunc(ge::Operator &op) {
     return ge::GRAPH_FAILED;
   }
   for (size_t i = 0; i < outputs_info.size(); ++i) {
-    (void)op.UpdateOutputDesc(output_names[i], outputs_info[i]);
+    if (output_names[i].GetString() == nullptr ||
+        op.UpdateOutputDesc(output_names[i].GetString(), outputs_info[i]) != ge::GRAPH_SUCCESS) {
+      MS_LOG(ERROR) << "Failed to update output " << i << " for " << op_key;
+      return ge::GRAPH_FAILED;
+    }
   }
   MS_LOG(INFO) << "End infer shape for op " << op_key;
   return ge::GRAPH_SUCCESS;

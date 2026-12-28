@@ -355,13 +355,13 @@ CUST_IMPLEMT_INFERFUNC(MaxPool3DWithArgmax, MaxPool3DWithArgmaxInferShape) {
   op.UpdateOutputDesc("y", output_desc);
 
   std::string argmax_type;
-  op.GetAttr("argmax_type", argmax_type);
+  mindspore::ge_compat::GetAttr(op, "argmax_type", argmax_type);
   if (argmax_type == "int32") {
     argmax_desc.SetDataType(DT_INT32);
   } else if (argmax_type == "int64") {
     argmax_desc.SetDataType(DT_INT64);
   } else {
-    OP_LOGE(TbeGetName(op), "The 'argmax_type' must be 'int32' or 'int64', but got %s.", argmax_type);
+    OP_LOGE(TbeGetName(op), "The 'argmax_type' must be 'int32' or 'int64', but got %s.", argmax_type.c_str());
     return GRAPH_FAILED;
   }
   argmax_desc.SetShape(output_shape);
@@ -432,7 +432,7 @@ CUST_IMPLEMT_VERIFIER(MaxPool3DWithArgmax, MaxPool3DWithArgmaxVerify) {
   }
 
   std::string data_format;
-  if (op.GetAttr("data_format", data_format) != GRAPH_SUCCESS) {
+  if (mindspore::ge_compat::GetAttr(op, "data_format", data_format) != GRAPH_SUCCESS) {
     OP_LOGE(TbeGetName(op).c_str(), "get attr data_format failed.");
     return GRAPH_FAILED;
   }
@@ -442,7 +442,7 @@ CUST_IMPLEMT_VERIFIER(MaxPool3DWithArgmax, MaxPool3DWithArgmaxVerify) {
   }
 
   std::string argmax_type;
-  if (GRAPH_SUCCESS != op.GetAttr("argmax_type", argmax_type)) {
+  if (GRAPH_SUCCESS != mindspore::ge_compat::GetAttr(op, "argmax_type", argmax_type)) {
     std::string err_msg = GetInputInvalidErrMsg("argmax_type");
     VECTOR_INFER_SHAPE_INNER_ERR_REPORT(TbeGetName(op).c_str(), err_msg);
     return GRAPH_FAILED;
@@ -525,7 +525,7 @@ CUST_IMPLEMT_VERIFIER(MaxPool3DGradWithArgmax, MaxPool3DGradWithArgmaxVerify) {
   }
 
   std::string data_format;
-  if (op.GetAttr("data_format", data_format) != GRAPH_SUCCESS) {
+  if (mindspore::ge_compat::GetAttr(op, "data_format", data_format) != GRAPH_SUCCESS) {
     OP_LOGE(TbeGetName(op).c_str(), "get attr data_format failed.");
     return GRAPH_FAILED;
   }
@@ -535,13 +535,13 @@ CUST_IMPLEMT_VERIFIER(MaxPool3DGradWithArgmax, MaxPool3DGradWithArgmaxVerify) {
   }
 
   std::string argmax_type;
-  if (GRAPH_SUCCESS != op.GetAttr("argmax_type", argmax_type)) {
+  if (GRAPH_SUCCESS != mindspore::ge_compat::GetAttr(op, "argmax_type", argmax_type)) {
     std::string err_msg = GetInputInvalidErrMsg("argmax_type");
     VECTOR_INFER_SHAPE_INNER_ERR_REPORT(TbeGetName(op).c_str(), err_msg);
     return GRAPH_FAILED;
   }
 
-  auto grads_desc = op.GetInputDesc("grads");
+  auto grads_desc = op.GetInputDescByName("grads");
   vector<int64_t> grads_shape = grads_desc.GetShape().GetDims();
   if (grads_shape.size() != DIM_SIZE5 && !IsUnknownRankShape(grads_shape)) {
     OP_LOGE(TbeGetName(op).c_str(), "grads_shape's dim expect: %lu, but real: %lu.", DIM_SIZE5, grads_shape.size());
@@ -654,7 +654,7 @@ CUST_IMPLEMT_INFERFUNC(MaxUnpool2D, MaxUnpool2DInfer) {
   RETURN_IF_FAILURE(op.GetAttr("ksize", ksize));
   RETURN_IF_FAILURE(op.GetAttr("strides", strides));
   RETURN_IF_FAILURE(op.GetAttr("pads", pads));
-  RETURN_IF_FAILURE(op.GetAttr("data_format", format));
+  RETURN_IF_FAILURE(mindspore::ge_compat::GetAttr(op, "data_format", format));
   RETURN_IF_FAILURE(MaxUnpool2dVerify(op, ksize, strides, pads, format));
 
   auto x_desc = op.GetInputDescByName("x");
@@ -712,7 +712,7 @@ CUST_IMPLEMT_INFERFUNC(MaxUnpool3D, MaxUnpool3DInfer) {
   RETURN_IF_FAILURE(op.GetAttr("ksize", ksize));
   RETURN_IF_FAILURE(op.GetAttr("strides", strides));
   RETURN_IF_FAILURE(op.GetAttr("pads", pads));
-  RETURN_IF_FAILURE(op.GetAttr("data_format", format));
+  RETURN_IF_FAILURE(mindspore::ge_compat::GetAttr(op, "data_format", format));
   RETURN_IF_FAILURE(MaxUnpool3dVerify(op, ksize, strides, pads, format));
 
   auto x_desc = op.GetInputDescByName("x");
@@ -801,7 +801,7 @@ IMPLEMT_COMMON_INFERFUNC(FractionalMaxPool3DWithFixedKsizeInferShape) {
   }
 
   std::string data_format;
-  if (GRAPH_SUCCESS != op.GetAttr("data_format", data_format)) {
+  if (GRAPH_SUCCESS != mindspore::ge_compat::GetAttr(op, "data_format", data_format)) {
     std::string err_msg = GetInputInvalidErrMsg("data_format");
     VECTOR_INFER_SHAPE_INNER_ERR_REPORT(TbeGetName(op).c_str(), err_msg);
     return GRAPH_FAILED;
@@ -926,7 +926,7 @@ IMPLEMT_COMMON_INFERFUNC(FractionalMaxPool3DGradWithFixedKsizeInferShape) {
   }
 
   std::string data_format;
-  if (GRAPH_SUCCESS != op.GetAttr("data_format", data_format)) {
+  if (GRAPH_SUCCESS != mindspore::ge_compat::GetAttr(op, "data_format", data_format)) {
     std::string err_msg = GetInputInvalidErrMsg("data_format");
     VECTOR_INFER_SHAPE_INNER_ERR_REPORT(TbeGetName(op).c_str(), err_msg);
     return GRAPH_FAILED;
@@ -1048,7 +1048,7 @@ CUST_IMPLEMT_VERIFIER(MaxUnpool2DGrad, MaxUnpool2DGradVerify) {
     return GRAPH_FAILED;
   }
   std::string data_format;
-  if (ge::GRAPH_SUCCESS == op.GetAttr("data_format", data_format)) {
+  if (ge::GRAPH_SUCCESS == mindspore::ge_compat::GetAttr(op, "data_format", data_format)) {
     if (data_format != "NCHW" && data_format != "NHWC") {
       string expected_format_list = ConcatString("NCHW, NHWC");
       std::string err_msg = GetInputFormatNotSupportErrMsg("data_format", expected_format_list, data_format);
@@ -1102,7 +1102,7 @@ CUST_IMPLEMT_INFERFUNC(MaxUnpool2DGrad, MaxUnpool2DGradInferShape) {
   auto input_tensor_desc = op.GetInputDescByName("x");
   auto input_shape = input_tensor_desc.GetShape();
   std::string data_format;
-  if (ge::GRAPH_SUCCESS == op.GetAttr("data_format", data_format)) {
+  if (ge::GRAPH_SUCCESS == mindspore::ge_compat::GetAttr(op, "data_format", data_format)) {
     if (data_format != "NCHW" && data_format != "NHWC") {
       string expected_format_list = ConcatString("NCHW, NHWC");
       std::string err_msg = GetInputFormatNotSupportErrMsg("data_format", expected_format_list, data_format);
@@ -1131,7 +1131,7 @@ CUST_IMPLEMT_VERIFIER(MaxUnpool3DGrad, MaxUnpool3DGradVerify) {
     return GRAPH_FAILED;
   }
   std::string data_format;
-  if (ge::GRAPH_SUCCESS == op.GetAttr("data_format", data_format)) {
+  if (ge::GRAPH_SUCCESS == mindspore::ge_compat::GetAttr(op, "data_format", data_format)) {
     if (data_format != "NCDHW" && data_format != "NDHWC") {
       string expected_format_list = ConcatString("NCDHW, NDHWC");
       std::string err_msg = GetInputFormatNotSupportErrMsg("data_format", expected_format_list, data_format);
@@ -1185,7 +1185,7 @@ CUST_IMPLEMT_INFERFUNC(MaxUnpool3DGrad, MaxUnpool3DGradInferShape) {
   auto input_tensor_desc = op.GetInputDescByName("x");
   auto input_shape = input_tensor_desc.GetShape();
   std::string data_format;
-  if (ge::GRAPH_SUCCESS == op.GetAttr("data_format", data_format)) {
+  if (ge::GRAPH_SUCCESS == mindspore::ge_compat::GetAttr(op, "data_format", data_format)) {
     if (data_format != "NCDHW" && data_format != "NDHWC") {
       string expected_format_list = ConcatString("NCDHW, NDHWC");
       std::string err_msg = GetInputFormatNotSupportErrMsg("data_format", expected_format_list, data_format);

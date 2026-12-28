@@ -15,15 +15,40 @@
 """ tests_custom_op_builder """
 import os
 import tempfile
+from unittest.mock import patch
 import pytest
+import mindspore as ms
 from mindspore.ops import CustomOpBuilder
 
 
 @pytest.fixture(scope="function", autouse=True)
-def isolate_env_and_clean(monkeypatch: pytest.MonkeyPatch):
+def isolate_env_and_clean(monkeypatch: pytest.MonkeyPatch, tmp_path):
     monkeypatch.setenv("ASCEND_OPP_PATH", "/usr/local/Ascend/opp")
-    monkeypatch.setenv("ATB_HOME_PATH", "/usr/local/Ascend/atb")
+    home = tmp_path / f"cxx_abi_{int(ms.compiled_with_cxx11_abi())}"
+    (home / "include/atb").mkdir(parents=True)
+    (home / "include/atb/utils.h").touch()
+    (home / "lib").mkdir()
+    (home / "lib/libatb.so").touch()
+    monkeypatch.setenv("ATB_HOME_PATH", str(home))
     yield
+
+
+def test_custom_op_builder_abi(tmp_path, monkeypatch):
+    """Compiler flags, ATB and the default cache directory must all match the installed package."""
+    abi = int(ms.compiled_with_cxx11_abi())
+    monkeypatch.setenv("MS_COMPILER_CACHE_PATH", str(tmp_path))
+    builder = CustomOpBuilder("probe", "probe.cc", enable_atb=True)
+    assert f"-D_GLIBCXX_USE_CXX11_ABI={abi}" in builder.get_cflags()
+    assert f"/cxx_abi_{abi}/lib/libatb.so" in " ".join(builder.get_ldflags())
+    with patch("mindspore.ops.operations.custom_ops.ExtensionBuilder") as extension:
+        builder.build()
+        extension.assert_called_once_with(str(tmp_path / f"abi{abi}/probe"))
+    for flag in (f"-D_GLIBCXX_USE_CXX11_ABI={1 - abi}", "-U_GLIBCXX_USE_CXX11_ABI"):
+        with pytest.raises(ValueError, match="_GLIBCXX_USE_CXX11_ABI"):
+            CustomOpBuilder("probe", "probe.cc", cflags=flag)
+    monkeypatch.setenv("ATB_HOME_PATH", str(tmp_path / f"cxx_abi_{1 - abi}"))
+    with pytest.raises(ValueError, match="ATB_HOME_PATH"):
+        CustomOpBuilder("probe", "probe.cc", enable_atb=True)
 
 
 @pytest.mark.parametrize(

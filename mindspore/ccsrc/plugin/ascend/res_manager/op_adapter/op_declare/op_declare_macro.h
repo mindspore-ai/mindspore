@@ -88,10 +88,12 @@
 #define SUBGRAPH_MAP(T) \
   template <>           \
   const mindspore::HashMap<int, SubGraphDesc> OpAdapter<T>::subgraph_map_
-#define SUBGRAPH_DESC(name)                                                                                       \
-  {                                                                                                               \
-#name, [](const OperatorPtr op,                                                                               \
-              const DfGraphPtr graph) { (void)op->SetSubgraphBuilder(#name, 0, ([graph]() { return *graph; })); } \
+#define SUBGRAPH_DESC(name)                                                   \
+  {                                                                           \
+    #name,                                                                    \
+    [](const OperatorPtr op, const DfGraphPtr graph) {                        \
+      (void)op->SetSubgraphBuilder(#name, 0, ([graph]() { return *graph; })); \
+    },                                                                        \
   }
 
 #define INPUT_INDEX(x) \
@@ -113,13 +115,17 @@
   template <>        \
   const mindspore::HashMap<int, InputDesc> OpAdapter<T>::input_map_
 #define EMPTY_INPUT_MAP mindspore::HashMap<int, InputDesc>()
-#define INPUT_DESC(name)                                                                                         \
-  {                                                                                                              \
-#name, INPUT_INDEX(name),                                                                                      \
-      [](const OperatorPtr op, const OperatorPtr input) { (void)op->SetInput(#name, (*input)); },                  \
-      [](const OperatorPtr op, const OutHandler &handle) { (void)op->SetInput(#name, *(handle.op), handle.out); }, \
-      [](const OperatorPtr op, const GeTensorDesc desc) { (void)op->UpdateInputDesc(#name, (desc)); },             \
-      (INPUT_OPTIONAL_TYPE(name) ? InputDesc::OPTIONAL : InputDesc::DEFAULT), INPUT_DTYPES(name), \
+#define INPUT_DESC(name)                                                                             \
+  {                                                                                                  \
+    #name,                                                                                           \
+    INPUT_INDEX(name),                                                                               \
+    [](const OperatorPtr op, const OperatorPtr input) { (void)op->SetInput(#name, (*input)); },      \
+    [](const OperatorPtr op, const OutHandler &handle) {                                             \
+      (void)op->SetInput(#name, *(handle.op), handle.out.c_str());                                   \
+    },                                                                                               \
+    [](const OperatorPtr op, const GeTensorDesc desc) { (void)op->UpdateInputDesc(#name, (desc)); }, \
+    (INPUT_OPTIONAL_TYPE(name) ? InputDesc::OPTIONAL : InputDesc::DEFAULT),                          \
+    INPUT_DTYPES(name),                                                                              \
   }
 
 #define DYN_INPUT_MAP(T) \
@@ -127,36 +133,38 @@
   const mindspore::HashMap<int, DynInputDesc> OpAdapter<T>::dyn_input_map_
 #define DYN_INPUT_DESC(name)                                                                            \
   {                                                                                                     \
-#name, INPUT_INDEX(name),                                                                             \
-      [](const OperatorPtr op, unsigned int num) {                                                        \
-        (void)op->DynamicInputRegister(#name, (num),                                                      \
-                                       "TensorType({DT_DOUBLE, DT_FLOAT, DT_FLOAT16, DT_INT8, DT_UINT8, " \
-                                       "DT_INT16, DT_UINT16, DT_INT32, DT_UINT32, DT_INT64, DT_UINT64, "  \
-                                       "DT_BOOL})",                                                       \
-                                       true);                                                             \
-      },                                                                                                  \
-      [](const OperatorPtr op, unsigned int num, size_t index) {                                          \
-        (void)op->DynamicInputRegisterByIndex(#name, num, index);                                         \
-      },                                                                                                  \
-      [](const OperatorPtr op, unsigned int index, const OperatorPtr input) {                             \
-        (void) op->SetInput(#name, index, *input);                                                        \
-      },                                                                                                  \
-      [](const OperatorPtr op, unsigned int index, const OutHandler &handle) {                            \
-        const std::string input_name = #name;                                                             \
-        (void)op->SetInput(input_name.c_str(), index, *(handle.op), handle.out.c_str());                  \
-      },                                                                                                  \
-      INPUT_DTYPES(name), \
+    #name,                                                                                              \
+    INPUT_INDEX(name),                                                                                  \
+    [](const OperatorPtr op, unsigned int num) {                                                        \
+      (void)op->DynamicInputRegister(#name, (num),                                                      \
+                                     "TensorType({DT_DOUBLE, DT_FLOAT, DT_FLOAT16, DT_INT8, DT_UINT8, " \
+                                     "DT_INT16, DT_UINT16, DT_INT32, DT_UINT32, DT_INT64, DT_UINT64, "  \
+                                     "DT_BOOL})",                                                       \
+                                     true);                                                             \
+    },                                                                                                  \
+    [](const OperatorPtr op, unsigned int num, size_t index) {                                          \
+      (void)op->DynamicInputRegisterByIndex(#name, num, index);                                         \
+    },                                                                                                  \
+    [](const OperatorPtr op, unsigned int index, const OperatorPtr input) {                             \
+      (void)op->SetInput(#name, index, *input);                                                         \
+    },                                                                                                  \
+    [](const OperatorPtr op, unsigned int index, const OutHandler &handle) {                            \
+      const std::string input_name = #name;                                                             \
+      (void)op->SetInput(input_name.c_str(), index, *(handle.op), handle.out.c_str());                  \
+    },                                                                                                  \
+    INPUT_DTYPES(name),                                                                                 \
   }
 
 #define DYN_SUBGRAPH_MAP(T) \
   template <>               \
   const mindspore::HashMap<int, DynSubGraphDesc> OpAdapter<T>::dyn_subgraph_map_
-#define DYN_SUBGRAPH_DESC(name)                                                                         \
-  {                                                                                                     \
-#name, [](const OperatorPtr op, unsigned int num) { (void)op->SubgraphCountRegister(#name, (num)); }, \
-      [](const OperatorPtr op, unsigned int index, const DfGraphPtr graph) {                              \
-        (void)op->SetSubgraphBuilder(#name, index, [graph]() { return *graph; });                         \
-      } \
+#define DYN_SUBGRAPH_DESC(name)                                                                    \
+  {                                                                                                \
+    #name,                                                                                         \
+    [](const OperatorPtr op, unsigned int num) { (void)op->SubgraphCountRegister(#name, (num)); }, \
+    [](const OperatorPtr op, unsigned int index, const DfGraphPtr graph) {                         \
+      (void)op->SetSubgraphBuilder(#name, index, [graph]() { return *graph; });                    \
+    },                                                                                             \
   }
 
 #define ATTR_MAP(T) \
@@ -164,28 +172,32 @@
   const mindspore::HashMap<std::string, AttrDesc> OpAdapter<T>::attr_map_
 #define EMPTY_ATTR_MAP mindspore::HashMap<std::string, AttrDesc>()
 #define ATTR_DESC(name, ...) ATTR_DESC_BASE(nullptr, name, __VA_ARGS__)
-#define ATTR_DESC_REF(name, ...)                                                                                   \
-  ATTR_DESC_BASE([](const OperatorPtr op,                                                                          \
-                    const ValuePtr &value) { (void)op->SetAttr(#name, (ConvertAnyWithRef(value, __VA_ARGS__))); }, \
-                 name, __VA_ARGS__)
+#define ATTR_DESC_REF(name, ...)                                                        \
+  ATTR_DESC_BASE(                                                                       \
+    [](const OperatorPtr op, const ValuePtr &value) {                                   \
+      (void)op->SetAttr(#name, ge_compat::Attr(ConvertAnyWithRef(value, __VA_ARGS__))); \
+    },                                                                                  \
+    name, __VA_ARGS__)
 
-#define ATTR_DESC_BASE(REF_FUNC, name, ...)                                                                          \
-  {                                                                                                                  \
-#name,                                                                                                             \
-      [](const OperatorPtr op, const ValuePtr &value) { (void)op->SetAttr(#name, (ConvertAny(value, __VA_ARGS__))); }, \
-      REF_FUNC, \
-      [](const OperatorPtr op, ValuePtr *ms_value) {                                                                   \
-        if (ms_value == nullptr || *ms_value == nullptr) {                                                             \
-          auto ret = GetAttrType(__VA_ARGS__);                                                                         \
-          decltype(ret) attr_value;                                                                                    \
-          (void)op->GetAttr(#name, attr_value);                                                                        \
-          *ms_value = GetRealValue<decltype(attr_value)>(attr_value);                                                  \
-        } else {                                                                                                       \
-          auto real_value = ConvertAny(*ms_value, __VA_ARGS__);                                                        \
-          *ms_value = GetRealValue<decltype(real_value)>(real_value);                                                  \
-        }                                                                                                              \
-      },                                                                                                               \
-      (ATTR_OPTIONAL_TYPE(name) ? AttrDesc::OPTIONAL : AttrDesc::REQUIRED) \
+#define ATTR_DESC_BASE(REF_FUNC, name, ...)                                      \
+  {                                                                              \
+    #name,                                                                       \
+    [](const OperatorPtr op, const ValuePtr &value) {                            \
+      (void)op->SetAttr(#name, ge_compat::Attr(ConvertAny(value, __VA_ARGS__))); \
+    },                                                                           \
+    REF_FUNC,                                                                    \
+    [](const OperatorPtr op, ValuePtr *ms_value) {                               \
+      if (ms_value == nullptr || *ms_value == nullptr) {                         \
+        auto ret = GetAttrType(__VA_ARGS__);                                     \
+        decltype(ret) attr_value{};                                              \
+        (void)ge_compat::GetAttr(*op, #name, attr_value);                        \
+        *ms_value = GetRealValue<decltype(attr_value)>(attr_value);              \
+      } else {                                                                   \
+        auto real_value = ConvertAny(*ms_value, __VA_ARGS__);                    \
+        *ms_value = GetRealValue<decltype(real_value)>(real_value);              \
+      }                                                                          \
+    },                                                                           \
+    (ATTR_OPTIONAL_TYPE(name) ? AttrDesc::OPTIONAL : AttrDesc::REQUIRED),        \
   }
 
 #define INPUT_ATTR_MAP(T) \
@@ -200,11 +212,12 @@
   template <>         \
   const std::map<int, OutputDesc> OpAdapter<T>::output_map_
 #define EMPTY_OUTPUT_MAP std::map<int, OutputDesc>()
-#define OUTPUT_DESC(name)                                                                            \
-  {                                                                                                  \
-#name, OUTPUT_INDEX(name),                                                                       \
-      [](const OperatorPtr op,                                                                       \
-         const GeTensorDesc desc) { (void)op->UpdateOutputDesc(#name, desc); }, OUTPUT_DTYPES(name), \
+#define OUTPUT_DESC(name)                                                                           \
+  {                                                                                                 \
+    #name,                                                                                          \
+    OUTPUT_INDEX(name),                                                                             \
+    [](const OperatorPtr op, const GeTensorDesc desc) { (void)op->UpdateOutputDesc(#name, desc); }, \
+    OUTPUT_DTYPES(name),                                                                            \
   }
 
 #define DYN_OUTPUT_MAP(T) \
@@ -213,18 +226,19 @@
 
 #define DYN_OUTPUT_DESC(name)                                                                                    \
   {                                                                                                              \
-#name, OUTPUT_INDEX(name),                                                                                     \
-      [](const OperatorPtr op, unsigned int num) {                                                                 \
-        (void)op->DynamicOutputRegister(#name, num,                                                                \
-                                        "TensorType({DT_FLOAT, DT_FLOAT16, DT_INT8, DT_INT16, DT_UINT16, "         \
-                                        "DT_UINT8, DT_INT32, DT_INT64, DT_UINT32, DT_UINT64, DT_BOOL, DT_DOUBLE, " \
-                                        "DT_STRING})",                                                             \
-                                        true);                                                                     \
-      },                                                                                                           \
-      [](const OperatorPtr op, uint32_t index, const GeTensorDesc tensor_desc) {                                   \
-        (void)op->UpdateDynamicOutputDesc(#name, index, tensor_desc);                                              \
-      },                                                                                                           \
-      OUTPUT_DTYPES(name), \
+    #name,                                                                                                       \
+    OUTPUT_INDEX(name),                                                                                          \
+    [](const OperatorPtr op, unsigned int num) {                                                                 \
+      (void)op->DynamicOutputRegister(#name, num,                                                                \
+                                      "TensorType({DT_FLOAT, DT_FLOAT16, DT_INT8, DT_INT16, DT_UINT16, "         \
+                                      "DT_UINT8, DT_INT32, DT_INT64, DT_UINT32, DT_UINT64, DT_BOOL, DT_DOUBLE, " \
+                                      "DT_STRING})",                                                             \
+                                      true);                                                                     \
+    },                                                                                                           \
+    [](const OperatorPtr op, uint32_t index, const GeTensorDesc tensor_desc) {                                   \
+      (void)op->UpdateDynamicOutputDesc(#name, index, tensor_desc);                                              \
+    },                                                                                                           \
+    OUTPUT_DTYPES(name),                                                                                         \
   }
 
 #define ADPT_DESC_ONE(T) std::make_shared<OpAdapterDesc>(std::make_shared<OpAdapter<T>>(#T))

@@ -18,10 +18,11 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <iostream>
-#include <vector>
-#include <string>
 #include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
 
 namespace mindspore::device::ascend {
 namespace {
@@ -180,10 +181,10 @@ void LoadOpApiLib() {
   std::vector<std::string> cust_path_vec;
   if (!cust_paths.empty()) {
     MS_LOG(DEBUG) << "ASCEND_CUSTOM_OPP_PATH: " << cust_paths;
-    std::regex re{":"};
-    std::vector<std::string> split_path_vec(std::sregex_token_iterator(cust_paths.begin(), cust_paths.end(), re, -1),
-                                            std::sregex_token_iterator());
-    for (const auto &cust_path : split_path_vec) {
+    // Avoid std::regex here: a previously loaded GE library can supply scanner symbols from the other string ABI.
+    std::istringstream paths(cust_paths);
+    std::string cust_path;
+    while (std::getline(paths, cust_path, ':')) {
       if (cust_path.empty()) {
         continue;
       }

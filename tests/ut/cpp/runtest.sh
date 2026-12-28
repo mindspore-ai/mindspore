@@ -53,7 +53,9 @@ if [ $# -gt 0 ]; then
   ./ut_CCSRC_tests --gtest_filter=$1
   ./ut_SYMBOL_ENGINE_tests --gtest_filter=$1
   ./ut_GRAPH_KERNEL_tests --gtest_filter=$1
-  ./ut_INTERNAL_KERNEL_tests --gtest_filter=$1
+  if [ -f ./ut_INTERNAL_KERNEL_tests ]; then
+    ./ut_INTERNAL_KERNEL_tests --gtest_filter=$1
+  fi
   ./ut_PYNATIVE_tests --gtest_filter=$1
   ./ut_ERROR_HANDLE_tests --gtest_filter=$1
   exit 0
@@ -62,7 +64,13 @@ fi
 set +e
 
 #pids=()
-tasks=(./ut_CORE_tests ./ut_ERROR_HANDLE_tests ./ut_FRONTEND_tests ./ut_BACKEND_tests ./ut_PS_tests ./ut_OTHERS_tests ./ut_MINDDATA0_tests ./ut_MINDDATA1_tests ./ut_CCSRC_tests ./ut_SYMBOL_ENGINE_tests ./ut_GRAPH_KERNEL_tests ./ut_INTERNAL_KERNEL_tests ./ut_PYNATIVE_tests)
+tasks=(./ut_CORE_tests ./ut_ERROR_HANDLE_tests ./ut_FRONTEND_tests ./ut_BACKEND_tests ./ut_PS_tests
+       ./ut_OTHERS_tests ./ut_MINDDATA0_tests ./ut_MINDDATA1_tests ./ut_CCSRC_tests ./ut_SYMBOL_ENGINE_tests
+       ./ut_GRAPH_KERNEL_tests)
+if [ -f ./ut_INTERNAL_KERNEL_tests ]; then
+  tasks+=(./ut_INTERNAL_KERNEL_tests)
+fi
+tasks+=(./ut_PYNATIVE_tests)
 
 set +e
 for task in "${tasks[@]}"; do

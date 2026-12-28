@@ -21,4 +21,7 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-error=cpp")
 add_library(${OP_PROTO_TARGET} SHARED ${SRCS} ${UTILS_SRCS})
 
 find_library(graph libgraph.so ${ASCEND_CANN_RUNTIME_PATH})
-target_link_libraries(${OP_PROTO_TARGET} ${graph})
+target_link_libraries(${OP_PROTO_TARGET} ${graph} ${MS_GRAPH_BASE})
+# The parent installs this directory verbatim. Do not embed the build
+# machine's CANN path in the wheel or override the runtime set_env.sh.
+set_target_properties(${OP_PROTO_TARGET} PROPERTIES SKIP_BUILD_RPATH TRUE)

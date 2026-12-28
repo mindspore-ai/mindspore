@@ -97,7 +97,7 @@ void FFTNGetAttr(const std::vector<int64_t> input_shape, size_t x_rank, std::vec
 IMPLEMT_COMMON_INFERFUNC(FFTBaseInferShape) {
   auto input_desc = op.GetInputDescByName("input");
   auto out_desc = op.GetOutputDescByName("y");
-  auto op_name = GetOpName(op.GetOpType());
+  auto op_name = GetOpName(mindspore::ge_compat::GetOpType(op));
 
   DataType x_dtype = input_desc.GetDataType();
   DataType y_dtype = FFTGetType(op_name, x_dtype);
@@ -161,7 +161,7 @@ IMPLEMT_COMMON_INFERFUNC(FFTBaseInferShape) {
 IMPLEMT_COMMON_INFERFUNC(DCTInferShape) {
   auto input_desc = op.GetInputDescByName("x");
   auto out_desc = op.GetOutputDescByName("y");
-  auto op_name = GetOpName(op.GetOpType());
+  auto op_name = GetOpName(mindspore::ge_compat::GetOpType(op));
 
   DataType x_dtype = input_desc.GetDataType();
   DataType y_dtype = DCTGetType(x_dtype);
@@ -215,7 +215,7 @@ IMPLEMT_COMMON_INFERFUNC(DCTInferShape) {
 IMPLEMT_COMMON_INFERFUNC(FFTNBaseInferShape) {
   auto input_desc = op.GetInputDescByName("input");
   auto out_desc = op.GetOutputDescByName("y");
-  auto op_name = GetOpName(op.GetOpType());
+  auto op_name = GetOpName(mindspore::ge_compat::GetOpType(op));
   DataType input_dtype = input_desc.GetDataType();
   DataType output_dtype = FFTGetType(op_name, input_dtype);
   out_desc.SetDataType(output_dtype);
@@ -284,7 +284,7 @@ IMPLEMT_COMMON_INFERFUNC(FFTNBaseInferShape) {
 IMPLEMT_COMMON_INFERFUNC(DCTNInferShape) {
   auto input_desc = op.GetInputDescByName("x");
   auto out_desc = op.GetOutputDescByName("y");
-  auto op_name = GetOpName(op.GetOpType());
+  auto op_name = GetOpName(mindspore::ge_compat::GetOpType(op));
   DataType input_dtype = input_desc.GetDataType();
   DataType output_dtype = DCTGetType(input_dtype);
   out_desc.SetDataType(output_dtype);
@@ -365,7 +365,7 @@ IMPLEMT_COMMON_INFERFUNC(FFTShapeCopyInferShape) {
 
 IMPLEMT_COMMON_INFERFUNC(FFTFreqInferShape) {
   TensorDesc output_desc = op.GetOutputDescByName("y");
-  auto op_name = GetOpName(op.GetOpType());
+  auto op_name = GetOpName(mindspore::ge_compat::GetOpType(op));
   // infer type
   const static std::unordered_map<int64_t, DataType> MSTypes2GETypes{
     {30, DT_BOOL},  {32, DT_INT8},   {33, DT_INT16},  {34, DT_INT32},     {35, DT_INT64},

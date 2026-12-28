@@ -273,7 +273,7 @@ COMMON_INFER_FUNC_REG(AddN, AddNInferShape);
 // --------------------------------BiasAdd-------------------------------------
 IMPLEMT_VERIFIER(BiasAdd, BiasAddVerify) {
   std::string data_format;
-  if (op.GetAttr("data_format", data_format) == GRAPH_FAILED) {
+  if (mindspore::ge_compat::GetAttr(op, "data_format", data_format) == GRAPH_FAILED) {
     std::string err_msg = GetInputInvalidErrMsg("data_format");
     VECTOR_INFER_SHAPE_INNER_ERR_REPORT(TbeGetName(op), err_msg);
   }
@@ -328,7 +328,7 @@ IMPLEMT_COMMON_INFERFUNC(LessEqualInferShape) {
   if (!InferShapeAndTypeTwoInOneOutBroadcast(op, "x1", "x2", "y")) {
     return GRAPH_FAILED;
   }
-  auto y_desc = op.GetOutputDesc("y");
+  auto y_desc = op.GetOutputDescByName("y");
   auto vec_y = y_desc.GetShape().GetDims();
   if (IsUnknownRankShape(vec_y) || IsUnknownVec(vec_y)) {
     if (!InferShapeRangeTwoInOneOutBroadcast(op, "x1", "x2", "y")) {

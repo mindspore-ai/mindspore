@@ -38,17 +38,17 @@
 namespace ge {
 class CustomOperator : public Operator {
  public:
-  CustomOperator(const string &name, const string &type) : Operator(name, type) {}
+  CustomOperator(const string &name, const string &type) : Operator(name.c_str(), type.c_str()) {}
 
   ~CustomOperator() override {};
 
-  void CustomInputRegister(const string &name) { Operator::InputRegister(name); }
+  void CustomInputRegister(const string &name) { Operator::InputRegister(name.c_str()); }
 
-  void CustomOptionalInputRegister(const string &name) { Operator::OptionalInputRegister(name); }
+  void CustomOptionalInputRegister(const string &name) { Operator::OptionalInputRegister(name.c_str()); }
 
-  void CustomOutputRegister(const string &name) { Operator::OutputRegister(name); }
+  void CustomOutputRegister(const string &name) { Operator::OutputRegister(name.c_str()); }
 
-  void CustomRequiredAttrRegister(const string &name) { Operator::RequiredAttrRegister(name); }
+  void CustomRequiredAttrRegister(const string &name) { Operator::RequiredAttrRegister(name.c_str()); }
 
   void CustomInferFuncRegister(const std::function<graphStatus(Operator &)> &func) {
     Operator::InferFuncRegister(func);
@@ -211,7 +211,7 @@ class ASCEND_RES_MANAGER_EXPORT BaseOpAdapter {
  public:
   virtual ~BaseOpAdapter() {}
   virtual OperatorPtr generate(const AnfNodePtr &anf) = 0;
-  virtual OperatorPtr generate(const std::string &type) const { return std::make_shared<::ge::Operator>(type); }
+  virtual OperatorPtr generate(const std::string &type) const { return std::make_shared<::ge::Operator>(type.c_str()); }
   virtual OperatorPtr generateDynOutputOp(const AnfNodePtr &anf) { return nullptr; }
   virtual void setDynamicOutputNum(const OperatorPtr &op, size_t dyn_output_size) { return; }
   virtual void setSubgraph(const OperatorPtr &op, std::shared_ptr<std::vector<DfGraph>> subgraphs) = 0;
