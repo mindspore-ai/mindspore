@@ -40,11 +40,12 @@ from .ops import (transpose, mean, repeat_interleave, unsqueeze, pow, clamp,
                   sin, sqrt, square, sub, trunc, abs, exp, floor, gather,
                   matmul, mul, ne, absolute, amax, equal, nan_to_num, addcdiv,
                   addcmul, lerp, triu, as_strided, add as _add, unflatten as _unflatten,
-                  unfold as _unfold, topk)
+                  unfold as _unfold, topk, floor_divide as _floor_divide, index_copy as _index_copy)
 from .ops.other import _diff_impl
 from .ops._promotion import normalize_scalar, npu_scalar
 from .ops._inner import get_item
-from .ops.pointwise import real as _real, imag as _imag
+from .ops.pointwise import real as _real, imag as _imag, floor_divide_inplace
+from .ops.array import _index_copy_inplace
 from .types import device as adapter_device
 from .overrides import DisableTorchFunction
 from ._ms_dispatch_bridge import install_torch_subclass_bridges
@@ -256,6 +257,18 @@ def __rtruediv__(self, other, *, rounding_mode=None, out=None):
 Tensor.__rdiv__ = __rtruediv__
 
 @register_to_tensor
+def __floordiv__(self, other):
+    return _floor_divide(self, other)
+
+@register_to_tensor
+def __rfloordiv__(self, other):
+    return _floor_divide(other, self)
+
+@register_to_tensor
+def floor_divide(self, other):
+    return _floor_divide(self, other)
+
+@register_to_tensor
 @property
 def imag(self):
     return _imag(self)
@@ -447,6 +460,29 @@ def _preserve_inplace_identity(method):
 for _inplace_name in ('uniform_', 'normal_', 'fill_'):
     register_to_tensor(func_name=_inplace_name)(
         _preserve_inplace_identity(getattr(Tensor, _inplace_name)))
+
+
+def floor_divide_(self, other):
+    return floor_divide_inplace(self, other)
+
+register_to_tensor(_preserve_inplace_identity(floor_divide_))
+
+
+def __ifloordiv__(self, other):
+    return floor_divide_inplace(self, other)
+
+register_to_tensor(_preserve_inplace_identity(__ifloordiv__))
+
+
+@register_to_tensor
+def index_copy(self, dim, index, source):
+    return _index_copy(self, dim, index, source)
+
+
+@register_to_tensor
+@_preserve_inplace_identity
+def index_copy_(self, dim, index, source):
+    return _index_copy_inplace(self, dim, index, source)
 
 
 def is_shared(*arg, **kwarg):
