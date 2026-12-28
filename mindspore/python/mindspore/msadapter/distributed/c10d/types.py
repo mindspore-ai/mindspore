@@ -181,6 +181,7 @@ class ReduceScatterOptions:
 class AllToAllOptions:
     def __init__(self):
         self.timeout = kUnsetTimeout
+        self.asyncOp = True  # pylint: disable=invalid-name
 
 
 class BarrierOptions:
