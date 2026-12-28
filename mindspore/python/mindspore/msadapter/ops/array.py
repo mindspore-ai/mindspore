@@ -158,6 +158,13 @@ def narrow(input, dim, start, length):
 has_nonzero = hasattr(mindspore.mint, 'nonzero')
 def nonzero(input, *, as_tuple=False):
     """Return the indices of non-zero elements."""
+    if isinstance(input, mindspore.Tensor) and input.device.type == 'cpu' and not HAS_OP_PLUGIN:
+        if as_tuple and input.ndim == 0:
+            input = input.reshape((1,))
+        out = _get_cache_prim(ops.NonZero)()(input)
+        if as_tuple:
+            return tuple(out[:, axis] for axis in range(max(1, input.ndim)))
+        return out
     if use_mint_pynative() and has_nonzero:
         if as_tuple and input.ndim == 0:
             input = input.reshape((1,))
