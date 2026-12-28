@@ -4,16 +4,19 @@ import os
 import msadapter
 from msadapter.types import Device
 from msadapter._device import _device_target_and_index
+from msadapter.event import Event as _BaseEvent
 
 import mindspore
 from mindspore import Tensor, _c_expression
+from mindspore._c_expression import Stream as _NativeStream
+from mindspore._c_expression import current_stream as _native_current_stream
 from mindspore import default_generator, manual_seed
 from mindspore.runtime import (
     launch_blocking, dispatch_threads_num, set_cpu_affinity, set_kernel_launch_group,
     set_kernel_launch_capture, Stream, communication_stream, set_cur_stream, current_stream,
     default_stream, set_memory, empty_cache,
     memory_replay, reset_max_memory_reserved,
-    Event, PluggableAllocator, MemPool, use_mem_pool,
+    PluggableAllocator, MemPool, use_mem_pool,
     get_device_limit, set_device_limit, get_stream_limit, set_stream_limit, reset_stream_limit,
     StreamLimitCtx,
 )
@@ -284,3 +287,81 @@ def _lazy_init():
 
 def _sleep(cycles):
     pass
+
+
+class Event(_BaseEvent):
+    """NPU-compatible event with the torch_npu.npu.Event constructor signature."""
+
+    def __init__(self, enable_timing=False, blocking=False, interprocess=False, external=False):
+        self._external = external
+        super().__init__("npu", enable_timing=enable_timing, blocking=blocking,
+                         interprocess=interprocess)
+
+    @property
+    def device(self):
+        if self._device_index < 0:
+            return None
+        return super().device
+
+    @property
+    def cuda_event(self):
+        """Return the recorded event handle id exposed by torch.cuda.Event."""
+        return self.event_id
+
+    @property
+    def npu_event(self):
+        """Return the recorded event handle id exposed by torch_npu.npu.Event."""
+        return self.event_id
+
+    @property
+    def _as_parameter_(self):
+        return self.event_id
+
+    def _validate_cuda_stream(self, stream):
+        if stream is not None and not isinstance(stream, _NativeStream):
+            raise RuntimeError("expected stream to be a torch.Stream or torch.cuda.Stream object")
+
+    def record(self, stream=None):
+        """Record on a validated stream, rejecting device-index changes after first record."""
+        self._validate_cuda_stream(stream)
+        if self._recorded:
+            target = stream if stream is not None else _native_current_stream()
+            target_id = getattr(target, "device_id", None)
+            if target_id is not None and target_id != self._device_index:
+                raise RuntimeError(
+                    f"Event device {self._device_index} does not match recording stream's device "
+                    f"{target_id}.")
+        return super().record(stream)
+
+    def wait(self, stream=None):
+        """Validate stream type even before the event has been recorded."""
+        self._validate_cuda_stream(stream)
+        return super().wait(stream)
+
+    def elapsed_time(self, end_event):
+        """Require another CUDA/NPU event and delegate common timing checks."""
+        if type(end_event) is not type(self):
+            raise RuntimeError("expected other to be a torch.cuda.Event object")
+        return super().elapsed_time(end_event)
+
+    def recorded_time(self):
+        """Reject runtime timestamp queries that MindSpore does not expose per event."""
+        raise NotImplementedError("MSAdapter does not support recorded_time per event.")
+
+    def ipc_handle(self):
+        """Reject IPC handles explicitly; the runtime does not support event IPC."""
+        raise NotImplementedError("MSAdapter does not support NPU event IPC handles.")
+
+    @classmethod
+    def from_ipc_handle(cls, device, ipc_handle=None, *, handle=None):  # pylint: disable=redefined-outer-name,unused-argument
+        """Reject IPC handles explicitly; support both ipc_handle and torch_npu handle names."""
+        if ipc_handle is None:
+            ipc_handle = handle
+        if ipc_handle is None:
+            raise TypeError("from_ipc_handle() missing required argument: 'ipc_handle'")
+        raise NotImplementedError("MSAdapter does not support NPU event IPC handles.")
+
+    def __repr__(self):
+        if self._device_index < 0:
+            return "<msadapter.cuda.Event uninitialized>"
+        return f"<msadapter.cuda.Event npu:{self._device_index}>"
