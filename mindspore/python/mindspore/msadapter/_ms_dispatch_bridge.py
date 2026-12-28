@@ -325,7 +325,10 @@ def _is_internal_module(module):
 def _is_internal_torch_function(impl):
     """Avoid dispatching MSAdapter internal parameter hooks through the bridge."""
     module = getattr(impl, "__module__", "")
-    return "msadapter" in module and module.split(".")[-2:] == ["nn", "parameter"]
+    if "msadapter" in module and module.split(".")[-2:] == ["nn", "parameter"]:
+        # Keep the lazy uninitialized guard active for its mixin hook.
+        return getattr(impl, "__qualname__", "") != "UninitializedTensorMixin.__torch_function__"
+    return False
 
 
 class _TorchOpProxy:
@@ -699,7 +702,9 @@ def install_torch_subclass_bridges(cls):
     to unrelated Tensor subclasses such as native ``ms.Parameter`` instances,
     causing core to wrap them as dispatch shadows and break in-place updates.
     """
-    if cls is None or _is_internal_module(getattr(cls, "__module__", "")):
+    if cls is None:
+        return
+    if _is_internal_module(getattr(cls, "__module__", "")) and cls.__name__ != "UninitializedBuffer":
         return
     function_impl = _protocol_impl(cls, "__torch_function__")
     base_function_impl = _base_impl("__torch_function__")

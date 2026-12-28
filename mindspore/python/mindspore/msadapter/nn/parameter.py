@@ -1,6 +1,7 @@
 """new Parameter"""
 import uuid
 import copy
+from typing import Any
 from mindspore import Tensor
 from mindspore._c_expression import ParamInfo # pylint: disable=no-name-in-module
 from mindspore.common._stub_tensor import StubTensor
@@ -8,6 +9,15 @@ from mindspore.common.tensor import _TensorMeta
 # Keep MindSpore initialization before its Adapter alias to avoid import cycles.
 from msadapter._C import _disabled_torch_function_impl  # pylint: disable=wrong-import-order
 import msadapter  # pylint: disable=wrong-import-order
+
+__all__ = [
+    "Parameter",
+    "UninitializedParameter",
+    "is_lazy",
+    "Buffer",
+    "UninitializedBuffer",
+    "UninitializedTensorMixin",
+]
 
 class _ParameterMeta(_TensorMeta):
     """Recognize custom parameters and avoid reinitializing wrapped Parameter subclasses."""
@@ -129,9 +139,9 @@ class UninitializedTensorMixin:
                 the floating point parameters and buffers in this module. Optional.
         """
         if device is None:
-            device = self.data.device
+            device = self.device
         if dtype is None:
-            dtype = self.data.dtype
+            dtype = self.dtype
         self.data = msadapter.empty(shape, device=device, dtype=dtype)
         self.__class__ = self.cls_to_become
 
@@ -151,6 +161,52 @@ class UninitializedTensorMixin:
 
     def __repr__(self):
         return f'<{self.__class__.__name__}>'
+
+    def detach(self):
+        """Reject detach on lazy tensors like PyTorch's uninitialized guard."""
+        return type(self).__torch_function__(Tensor.detach, (type(self),), (self,))
+
+    def size(self, dim=None):
+        """Return the backing empty tensor size while lazy tensors exist."""
+        return msadapter.empty(0, dtype=self.dtype, device=self.device).size(dim)
+
+    def to(self, *args, **kwargs):
+        """Move/convert an uninitialized tensor while preserving lazy metadata."""
+        probe = msadapter.empty(0, dtype=self.dtype, device=self.device)
+        converted = probe.to(*args, **kwargs)
+        if converted.dtype == self.dtype and converted.device == self.device:
+            return self
+        factory = self.__class__
+        return factory(requires_grad=self.requires_grad, device=converted.device,
+                       dtype=converted.dtype, persistent=getattr(self, "persistent", True))
+
+    def float(self):
+        """Cast the materialization dtype to float32."""
+        return self.to(msadapter.float32)
+
+    def double(self):
+        """Cast the materialization dtype to float64."""
+        return self.to(msadapter.float64)
+
+    def half(self):
+        """Cast the materialization dtype to float16."""
+        return self.to(msadapter.float16)
+
+    def int(self):
+        """Cast the materialization dtype to int32."""
+        return self.to(msadapter.int32)
+
+    def long(self):
+        """Cast the materialization dtype to int64."""
+        return self.to(msadapter.int64)
+
+    def short(self):
+        """Cast the materialization dtype to int16."""
+        return self.to(msadapter.int16)
+
+    def copy_(self, src, non_blocking=False):  # pylint: disable=unused-argument
+        """Accept copy_ as a no-op allowed lazy operation."""
+        return self
 
     def __reduce_ex__(self, proto):
         # See Note [Don't serialize hooks]
@@ -192,10 +248,18 @@ class UninitializedBuffer(UninitializedTensorMixin, Tensor):
 
     cls_to_become = Tensor
 
-    def __new__(cls, device=None, dtype=None) -> None:
+    def __new__(cls, requires_grad=False, device=None, dtype=None, persistent=True) -> None:
         factory_kwargs = {'device': device, 'dtype': dtype}
         data = msadapter.empty(0, **factory_kwargs)
-        return Tensor._make_subclass(cls, data)
+        ret = Tensor._make_subclass(cls, data, requires_grad)
+        ret.persistent = persistent
+        ret._is_buffer = True
+        return ret
+
+
+from msadapter._ms_dispatch_bridge import install_torch_subclass_bridges  # pylint: disable=wrong-import-order,wrong-import-position
+install_torch_subclass_bridges(UninitializedBuffer)
+
 
 # Metaclass to combine _TensorMeta and the instance check override for Buffer.
 class _BufferMeta(_TensorMeta):
@@ -241,3 +305,8 @@ class Buffer(Tensor, metaclass=_BufferMeta):
 class UninitializedParameter(Parameter):
     def __init__(self, input_data=None, requires_grad=True):
         super().__init__(input_data, requires_grad)
+
+
+def is_lazy(param: Any) -> bool:
+    """Return whether ``param`` is an uninitialized parameter or buffer."""
+    return isinstance(param, (UninitializedTensorMixin, UninitializedParameter))

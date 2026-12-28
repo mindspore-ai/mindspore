@@ -1,4 +1,5 @@
 """Module"""
+import inspect
 import warnings
 import weakref
 import functools
@@ -15,7 +16,7 @@ from mindspore.common.dtype import Float
 from mindspore.ops.operations import _inner_ops as inner
 
 from ...configs import on_orange_pi, set_pyboost, MS27
-from ..parameter import Parameter
+from ..parameter import Buffer, Parameter
 from ...utils import hooks
 from ...utils.hooks import RemovableHandle
 
@@ -504,7 +505,9 @@ class Module:
             raise KeyError("buffer name can't be empty string \"\"")
         if hasattr(self, name) and name not in self._buffers:
             raise KeyError(f"attribute '{name}' already exists")
-        if tensor is not None and not isinstance(tensor, (Tensor, mindspore.Tensor)):
+        if tensor is not None and not (
+            isinstance(tensor, Tensor) or hasattr(tensor, "__torch_function__")
+        ):
             raise TypeError(f"cannot assign '{type(tensor)}' object to buffer '{name}' "
                             "(torch Tensor or None required)"
                             )
@@ -954,16 +957,31 @@ class Module:
                 modules[name] = value
             else:
                 buffers = self.__dict__.get('_buffers')
-                if buffers is not None and name in buffers:
-                    if value is not None and not isinstance(value, Tensor):
+                if isinstance(value, Buffer) or (buffers is not None and name in buffers):
+                    if value is not None and not (
+                        isinstance(value, Tensor) or hasattr(value, "__torch_function__")
+                    ):
                         raise TypeError(f"cannot assign '{type(value)}' as buffer '{name}' "
-                                        "(mindspore.Tensor or None expected)"
+                                        "(msadapter.nn.Buffer, msadapter.Tensor or None expected)"
                                         )
-                    for hook in _global_buffer_registration_hooks.values():
-                        output = hook(self, name, value)
-                        if output is not None:
-                            value = output
-                    buffers[name] = value
+                    if isinstance(value, Buffer):
+                        persistent = value.persistent
+                    else:
+                        persistent = name not in self._non_persistent_buffers_set
+                    override = getattr(self.register_buffer, "__func__", None) is not Module.register_buffer
+                    accepts_persistent = not override or "persistent" in inspect.signature(
+                        self.register_buffer).parameters
+                    if override and not accepts_persistent and not persistent:
+                        raise RuntimeError(
+                            "Registering a non-persistent buffer "
+                            "on a Module subclass that implements "
+                            "register_buffer() without the persistent "
+                            "argument is not allowed."
+                        )
+                    if accepts_persistent:
+                        self.register_buffer(name, value, persistent)
+                    else:
+                        self.register_buffer(name, value)
                 else:
                     super().__setattr__(name, value)
 
