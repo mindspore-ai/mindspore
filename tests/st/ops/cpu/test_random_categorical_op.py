@@ -400,3 +400,47 @@ def test_rc_pynative_fp16_int32_dynamic_shape():
         diff = output.asnumpy() - expect
     assert expect.dtype == output.asnumpy().dtype
     assert np.all(diff == 0)
+
+
+@arg_mark(plat_marks=['cpu_linux', 'cpu_windows', 'cpu_macos'], level_mark='level2', card_mark='onecard')
+def test_rc_fp16_large_num_classes_cdf_precision():
+    """
+    Feature: RandomCategorical cpu kernel
+    Description: FP16 CDF must not stagnate at 2048 and drop classes >= 2048
+    Expectation: samples cover all classes and the upper half gets about half of the samples
+    """
+    context.set_context(mode=context.PYNATIVE_MODE, device_target=TARGET)
+    num_classes = 4096
+    num_sample = 20000
+    logits = Tensor(np.zeros((1, num_classes), dtype=np.float16), ms.float16)
+    random_categorical = P.RandomCategorical(ms.int32)
+    samples = random_categorical(logits, num_sample, 0).asnumpy()[0]
+    assert samples.min() >= 0
+    assert samples.max() < num_classes
+    # Uniform logits give probability 0.5 for the upper half. The old FP16 CDF stagnates at 2048
+    # and produces no samples in the upper half; keep a wide tolerance around the theoretical rate.
+    upper_count = int(np.sum(samples >= num_classes // 2))
+    assert 0.4 * num_sample <= upper_count <= 0.6 * num_sample
+
+
+@arg_mark(plat_marks=['cpu_linux', 'cpu_windows', 'cpu_macos'], level_mark='level2', card_mark='onecard')
+def test_rc_fp16_nonfinite_logits_in_range():
+    """
+    Feature: RandomCategorical cpu kernel
+    Description: Non-finite logits are skipped and sampled indices stay in range
+    Expectation: the only finite class is always sampled; all non-finite logits fall back safely
+    """
+    context.set_context(mode=context.PYNATIVE_MODE, device_target=TARGET)
+    num_classes = 4096
+    random_categorical = P.RandomCategorical(ms.int32)
+
+    logits = np.full((1, num_classes), -np.inf, dtype=np.float16)
+    logits[0, 3000] = 0.0
+    samples = random_categorical(Tensor(logits, ms.float16), 64, 0).asnumpy()[0]
+    assert np.all(samples == 3000)
+
+    all_nonfinite = Tensor(np.full((1, num_classes), -np.inf, dtype=np.float16), ms.float16)
+    samples = random_categorical(all_nonfinite, 64, 0).asnumpy()[0]
+    assert np.all(samples == 0)
+    assert samples.min() >= 0
+    assert samples.max() < num_classes
