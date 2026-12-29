@@ -210,6 +210,7 @@ mindspore.Tensor
     mindspore.Tensor.isposinf
     mindspore.Tensor.isreal
     mindspore.Tensor.is_pinned
+    mindspore.Tensor.is_set_to
     mindspore.Tensor.is_shared
     mindspore.Tensor.is_signed
     mindspore.Tensor.item

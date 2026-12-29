@@ -1412,6 +1412,20 @@ extern PyObject *TensorPython_is_contiguous(PyObject *self, PyObject *args) {
   HANDLE_MS_EXCEPTION_END
 }
 
+extern PyObject *TensorPython_is_set_to(PyObject *self, PyObject *other) {
+  HANDLE_MS_EXCEPTION
+  if (!IsTensorPy(other)) {
+    MS_EXCEPTION(TypeError) << "For 'is_set_to', the argument 'tensor' must be a Tensor, but got "
+                            << Py_TYPE(other)->tp_name << ".";
+  }
+  const auto &tensor = reinterpret_cast<PyType<TensorPy> *>(self)->value;
+  const auto &source = reinterpret_cast<PyType<TensorPy> *>(other)->value;
+  // A queued format cast can relabel an existing tensor without replacing its Python object.
+  runtime::Pipeline::Get().WaitFrontend();
+  return PyBool_FromLong(tensor.IsSetTo(source));
+  HANDLE_MS_EXCEPTION_END
+}
+
 extern PyObject *TensorPython_is_complex(PyObject *self, PyObject *args) {
   HANDLE_MS_EXCEPTION
   PyType<TensorPy> *tensor = (PyType<TensorPy> *)self;
@@ -2085,6 +2099,7 @@ static PyMethodDef Tensor_methods[] = {
    "Execute pending tasks in the tensor pipeline."},
   {"is_contiguous", (PyCFunction)TensorPython_is_contiguous, METH_NOARGS,
    "Check if the tensor is contiguous in memory."},
+  {"is_set_to", TensorPython_is_set_to, METH_O, "Check whether two tensors describe the same view of one storage."},
   {"is_complex", (PyCFunction)TensorPython_is_complex, METH_NOARGS, R"mydelimiter(
                               For details, please refer to :func:`mindspore.ops.is_complex`.
 

@@ -254,6 +254,9 @@ class COMMON_EXPORT TensorPy {
   /// \return True if tensor memory is contiguous, false otherwise.
   bool IsContiguous() const;
 
+  /// \brief Check whether two tensors describe the same view of the same storage.
+  bool IsSetTo(const TensorPy &other) const;
+
   /// \brief Get tensor storage stride.
   /// \return Storage stride.
   std::vector<int64_t> GetStride() const;

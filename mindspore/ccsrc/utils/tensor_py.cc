@@ -22,6 +22,7 @@
 #include <vector>
 #include "ir/value.h"
 #include "ir/tensor_new.h"
+#include "ir/tensor_storage_info.h"
 #include "utils/log_adapter.h"
 #include "include/utils/convert_utils_py.h"
 #include "include/utils/pynative/dispatch/ms_dispatch_py_obj.h"
@@ -221,6 +222,46 @@ void TensorPy::DataSync(bool need_wait) const { MS_LOG(EXCEPTION) << "Tensor not
 void TensorPy::ExecuteLazyTask() const { GetTensor()->ExecuteLazyTask(); }
 
 bool TensorPy::IsContiguous() const { return GetTensor()->is_contiguous(); }
+
+namespace {
+// A runtime without an explicit relabel marker must treat NHWC as a physical layout.
+template <typename Info>
+auto IsDenseAlias(const Info &info, int) -> decltype(info.is_dense_format_alias) {
+  return info.is_dense_format_alias;
+}
+
+template <typename Info>
+bool IsDenseAlias(const Info &, int64_t) {
+  return false;
+}
+
+Format StorageLayout(const TensorPtr &tensor) {
+  const auto format = tensor->format();
+  if (format == Format::DEFAULT_FORMAT || format == Format::NCHW || format == Format::NCDHW) {
+    return Format::ND;
+  }
+  if (format == Format::NHWC) {
+    const auto &info = tensor->storage_info();
+    if (info && IsDenseAlias(*info, 0)) {
+      return Format::ND;
+    }
+  }
+  return format;
+}
+}  // namespace
+
+bool TensorPy::IsSetTo(const TensorPy &other) const {
+  const auto self = GetTensor();
+  const auto source = other.GetTensor();
+  const auto &address = self->device_address();
+  const auto &source_address = source->device_address();
+  // set_ can create a distinct DeviceAddress sharing the same DevicePointer. Empty tensors may have null data.
+  return address != nullptr && source_address != nullptr && address->device_pointer() != nullptr &&
+         address->device_pointer() == source_address->device_pointer() &&
+         address->GetSize() == source_address->GetSize() && StorageLayout(self) == StorageLayout(source) &&
+         self->storage_offset() == source->storage_offset() && self->shape() == source->shape() &&
+         self->stride() == source->stride();
+}
 
 std::vector<int64_t> TensorPy::GetStride() const { return GetTensor()->stride(); }
 

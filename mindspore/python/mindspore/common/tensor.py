@@ -2071,6 +2071,38 @@ class Tensor(TensorPy_, metaclass=_TensorMeta):
             return self
         return tensor_operator_registry.get('contiguous')(self)
 
+    def is_set_to(self, tensor):  # pylint: disable=redefined-outer-name
+        """
+        Checks whether this tensor and `tensor` refer to the same view of the same storage.
+
+        .. versionadded:: 3.0
+
+        The two tensors must share storage and have the same storage size, physical layout, offset, shape and strides.
+        Changing only a format label while preserving the dense layout leaves the comparison unchanged.
+        The comparison uses tensor metadata and does not read the elements. Only PyNative mode is supported.
+
+        Args:
+            tensor (Tensor): A strided tensor of any shape and dtype to compare with this tensor.
+
+        Returns:
+            bool, ``True`` if both tensors refer to the same storage with matching metadata, otherwise ``False``.
+
+        Raises:
+            TypeError: If `tensor` is not a Tensor.
+
+        Supported Platforms:
+            ``Ascend``
+
+        Examples:
+            >>> from mindspore import mint
+            >>> x = mint.ones((2, 3))
+            >>> print(x.is_set_to(x.view(2, 3)))
+            True
+            >>> print(x.is_set_to(x.clone()))
+            False
+        """
+        return TensorPy_.is_set_to(self, tensor)
+
     def is_contiguous(self):
         """
         Determines whether the memory of tensor is contiguous.
