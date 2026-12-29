@@ -8,6 +8,7 @@ import uuid
 
 import operator_config
 from evidence_io import digest
+from method_results import public_entry
 
 
 def fingerprint(value):
@@ -122,6 +123,7 @@ def validate_description_sources(root, task, description, context):
         return str(path)
     for row in description['results']:
         kind = suites[row['suite']]
+        chip_evidence = (task.get('quality', {}).get('chip_reports', {}).get(row['chip'], {}).get(kind))
         if row['chip'] == actual_chip and task['tests'].get(kind, {}).get('required') is not False:
             ensure(row['state'] == '已执行', 'description cannot hide required executed task results')
         if row['state'] != '已执行':
@@ -130,21 +132,37 @@ def validate_description_sources(root, task, description, context):
         allowed = {}
         collect(task['tests'][kind].get('result_report', {}), allowed)
         complete = {leaf(task['tests'][kind]['result_report'])}
+        if chip_evidence is not None:
+            ensure(isinstance(chip_evidence, dict) and chip_evidence.get('reports'),
+                   'chip report evidence must name its case reports: ' + row['chip'])
+            collect(chip_evidence['reports'], allowed)
+            complete = {leaf(report) for report in chip_evidence['reports']}
         if kind == 'pta':
-            collect(acceptance.get('raw_reports', []), allowed)
-            complete = {str((root / item['path']).resolve()) for item in acceptance['raw_reports']}
-            originals = acceptance.get('original_reports', [])
-            ensure(originals, 'bind the complete original PTA reports in quality.acceptance.original_reports')
-            ensure(row['upstream_reports'] == originals, 'description must use the frozen original PTA reports')
-            for original in row['upstream_reports']:
-                ensure(original.get('format') in ('jsonl', 'json') and original.get('manifest'),
-                       'original PTA methods need method JSON/JSONL and their independent baseline manifest')
+            if chip_evidence is not None:
+                originals = chip_evidence.get('upstream_reports', [])
+                ensure(originals and row['upstream_reports'] == originals,
+                       'chip PTA evidence must bind its own original reports: ' + row['chip'])
+                for original in row['upstream_reports']:
+                    transcript_rows = chip_evidence.get('evidence_grade') == 'transcript_derived_aggregate'
+                    ensure(original.get('format') in ('jsonl', 'json')
+                           and (original.get('manifest') or transcript_rows),
+                           'original PTA methods need method JSON/JSONL and their independent baseline manifest '
+                           '(or an explicitly declared transcript-derived aggregate)')
+            else:
+                collect(acceptance.get('raw_reports', []), allowed)
+                complete = {str((root / item['path']).resolve()) for item in acceptance['raw_reports']}
+                originals = acceptance.get('original_reports', [])
+                ensure(originals, 'bind the complete original PTA reports in quality.acceptance.original_reports')
+                ensure(row['upstream_reports'] == originals, 'description must use the frozen original PTA reports')
+                for original in row['upstream_reports']:
+                    ensure(original.get('format') in ('jsonl', 'json') and original.get('manifest'),
+                           'original PTA methods need method JSON/JSONL and their independent baseline manifest')
             if row.get('target'):
-                ensure(row['target'] == 'mindspore.' + task['operator'],
+                ensure(row['target'] == public_entry(task['operator']),
                        'description target differs from task operator')
         elif kind in ('api', 'native'):
             collect(acceptance.get(kind + '_junit', {}), allowed)
-            if kind == 'api' and acceptance.get('api_junit'):
+            if kind == 'api' and acceptance.get('api_junit') and chip_evidence is None:
                 ensure(len(row['reports']) == 1 and row['reports'][0].get('format') == 'api',
                        'API scenario ledger must bind its original JUnit verification without double counting')
                 verify = row['reports'][0].get('verification', {})
@@ -156,24 +174,29 @@ def validate_description_sources(root, task, description, context):
                     ensure(report.get('key', 'rows') == 'rows' and report.get('format') in ('json', 'api'),
                            'canonical case ledger must use its full rows array')
         if kind == 'atk':
-            primary = Path(next(iter(complete)))
-            original = json.loads(primary.read_text(encoding='utf-8')) if primary.suffix == '.json' else {}
-            if isinstance(original, dict) and isinstance(original.get('rows'), list):
-                frozen = acceptance.get('original_atk_reports', [])
+            if chip_evidence is not None:
+                frozen = chip_evidence.get('upstream_reports', [])
                 ensure(frozen and row['upstream_reports'] == frozen,
-                       'bind the original ATK case reports before rendering')
+                       'chip ATK evidence must bind its own original reports: ' + row['chip'])
             else:
-                receipts = sorted((root / 'runs').glob('*-atk.json'))
-                ensure(receipts, 'missing ATK execution receipt')
-                receipt = json.loads(receipts[-1].read_text(encoding='utf-8'))
-                complete = set()
-                for command in receipt['commands']:
-                    log = (root / command['log']).resolve()
-                    ensure(log.is_file() and digest(log) == command['log_sha256'], 'bound ATK log changed')
-                    allowed[str(log)] = command['log_sha256']
-                    complete.add(str(log))
-                ensure(row['upstream_reports'] == row['reports'],
-                       'all-pass ATK transcript must bind both real executions')
+                primary = Path(next(iter(complete)))
+                original = json.loads(primary.read_text(encoding='utf-8')) if primary.suffix == '.json' else {}
+                if isinstance(original, dict) and isinstance(original.get('rows'), list):
+                    frozen = acceptance.get('original_atk_reports', [])
+                    ensure(frozen and row['upstream_reports'] == frozen,
+                           'bind the original ATK case reports before rendering')
+                else:
+                    receipts = sorted((root / 'runs').glob('*-atk.json'))
+                    ensure(receipts, 'missing ATK execution receipt')
+                    receipt = json.loads(receipts[-1].read_text(encoding='utf-8'))
+                    complete = set()
+                    for command in receipt['commands']:
+                        log = (root / command['log']).resolve()
+                        ensure(log.is_file() and digest(log) == command['log_sha256'], 'bound ATK log changed')
+                        allowed[str(log)] = command['log_sha256']
+                        complete.add(str(log))
+                    ensure(row['upstream_reports'] == row['reports'],
+                           'all-pass ATK transcript must bind both real executions')
         selected = {str((root / report['path']).resolve()) for report in row['reports']}
         ensure(selected == complete, 'description must include the complete bound case report scope: ' + row['suite'])
         for report in row['reports']:
