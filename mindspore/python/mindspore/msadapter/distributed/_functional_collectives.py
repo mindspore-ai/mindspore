@@ -1,57 +1,15 @@
 # mypy: allow-untyped-defs
-import contextlib
-import sys
-import warnings
-from typing import Any, cast, List, Optional, Tuple, Type, TYPE_CHECKING, Union
-
-import msadapter
-import msadapter.distributed as dist
-import msadapter.distributed.distributed_c10d as c10d
-from msadapter.distributed.device_mesh import DeviceMesh
-# from msadapter.fx.experimental.proxy_tensor import get_proxy_mode
-
-from . import _functional_collectives_impl as fun_col_impl
-
-
-# try:
-#     from msadapter.utils._cxx_pytree import tree_map_only
-# except ImportError:
-#     from msadapter.utils._pytree import tree_map_only  # type: ignore[no-redef]
-
-
-if msadapter._running_with_deploy():
-
-    def is_torchdynamo_compiling():
-        """Can't import torchdynamo in torchdeploy builds currently."""
-        return False
-
-else:
-    try:
-        from msadapter.compiler import is_dynamo_compiling as is_torchdynamo_compiling
-    except Exception:
-        warnings.warn(
-            "Unable to import torchdynamo util `is_torchdynamo_compiling`, so won't support torchdynamo correctly"
-        )
-
-        def is_torchdynamo_compiling():
-            return False
-
-
-"""
-New traceable, functional collectives.
+"""Traceable functional collectives for MSAdapter.
 RFC: https://github.com/pytorch/pytorch/issues/93173
 
   compiler: trace these ops with plain-old-data schemas, then choose how to lower them.
-  eager: execute these 'functional' ops which in eager return AsyncCollectiveTensor subclasses,
-         automatically calling .wait() on underlying/hidden async 'work' obj only when fed to
-         a downstream op.
+  eager: defer the wait until first use when tensor wrappers are available.
+         Otherwise, wait for the collective before returning a plain tensor.
 
 Issues:
 * Where should these ops live? Couldn't `import msadapter` if putting these ops in existing msadapter.distributed files
 * Proper support for eager requires inplace ops. We should explore having it as an option for the API.
-"""
 
-"""
 Functional collectives are asynchronous only and we perform implicit stream synchronization
 on behalf of the user.
 
@@ -85,14 +43,58 @@ can clean up stale entries in the dictionary.
 To eliminate the possibility of races we have a global version counter that is used by the finalizer.
 
 As a wise man said once: Don't cross the streams (https://www.youtube.com/watch?v=wyKQe_i9yyo)
-
 """
 
-"""
-Functional collectives can accept any of these types to describe the ranks participating in collectives.
+# Collective dispatch uses internal c10d, device mesh and tracing APIs.
+# pylint: disable=protected-access
+import contextlib
+import warnings
+from typing import Any, cast, List, Optional, Tuple, Type, TYPE_CHECKING, Union
 
-The different types will be desugared to a canonical format
-"""
+import msadapter
+import msadapter.distributed as dist
+import msadapter.distributed.distributed_c10d as c10d
+from msadapter.distributed.device_mesh import DeviceMesh
+from msadapter.distributed.distributed_c10d import (
+    _all_gather_base as legacy_all_gather_base,
+    _reduce_scatter_base as legacy_reduce_scatter_base,
+    all_gather as legacy_all_gather,
+    all_gather_into_tensor as legacy_allgather,
+    all_reduce as legacy_allreduce,
+    all_to_all_single as legacy_all_to_all_single,
+    reduce_scatter_tensor as legacy_reducescatter,
+)
+# from msadapter.fx.experimental.proxy_tensor import get_proxy_mode
+
+
+# try:
+#     from msadapter.utils._cxx_pytree import tree_map_only
+# except ImportError:
+#     from msadapter.utils._pytree import tree_map_only  # type: ignore[no-redef]
+
+
+if msadapter._running_with_deploy():
+
+    def is_torchdynamo_compiling():
+        """Can't import torchdynamo in torchdeploy builds currently."""
+        return False
+
+else:
+    try:
+        from msadapter.compiler import is_dynamo_compiling as is_torchdynamo_compiling
+    # Keep eager collectives available even if optional compiler initialization fails.
+    except Exception:  # pylint: disable=broad-exception-caught
+        warnings.warn(
+            "Unable to import torchdynamo util `is_torchdynamo_compiling`, so won't support torchdynamo correctly"
+        )
+
+        def is_torchdynamo_compiling():
+            return False
+
+
+# Functional collectives can accept any of these types to describe the ranks participating in collectives.
+#
+# The different types will be desugared to a canonical format
 RANK_TYPES = Union[
     List[int],
     List[List[int]],
@@ -416,7 +418,10 @@ def reduce_scatter_tensor_coalesced(
     for idx, (dim, tensor) in enumerate(zip(scatter_dim, inputs)):
         assert (
             tensor.size(dim) % group_size == 0
-        ), f"input dimension {dim} ({tensor.size(dim)} must be a multiple of group_size {group_size} for tensor at index {idx}"
+        ), (
+            f"input dimension {dim} ({tensor.size(dim)} must be a multiple of group_size {group_size} "
+            f"for tensor at index {idx}"
+        )
         if dim != 0:
             tensor_list = msadapter.chunk(tensor, group_size, dim=dim)
             inputs[idx] = msadapter.cat(tensor_list)
@@ -440,6 +445,7 @@ def _is_view_op(tgt):
         first_arg = schema.arguments[0]
         # check if op is a view
         return first_arg.alias_info is not None and not first_arg.alias_info.is_write
+    return None
 
 
 def all_to_all_single(
@@ -617,8 +623,7 @@ class AsyncCollectiveTensor(msadapter.Tensor):
             out = wait_tensor(self.elem)
             self.completed = True
             return out
-        else:
-            return self.elem
+        return self.elem
 
     def wait(self) -> msadapter.Tensor:
         return wait_tensor(self.elem)
@@ -666,9 +671,7 @@ class AsyncCollectiveTensor(msadapter.Tensor):
         return self.wait().numpy()
 
 
-"""
-Utils and infrastructure for tracing support
-"""
+# Utils and infrastructure for tracing support
 
 
 def _expand_group(group: RANK_TYPES, tag: str = "") -> Tuple[str, List[int], int]:
@@ -754,14 +757,14 @@ def _resolve_group_name(group: RANK_TYPES, tag: str = "") -> str:
     # <https://github.com/pytorch/pytorch/issues/93173#issuecomment-1907095208>
     if isinstance(group, dist.ProcessGroup):
         return group.group_name
-    elif isinstance(group, str):
+    if isinstance(group, str):
         return group
-    elif isinstance(group, DeviceMesh):
+    if isinstance(group, DeviceMesh):
         assert (
             group.ndim == 1
         ), "Only 1D mesh is supported, pass in (DeviceMesh, int) together if mesh > 1D"
         return group._dim_group_infos[0][2]
-    elif isinstance(group, tuple):
+    if isinstance(group, tuple):
         if (
             len(group) == 2
             and isinstance(group[0], DeviceMesh)
@@ -770,9 +773,8 @@ def _resolve_group_name(group: RANK_TYPES, tag: str = "") -> str:
             dmesh = group[0]
             dim = group[1]
             return dmesh._dim_group_infos[dim][2]
-        else:
-            raise ValueError("Invalid tuple for group must be (DeviceMesh, int)")
-    elif isinstance(group, list):
+        raise ValueError("Invalid tuple for group must be (DeviceMesh, int)")
+    if isinstance(group, list):
         if not is_torchdynamo_compiling():
             warnings.warn(
                 "The combination of ranks + tag as process group "
@@ -782,8 +784,7 @@ def _resolve_group_name(group: RANK_TYPES, tag: str = "") -> str:
                 stacklevel=3,
             )
         return c10d._resolve_group_name_by_ranks_and_tag(cast(List[int], group), tag)
-    else:
-        raise ValueError(f"Unsupported group type: {type(group)}, {group}")
+    raise ValueError(f"Unsupported group type: {type(group)}, {group}")
 
 
 class _FromTorchTensor(msadapter.autograd.Function):
@@ -805,6 +806,7 @@ class _FromTorchTensor(msadapter.autograd.Function):
 
 
 def _are_we_tracing() -> bool:
+    """Return whether Dynamo or proxy tracing requires an explicit wait."""
     if is_torchdynamo_compiling():
         return True
     # If functionalization is turned on, we are almost definitely compiling/tracing.
@@ -819,7 +821,9 @@ def _are_we_tracing() -> bool:
 
 
 def _maybe_wrap_tensor(self) -> msadapter.Tensor:
-    if _are_we_tracing():
+    # Without wrapper subclasses, there is no dispatch hook to wait on first use.
+    # Complete the registered work before returning a plain tensor to the caller.
+    if not hasattr(msadapter.Tensor, "_make_wrapper_subclass") or _are_we_tracing():
         return wait_tensor(self)
     res = AsyncCollectiveTensor(self)
     return cast(msadapter.Tensor, res)
@@ -931,14 +935,14 @@ def _reduce_scatter_tensor_coalesced_meta(inputs, reduceOp, tag, rankset, group_
 def _all_to_all_single_meta(
     input, output_split_sizes, input_split_sizes, *args, **kwargs
 ):
+    """Infer the local output shape from the all-to-all split sizes."""
     if output_split_sizes is None:
         return input.new_empty(input.size())
-    else:
-        for s in output_split_sizes:
-            msadapter._check_is_size(s)
-        out_size = list(input.size())
-        out_size[0] = sum(output_split_sizes)
-        return input.new_empty(out_size)
+    for s in output_split_sizes:
+        msadapter._check_is_size(s)
+    out_size = list(input.size())
+    out_size[0] = sum(output_split_sizes)
+    return input.new_empty(out_size)
 
 
 def _all_gather_into_tensor_out_native_meta(input, group_size, group_name, *, out):
@@ -1037,15 +1041,13 @@ def _reduce_scatter_tensor_coalesced_native_meta(
 #     )
 
 
-"""
-Dynamo Remappings allow seamless translation from non-functional collectives of supportable form into
-functional collective calls followed by inplace copy ops, allowing them to be traced into a functional graph.
-
-We implement this by writing a decomposition and teaching dynamo how to associate it to a corresponding op via
-the mapping dict below.
-
-These schemas intentionally match msadapter.distributed.distributed_c10d.* ops that we are trying to remap from
-"""
+# Dynamo Remappings allow seamless translation from non-functional collectives of supportable form into
+# functional collective calls followed by inplace copy ops, allowing them to be traced into a functional graph.
+#
+# We implement this by writing a decomposition and teaching dynamo how to associate it to a corresponding op via
+# the mapping dict below.
+#
+# These schemas intentionally match msadapter.distributed.distributed_c10d.* ops that we are trying to remap from
 
 
 def all_gather_tensor_inplace(
@@ -1056,6 +1058,7 @@ def all_gather_tensor_inplace(
     tag: str = "",
     gather_dim: int = 0,
 ):
+    """Gather inputs and copy the result into the provided tensor."""
     assert (
         not async_op
     ), "Can't remap async version of inplace op to functional collective"
@@ -1075,6 +1078,7 @@ def reduce_scatter_tensor_inplace(
     scatter_dim: int = 0,
     tag: str = "",
 ):
+    """Reduce and scatter the input into the provided tensor."""
     assert (
         not async_op
     ), "Can't remap async version of inplace op to functional collective"
@@ -1104,6 +1108,7 @@ def all_reduce_inplace(
     async_op: bool = False,
     tag: str = "",
 ):
+    """Copy the reduced result back into the input tensor."""
     assert (
         not async_op
     ), "Can't remap async version of inplace op to functional collective"
@@ -1123,6 +1128,7 @@ def all_to_all_inplace(
     async_op=False,
     tag: str = "",
 ):
+    """Exchange tensor splits and copy the result into the output tensor."""
     assert (
         not async_op
     ), "Can't remap async version of inplace op to functional collective"
@@ -1148,6 +1154,7 @@ def all_gather_inplace(
     async_op=False,
     tag: str = "",
 ):
+    """Gather and copy each rank output into the corresponding list entry."""
     assert (
         not async_op
     ), "Can't remap async version of inplace op to functional collective"
@@ -1170,17 +1177,6 @@ def all_gather_inplace(
     for dst, src in zip(tensor_list, output_splits):
         dst.copy_(src)
     return tensor_list
-
-
-from msadapter.distributed.distributed_c10d import (
-    _all_gather_base as legacy_all_gather_base,
-    _reduce_scatter_base as legacy_reduce_scatter_base,
-    all_gather as legacy_all_gather,
-    all_gather_into_tensor as legacy_allgather,
-    all_reduce as legacy_allreduce,
-    all_to_all_single as legacy_all_to_all_single,
-    reduce_scatter_tensor as legacy_reducescatter,
-)
 
 
 # This dict should contain sets of functions that dynamo is allowed to remap.

@@ -351,3 +351,40 @@ def test_wait_tensor_waits_view_sharing_real_storage():
     assert c10d_functional.wait_tensor(view) is view
     assert work.wait_count == 1
     assert get_work_registry_size() == 0
+
+
+@pytest.mark.parametrize("dim, expected_shape", [(0, (4, 3)), (1, (2, 6))])
+def test_functional_all_gather_waits_before_using_output(dispatch_setup, monkeypatch, dim, expected_shape):
+    """Finish pending work before returning or reshaping the gathered tensor without a wrapper subclass."""
+    funcol = importlib.import_module("msadapter.distributed._functional_collectives")
+    calls, group, work = dispatch_setup
+    monkeypatch.setattr(funcol.c10d, "_get_group_size_by_name", lambda name: group.size())
+    original_chunk = msadapter.chunk
+
+    def checked_chunk(*args, **kwargs):
+        assert work.wait_count == 1
+        return original_chunk(*args, **kwargs)
+
+    monkeypatch.setattr(msadapter, "chunk", checked_chunk)
+    output = funcol.all_gather_tensor(make_tensor((2, 3)), dim, group.name)
+    assert tuple(output.shape) == expected_shape
+    assert len(calls) == 1
+    assert calls[0][0] == "all_gather_into_tensor"
+    assert work.wait_count == 1
+    assert funcol.wait_tensor(output) is output
+    assert work.wait_count == 1
+    assert get_work_registry_size() == 0
+
+
+def test_functional_collective_wait_error_is_not_silenced(dispatch_setup, monkeypatch):
+    """A failed collective must not return an unreadable tensor."""
+    funcol = importlib.import_module("msadapter.distributed._functional_collectives")
+    _, group, work = dispatch_setup
+    monkeypatch.setattr(funcol.c10d, "_get_group_size_by_name", lambda name: group.size())
+
+    def fail_wait():
+        raise RuntimeError("collective failed")
+
+    monkeypatch.setattr(work, "wait", fail_wait)
+    with pytest.raises(RuntimeError, match="collective failed"):
+        funcol.all_gather_tensor(make_tensor((2, 3)), 1, group.name)
