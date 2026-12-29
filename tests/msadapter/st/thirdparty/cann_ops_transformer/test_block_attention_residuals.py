@@ -429,3 +429,38 @@ def test_rejected_undefined_input(backend):
     norm = torch.tensor(arrays["norm_weight"], dtype=torch.float32)
     with pytest.raises(RuntimeError, match="defined"):
         _rejected(ms, block_attention_residuals, None, history, proj, norm)
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0',
+          card_mark='onecard', mem_peak=256.0)
+@pytest.mark.parametrize("proj_2d", [False, True])
+def test_residual_training_gradients(backend, proj_2d):
+    """
+    Feature: First-order autograd for block attention residuals.
+    Description: Compare both projection ranks to an unfused differentiable reference.
+    Expectation: All four gradient edges survive, while no_grad retains the inference path.
+    """
+    _, torch = backend
+    from cann_ops_transformer import block_attention_residuals
+
+    arrays = _frame_array(64, 2, 2048, "float32", 71)
+    projection = arrays["proj_weight"] * 0.02
+    values = (arrays["partial_block"], arrays["block_res"],
+              projection if proj_2d else projection.reshape(-1), arrays["norm_weight"])
+    inputs = [torch.tensor(x, dtype=torch.float32).npu().requires_grad_() for x in values]
+    partial, history, weight, norm = inputs
+    with torch.no_grad():
+        inference = block_attention_residuals(*inputs)
+        assert not inference.requires_grad
+    result = block_attention_residuals(*inputs)
+    assert result.requires_grad
+    rows = torch.cat((history, partial.unsqueeze(1)), dim=1)
+    normalized = rows * torch.rsqrt(rows.square().mean(-1, keepdim=True) + 1e-6)
+    probs = (normalized * (weight.reshape(-1) * norm)).sum(-1).softmax(-1)
+    reference_out = (probs.unsqueeze(-1) * rows).sum(1)
+    upstream = history[:, 0, :].detach()
+    actual = torch.autograd.grad(result, inputs, upstream)
+    expected = torch.autograd.grad(reference_out, inputs, upstream)
+    for got, want in zip(actual, expected):
+        assert got.shape == want.shape
+        np.testing.assert_allclose(got.detach().cpu().numpy(), want.detach().cpu().numpy(), rtol=2e-3, atol=2e-3)
