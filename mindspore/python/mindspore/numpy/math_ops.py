@@ -1549,11 +1549,29 @@ def hypot(x1, x2, dtype=None):
 
     def _hypot(x1, x2):
         """Computes hypotenuse without passing keyword arguments"""
-        if _get_device() == 'CPU':
-            # broadcast is not fully supported in tensor_add on CPU,
-            # so we use tensor_sub as a substitute solution
-            return ops.sqrt(ops.tensor_sub(ops.square(x1), ops.neg(ops.square(x2))))
-        return ops.sqrt(ops.tensor_add(ops.square(x1), ops.square(x2)))
+        compute_dtype = _promote(ops.dtype(x1), ops.dtype(x2))
+        if not (_check_is_float(compute_dtype) or compute_dtype == mstype.float64):
+            compute_dtype = mstype.float32
+        x1 = ops.cast(x1, compute_dtype)
+        x2 = ops.cast(x2, compute_dtype)
+        shape_out = _infer_out_shape(ops.shape(x1), ops.shape(x2))
+        x1 = _broadcast_to_shape(x1, shape_out)
+        x2 = _broadcast_to_shape(x2, shape_out)
+
+        # Scale by the larger magnitude to avoid overflow in x1**2 + x2**2.
+        abs_x1 = ops.abs(x1)
+        abs_x2 = ops.abs(x2)
+        scale = ops.maximum(abs_x1, abs_x2)
+        safe_scale = ops.select(scale == 0, ops.fill(compute_dtype, ops.shape(scale), 1), scale)
+        ratio_x = ops.tensor_div(x1, safe_scale)
+        ratio_y = ops.tensor_div(x2, safe_scale)
+        res = ops.tensor_mul(safe_scale, ops.sqrt(ops.tensor_add(ops.square(ratio_x), ops.square(ratio_y))))
+
+        # hypot(inf, y) is +inf even when y is NaN; otherwise any NaN propagates.
+        is_nan = ops.logical_or(_isnan(x1), _isnan(x2))
+        is_inf = ops.logical_or(ops.isinf(x1), ops.isinf(x2))
+        res = ops.select(is_nan, ops.fill(compute_dtype, ops.shape(res), nan), res)
+        return ops.select(is_inf, ops.fill(compute_dtype, ops.shape(res), inf), res)
 
     return _apply_tensor_op(_hypot, x1, x2, dtype=dtype)
 
