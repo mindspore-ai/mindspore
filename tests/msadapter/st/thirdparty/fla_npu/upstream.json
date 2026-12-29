@@ -179,6 +179,45 @@
       "NOTICE": "3723c0aef6eeced66291ca08db26a477495758d5e3a60878223177981f14b308"
     }
   },
+  "chunk_kda_bwd_recompute": {
+    "operator": "fla_npu.ops.ascendc.chunk_kda_bwd_recompute",
+    "repository": "https://github.com/flashserve/flash-linear-attention-npu",
+    "commit": "c25d0c3ab9097564a3daee0eec0d57635b9d8a5d",
+    "source_hashes_before_docstrings_and_super_cleanup": {
+      "executor_chunk_kda_bwd_recompute.py": "52935bdd1abcb6637fa9277b0dd742777391e3d9c4033c988d47ef402439bac5",
+      "gen_chunk_kda_bwd_recompute.py": "1f32e1565d1bb8c7200bb40950c680e7bafe4263ff533326283c847bff68818e"
+    },
+    "a5_reference": {
+      "cpu_versions": {"ATK": "26.11.11", "torch": "2.13.0+cpu", "numpy": "1.26.4"},
+      "atk_files": {
+        "configs/dataset_config.cpython-311-aarch64-linux-gnu.so": "962e37784604b11f034077775ba10d930a3fb4c05aa75c4a9a5f1005c9183b12",
+        "tasks/api_execute/base_api.cpython-311-aarch64-linux-gnu.so": "13f042024cb9e5a61a824fb135996b9ae7649f30a268e0baf13f675600071d5d",
+        "common/utils.cpython-311-aarch64-linux-gnu.so": "85ff0b253ae211e74c72dffe9be586e77eac57519e4753c420efbcc6484c15ff"
+      }
+    },
+    "source_paths": {
+      "atk_chunk_kda_bwd_recompute.json": "tests/atk/chunk_kda_bwd_recompute/atk_chunk_kda_bwd_recompute.json",
+      "chunk_kda_bwd_recompute.yaml": "tests/atk/chunk_kda_bwd_recompute/chunk_kda_bwd_recompute.yaml",
+      "executor_chunk_kda_bwd_recompute.py": "tests/atk/chunk_kda_bwd_recompute/executor_chunk_kda_bwd_recompute.py",
+      "gen_chunk_kda_bwd_recompute.py": "tests/atk/chunk_kda_bwd_recompute/gen_chunk_kda_bwd_recompute.py",
+      "LICENSE": "LICENSE",
+      "NOTICE": "NOTICE"
+    },
+    "cases": "atk_chunk_kda_bwd_recompute.json",
+    "executor": "executor_chunk_kda_bwd_recompute.py",
+    "yaml": "chunk_kda_bwd_recompute.yaml",
+    "generator": "gen_chunk_kda_bwd_recompute.py",
+    "case_count": 3,
+    "standard": "cv_fused_double_benchmark",
+    "files": {
+      "atk_chunk_kda_bwd_recompute.json": "c75c3e295626f18082864a291fc897b0a73eb476c260e21b9815fc8fbb1f95d1",
+      "chunk_kda_bwd_recompute.yaml": "4b97223526b6f7239d1346accf515205f809e97b1fc01c7932e9184bc2579709",
+      "executor_chunk_kda_bwd_recompute.py": "560ab2b600c79eec63fe3b402cf819f99979bf83433b3d3acdf834ab04ab8dcd",
+      "gen_chunk_kda_bwd_recompute.py": "adb4ac237f8dd4aa026dc51e6864ade3bc6e3ddf6282ae9a9f861217ac0a5dfd",
+      "LICENSE": "5e408422d37691beb3cec0f22c3de6deeb42eba3a12ad64a42885a3b3fdbcb58",
+      "NOTICE": "3723c0aef6eeced66291ca08db26a477495758d5e3a60878223177981f14b308"
+    }
+  },
   "local_adjustments": {
     "files": [
       "upstream/causal_conv1d_bwd/test_npu_causal_conv1d_bwd.py"

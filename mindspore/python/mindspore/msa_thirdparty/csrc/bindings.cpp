@@ -29,6 +29,7 @@ PYBIND11_MODULE(_ms_ops, module) {
   mindspore::msa::fla_npu::RegisterChunkGatedDeltaRuleBwdDhu(fla_npu);
   mindspore::msa::fla_npu::RegisterChunkKdaBwdFinalize(fla_npu);
   mindspore::msa::fla_npu::RegisterChunkKdaBwdPrepare(fla_npu);
+  mindspore::msa::fla_npu::RegisterChunkKdaBwdRecompute(fla_npu);
   mindspore::msa::fla_npu::RegisterChunkKdaFwdPrepare(fla_npu);
   auto cann_ops_transformer = module.def_submodule("cann_ops_transformer", "CANN transformer operator bindings.");
   mindspore::msa::cann_ops_transformer::RegisterBlockAttentionResiduals(cann_ops_transformer);

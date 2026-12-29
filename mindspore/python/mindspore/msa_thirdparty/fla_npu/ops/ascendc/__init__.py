@@ -8,6 +8,7 @@ from .chunk_gated_delta_rule_bwd_dhu import (chunk_gated_delta_rule_bwd_dhu,
                                              npu_chunk_gated_delta_rule_bwd_dhu)
 from .chunk_kda_bwd_finalize import chunk_kda_bwd_finalize, npu_chunk_kda_bwd_finalize
 from .chunk_kda_bwd_prepare import chunk_kda_bwd_prepare, npu_chunk_kda_bwd_prepare
+from .chunk_kda_bwd_recompute import chunk_kda_bwd_recompute, npu_chunk_kda_bwd_recompute
 from .chunk_kda_fwd_prepare import chunk_kda_fwd_prepare, npu_chunk_kda_fwd_prepare
 
 __all__ = ['causal_conv1d_fn',
@@ -24,5 +25,7 @@ __all__ = ['causal_conv1d_fn',
  'npu_chunk_kda_bwd_finalize',
  'chunk_kda_bwd_prepare',
  'npu_chunk_kda_bwd_prepare',
+ 'chunk_kda_bwd_recompute',
+ 'npu_chunk_kda_bwd_recompute',
  'chunk_kda_fwd_prepare',
  'npu_chunk_kda_fwd_prepare']
