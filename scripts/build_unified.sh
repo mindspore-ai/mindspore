@@ -4,13 +4,11 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 build_dir="$root/build"
 ms_output="$root/output"
-# Match the native build's staging and output paths, including when an old
-# default wheel is still present in output/.
-case "${ENABLE_GLIBCXX:-OFF}" in
+# Match the native build's ABI-specific staging directory.
+case "${ENABLE_GLIBCXX:-ON}" in
     ON|on|1)
         if [[ "$(uname -s)" == Linux ]]; then
             build_dir="$build_dir/abi1"
-            ms_output="$build_dir/output"
         fi
         ;;
 esac
