@@ -27,8 +27,7 @@ constexpr float kDefaultMemMaxSize = 1024.0;
 
 std::shared_ptr<RuntimeConf> RuntimeConf::inst_context_ = nullptr;
 RuntimeConf::RuntimeConf()
-    : launch_blocking_(false),
-      dispatch_threads_num_(kDefaultDispatchThreadsNum),
+    : dispatch_threads_num_(kDefaultDispatchThreadsNum),
       op_threads_num_(kDefaultOpThreadsNum),
       group_launch_thread_num_(0),
       kernel_group_num_(0),
@@ -40,6 +39,17 @@ RuntimeConf::RuntimeConf()
       enable_capture_graph_(false) {}
 
 RuntimeConf::~RuntimeConf() = default;
+
+// Read each environment default on first use and share updates across runtime libraries.
+std::atomic<bool> &RuntimeConf::LaunchBlockingFlag() {
+  static std::atomic<bool> blocking{common::GetEnv("MS_DEV_LAUNCH_BLOCKING") == "1"};
+  return blocking;
+}
+
+std::atomic<bool> &RuntimeConf::HostBlockingFlag() {
+  static std::atomic<bool> blocking{common::GetEnv("MS_DEV_HOST_BLOCKING_RUN") == "1"};
+  return blocking;
+}
 
 std::shared_ptr<RuntimeConf> RuntimeConf::GetInstance() {
   static std::once_flag inst_context_init_flag_;

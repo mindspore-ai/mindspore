@@ -12,51 +12,69 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-""" test launch_blocking """
-import numpy as np
+"""Test synchronous and asynchronous PyNative operator execution."""
 import pytest
-import mindspore.context as context
-import mindspore.runtime as rt
-import mindspore.nn as nn
-from mindspore import Tensor
-from mindspore.common import dtype as mstype
-from mindspore.ops import operations as P
 
-context.set_context(mode=context.PYNATIVE_MODE)
+import mindspore as ms
+from mindspore import runtime as rt
+from mindspore._c_expression import RuntimeConf
+from tests.device_utils import set_device
+from tests.mark_utils import arg_mark
 
-class Net(nn.Cell):
-    def __init__(self):
-        super(Net, self).__init__()
-        self.get_next = P.GetNext([mstype.float32], [(1, 1)], 1, "test")
 
-    def construct(self, x1,):
-        x = self.get_next()
-        x = x + x1
-        return x
-
-def test_launch_blocking_true():
+@arg_mark(plat_marks=['cpu_linux'], level_mark='level1', card_mark='onecard')
+def test_launch_blocking_error_timing():
     """
-    Feature: test launch blocking
-    Description: the operation will be sync
-    Expectation: run success
+    Feature: PyNative launch blocking.
+    Description: Submit an invalid Add in both modes after warm-up.
+    Expectation: A synchronous call reports the error immediately. An asynchronous call defers it to the result.
     """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    conf = RuntimeConf.get_instance()
+    host, launch = conf.get_host_blocking(), conf.get_launch_blocking()
+    x = ms.Tensor([1., 2.])
+    y = ms.Tensor([1., 2., 3.])
+    rt.host_blocking(False)
+    rt.launch_blocking(False)
+    ms.ops.add(x, x).asnumpy()
     rt.launch_blocking()
-    with pytest.raises(RuntimeError) as execinfo:
-        x1 = np.random.randn(1, 1).astype(np.float32)
-        net = Net()
-        output = net(Tensor(x1))
-        print(output.asnumpy())
-    assert "GetNext" in str(execinfo.value)
+    with pytest.raises(ValueError, match="Add"):
+        ms.ops.add(x, y)
+    rt.launch_blocking(False)
+    result = ms.ops.add(x, y)
+    with pytest.raises(ValueError, match="Add"):
+        result.asnumpy()
 
-def test_launch_blocking_false():
+    rt.launch_blocking(launch)
+    rt.host_blocking(host)
+
+
+@arg_mark(plat_marks=['platform_ascend'], level_mark='level1', card_mark='onecard', mem_peak=1024.0)
+def test_launch_blocking_stream_completion():
     """
-    Feature: test launch blocking
-    Description: the operation will be async
-    Expectation: run success
+    Feature: Device synchronization after launch.
+    Description: Warm up MatMul, enable launch blocking and turn it off again on the same stream.
+    Expectation: Blocking calls finish on the device before returning. Switching drains outstanding work.
     """
-    with pytest.raises(RuntimeError) as execinfo:
-        x1 = np.random.randn(1, 1).astype(np.float32)
-        net = Net()
-        output = net(Tensor(x1))
-        print(output.asnumpy())
-    assert "Sync stream error" in str(execinfo.value)
+    set_device()
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    original = RuntimeConf.get_instance().get_launch_blocking()
+    x = ms.ops.ones((4096, 4096), ms.float16)
+    stream = rt.current_stream()
+    rt.launch_blocking(False)
+    ms.ops.matmul(x, x)
+    stream.synchronize()
+    for enable in (False, True, False):
+        rt.launch_blocking(enable)
+        assert stream.query()
+        # An async operation may finish before a single query, so sample several launches.
+        completed = []
+        for _ in range(5):
+            result = ms.ops.matmul(x, x)
+            completed.append(stream.query())
+        assert all(completed) == enable
+    rt.launch_blocking()
+    assert stream.query()
+    assert result[0, 0].asnumpy() == 4096
+
+    rt.launch_blocking(original)

@@ -313,8 +313,7 @@ void HyperOffloadContext::InitStreams() {
 void HyperOffloadContext::StartOffloadAsync() {
   auto task = std::make_shared<OffloadAsyncTask>([this]() { StartOffload(); }, runtime::TaskType::kFrontendTask);
   GilReleaseWithCheck no_gil;
-  static bool need_sync = runtime::OpExecutor::NeedSync();
-  if (need_sync && !runtime::OpExecutor::GetInstance().async_for_graph()) {
+  if (runtime::OpExecutor::NeedSyncForDispatch()) {
     runtime::Pipeline::Get().WaitForward();
     task->Run();
   } else {
@@ -325,8 +324,7 @@ void HyperOffloadContext::StartOffloadAsync() {
 void HyperOffloadContext::EndOffloadAsync() {
   auto task = std::make_shared<OffloadAsyncTask>([this]() { EndOffload(); }, runtime::TaskType::kFrontendTask);
   GilReleaseWithCheck no_gil;
-  static bool need_sync = runtime::OpExecutor::NeedSync();
-  if (need_sync && !runtime::OpExecutor::GetInstance().async_for_graph()) {
+  if (runtime::OpExecutor::NeedSyncForDispatch()) {
     runtime::Pipeline::Get().WaitForward();
     task->Run();
   } else {

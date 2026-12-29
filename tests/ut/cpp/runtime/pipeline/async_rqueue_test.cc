@@ -17,9 +17,12 @@
 #include <exception>
 #include <memory>
 #include <stdexcept>
+#include <thread>
 
 #include "common/common_test.h"
 #include "include/runtime/pipeline/async_rqueue.h"
+#include "include/runtime/pipeline/task/batch_launch_kernel_task.h"
+#include "include/runtime/utils/runtime_conf/runtime_conf.h"
 #include "runtime/pipeline/task/task.h"
 
 namespace mindspore {
@@ -41,6 +44,34 @@ class ThrowingTask : public AsyncTask {
 }  // namespace
 
 class AsyncRQueueTest : public UT::Common {};
+
+/// Feature: Runtime host blocking.
+/// Description: Toggle host blocking after the queue has started its worker.
+/// Expectation: Tasks switch to the caller and back without overriding a queue's own restriction.
+TEST_F(AsyncRQueueTest, HostBlockingSwitchesExecutionThread) {
+  AsyncRQueue queue("host_blocking", kLevelDevice);
+  queue.SetMultiThreadDisabled(false);
+  auto conf = RuntimeConf::GetInstance();
+  const auto original = conf->host_blocking();
+  const auto caller = std::this_thread::get_id();
+  auto run = [&queue]() {
+    std::thread::id executed_on;
+    queue.Push(std::make_shared<BatchLaunchKernelTask>([&executed_on]() { executed_on = std::this_thread::get_id(); }));
+    queue.Wait();
+    return executed_on;
+  };
+
+  conf->set_host_blocking(false);
+  const auto worker = run();
+  EXPECT_NE(worker, caller);
+  conf->set_host_blocking(true);
+  EXPECT_EQ(run(), caller);
+  conf->set_host_blocking(false);
+  EXPECT_EQ(run(), worker);
+  queue.SetMultiThreadDisabled(true);
+  EXPECT_EQ(run(), caller);
+  conf->set_host_blocking(original);
+}
 
 /// Feature: Synchronous AsyncRQueue execution.
 /// Description: A synchronous task throws while running.

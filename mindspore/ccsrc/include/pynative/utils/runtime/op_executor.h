@@ -63,6 +63,7 @@ class PYNATIVE_UTILS_EXPORT OpExecutor {
   bool async_for_graph() const { return async_for_graph_; }
 
   static bool NeedSync();
+  static bool NeedSyncForDispatch();
 
   void RegisterCallbackForMemoryPool();
 
