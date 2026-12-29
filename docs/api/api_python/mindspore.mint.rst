@@ -783,6 +783,7 @@ NPU 自定义算子
 
     mindspore.mint.npu.npu_rms_norm
     mindspore.mint.npu.npu_swiglu
+    mindspore.mint.npu.npu_dynamic_mx_quant
     mindspore.mint.npu.npu_fusion_attention
     mindspore.mint.npu.npu_gather_backward
     mindspore.mint.npu.npu_moe_token_unpermute

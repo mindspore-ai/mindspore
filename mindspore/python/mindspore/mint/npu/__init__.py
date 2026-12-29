@@ -18,6 +18,7 @@ import inspect
 from mindspore import Tensor
 from mindspore import dtype as mstype
 from mindspore._c_expression import pyboost_detach as _detach
+from mindspore.ops.auto_generate.gen_ops_prim import NpuDynamicMxQuant as _NpuDynamicMxQuant
 from mindspore.ops.auto_generate.gen_ops_prim import NpuFusionAttention as _NpuFusionAttention
 from mindspore.ops.auto_generate.gen_ops_prim import NpuRmsNorm as _NpuRmsNorm
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSwiglu as _NpuSwiglu
@@ -34,12 +35,14 @@ from mindspore.ops.auto_generate.gen_ops_prim import NpuSparseLightningIndexerGr
 from mindspore.ops.functional_overload import npu_grouped_matmul as _npu_grouped_matmul
 
 __all__ = [
+    'npu_dynamic_mx_quant',
     'npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu', 'npu_moe_token_unpermute', 'npu_grouped_matmul',
     'npu_rotary_mul',
     'npu_moe_token_permute', 'npu_sparse_flash_attention',
     'npu_sparse_lightning_indexer_grad_kl_loss'
 ]
 
+_npu_dynamic_mx_quant = _NpuDynamicMxQuant()
 _npu_rms_norm = _NpuRmsNorm()
 _npu_fusion_attention = _NpuFusionAttention()
 _npu_swiglu = _NpuSwiglu()
@@ -884,3 +887,70 @@ def npu_sparse_lightning_indexer_grad_kl_loss(
         query, key, query_index, key_index, weights, sparse_indices, softmax_max,
         softmax_sum, scale_value, query_rope, key_rope, actual_seq_qlen,
         actual_seq_klen, layout, sparse_mode, pre_tokens, next_tokens, sinks)
+
+
+def npu_dynamic_mx_quant(
+        input, *, axis=-1, round_mode="rint", dst_type=296, block_size=32, scale_alg=0,
+        dst_type_max=0.0, max_low_bound=0.0):
+    r"""
+    Dynamically quantizes blocks along a selected axis using microscaling (MX).
+
+    Each block shares a power-of-two scale. Consecutive scales are stored in pairs.
+    This forward operation is available in PyNative mode on Ascend 950DT.
+    Only ``aclnnDynamicMxQuantV3`` honors `max_low_bound`. If CANN provides only earlier interfaces,
+    ``aclnnDynamicMxQuantV2`` ignores `max_low_bound` and ``aclnnDynamicMxQuant`` also ignores `dst_type_max`.
+
+    .. versionadded:: 3.0
+
+    Args:
+        input (Tensor): Float16, bfloat16 or float32 tensor of rank 1 to 7.
+            FP4 requires an even last dimension.
+
+    Keyword Args:
+        axis (int, optional): Axis to quantize, in :math:`[-D, D)` for rank `D`. Default: ``-1``.
+        round_mode (str, optional): Rounding mode. Use ``"rint"`` for FP8. FP4 also accepts ``"floor"``
+            and ``"round"``. Default: ``"rint"``.
+        dst_type (Union[int, mindspore.dtype], optional): Use ``296`` for FP4 E2M1, ``297`` for FP4 E1M2,
+            ``23`` or ``291`` for FP8 E5M2 and ``24`` or ``292`` for FP8 E4M3FN. Corresponding
+            MindSpore FP8 dtypes are also accepted. Default: ``296``.
+        block_size (int, optional): Multiple of 32 in [32, 1024]. Float32 or algorithm 2 requires
+            32. For float32, the quantized dimension must contain at least 32 elements. Default: ``32``.
+        scale_alg (Union[int, None], optional): Scale algorithm. Use ``0`` for exponent scaling, ``1``
+            for FP8 maximum-based scaling or ``2`` for FP4 E2M1 maximum-based scaling.
+            ``None`` selects exponent scaling. Default: ``0``.
+        dst_type_max (float, optional): Override the FP4 E2M1 maximum with a value in [6, 12]
+            for algorithm 2. Zero uses the type maximum. Default: ``0.0``.
+        max_low_bound (float, optional): Nonnegative lower bound for the absolute maximum of each
+            block when `scale_alg` is ``1``. Otherwise it must be zero. Default: ``0.0``.
+
+    Returns:
+        A tuple of two tensors.
+
+        - **y** - The FP8 tensor retains the input shape. FP4 packs two values per uint8 element,
+          halving the size of the last dimension.
+        - **mxscale** - E8M0 bytes in a uint8 tensor with a trailing dimension of size 2.
+          For quantized axis length `L` and block size `B`, this axis has size
+          :math:`\lceil L/(2B) \rceil`. All other dimensions keep their original sizes.
+
+    Raises:
+        RuntimeError: If the axis or block size is invalid, the FP4 width is odd,
+            or the destination type is unsupported.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> from mindspore import mint
+        >>> x = mint.ones((64, 128), dtype=ms.float16)
+        >>> y, scale = mint.npu.npu_dynamic_mx_quant(x)
+        >>> print(y.shape, scale.shape)
+        (64, 64) (64, 2, 2)
+    """
+    if dst_type is mstype.float8_e5m2:
+        dst_type = 23
+    elif dst_type is mstype.float8_e4m3fn:
+        dst_type = 24
+    return _npu_dynamic_mx_quant(
+        input, axis, round_mode, dst_type, block_size, scale_alg, dst_type_max, max_low_bound
+    )
