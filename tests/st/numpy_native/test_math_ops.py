@@ -1711,6 +1711,20 @@ def test_corrcoef():
     match_all_arrays(mnp_res, onp_res, error=1e-5)
 
 
+@arg_mark(plat_marks=['platform_ascend', 'platform_gpu', 'cpu_linux', 'cpu_windows', 'cpu_macos'], level_mark='level2',
+          card_mark='onecard')
+def test_corrcoef_zero_variance():
+    # A zero-variance variable makes its correlation coefficients undefined (NaN),
+    # instead of being clamped to -1 by clip(). See issue #403.
+    x = onp.array([[0, -5], [-5, -5]], dtype=onp.float32)
+    match_all_arrays(mnp.corrcoef(x.tolist()), onp.corrcoef(x), error=5)
+    y = onp.array([[1., 2., 3., 4.], [5., 5., 5., 5.], [4., 1., 3., 2.]], dtype=onp.float32)
+    match_all_arrays(mnp.corrcoef(y.tolist()), onp.corrcoef(y), error=5)
+    match_all_arrays(mnp.corrcoef(y.T.tolist(), rowvar=False), onp.corrcoef(y.T, rowvar=False), error=5)
+    z = onp.array([[1., 1., 1.], [2., 2., 2.]], dtype=onp.float32)
+    match_all_arrays(mnp.corrcoef(z.tolist()), onp.corrcoef(z), error=5)
+
+
 @arg_mark(plat_marks=['platform_ascend910b', 'platform_gpu', 'cpu_linux', 'cpu_windows', 'cpu_macos'],
           level_mark='level1', card_mark='onecard', mem_peak=1024.01)
 def test_multi_dot():

@@ -3896,9 +3896,15 @@ def corrcoef(x, y=None, rowvar=True, dtype=None):
         return ops.tensor_div(c, c)
     d = diag(c)
     stddev = sqrt(d)
+    # A zero standard deviation makes the correlation coefficient undefined.
+    # Record it before dividing, because nan / 0 may produce -inf on some
+    # backends and clip() would then clamp it to -1 instead of keeping NaN.
+    zero_std = stddev == 0
     c /= ops.expand_dims(stddev, -1)
     c /= ops.expand_dims(stddev, 0)
     c = clip(c, -1, 1)
+    zero_mask = ops.logical_or(ops.expand_dims(zero_std, -1), ops.expand_dims(zero_std, 0))
+    c = ops.masked_fill(c, zero_mask, float('nan'))
     if dtype is not None:
         return c.astype(dtype)
     return c
