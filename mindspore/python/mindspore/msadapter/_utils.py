@@ -1,3 +1,4 @@
+"""Internal utility helpers for msadapter."""
 import sys
 import traceback
 import functools
@@ -78,6 +79,7 @@ def _unflatten_dense_tensors(flat, tensors):
     return outputs
 
 def _is_contiguous_by_shape_stride(shape, stride):
+    """Return whether a shape/stride pair describes a contiguous tensor."""
     if len(shape) != len(stride):
         raise ValueError("shape and stride must have the same length.")
 
@@ -143,6 +145,10 @@ def _rebuild_tensor_v2(storage, storage_offset, size, stride, requires_grad, bac
     return Tensor.from_numpy(array)
 
 
+# The torch proxy resolves this public name to this exact function object.
+_rebuild_tensor_v2.__module__ = "torch._utils"
+
+
 def dtype_to_nptype(dtype):
     """
     Convert MindSpore dtype to numpy data type.
@@ -173,14 +179,11 @@ def dtype_to_nptype(dtype):
         return np_dtype.bfloat16
     return dtype_nptype_dict[dtype]
 
-def _get_device_module(device_type: str):
-    pass
-
 class KeyErrorMessage(str):
     r"""str subclass that returns itself in repr"""
 
     def __repr__(self):
-        return self
+        return str(self)
 
 class ExceptionWrapper:
     r"""Wraps an exception plus traceback to communicate across threads"""

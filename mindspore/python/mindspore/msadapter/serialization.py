@@ -19,6 +19,7 @@ import os
 import io
 import sys
 import pickle
+from collections import OrderedDict as HookDict
 import shutil
 import zipfile
 import tarfile
@@ -26,7 +27,7 @@ import warnings
 import tempfile
 import operator
 import struct
-import mmap
+import mmap as mmap_lib
 import json
 import math
 import logging
@@ -37,12 +38,11 @@ from typing import Dict, Union, Optional, Any, OrderedDict
 from functools import reduce
 from dataclasses import dataclass
 
+import msadapter
 import numpy as np
 import safetensors
 import safetensors.numpy
 from safetensors import deserialize
-import msadapter
-
 import mindspore
 
 try:
@@ -54,6 +54,8 @@ from mindspore import Tensor
 from mindspore.common import np_dtype
 from mindspore.train.serialization import _exec_save, _parse_ckpt_proto, tensor_to_np_type, tensor_to_ms_type
 
+from . import _tensor
+from ._utils import _rebuild_tensor_v2
 from .configs import support_bf16
 from .nn import Module, Parameter
 
@@ -995,9 +997,33 @@ element_size_map = {
     'BoolStorage': 1
 }
 
+# These are serialization symbols only. Native torch resolves them as StorageType.
+_native_storage_symbols = {}
+for _storage_name in storage_map.values():
+    _symbol = type(_storage_name, (), {"__module__": "torch"})
+    if _storage_name in vars(msadapter):
+        raise RuntimeError(f"Refusing to overwrite {_storage_name}")
+    setattr(msadapter, _storage_name, _symbol)
+    _native_storage_symbols[_storage_name] = _symbol
+
+
+class _InteropPickler(pickle.Pickler):
+    """Encode plain, dense checkpoint tensors using native v2 rebuild semantics."""
+    def reducer_override(self, obj):
+        if type(obj) in (Tensor, _tensor.StubTensor):
+            if not obj.is_contiguous():
+                raise TypeError("This checkpoint prototype requires contiguous tensors")
+            _, (_, _, args, _) = obj.__reduce_ex__(2)
+            data, offset, shape, stride = args[:4]
+            return (_rebuild_tensor_v2,
+                    (data, offset, tuple(shape), tuple(stride),
+                     bool(obj.requires_grad), HookDict()))
+        return NotImplemented
+
+
 # The public signature keeps the `mmap` keyword argument required by the torch API.
 def load(f, map_location=None, pickle_module=pickle, *, weights_only=False,
-         mmap=None, **pickle_load_args):  # pylint: disable=redefined-outer-name
+         mmap=None, **pickle_load_args):
     """
     Load a file using pickle, optionally with memory mapping.
     
@@ -1052,7 +1078,7 @@ def load(f, map_location=None, pickle_module=pickle, *, weights_only=False,
 
 func_name_dict = {
     '_rebuild_from_type_v2': _rebuild_from_type_v2,
-    '_rebuild_tensor_v2': msadapter._utils._rebuild_tensor_v2,  # pylint: disable=protected-access
+    '_rebuild_tensor_v2': _rebuild_tensor_v2,
     '_rebuild_parameter': _rebuild_parameter,
     '_rebuild_tensor_legacy': _rebuild_tensor_legacy
 }
@@ -1292,6 +1318,8 @@ def _load(zip_file, pickle_module, overall_storage=None, pickle_file='data.pkl',
                 return get_func_by_name(name)
             if mod_name == "torch._utils":
                 return get_func_by_name(name)
+            if mod_name == "torch" and name == "Size":
+                return msadapter.Size
             if mod_name == 'torch':
                 return str(name)
             if mod_name == 'msadapter._tensor':
@@ -1430,6 +1458,8 @@ def _save(
 
         if isinstance(obj, Tensor_) and not isinstance(obj, mindspore.Tensor):
             storage_type = storage_map[obj.dtype]
+            if pickle_module is pickle and pickle_protocol == 2:
+                storage_type = _native_storage_symbols[storage_type]
             storage_numel = obj._size  # pylint: disable=protected-access
             storage_key = id_map.setdefault(id(obj), str(len(id_map)))
             serialized_storages[storage_key] = obj
@@ -1441,7 +1471,8 @@ def _save(
 
     # Write the pickle data for `obj`
     data_buf = io.BytesIO()
-    pickler = pickle_module.Pickler(data_buf, protocol=pickle_protocol)
+    pickler_cls = _InteropPickler if pickle_module is pickle and pickle_protocol == 2 else pickle_module.Pickler
+    pickler = pickler_cls(data_buf, protocol=pickle_protocol)
     pickler.persistent_id = persistent_id
     pickler.dump(obj)
     data_value = data_buf.getvalue()
@@ -1574,7 +1605,7 @@ def safe_load_file(filename, device=None):
         header_size, = struct.unpack('<Q', fp.read(8))
         header: dict[str, dict[str, Any]] = json.loads(fp.read(header_size))
         # Use mmap for the actual data to avoid race conditions with the file offset.
-        mapped = memoryview(mmap.mmap(fp.fileno(), 0, access=mmap.ACCESS_READ))
+        mapped = memoryview(mmap_lib.mmap(fp.fileno(), 0, access=mmap_lib.ACCESS_READ))
         byte_buf = mapped[8 + header_size:]
 
         result = {name: convert(info) for (name, info) in header.items() if name != '__metadata__'}

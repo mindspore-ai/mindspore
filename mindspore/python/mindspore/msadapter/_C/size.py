@@ -1,3 +1,4 @@
+"""Size tuple used to interoperate with native torch checkpoint metadata."""
 import operator
 from functools import reduce
 
@@ -9,13 +10,20 @@ def _get_tuple_numel(input):
 
 
 class Size(tuple):
+    """Tuple subclass that pickles under the native ``torch`` module name."""
+
+    __module__ = "torch"
+
     def __new__(cls, shape=(), check_shape=True):
         _shape = shape
 
         if check_shape:
             for index, item in enumerate(_shape):
                 if not isinstance(item, int):
-                    raise TypeError(f"msadapter.Size() takes an iterable of 'int' (item {index} is '{type(item).__name__}')")
+                    raise TypeError(
+                        f"msadapter.Size() takes an iterable of 'int' "
+                        f"(item {index} is '{type(item).__name__}')"
+                    )
 
         return tuple.__new__(Size, _shape)
 
