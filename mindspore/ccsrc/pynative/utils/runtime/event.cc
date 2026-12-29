@@ -192,6 +192,19 @@ float Event::ElapsedTime(const EventPtr &other_event) {
   return elapsed_time;
 }
 
+uint64_t Event::GetRecordedTime() {
+  if (!is_created_ || event_ == nullptr) {
+    MS_LOG(DEBUG) << "Event has not been created yet. return default 0";
+    return 0;
+  }
+  runtime::Pipeline::Get().WaitForward();
+  uint64_t recorded_time = 0;
+  if (!event_->GetTimestamp(&recorded_time)) {
+    return 0;
+  }
+  return recorded_time;
+}
+
 bool Event::Query() {
   if (!is_created_) {
     MS_LOG(DEBUG) << "Event has not been created yet.";

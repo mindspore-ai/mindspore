@@ -129,7 +129,7 @@ void ErrorHandler::TftCheckBeforeGraphRun() {
     } else if (GetUceFlag()) {
       MS_LOG(INFO) << "Restart from step after a uce error occurs.";
     } else if (GetForceStopFlag()) {
-      MS_LOG(EXCEPTION) << "ForceStopError occurs when execute.";
+      MS_LOG(EXCEPTION) << GetForceStopErrorMsg();
     }
   }
 }
@@ -201,7 +201,7 @@ void ErrorHandler::ProcessError(const FuncInfo &fn_info, int error_code,
     }
     case ErrorType::kForceStopError: {
       SetForceStopFlag(true);
-      MS_LOG(ERROR) << "ForceStopError error occurs when execute";
+      MS_LOG(ERROR) << GetForceStopErrorMsg();
       break;
     }
     default: {
@@ -388,10 +388,12 @@ void SyncCopyFailCallback() {
   auto &error_handler = ErrorHandler::GetInstance();
   MS_LOG(WARNING) << "Uce flag: " << error_handler.GetUceFlag()
                   << ", force stop flag: " << error_handler.GetForceStopFlag();
+  // GetUceFlag()/GetForceStopFlag() imply the matching error_type_, so the getters return the
+  // contract-substring messages (UCE ERROR / HBM MULTI BIT ECC / FORCE STOP) for mindio classification.
   if (error_handler.GetUceFlag()) {
-    MS_LOG(EXCEPTION) << "UCEError occurs when execute.";
+    MS_LOG(EXCEPTION) << error_handler.GetErrorMsg();
   } else if (error_handler.GetForceStopFlag()) {
-    MS_LOG(EXCEPTION) << "ForceStopError occurs when execute.";
+    MS_LOG(EXCEPTION) << error_handler.GetForceStopErrorMsg();
   }
 }
 

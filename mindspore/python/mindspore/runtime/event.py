@@ -82,6 +82,24 @@ class Event(Event_):
             )
         super().__init__(enable_timing, blocking)
 
+    def recorded_time(self):
+        r"""
+        Returns the device timestamp when the event was recorded.
+
+        The value is the device ``syscnt`` read by ``aclrtEventGetTimestamp``, which is on the
+        same clock as the device logs (for example the HBM RAS ``time us=`` field), so it can be
+        compared with them directly. It is not a host wall-clock time. The event must be created
+        with ``enable_timing=True``; for an event that has not been recorded yet, or a backend
+        that does not support device timestamps, ``0`` is returned.
+
+        Returns:
+            int, the device timestamp (syscnt) of the last record of this event.
+
+        Supported Platforms:
+            ``Ascend``
+        """
+        return super().recorded_time()
+
     def record(self, stream=None):
         r"""
         Records the event in a given stream.

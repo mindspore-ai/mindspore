@@ -67,11 +67,17 @@ class TOOLS_EXPORT ErrorHandler {
   void ProcessError(const FuncInfo &fn_info, int error_code, const FuncGetRecentErrMsg &fn_get_recent_err_msg,
                     ErrorType error_type, bool throw_exception = false);
 
-  const char *GetErrorMsg() const {
+  // The returned messages are the single contract production point for UCE/HCCE/ForceStop errors raised to Python:
+  // they must contain BOTH the mindio fault_handles substrings ("UCE ERROR"/"HBM MULTI BIT ECC"/"FORCE STOP")
+  // matched by OpenSource ttp_decorator.py (`if pattern in err_str`) AND the legacy mindspore markers
+  // ("UCEError"/"HCCEError"/"ForceStopError"/"error_code=50705x") still consumed by model.py `_handle_exception_info`.
+  // The HBM path must also embed "time us=<N>" since mindio extracts it (TIME_US_PATTERN) to judge can/can't repair.
+  std::string GetErrorMsg() const {
     if (error_type_ == ErrorType::kDeviceMemError) {
-      return "UCEError error occurs when execute, error_code=507053";
+      return "UCE ERROR, UCEError error occurs when execute, error_code=507053";
     } else if (error_type_ == ErrorType::kHbmMultBitEccError) {
-      return "UCEError error occurs when execute, error_code=507054";
+      return "HBM MULTI BIT ECC, UCEError error occurs when execute, time us=" + std::to_string(uce_occur_time_) +
+             ", error_code=507054";
     } else if (error_type_ == ErrorType::kCommOpRetryFailError) {
       return "HCCEError error occurs when execute";
     } else if (error_type_ == ErrorType::kSuspectRemoteError) {
@@ -83,7 +89,7 @@ class TOOLS_EXPORT ErrorHandler {
     }
   }
 
-  const char *GetForceStopErrorMsg() const { return "ForceStopError error occurs when execute"; }
+  std::string GetForceStopErrorMsg() const { return "FORCE STOP, ForceStopError error occurs when execute"; }
 
   void SaveConstants(const std::vector<KernelGraphPtr> &graphs);
   const ValuePtr &GetConstant(const AnfNodePtr &node);
@@ -100,6 +106,7 @@ class TOOLS_EXPORT ErrorHandler {
   }
   bool GetHcceFlag() const { return error_type_ == ErrorType::kCommOpRetryFailError; }
   bool GetSuspectRemoteFlag() const { return error_type_ == ErrorType::kSuspectRemoteError; }
+  bool IsHbmMultBitEcc() const { return error_type_ == ErrorType::kHbmMultBitEccError; }
   void ClearErrorType() { error_type_ = ErrorType::kNoneError; }
 
   void SetRebootNode(bool flag) { is_reboot_node_ = flag; }
