@@ -24,6 +24,7 @@ void RegisterCausalConv1dFn(pybind11::module_ &module);
 void RegisterChunkKdaFwdFinalize(pybind11::module_ &module);
 void RegisterCausalConv1dBwd(pybind11::module_ &module);
 void RegisterChunkFwdH(pybind11::module_ &module);
+void RegisterKdaState(pybind11::module_ &module);
 void RegisterChunkGatedDeltaRuleBwdDhu(pybind11::module_ &module);
 void RegisterChunkKdaBwdFinalize(pybind11::module_ &module);
 void RegisterChunkKdaBwdPrepare(pybind11::module_ &module);
