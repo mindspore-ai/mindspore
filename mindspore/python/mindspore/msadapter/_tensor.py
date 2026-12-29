@@ -414,6 +414,12 @@ _native_copy_ = Tensor.copy_
 @register_to_tensor()
 def copy_(self, src, non_blocking=False):
     """Keep native autograd checks and the original Python object for meta copies."""
+    if isinstance(src, Tensor) and src.device.type == "cpu" and self.device.type == "npu":
+        # Pack strided host data before the transfer. A strided destination needs a device-local source.
+        if not src.is_contiguous():
+            src = src.contiguous()
+        if not self.is_contiguous():
+            src = src.to(self.device, non_blocking=non_blocking)
     result = _native_copy_(self, src, non_blocking=non_blocking)
     return self if self.is_meta else result
 
