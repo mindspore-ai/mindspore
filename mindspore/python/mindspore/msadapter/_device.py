@@ -44,13 +44,18 @@ def _parse_device(value):
     return target, index
 
 
+def _resolve_device_index(target, index):
+    """Resolve an omitted index only when a concrete device is needed."""
+    if index is not None:
+        return index
+    current = mindspore.get_current_device()
+    return current.device_id if current.device_target == target else 0
+
+
 def _device_target_and_index(value):
-    """Resolve the index used by a device context."""
+    """Resolve the target and index used by a device context."""
     target, index = _parse_device(value)
-    if index is None:
-        current = mindspore.get_current_device()
-        index = current.device_id if current.device_target == target else 0
-    return target, index
+    return target, _resolve_device_index(target, index)
 
 
 def _native_device_name(target, index):
