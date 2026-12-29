@@ -14,6 +14,7 @@
 # ============================================================================
 """Ascend NPU custom operators."""
 import inspect
+from operator import index as _index
 
 from mindspore import Tensor
 from mindspore import dtype as mstype
@@ -22,6 +23,7 @@ from mindspore.ops.auto_generate.gen_ops_prim import NpuFusionAttention as _NpuF
 from mindspore.ops.auto_generate.gen_ops_prim import NpuRmsNorm as _NpuRmsNorm
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSwiglu as _NpuSwiglu
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSwigluBackward as _NpuSwigluBackward
+from mindspore.ops.auto_generate.gen_ops_prim import NpuSwigluBackwardMxQuantWithDualAxis as _SwigluMxGrad
 from mindspore.ops.auto_generate.gen_ops_prim import NpuGatherBackward as _NpuGatherBackward
 from mindspore.ops.auto_generate.gen_ops_prim import NpuMoeTokenUnpermute as _NpuMoeTokenUnpermute
 from mindspore.ops.auto_generate.gen_ops_prim import NpuMoeTokenUnpermuteGrad as _NpuMoeTokenUnpermuteGrad
@@ -35,6 +37,7 @@ from mindspore.ops.functional_overload import npu_grouped_matmul as _npu_grouped
 
 __all__ = [
     'npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu', 'npu_moe_token_unpermute', 'npu_grouped_matmul',
+    '_npu_swiglu_backward_mx_quant_with_dual_axis',
     'npu_rotary_mul',
     'npu_moe_token_permute', 'npu_sparse_flash_attention',
     'npu_sparse_lightning_indexer_grad_kl_loss'
@@ -44,6 +47,7 @@ _npu_rms_norm = _NpuRmsNorm()
 _npu_fusion_attention = _NpuFusionAttention()
 _npu_swiglu = _NpuSwiglu()
 _npu_swiglu_backward = _NpuSwigluBackward()
+_swiglu_mx_grad = _SwigluMxGrad()
 _npu_gather_backward = _NpuGatherBackward()
 _npu_moe_token_unpermute = _NpuMoeTokenUnpermute()
 _npu_moe_token_unpermute_grad = _NpuMoeTokenUnpermuteGrad()
@@ -175,6 +179,83 @@ def npu_swiglu(input, dim=-1):  # pylint: disable=redefined-builtin
 def npu_swiglu_backward(grad_output, input, dim=-1):  # pylint: disable=redefined-builtin
     r"""Internal first-order gradient helper for :func:`mindspore.mint.npu.npu_swiglu`."""
     return _npu_swiglu_backward(grad_output, input, dim)
+
+
+def _npu_swiglu_backward_mx_quant_with_dual_axis(
+        x, y_grad, *, group_index=None, activate_left=True, round_mode="rint", scale_alg=1,
+        dst_type=24, dst_type_max=0.0):
+    r"""
+    Computes the SwiGLU input gradient and MX-quantizes it independently along the last two axes.
+    Let :math:`(M, N)` be the trailing dimensions of `x`. The gradient has the same shape as `x`.
+    Each scale describes a block of 32 values. Two consecutive scales form a pair.
+    Let :math:`G` be :math:`\lceil M/64 \rceil` without grouping or
+    :math:`\lfloor M/64 \rfloor + \text{len}(group\_index)` with grouping.
+
+    Note:
+        Supported on Ascend 950 in PyNative mode. Automatic differentiation is not supported.
+        With `group_index`, use only the rows covered by the groups in `y1`, `mxscale1` and `y2`, and the
+        corresponding scale factors in `mxscale2`. The shapes describe allocated capacity. Values in uncovered
+        rows and unused scale slots are undefined. For example, with 128 input rows and group ends ``[2, 4]``,
+        only the first four gradient rows are valid. With group ends ``[3, 128]``, all gradient rows are valid,
+        but the last reserved slot of `mxscale2` is unused.
+
+    Args:
+        x (Tensor): SwiGLU input of type float16 or bfloat16 with at least two dimensions.
+            Its last dimension must be a positive multiple of 64.
+        y_grad (Tensor): Output gradient of the same dtype and shape as `x` except for a halved last dimension.
+        group_index (Tensor, optional): One-dimensional int64 tensor of cumulative row counts for
+            quantization along the penultimate axis. Default: ``None``.
+        activate_left (bool, optional): Apply SiLU to the left half. Only ``True`` is supported. Default: ``True``.
+        round_mode (str, optional): Rounding mode. Only ``"rint"`` is supported. Default: ``"rint"``.
+        scale_alg (int, optional): Scale algorithm. Only ``1`` is supported. Default: ``1``.
+        dst_type (Union[int, mindspore.dtype], optional): Use ``24``, ``292`` or ``mindspore.float8_e4m3fn``
+            for float8_e4m3fn. Default: ``24``.
+        dst_type_max (float, optional): Maximum value for the destination format. Default: ``0.0``.
+
+    Returns:
+        A tuple of four tensors, in the following order:
+
+        1. `y1`, gradient quantized along the last axis, with dtype float8_e4m3fn and the shape of `x`.
+        2. `mxscale1`, uint8 E8M0 scale bytes of shape :math:`(..., M, \lceil N/64 \rceil, 2)`.
+        3. `y2`, gradient quantized along the penultimate axis, with the same dtype and shape as `y1`.
+        4. `mxscale2`, uint8 E8M0 scale bytes of shape :math:`(..., G, N, 2)`.
+
+    Raises:
+        RuntimeError: If the input shape or quantization parameters are unsupported.
+        IndexError: If `group_index` is a scalar tensor.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import numpy as np
+        >>> import mindspore as ms
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+        >>> x = Tensor(np.ones((4, 128)), ms.bfloat16)
+        >>> y_grad = Tensor(np.ones((4, 64)), ms.bfloat16)
+        >>> outputs = mint.npu._npu_swiglu_backward_mx_quant_with_dual_axis(x, y_grad)
+        >>> print([t.shape for t in outputs])
+        [(4, 128), (4, 2, 2), (4, 128), (1, 128, 2)]
+    """
+    if activate_left is not None and not isinstance(activate_left, (int, float, Tensor)):
+        raise RuntimeError("activate_left must be a boolean or a numeric scalar.")
+    if not isinstance(round_mode, str) or not isinstance(dst_type_max, (int, float, Tensor)):
+        raise RuntimeError("round_mode must be a string and dst_type_max must be a numeric scalar.")
+    try:
+        left = bool(activate_left)
+        algorithm = 1 if scale_alg is mstype.int8 else _index(scale_alg)
+        if dst_type is mstype.float8_e4m3fn:
+            destination = 24
+        elif dst_type is mstype.float8_e5m2:
+            destination = 23
+        else:
+            destination = _index(dst_type)
+        max_value = float(dst_type_max)
+    except (ValueError, TypeError) as error:
+        raise RuntimeError("Invalid scalar argument for _npu_swiglu_backward_mx_quant_with_dual_axis.") from error
+    return _swiglu_mx_grad(
+        x, y_grad, group_index, left, round_mode, algorithm, destination, max_value)
 
 
 def npu_fusion_attention(query, key, value, head_num, input_layout, pse=None, padding_mask=None, atten_mask=None,

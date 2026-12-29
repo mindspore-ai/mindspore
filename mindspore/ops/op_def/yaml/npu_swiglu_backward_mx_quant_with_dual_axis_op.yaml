@@ -1,0 +1,41 @@
+# operator npu_swiglu_backward_mx_quant_with_dual_axis
+npu_swiglu_backward_mx_quant_with_dual_axis:
+  args:
+    x:
+      dtype: tensor
+    y_grad:
+      dtype: tensor
+    group_index:
+      dtype: tensor
+      default: None
+    activate_left:
+      dtype: bool
+      default: True
+    round_mode:
+      dtype: str
+      default: "'rint'"
+    scale_alg:
+      dtype: int
+      default: 1
+    dst_type:
+      dtype: int
+      default: 24
+    dst_type_max:
+      dtype: float
+      default: 0.0
+  returns:
+    y1:
+      dtype: tensor
+    mxscale1:
+      dtype: tensor
+    y2:
+      dtype: tensor
+    mxscale2:
+      dtype: tensor
+  function:
+    disable: True
+  dispatch:
+    enable: True
+    Ascend: NpuSwigluBackwardMxQuantWithDualAxisAscend
+    CPU: None
+    GPU: None
