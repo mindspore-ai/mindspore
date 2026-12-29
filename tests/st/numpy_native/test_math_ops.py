@@ -917,6 +917,29 @@ def test_hypot():
     run_binop_test(mnp_hypot, onp_hypot, test_case)
 
 
+@arg_mark(plat_marks=['platform_ascend', 'platform_gpu', 'cpu_linux', 'cpu_windows', 'cpu_macos'], level_mark='level2',
+          card_mark='onecard')
+def test_hypot_float64_stability():
+    x = onp.array([1e200, 1e300, 1e308, 1e200, 0.0, -1e200, 3.0, 0.0], dtype=onp.float64)
+    y = onp.array([1e200, 1e300, 1e308, 1.0, 1e300, -1e200, 4.0, 0.0], dtype=onp.float64)
+    mnp_res = mnp.hypot(to_tensor(x, ms.float64), to_tensor(y, ms.float64))
+    assert mnp_res.dtype == ms.float64
+    onp.testing.assert_allclose(mnp_res.asnumpy(), onp.hypot(x, y), rtol=1e-14, atol=0)
+
+    x = onp.array([onp.inf, onp.inf, onp.nan, onp.nan, 0.0, -0.0, 1.0, 1.0], dtype=onp.float64)
+    y = onp.array([1.0, onp.nan, 1.0, onp.inf, -0.0, -0.0, onp.nan, onp.inf], dtype=onp.float64)
+    mnp_res = mnp.hypot(to_tensor(x, ms.float64), to_tensor(y, ms.float64)).asnumpy()
+    expected = onp.hypot(x, y)
+    assert onp.array_equal(onp.isnan(mnp_res), onp.isnan(expected))
+    assert onp.array_equal(onp.isposinf(mnp_res), onp.isposinf(expected))
+    onp.testing.assert_allclose(mnp_res[onp.isfinite(expected)], expected[onp.isfinite(expected)], rtol=1e-14, atol=0)
+
+    x = onp.array([[1e200], [-1e200]], dtype=onp.float64)
+    y = onp.array([1e200, -1e200], dtype=onp.float64)
+    mnp_res = mnp.hypot(to_tensor(x, ms.float64), to_tensor(y, ms.float64)).asnumpy()
+    onp.testing.assert_allclose(mnp_res, onp.hypot(x, y), rtol=1e-14, atol=0)
+
+
 def mnp_heaviside(x1, x2):
     return mnp.heaviside(x1, x2)
 
