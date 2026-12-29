@@ -1,5 +1,5 @@
 /**
- * Copyright (c) Huawei Technologies Co., Ltd. 2022-2022. All rights reserved.
+ * Copyright (c) Huawei Technologies Co., Ltd. 2022-2026. All rights reserved.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,9 +16,10 @@
 #include "cpu_kernel/ms_kernel/cumulativelogsumexp.h"
 
 #include <algorithm>
-#include <vector>
+#include <cmath>
+#include <limits>
 #include <string>
-#include "cmath"
+#include <vector>
 
 #if __has_include("context/common/cpu_kernel_utils.h")
 #include "context/common/cpu_kernel_utils.h"
@@ -29,15 +30,15 @@
 #include "utils/kernel_util.h"
 
 namespace {
-const uint32_t KCumulativeLogsumexpInputNum = 2;
-const uint32_t KCumulativeLogsumexpOutputNum = 1;
-const float float16_exclusive_data = -65504e+0;
-const float float_exclusive_data = -3.4028235e+38;
-const double double_exclusive_data = -1.7976931348623157e+308;
-const int64_t ParallelFor_size_float16 = 16 * 1024;
-const int64_t ParallelFor_size_float32 = 32 * 1024;
-const int64_t ParallelFor_size_double = 64 * 1024;
+constexpr uint32_t KCumulativeLogsumexpInputNum = 2;
+constexpr uint32_t KCumulativeLogsumexpOutputNum = 1;
+constexpr float kFloat16ExclusiveData = -65504.0f;
+constexpr double kLn2 = 0.693147180559945309417232121458176568;
+constexpr int64_t kParallelForSizeFloat16 = 16 * 1024;
+constexpr int64_t kParallelForSizeFloat32 = 32 * 1024;
+constexpr int64_t kParallelForSizeDouble = 64 * 1024;
 const char *KCumulativeLogsumexp = "CumulativeLogsumexp";
+
 #define CUMULATIVELOGSUMEXP_COMPUTE_CASE(DTYPE, IN_TYPE, CTX)                   \
   case (DTYPE): {                                                               \
     uint32_t result = CumulativeLogsumexpCompute<IN_TYPE>(CTX);                 \
@@ -47,7 +48,91 @@ const char *KCumulativeLogsumexp = "CumulativeLogsumexp";
     }                                                                           \
     break;                                                                      \
   }
+
+inline int64_t ReadAxisValue(const aicpu::Tensor *axis_tensor) {
+  if (axis_tensor->GetDataType() == aicpu::DT_INT16) {
+    return static_cast<int64_t>(*reinterpret_cast<const int16_t *>(axis_tensor->GetData()));
+  }
+  return static_cast<int64_t>(*reinterpret_cast<const int32_t *>(axis_tensor->GetData()));
+}
+
+inline int64_t GetParallelForThreshold(aicpu::DataType data_type) {
+  if (data_type == aicpu::DT_FLOAT16) {
+    return kParallelForSizeFloat16;
+  }
+  if (data_type == aicpu::DT_FLOAT) {
+    return kParallelForSizeFloat32;
+  }
+  return kParallelForSizeDouble;
+}
+
+inline double StableLogAddExp(double a, double b) {
+  if (std::isnan(a) || std::isnan(b)) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  if (a == b) {
+    return std::isinf(a) ? a : (a + kLn2);
+  }
+  const double max_val = (a > b) ? a : b;
+  const double min_val = (a > b) ? b : a;
+  if (std::isinf(max_val) || std::isinf(min_val)) {
+    return max_val;
+  }
+  return max_val + std::log1p(std::exp(min_val - max_val));
+}
+
+template <typename T>
+inline T GetExclusiveInitValue() {
+  return -std::numeric_limits<T>::max();
+}
+
+template <>
+inline Eigen::half GetExclusiveInitValue<Eigen::half>() {
+  return static_cast<Eigen::half>(kFloat16ExclusiveData);
+}
+
+template <typename T>
+void CumulativeProcessSlice(const T *input_data, T *output_data, int64_t start_offset, int64_t stride, int64_t depth,
+                            bool exclusive, T exclusive_init) {
+  int64_t offset = start_offset;
+  double acc = static_cast<double>(input_data[offset]);
+  if (exclusive) {
+    output_data[offset] = exclusive_init;
+    for (int64_t d = 1; d < depth; ++d) {
+      offset += stride;
+      const double cur = static_cast<double>(input_data[offset]);
+      output_data[offset] = static_cast<T>(acc);
+      if (d + 1 < depth) {
+        acc = StableLogAddExp(acc, cur);
+      }
+    }
+  } else {
+    output_data[offset] = input_data[offset];
+    for (int64_t d = 1; d < depth; ++d) {
+      offset += stride;
+      const double cur = static_cast<double>(input_data[offset]);
+      acc = StableLogAddExp(acc, cur);
+      output_data[offset] = static_cast<T>(acc);
+    }
+  }
+}
+
+template <typename T>
+void CumulativeProcessRange(int64_t start_slice, int64_t end_slice, int64_t outer, int64_t depth, bool reverse,
+                            bool exclusive, const T *input_data, T *output_data) {
+  const T exclusive_init = GetExclusiveInitValue<T>();
+  const int64_t stride = reverse ? -outer : outer;
+  const int64_t depth_start = reverse ? (depth - 1) : 0;
+  const int64_t block_size = depth * outer;
+  for (int64_t slice_idx = start_slice; slice_idx < end_slice; ++slice_idx) {
+    const int64_t inner_idx = slice_idx / outer;
+    const int64_t outer_idx = slice_idx % outer;
+    const int64_t start_offset = inner_idx * block_size + depth_start * outer + outer_idx;
+    CumulativeProcessSlice<T>(input_data, output_data, start_offset, stride, depth, exclusive, exclusive_init);
+  }
+}
 }  // namespace
+
 namespace aicpu {
 uint32_t CumulativeLogsumexpCpuKernel::Compute(CpuKernelContext &ctx) {
   // check params
@@ -65,17 +150,13 @@ uint32_t CumulativeLogsumexpCpuKernel::Compute(CpuKernelContext &ctx) {
   }
   return KERNEL_STATUS_OK;
 }
+
 uint32_t CumulativeLogsumexpCpuKernel::CumulativeLogsumexpCheck(CpuKernelContext &ctx) {
   CUST_KERNEL_CHECK_FALSE(ctx, (ctx.Input(1)->GetDataType() == DT_INT16 || ctx.Input(1)->GetDataType() == DT_INT32),
                           KERNEL_STATUS_PARAM_INVALID, "Data type of axis is not support, axis data type is [%u].",
                           ctx.Input(1)->GetDataType())
   CUST_KERNEL_CHECK_FALSE(ctx, ctx.Input(1)->NumElements() == 1, KERNEL_STATUS_PARAM_INVALID, "axis is out of shape");
-  int64_t axis;
-  if (ctx.Input(1)->GetDataType() == DT_INT16) {
-    axis = static_cast<int64_t>(*reinterpret_cast<int16_t *>(ctx.Input(1)->GetData()));
-  } else {
-    axis = static_cast<int64_t>(*reinterpret_cast<int32_t *>(ctx.Input(1)->GetData()));
-  }
+  const int64_t axis = ReadAxisValue(ctx.Input(1));
   CUST_KERNEL_CHECK_FALSE(ctx, (axis < ctx.Input(0)->GetTensorShape()->GetDims()), KERNEL_STATUS_PARAM_INVALID,
                           "axis is larger than input dims - 1")
   CUST_KERNEL_CHECK_FALSE(ctx, (axis >= -ctx.Input(0)->GetTensorShape()->GetDims()), KERNEL_STATUS_PARAM_INVALID,
@@ -93,99 +174,25 @@ uint32_t CumulativeLogsumexpCpuKernel::CumulativeLogsumexpCheck(CpuKernelContext
                           DTypeStr(output0_type).c_str())
   return KERNEL_STATUS_OK;
 }
-template <typename t>
-void CumulativeProcess(uint32_t outer, uint32_t inner, uint32_t depth, bool reverse, bool exclusive, t *input_data,
-                       t *output_data, DataType data_type) {
-  for (size_t outer_index = 0; outer_index < outer; ++outer_index) {
-    size_t outer_index_adj;
-    if (reverse) {
-      outer_index_adj = (outer - 1) - outer_index;
-    } else {
-      outer_index_adj = outer_index;
-    }
-    for (size_t inner_index = 0; inner_index < inner; ++inner_index) {
-      double one = 1;
-      double temp = 0;
-      size_t inner_index_adj;
-      if (reverse) {
-        inner_index_adj = (inner - 1) - inner_index;
-      } else {
-        inner_index_adj = inner_index;
-      }
-      for (size_t depth_index = 0; depth_index < depth; ++depth_index) {
-        size_t depth_index_adj;
-        if (reverse) {
-          depth_index_adj = (depth - 1) - depth_index;
-        } else {
-          depth_index_adj = depth_index;
-        }
-        size_t index = outer_index_adj;
-        index += inner_index_adj * depth * outer;
-        index += depth_index_adj * outer;
-        if (exclusive) {
-          if (depth_index == 0) {
-            if (data_type == DT_FLOAT16) {
-              output_data[index] = static_cast<t>(float16_exclusive_data);
-            } else if (data_type == DT_FLOAT) {
-              output_data[index] = static_cast<t>(float_exclusive_data);
-            } else {
-              output_data[index] = static_cast<t>(double_exclusive_data);
-            }
-            temp = static_cast<double>(input_data[index]);
-          } else {
-            output_data[index] = static_cast<t>(temp);
-            double a = temp;
-            double b = static_cast<double>(input_data[index]);
-            double min0 = (a < b) ? a : b;
-            double max0 = (a > b) ? a : b;
-            temp = log(one + exp(min0 - max0)) + max0;
-          }
-        } else {
-          if (depth_index == 0) {
-            output_data[index] = input_data[index];
-            temp = static_cast<double>(input_data[index]);
-          } else {
-            double a = temp;
-            double b = static_cast<double>(input_data[index]);
-            double min0 = (a < b) ? a : b;
-            double max0 = (a > b) ? a : b;
-            output_data[index] = static_cast<t>(log(one + exp(min0 - max0)) + max0);
-            temp = log(one + exp(min0 - max0)) + max0;
-          }
-        }
-      }
-    }
-  }
-}
+
 template <typename T>
 uint32_t CumulativeLogsumexpCpuKernel::CumulativeLogsumexpCompute(CpuKernelContext &ctx) {
-  auto input_data = static_cast<T *>(ctx.Input(0)->GetData());
-  bool exclusive = false;
-  bool reverse = false;
+  auto input_data = static_cast<const T *>(ctx.Input(0)->GetData());
   AttrValue *exclusive_attr = ctx.GetAttr("exclusive");
-  if (exclusive_attr != nullptr) {
-    exclusive = exclusive_attr->GetBool();
-  }
+  const bool exclusive = (exclusive_attr != nullptr) ? exclusive_attr->GetBool() : false;
   AttrValue *reverse_attr = ctx.GetAttr("reverse");
-  if (reverse_attr != nullptr) {
-    reverse = reverse_attr->GetBool();
-  }
-  int64_t axis;
-  if (ctx.Input(1)->GetDataType() == DT_INT16) {
-    axis = static_cast<int64_t>(*reinterpret_cast<int16_t *>(ctx.Input(1)->GetData()));
-  } else {
-    axis = static_cast<int64_t>(*reinterpret_cast<int32_t *>(ctx.Input(1)->GetData()));
-  }
+  const bool reverse = (reverse_attr != nullptr) ? reverse_attr->GetBool() : false;
+  int64_t axis = ReadAxisValue(ctx.Input(1));
   auto output_data = static_cast<T *>(ctx.Output(0)->GetData());
   auto shape = ctx.Input(0)->GetTensorShape();
   const int64_t rank = shape->GetDims();
   if (axis < 0) {
-    axis += shape->GetDims();
+    axis += rank;
   }
-  uint32_t inner = 1;
-  uint32_t outer = 1;
-  uint32_t depth = 1;
-  for (int32_t i = 0; i < rank; ++i) {
+  int64_t inner = 1;
+  int64_t outer = 1;
+  int64_t depth = 1;
+  for (int64_t i = 0; i < rank; ++i) {
     if (i < axis) {
       inner *= shape->GetDimSize(i);
     } else if (i > axis) {
@@ -193,30 +200,29 @@ uint32_t CumulativeLogsumexpCpuKernel::CumulativeLogsumexpCompute(CpuKernelConte
     } else {
       depth = shape->GetDimSize(i);
     }
-  }  // end for
-  auto data_type = ctx.Input(0)->GetDataType();
-  int64_t data_num = ctx.Input(0)->NumElements();
-  int64_t data_size = data_num * sizeof(T);
-  if ((data_type == DT_FLOAT16 && data_size <= ParallelFor_size_float16) ||
-      (data_type == DT_FLOAT && data_size <= ParallelFor_size_float32) ||
-      (data_type == DT_DOUBLE && data_size <= ParallelFor_size_double)) {
-    CumulativeProcess<T>(outer, inner, depth, reverse, exclusive, input_data, output_data, data_type);
+  }
+  const int64_t data_num = ctx.Input(0)->NumElements();
+  if (data_num == 0 || inner == 0 || outer == 0 || depth == 0) {
+    return KERNEL_STATUS_OK;
+  }
+
+  const int64_t total_slices = inner * outer;
+  const int64_t data_size = data_num * static_cast<int64_t>(sizeof(T));
+  const int64_t parallel_threshold = GetParallelForThreshold(ctx.Input(0)->GetDataType());
+  if (total_slices <= 1 || data_size <= parallel_threshold) {
+    CumulativeProcessRange<T>(0, total_slices, outer, depth, reverse, exclusive, input_data, output_data);
   } else {
-    uint32_t min_core_num = 1;
-    uint32_t max_core_num = std::max(min_core_num, aicpu::CpuKernelUtils::GetCPUNum(ctx) - 2);
-    if (max_core_num > outer) {
-      max_core_num = outer;
-    }
-    auto shard_cumulativelogsumexp = [&](size_t start, size_t end) {
-      CumulativeProcess<T>(outer, inner, depth, reverse, exclusive, input_data, output_data, data_type);
+    const uint32_t cpu_num = aicpu::CpuKernelUtils::GetCPUNum(ctx);
+    const int64_t avail_cores = static_cast<int64_t>(cpu_num > kResvCpuNum ? (cpu_num - kResvCpuNum) : 1U);
+    const int64_t max_core_num = std::min(total_slices, avail_cores);
+    const int64_t per_unit_size = std::max<int64_t>(1, (total_slices + max_core_num - 1) / max_core_num);
+    auto shard_cumulativelogsumexp = [&](int64_t start, int64_t end) {
+      CumulativeProcessRange<T>(start, end, outer, depth, reverse, exclusive, input_data, output_data);
     };
-    if (max_core_num == 0) {
-      return KERNEL_STATUS_PARAM_INVALID;
-    }
     CUST_KERNEL_HANDLE_ERROR(ctx,
-                             CpuKernelUtils::ParallelFor(ctx, outer, outer / max_core_num, shard_cumulativelogsumexp),
+                             CpuKernelUtils::ParallelFor(ctx, total_slices, per_unit_size, shard_cumulativelogsumexp),
                              "CumulativeLogsumexp Compute failed.");
-  }  // end else
+  }
   return KERNEL_STATUS_OK;
 }
 REGISTER_MS_CPU_KERNEL(KCumulativeLogsumexp, CumulativeLogsumexpCpuKernel);
