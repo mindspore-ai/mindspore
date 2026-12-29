@@ -32,34 +32,12 @@ if [[ -n "${MS_INTERNAL_KERNEL_HOME}" ]]; then
   return
 fi
 if [[ "$(uname)" != Linux || ("$(arch)" != x86_64 && "$(arch)" != aarch64) ]]; then
-  echo "[WARNING] Internal kernels only supports linux system, x86_64 or aarch64 CPU arch."
+  echo "[WARNING] The bundled LCCL dependency only supports Linux, x86_64 or aarch64 CPU arch."
   return
 fi
 file_path=${BASEPATH}/mindspore/ops/kernel/ascend/internal/prebuild/$(arch)
 
-internal_file_name=${file_path}/ms_kernels_internal.tar.gz
-if [[ ! -f "${internal_file_name}" ]]; then
-  echo "[WARNING] The file ${internal_file_name}  does NOT EXIST."
-  return
-fi
-internal_file_lines=`cat "${internal_file_name}" | wc -l`
-if [[ ${internal_file_lines} -eq 3 ]]; then
-  echo "[WARNING] The file ms_kernels_internal.tar.gz is not pulled. Please ensure git-lfs is installed by"
-  echo "[WARNING] 'git lfs install' and retry downloading using 'git lfs pull'."
-  return
-fi
-
-package_check ${internal_file_name}
-tar --warning=no-unknown-keyword -zxf ${internal_file_name} -C ${file_path}
-if [[ $? -ne 0 ]]; then
-  echo "[WARNING] Unzip ms_kernels_internal.tar.gz FAILED!"
-  return
-fi
-echo "Unzip ms_kernels_internal.tar.gz SUCCESS!"
-
-export MS_INTERNAL_KERNEL_HOME="${file_path}/ms_kernels_internal"
-echo "MS_INTERNAL_KERNEL_HOME = ${MS_INTERNAL_KERNEL_HOME}"
-
+# LCCL only needs the asdops headers and libraries in the dependency archive.
 dependency_file_name=${file_path}/ms_kernels_dependency.tar.gz
 if [[ ! -f "${dependency_file_name}" ]]; then
   echo "[WARNING] The file ${dependency_file_name}  does NOT EXIST."
@@ -79,5 +57,5 @@ if [[ $? -ne 0 ]]; then
   return
 fi
 
-cp -r ${file_path}/ms_kernels_dependency/asdops ${file_path}/ms_kernels_internal
+export MS_INTERNAL_KERNEL_HOME="${file_path}/ms_kernels_dependency"
 echo "Unzip ms_kernels_dependency.tar.gz SUCCESS!"

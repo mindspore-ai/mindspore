@@ -739,13 +739,8 @@ void MsContext::SetMsInternalEnableCustomKernelList() {
   }
 
   const std::string kDefaultEnabledOpList =
-    "MatMul,RmsNorm,Add,Sub,FlashAttentionScore,PagedAttention,PagedAttentionMask,AddRmsNorm,AddLayerNorm,"
-    "MatMulAllReduce,InferenceMatmulSplit,AddRmsNormQuantV2,InferenceSwiGLU,QbmmAllReduceAdd,QbmmAdd,"
-    "AddRmsNormDynamicQuant,MatMulElemwise,RmsNormQuant,MatMulSigmoidCastAdd,TransposeBatchMatmulTranspose,"
-    "FusedAddTopKDiv,SwiGLUDynamicQuant,SwiGLUReshapeDynamicQuant,QbmmAllReduceConvertBias";
-  const std::string k310pDefaultEnabledOpList =
-    "MatMul,QuantBatchMatmul,QuantLinearSparse,QbmmAllReduceAdd,QbmmAdd,InferenceGatedFFN,MatMulElemwise,"
-    "QbmmAllReduceConvertBias,TransposeBatchMatmulTranspose";
+    "AddRmsNorm,AddLayerNorm,MatMulAllReduce,QbmmAllReduceAdd,QbmmAdd,QbmmAllReduceConvertBias";
+  const std::string k310pDefaultEnabledOpList = "QbmmAllReduceAdd,QbmmAdd,QbmmAllReduceConvertBias";
   auto internal_op_boost_env = common::GetEnv("MS_ENABLE_INTERNAL_BOOST");
   bool is_enable_internal_op = true;
   bool is_310p = AscendSocSupportsFeature(ascend_soc::kAscendFeatureInternalOpListDefaultInfer310p);
@@ -780,7 +775,7 @@ void MsContext::SetMsInternalEnableCustomKernelList() {
     }
   }
 
-  MS_LOG(DEBUG) << "Enable internal kernel list: " << SetToString(ms_internal_enable_custom_kernel_list_);
+  MS_LOG(DEBUG) << "Enabled inference fusions: " << SetToString(ms_internal_enable_custom_kernel_list_);
 }
 
 bool MsContext::IsEnableInferBoost() {
@@ -790,7 +785,7 @@ bool MsContext::IsEnableInferBoost() {
     // set_context, so we need set kernel list at first
     // time to read the inferboost in framework
     if (enable_infer_boost_.value()) {
-      MS_LOG(INFO) << "MSContext enable ms internal kernels";
+      MS_LOG(INFO) << "MSContext enables inference optimizations";
       SetMsInternalEnableCustomKernelList();
     }
     return enable_infer_boost_.value();

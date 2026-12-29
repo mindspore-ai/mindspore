@@ -21,8 +21,6 @@
 #include "primitive/array_ops.h"
 #include "include/backend/common/kernel_graph/anf_runtime_algorithm.h"
 #include "include/utils/anfalgo.h"
-#include "utils/ms_context.h"
-#include "utils/ascend_soc_traits.h"
 #include "primitive/nn_op_name.h"
 
 namespace mindspore {
@@ -63,14 +61,7 @@ void SetBuildInfo(const AnfNodePtr &cnode, const CNodePtr &new_node, const size_
   new_node->set_abstract(abs);
   // set kernel build info
   kernel::KernelBuildInfo::KernelBuildInfoBuilder builder;
-  auto context_ptr = MsContext::GetInstance();
-  MS_EXCEPTION_IF_NULL(context_ptr);
-  if (context_ptr->IsEnableInferBoost() &&
-      context_ptr->AscendSocSupportsFeature(ascend_soc::kAscendFeatureInferBoostFormatIdentityTransDataInternal)) {
-    builder.SetKernelType(KernelType::INTERNAL_KERNEL);
-  } else {
-    builder.SetKernelType(KernelType::ACL_KERNEL);
-  }
+  builder.SetKernelType(KernelType::ACL_KERNEL);
   if (need_trans) {
     builder.SetInputsFormat({dev_fmt});
   } else {
@@ -99,29 +90,12 @@ CNodePtr InsertIdentity::InsertTransIdentityForInput(const FuncGraphPtr &func_gr
     auto input_kernel = common::AnfAlgo::GetInputNode(cnode, index);
     auto identity_node =
       NewCNode({NewValueNode(std::make_shared<Primitive>(kIdentityOpName)), input_kernel}, kernel_graph);
-    auto context_ptr = MsContext::GetInstance();
-    MS_EXCEPTION_IF_NULL(context_ptr);
-    if (context_ptr->IsEnableInferBoost() &&
-        context_ptr->AscendSocSupportsFeature(ascend_soc::kAscendFeatureInferBoostFormatIdentityTransDataInternal)) {
-      identity_node =
-        NewCNode({NewValueNode(std::make_shared<Primitive>(kTransDataOpName)), input_kernel}, kernel_graph);
-    }
 
     identity_node->set_scope(cnode->scope());
     auto kernel_with_index = common::AnfAlgo::GetPrevNodeOutput(cnode, index, false);
     bool need_cast = cast_input->count(index) != 0;
     if (need_cast) {
       cast_input->erase(index);
-    }
-    if (common::AnfAlgo::HasNodeAttr(kAttrInternalSepcialFormat, cnode)) {
-      auto special_inputs = common::AnfAlgo::GetNodeAttr<std::vector<int64_t>>(cnode, kAttrInternalSepcialFormat);
-      if (special_inputs.size() != trans_input.size()) {
-        MS_LOG_WITH_NODE(EXCEPTION, cnode)
-          << cnode->fullname_with_scope()
-          << " special_input size must be equal to trans_input size, but got special_inputs = " << special_inputs
-          << " trans_input = " << trans_input;
-      }
-      common::AnfAlgo::SetNodeAttr(kAttrInternalSepcialFormat, MakeValue<int64_t>(special_inputs[i]), identity_node);
     }
     std::string dst_dev_fmt = AnfAlgo::GetInputFormat(cnode, index);
     SetBuildInfo(kernel_with_index.first, identity_node, kernel_with_index.second, true, need_cast, dst_dev_fmt);
@@ -157,12 +131,6 @@ CNodePtr InsertIdentity::InsertIdentityForOutput(const FuncGraphPtr &func_graph,
   auto kernel_graph = func_graph->cast<KernelGraphPtr>();
   MS_EXCEPTION_IF_NULL(kernel_graph);
   CNodePtr new_node = NewCNode({NewValueNode(std::make_shared<Primitive>(kIdentityOpName)), cnode}, kernel_graph);
-  auto context_ptr = MsContext::GetInstance();
-  MS_EXCEPTION_IF_NULL(context_ptr);
-  if (context_ptr->IsEnableInferBoost() &&
-      context_ptr->AscendSocSupportsFeature(ascend_soc::kAscendFeatureInferBoostFormatIdentityTransDataInternal)) {
-    new_node = NewCNode({NewValueNode(std::make_shared<Primitive>(kTransDataOpName)), cnode}, kernel_graph);
-  }
   MS_EXCEPTION_IF_NULL(new_node);
   new_node->set_scope(cnode->scope());
   SetBuildInfo(cnode, new_node, 0);

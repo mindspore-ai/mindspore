@@ -77,5 +77,4 @@ flash_attention_score:
   dispatch:
     enable: True
     Ascend: FlashAttentionScoreAscend
-    InternalOpAscend: AutoGen
     GPU: None

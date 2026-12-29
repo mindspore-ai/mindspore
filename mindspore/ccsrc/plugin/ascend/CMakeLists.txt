@@ -22,9 +22,6 @@ set_property(SOURCE ${ASCEND_910B_OBJ_SRC}
 add_library(mindspore_ascend SHARED ${ASCEND_910B_OBJ_SRC})
 set_target_properties(mindspore_ascend PROPERTIES VERSION 2)
 
-set(MS_KERNELS_INTERNAL_LIB_PATH
-    ${ORIGIN_PATH}/ascend/ms_kernels_internal/internal_kernel/lib)
-
 target_link_libraries(mindspore_ascend PRIVATE mindspore_backend_common mindspore_core mindspore_ops mindspore_common
                       mindspore_ops_ascend mindspore_profiler mindspore_runtime_pipeline
                       mindspore_hardware_abstract mindspore_runtime_utils mindspore_cpu mindspore_ops_host)
@@ -33,7 +30,7 @@ target_link_libraries(mindspore_ascend PRIVATE -Wl,--no-as-needed mindspore_pybo
 target_link_libraries(mindspore_ascend PRIVATE proto_input mindspore::protobuf)
 target_link_libraries(mindspore_ascend PRIVATE mindspore::securec d_collective)
 set_target_properties(mindspore_ascend PROPERTIES INSTALL_RPATH
-        ${ORIGIN_PATH}:${ORIGIN_PATH}/ascend:${ORIGIN_PATH}/../:${MS_KERNELS_INTERNAL_LIB_PATH})
+        ${ORIGIN_PATH}:${ORIGIN_PATH}/ascend:${ORIGIN_PATH}/../)
 
 include(${CMAKE_SOURCE_DIR}/cmake/dependency_metadef.cmake)
 

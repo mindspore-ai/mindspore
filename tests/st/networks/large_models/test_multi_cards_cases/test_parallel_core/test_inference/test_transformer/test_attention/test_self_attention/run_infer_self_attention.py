@@ -21,7 +21,7 @@ import numpy as np
 
 import mindspore as ms
 import mindspore.common.dtype as mstype
-from mindspore import Tensor, mint, Parameter, ops
+from mindspore import Tensor, mint, Parameter
 from mindspore.communication import init, get_rank
 
 workspace = os.path.dirname(os.path.dirname(os.path.dirname(
@@ -81,7 +81,6 @@ class SelfAttnRunner:
         self.prefill_slot_mapping = Tensor(init_params.get("prefill_slot_mapping"), dtype=mstype.int32)
         self.decoder_slot_mapping = Tensor(init_params.get("decoder_slot_mapping"), dtype=mstype.int32)
 
-        self.reshape_and_cache = ops.auto_generate.ReshapeAndCache()
         self.qkv_weight = init_params.get("qkv_weight")
         self.proj_weight = init_params.get("proj_weight")
 

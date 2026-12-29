@@ -109,6 +109,10 @@ if(CPACK_ENABLE_SYM_FILE)
     file(REMOVE_RECURSE ${DEBUG_SYM_FILE})
 endif()
 
+# setuptools reuses files removed from the Ascend install tree on incremental builds.
+if(EXISTS "${MS_PACK_ROOT_DIR}/build/lib/mindspore/lib/plugin/ascend")
+    file(REMOVE_RECURSE "${MS_PACK_ROOT_DIR}/build/lib/mindspore")
+endif()
 execute_process(
     COMMAND ${PYTHON} ${MS_ROOT_DIR}/setup.py "bdist_wheel"
     WORKING_DIRECTORY ${MS_PACK_ROOT_DIR}

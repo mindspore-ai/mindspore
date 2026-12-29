@@ -918,10 +918,6 @@ class COMMON_EXPORT Emitter {
   }
   virtual NodePtr InnerNonZero(const NodePtr &input) { return Emit("InnerNonZero", {input}); }
   virtual NodePtr AllFinite(const NodePtr &tensors) { return Emit("AllFinite", {tensors}); }
-  virtual NodePtr ReshapeAndCache(const NodePtr &key, const NodePtr &value, const NodePtr &key_cache,
-                                  const NodePtr &value_cache, const NodePtr &slot_mapping) {
-    return Emit("ReshapeAndCache", {key, value, key_cache, value_cache, slot_mapping});
-  }
   virtual NodePtr InplaceClampScalar(const NodePtr &input, const NodePtr &min, const NodePtr &max) {
     return Emit("InplaceClampScalar", {input, min, max});
   }
@@ -1683,17 +1679,6 @@ class COMMON_EXPORT Emitter {
                                   const NodePtr &value) {
     return Emit("IndexFillScalar", {input, dim, index, value});
   }
-  virtual NodePtr PagedAttention(const NodePtr &query, const NodePtr &key_cache, const NodePtr &value_cache,
-                                 const NodePtr &block_tables, const NodePtr &context_lens,
-                                 const NodePtr &antiquant_scale, const NodePtr &antiquant_offset,
-                                 const NodePtr &attn_mask, const NodePtr &q_seq_lens, const NodePtr &alibi_mask,
-                                 const NodePtr &head_num, const NodePtr &scale_value, const NodePtr &kv_head_num,
-                                 const NodePtr &kv_cache_quant_mode, const NodePtr &mask_mode,
-                                 const NodePtr &mla_v_dim) {
-    return Emit("PagedAttention", {query, key_cache, value_cache, block_tables, context_lens, antiquant_scale,
-                                   antiquant_offset, attn_mask, q_seq_lens, alibi_mask, head_num, scale_value,
-                                   kv_head_num, kv_cache_quant_mode, mask_mode, mla_v_dim});
-  }
   virtual NodePtr PowTensorScalar(const NodePtr &input, const NodePtr &exponent) {
     return Emit("PowTensorScalar", {input, exponent});
   }
@@ -1880,14 +1865,6 @@ class COMMON_EXPORT Emitter {
     return Emit("UpsampleBilinear2DGrad", {dy, input_size, output_size, scales, align_corners});
   }
   virtual NodePtr Floor(const NodePtr &input) { return Emit("Floor", {input}); }
-  virtual NodePtr Mla(const NodePtr &query, const NodePtr &q_rope, const NodePtr &kv_cache, const NodePtr &k_rope,
-                      const NodePtr &block_tables, const NodePtr &attn_mask, const NodePtr &deq_scale_qk,
-                      const NodePtr &deq_scale_pv, const NodePtr &q_seq_lens, const NodePtr &context_lens,
-                      const NodePtr &head_num, const NodePtr &scale_value, const NodePtr &kv_head_num,
-                      const NodePtr &mask_mode, const NodePtr &is_ring) {
-    return Emit("Mla", {query, q_rope, kv_cache, k_rope, block_tables, attn_mask, deq_scale_qk, deq_scale_pv,
-                        q_seq_lens, context_lens, head_num, scale_value, kv_head_num, mask_mode, is_ring});
-  }
   virtual NodePtr MaskedSelect(const NodePtr &input, const NodePtr &mask) {
     return Emit("MaskedSelect", {input, mask});
   }

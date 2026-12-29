@@ -7,7 +7,6 @@ st_tests
 kernel_meta/
 somas_meta/
 trace_code_graph_*
-ms_kernels_internal/
 
 # mindspore lite java
 mindspore/lite/java/.gradle/
@@ -125,8 +124,6 @@ mindspore/ccsrc/pybind_api/pynative/tensor/tensor_register/auto_generate/tensor_
 mindspore/python/mindspore/common/_tensor_docs.py
 mindspore/python/mindspore/common/_tensor_cpp_method.py
 mindspore/ops/kernel/ascend/aclnn/kernel_mod_impl/aclnn_auto_gen/
-mindspore/ops/kernel/ascend/aclnn/pyboost_impl/internal/functions/
-mindspore/ops/kernel/ascend/internal/pyboost/auto_gen/
 
 # ascendc compile
 mindspore/ops/kernel/ascend/ascendc/custom_ascendc_910
@@ -136,9 +133,7 @@ mindspore/ops/kernel/ascend/ascendc/prebuild/x86_64/custom_ascendc_ops
 custom_workspace
 
 # leftover internal kernel files after extraction
-mindspore/ops/kernel/ascend/internal/prebuild/aarch64/*ms_kernels_internal
 mindspore/ops/kernel/ascend/internal/prebuild/aarch64/*ms_kernels_dependency
-mindspore/ops/kernel/ascend/internal/prebuild/x86_64/*ms_kernels_internal
 mindspore/ops/kernel/ascend/internal/prebuild/x86_64/*ms_kernels_dependency
 
 # tools

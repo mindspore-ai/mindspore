@@ -19,7 +19,6 @@
 #include "common/common_test.h"
 #include "pre_activate/common/pattern_to_pattern_pass_utils.h"
 #include "plugin/ascend/graph_optimizer/pass/ir_fusion/matmul_assignadd_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/inference_matmul_split_fusion.h"
 #include "mindspore/ccsrc/backend/ge_backend/pass/fused_cast_add.h"
 #include "include/utils/anfalgo.h"
 #include "include/utils/ir_dump/anf_ir_dump_interface.h"
@@ -29,75 +28,6 @@ class TestAttrsTransmitInPass : public UT::Common {
  public:
   TestAttrsTransmitInPass() {}
 };
-
-/// Feature: Test stream_id cnode attr transmit in Pass(InferenceMatmulSplitFusion)
-/// Description: Fusion success with stream_id=2 for all nodes
-/// Expectation: After optimize, match MatmulSplitOut2 with stream_id=2
-TEST_F(TestAttrsTransmitInPass, test_stream_id_transmit_in_pass_succ) {
-  auto ms_context = MsContext::GetInstance();
-  ms_context->SetMsInternalEnableCustomKernelList();
-  test::ConstructGraph c;
-  auto input_x = c.NewTensorInput("input_x", kBFloat16, {8, 1536, 2048});
-  auto input_w = c.NewTensorInput("input_w", kBFloat16, {1792, 2048});
-  auto transpose_a = c.NewValueNode(MakeValue<bool>(false));
-  auto transpose_b = c.NewValueNode(MakeValue<bool>(true));
-  auto shape1 = c.NewValueNode(MakeValue<std::vector<int64_t>>({12288, 2048}));
-  auto pre_reshape = c.NewCNode("Reshape", {input_x, shape1}, {{"stream_id", MakeValue((int64_t)2)}});
-  auto matmul =
-    c.NewCNode("MatMul", {pre_reshape, input_w, transpose_a, transpose_b}, {{"stream_id", MakeValue((int64_t)2)}});
-  auto shape2 = c.NewValueNode(MakeValue<std::vector<int64_t>>({8, 1536, 1792}));
-  auto reshape = c.NewCNode("Reshape", {matmul, shape2}, {{"stream_id", MakeValue((int64_t)2)}});
-  auto size = c.NewValueNode(MakeValue<std::vector<int64_t>>({1600, 192}));
-  auto axis = c.NewValueNode(MakeValue<int64_t>(2));
-  auto split = c.NewCNode("SplitWithSize", {reshape, size, axis}, {{"stream_id", MakeValue((int64_t)2)}});
-
-  c.SetOutput(split);
-  c.GetGraph()->set_run_mode(device::RunMode::kKernelMode);
-  test::RunPass(c.GetGraph(), {std::make_shared<opt::InferenceMatmulSplitFusion>()});
-  opt::CheckPattern checker;
-  checker.src_pattern_.AddVar("input_x")
-    .AddVar("input_w")
-    .AddVar("reshape_tuple")
-    .AddCNode("MatmulSplitOut2",
-              {std::make_shared<Primitive>("MatmulSplitOut2"), "input_x", "input_w", "reshape_tuple"});
-  EXPECT_TRUE(checker.build_pattern_map(c.GetGraph()->output()));
-  auto fusion_node = c.GetGraph()->output()->cast<CNodePtr>();
-  EXPECT_TRUE(fusion_node->HasAttr("stream_id"));
-  EXPECT_TRUE(GetValue<int64_t>(fusion_node->GetAttr("stream_id")) == 2);
-}
-
-/// Feature: Test stream_id cnode attr transmit in Pass(InferenceMatmulSplitFusion)
-/// Description: Fusion fail with stream_id not same for all nodes
-/// Expectation: After optimize, not match MatmulSplitOut2
-TEST_F(TestAttrsTransmitInPass, test_stream_id_transmit_in_pass_fail) {
-  auto ms_context = MsContext::GetInstance();
-  ms_context->SetMsInternalEnableCustomKernelList();
-  test::ConstructGraph c;
-  auto input_x = c.NewTensorInput("input_x", kBFloat16, {8, 1536, 2048});
-  auto input_w = c.NewTensorInput("input_w", kBFloat16, {1792, 2048});
-  auto transpose_a = c.NewValueNode(MakeValue<bool>(false));
-  auto transpose_b = c.NewValueNode(MakeValue<bool>(true));
-  auto shape1 = c.NewValueNode(MakeValue<std::vector<int64_t>>({12288, 2048}));
-  auto pre_reshape = c.NewCNode("Reshape", {input_x, shape1}, {{"stream_id", MakeValue((int64_t)2)}});
-  auto matmul =
-    c.NewCNode("MatMul", {pre_reshape, input_w, transpose_a, transpose_b}, {{"stream_id", MakeValue((int64_t)4)}});
-  auto shape2 = c.NewValueNode(MakeValue<std::vector<int64_t>>({8, 1536, 1792}));
-  auto reshape = c.NewCNode("Reshape", {matmul, shape2}, {{"stream_id", MakeValue((int64_t)2)}});
-  auto size = c.NewValueNode(MakeValue<std::vector<int64_t>>({1600, 192}));
-  auto axis = c.NewValueNode(MakeValue<int64_t>(2));
-  auto split = c.NewCNode("SplitWithSize", {reshape, size, axis}, {{"stream_id", MakeValue((int64_t)2)}});
-
-  c.SetOutput(split);
-  c.GetGraph()->set_run_mode(device::RunMode::kKernelMode);
-  test::RunPass(c.GetGraph(), {std::make_shared<opt::InferenceMatmulSplitFusion>()});
-  opt::CheckPattern checker;
-  checker.src_pattern_.AddVar("input_x")
-    .AddVar("input_w")
-    .AddVar("reshape_tuple")
-    .AddCNode("MatmulSplitOut2",
-              {std::make_shared<Primitive>("MatmulSplitOut2"), "input_x", "input_w", "reshape_tuple"});
-  EXPECT_FALSE(checker.build_pattern_map(c.GetGraph()->output()));
-}
 
 /// Feature: Test cube_num cnode attr transmit in PatternProcessPass(MatmulAssignaddFusion)
 /// Description: Fusion success with cube_num=8 for all nodes

@@ -50,8 +50,6 @@ class OPS_API GroupedMatmulFuncImpl final : public GroupedMatmulBaseFuncImpl {
   bool GetTransposeValue(const InferInfoPtrList &input_infos, int64_t transpose_index) const override;
 
  private:
-  bool EnableInternal(const std::string &op_name) const;
-
   int64_t group_list_offset_{-5};
 };
 }  // namespace ops

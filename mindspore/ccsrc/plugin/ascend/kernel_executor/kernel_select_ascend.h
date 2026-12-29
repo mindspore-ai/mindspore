@@ -28,8 +28,7 @@ namespace device {
 namespace ascend {
 enum SelectedKernelType {
   KERNEL_TYPE_BEGIN,
-  INTERNAL_KERNEL = KERNEL_TYPE_BEGIN,
-  ACLNN_KERNEL,
+  ACLNN_KERNEL = KERNEL_TYPE_BEGIN,
   ACLOP_KERNEL,
   ATB_KERNEL,
   HCCL_KERNEL,

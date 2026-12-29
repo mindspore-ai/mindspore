@@ -271,7 +271,6 @@ def main():
     ms.set_deterministic(True)
     ms.set_device("Ascend")
     ms.set_seed(124)
-    os.environ["MS_INTERNAL_DISABLE_CUSTOM_KERNEL_LIST"] = "PagedAttention"
     os.environ["RUN_MODE"] = "predict"
 
     # Prepare input

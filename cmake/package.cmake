@@ -243,12 +243,6 @@ if(ENABLE_D)
         )
         if(ENABLE_MPI AND DEFINED ENV{MS_INTERNAL_KERNEL_HOME})
             install(
-                    TARGETS mindspore_internal_kernels LIBRARY
-                    DESTINATION ${INSTALL_PLUGIN_DIR}/ascend
-                    COMPONENT mindspore
-                    NAMELINK_SKIP
-            )
-            install(
                     TARGETS lowlatency_collective
                     DESTINATION ${INSTALL_PLUGIN_DIR}/ascend
                     COMPONENT mindspore
@@ -429,8 +423,9 @@ if(ENABLE_D)
     if(DEFINED ENV{MS_INTERNAL_KERNEL_HOME})
         set(_MS_INTERNAL_KERNEL_HOME $ENV{MS_INTERNAL_KERNEL_HOME})
         install(
-            DIRECTORY ${_MS_INTERNAL_KERNEL_HOME}
-            DESTINATION ${INSTALL_PLUGIN_DIR}/ascend
+            FILES ${_MS_INTERNAL_KERNEL_HOME}/asdops/lib/liblcal_ms.so
+                  ${_MS_INTERNAL_KERNEL_HOME}/asdops/lib/libmki_ms.so
+            DESTINATION ${INSTALL_PLUGIN_DIR}/ascend/ms_kernels_internal/asdops/lib
             COMPONENT mindspore
         )
     endif()
@@ -481,6 +476,7 @@ install(
     DESTINATION ${INSTALL_BASE_DIR}/include/mindspore
     COMPONENT mindspore
     FILES_MATCHING PATTERN "*.h"
+    REGEX "/(ms_kernels_internal|ascend/internal/pyboost|aclnn/pyboost_impl/internal)/" EXCLUDE
 )
 install(
     DIRECTORY ${CMAKE_SOURCE_DIR}/mindspore/ccsrc

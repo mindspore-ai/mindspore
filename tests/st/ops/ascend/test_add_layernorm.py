@@ -16,7 +16,6 @@
 """test where"""
 import numpy as np
 import pytest
-import os
 import mindspore.common.dtype as mstype
 
 from mindspore.ops import operations as P
@@ -58,7 +57,6 @@ def test_add_layer_norm(tensor_type):
     Description: test add_layernorm.
     Expectation: the result is the same with aclnn version of two ops
     """
-    os.environ["MS_DISABLE_INTERNAL_KERNELS_LIST"] = "AddLayerNorm"
     context.set_context(mode=0)
 
     x1 = generate_random_input((2, 3), np.float32)
@@ -79,7 +77,7 @@ def test_add_layer_norm(tensor_type):
     np.testing.assert_allclose(output[1].float().asnumpy(), expect[1], rtol=5e-3, atol=5e-3)
     np.testing.assert_allclose(output[2].float().asnumpy(), expect[2], rtol=5e-3, atol=5e-3)
 
-    os.unsetenv("MS_DISABLE_INTERNAL_KERNELS_LIST")
+    np.testing.assert_allclose(output[3].float().asnumpy(), (x1_tensor + x2_tensor).float().asnumpy())
 
 
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=20.0)
@@ -90,7 +88,6 @@ def test_add_layer_norm_dynamic_shape(tensor_type):
     Description: test add_layernorm.
     Expectation: the result is the same with aclnn version of two ops
     """
-    os.environ["MS_DISABLE_INTERNAL_KERNELS_LIST"] = "AddLayerNorm"
     context.set_context(mode=0)
 
     x1 = generate_random_input((2, 3), np.float32)
@@ -114,4 +111,4 @@ def test_add_layer_norm_dynamic_shape(tensor_type):
     np.testing.assert_allclose(output[1].float().asnumpy(), expect[1], rtol=5e-3, atol=5e-3)
     np.testing.assert_allclose(output[2].float().asnumpy(), expect[2], rtol=5e-3, atol=5e-3)
 
-    os.unsetenv("MS_DISABLE_INTERNAL_KERNELS_LIST")
+    np.testing.assert_allclose(output[3].float().asnumpy(), (x1_tensor + x2_tensor).float().asnumpy())

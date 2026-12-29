@@ -16,11 +16,9 @@ endif()
 if(DEFINED ENV{MS_INTERNAL_KERNEL_HOME})
     MESSAGE(STATUS "MS_INTERNAL_KERNEL_HOME=$ENV{MS_INTERNAL_KERNEL_HOME} found.")
     include_directories($ENV{MS_INTERNAL_KERNEL_HOME})
-    include_directories($ENV{MS_INTERNAL_KERNEL_HOME}/internal_kernel/include)
     include_directories($ENV{MS_INTERNAL_KERNEL_HOME}/asdops/include)
     include_directories($ENV{MS_INTERNAL_KERNEL_HOME}/asdops/include/lcal)
 
-    link_directories($ENV{MS_INTERNAL_KERNEL_HOME}/internal_kernel/lib)
     link_directories($ENV{MS_INTERNAL_KERNEL_HOME}/asdops/lib)
 endif()
 
@@ -87,11 +85,6 @@ file(GLOB_RECURSE UT_BACKEND_SRCS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ./backend
 file(GLOB_RECURSE UT_GRAPH_KERNEL_SRCS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ./backend/ms_backend/graph_fusion/*.cc)
 file(GLOB_RECURSE UT_ERROR_HANDLE_SRCS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ./tools/error_handle/*.cc)
 
-if(DEFINED ENV{MS_INTERNAL_KERNEL_HOME})
-    file(GLOB_RECURSE UT_INTERNAL_KERNEL_SRCS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ./internal/*.cc ./ops/utils/*.cc
-    ./backend/graph_optimizer_test_framework.cc)
-endif()
-
 # build backend/graph_optimizer_test_framework.cc in symbol_engine obj to use the ConstructGraph functions.
 file(GLOB_RECURSE UT_SYMBOL_ENGINE_SRCS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
         ./backend/graph_optimizer_test_framework.cc ./symbol_engine/*.cc)
@@ -122,10 +115,6 @@ list(APPEND UT_MINDDATA1_SRCS ${UT_MINDDATA_COMMON_SRCS})
 set(ALL_UT_COMPS CORE MINDDATA0 MINDDATA1 FRONTEND OLD_BACKEND BACKEND PS CCSRC OTHERS SYMBOL_ENGINE
         GRAPH_KERNEL PYNATIVE ERROR_HANDLE)
 set(UT_COMPS CORE FRONTEND OTHERS SYMBOL_ENGINE PYNATIVE)
-
-if(DEFINED ENV{MS_INTERNAL_KERNEL_HOME})
-    list(APPEND ALL_UT_COMPS INTERNAL_KERNEL)
-endif()
 
 set(REPEATED_DEFINED_FILE stub/ps/ps_core_stub.cc)
 list(REMOVE_ITEM UT_SRCS ${REPEATED_DEFINED_FILE})
@@ -198,15 +187,9 @@ file(GLOB_RECURSE MINDSPORE_ASCEND_SRC_LIST RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
         "${ASCEND_PLUGIN_PATH}/graph_optimizer/pass/ir_fusion/grouped_matmul_assignadd_fusion.cc"
         "${ASCEND_PLUGIN_PATH}/graph_optimizer/pass/ir_fusion/matmul_assignadd_fusion.cc"
         "${ASCEND_PLUGIN_PATH}/graph_optimizer/pass/ir_fusion_infer/add_layer_norm_fusion.cc"
-        "${ASCEND_PLUGIN_PATH}/graph_optimizer/pass/ir_fusion_infer/add_rms_norm_quant_fusion.cc"
-        "${ASCEND_PLUGIN_PATH}/graph_optimizer/pass/ir_fusion_infer/inference_matmul_split_fusion.cc"
         "${ASCEND_PLUGIN_PATH}/graph_optimizer/pass/ir_fusion_infer/inference_weight_preprocess_utils.cc"
         "${ASCEND_PLUGIN_PATH}/graph_optimizer/pass/ir_fusion_infer/inference_qbmm_fusion_base.cc"
         "${ASCEND_PLUGIN_PATH}/graph_optimizer/pass/ir_fusion_infer/inference_qbmm_add_fusion.cc"
-        "${ASCEND_PLUGIN_PATH}/graph_optimizer/pass/ir_fusion_infer/inference_swiglu_fusion.cc"
-        "${ASCEND_PLUGIN_PATH}/graph_optimizer/pass/ir_fusion_infer/matmul_sigmoid_add_fusion.cc"
-        "${ASCEND_PLUGIN_PATH}/graph_optimizer/pass/ir_fusion_infer/matmul_elemwise_fusion.cc"
-        "${ASCEND_PLUGIN_PATH}/graph_optimizer/pass/ir_fusion_infer/swiglu_dynamic_quant_fusion.cc"
         "${ASCEND_PLUGIN_PATH}/graph_optimizer/pass/mindir/*.cc"
         "${ASCEND_PLUGIN_PATH}/res_manager/symbol_interface/*.cc"
         )

@@ -14,29 +14,6 @@
  * limitations under the License.
  */
 
-#ifndef ENABLE_INTERNAL_KERNELS
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/add_layer_norm_fusion.h"
-
-#include <vector>
-#include <string>
-
-#include "primitive/nn_optimizer_ops.h"
-#include "primitive/math_ops.h"
-#include "include/backend/common/kernel_graph/anf_runtime_algorithm.h"
-#include "include/utils/anfalgo.h"
-#include "include/utils/utils.h"
-#include "include/backend/common/pass_manager/helper.h"
-
-namespace mindspore {
-namespace opt {
-const AnfNodePtr AddLayernormFusionBase::Process(const FuncGraphPtr &graph, const AnfNodePtr &node,
-                                                 const EquivPtr &equiv) const {
-  return nullptr;
-}
-}  // namespace opt
-}  // namespace mindspore
-
-#else
 #include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/add_layer_norm_fusion.h"
 
 #include <vector>
@@ -56,35 +33,14 @@ const AnfNodePtr AddLayernormFusionBase::Process(const FuncGraphPtr &graph, cons
 
 namespace mindspore {
 namespace opt {
-namespace {
-std::vector<std::string> SplitString(const std::string &str, char delim) {
-  std::stringstream ss(str);
-  std::string item;
-  std::vector<std::string> elems;
-  while (std::getline(ss, item, delim)) {
-    if (!item.empty()) {
-      elems.emplace_back(item);
-    }
-  }
-  return elems;
-}
-}  // namespace
-
 const AnfNodePtr AddLayernormFusionBase::Process(const FuncGraphPtr &graph, const AnfNodePtr &node,
                                                  const EquivPtr &equiv) const {
   auto ms_context = MsContext::GetInstance();
   MS_EXCEPTION_IF_NULL(ms_context);
-  const std::string fusion_op_name = "AddLayerNorm";
-  auto &enable_op_list = ms_context->ms_internal_enable_custom_kernel_list();
-  bool enable_add_layernorm =
-    (std::find(enable_op_list.begin(), enable_op_list.end(), fusion_op_name) != enable_op_list.end());
-  if (!enable_add_layernorm) {
+  const auto &enabled = ms_context->ms_internal_enable_custom_kernel_list();
+  if (enabled.count("AddLayerNorm") == 0) {
     return nullptr;
   }
-  std::vector<std::string> disable_kernel_list = SplitString(common::GetEnv("MS_DISABLE_INTERNAL_KERNELS_LIST"), ',');
-  bool enable_aclnn_kernel = std::any_of(disable_kernel_list.begin(), disable_kernel_list.end(),
-                                         [&fusion_op_name](const std::string &name) { return name == fusion_op_name; });
-
   MS_EXCEPTION_IF_NULL(graph);
   MS_EXCEPTION_IF_NULL(node);
   MS_EXCEPTION_IF_NULL(equiv);
@@ -101,7 +57,7 @@ const AnfNodePtr AddLayernormFusionBase::Process(const FuncGraphPtr &graph, cons
 
   auto shape1 = common::AnfAlgo::GetPrevNodeOutputInferShape(tensor_add, 0);
   auto shape2 = common::AnfAlgo::GetPrevNodeOutputInferShape(tensor_add, 1);
-  if (shape1 != shape2) {
+  if (shape1 != shape2 || AnfAlgo::GetOutputElementNum(node) != kSizeThree) {
     return nullptr;
   }
 
@@ -117,19 +73,10 @@ const AnfNodePtr AddLayernormFusionBase::Process(const FuncGraphPtr &graph, cons
   add_result_types.push_back(common::AnfAlgo::GetOutputInferDataType(tensor_add, 0));
   add_result_shapes.push_back(AnfAlgo::GetOutputDetailShape(tensor_add, 0));
 
-  std::vector<AnfNodePtr> inputs;
-  if (enable_aclnn_kernel) {
-    auto prim = std::make_shared<Primitive>("AddLayerNormV2");
-    auto additional_output = CreateValueNodeWithKernelInfo(graph, MakeValue<bool>(false));
-    MS_EXCEPTION_IF_NULL(prim);
-    MS_EXCEPTION_IF_NULL(additional_output);
-    inputs = {NewValueNode(prim), x1, x2, gamma, beta, eps, additional_output};
-  } else {
-    auto prim = std::make_shared<Primitive>("AddLayerNorm");
-    MS_EXCEPTION_IF_NULL(prim);
-    inputs = {NewValueNode(prim), x1, x2, gamma, beta, eps};
-  }
-
+  auto prim = std::make_shared<Primitive>("AddLayerNormV2");
+  // The residual is used by other consumers of the original Add.
+  auto additional_output = CreateValueNodeWithKernelInfo(graph, MakeValue<bool>(true));
+  std::vector<AnfNodePtr> inputs = {NewValueNode(prim), x1, x2, gamma, beta, eps, additional_output};
   auto add_layernorm = NewCNode(inputs, graph);
   MS_EXCEPTION_IF_NULL(add_layernorm);
 
@@ -140,11 +87,10 @@ const AnfNodePtr AddLayernormFusionBase::Process(const FuncGraphPtr &graph, cons
     types.push_back(common::AnfAlgo::GetOutputInferDataType(node, i));
     shapes.push_back(AnfAlgo::GetOutputDetailShape(node, i));
   }
-  if (enable_aclnn_kernel) {
-    types[kIndex1] = kNumberTypeFloat32;
-    types[kIndex2] = kNumberTypeFloat32;
-  }
 
+  // ACLNN returns the mean and reciprocal standard deviation in FP32.
+  types[kIndex1] = kNumberTypeFloat32;
+  types[kIndex2] = kNumberTypeFloat32;
   types.push_back(add_result_types[0]);
   shapes.push_back(add_result_shapes[0]);
 
@@ -206,4 +152,3 @@ std::vector<std::string> AddLayernormExtFusion::MustExistPrimitiveName() const {
 }
 }  // namespace opt
 }  // namespace mindspore
-#endif
