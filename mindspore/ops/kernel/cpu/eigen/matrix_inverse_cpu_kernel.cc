@@ -111,6 +111,11 @@ void MatrixInverseCpuKernelMod::LaunchMatrixInverse(const std::vector<KernelTens
         eigen_input = eigen_input.adjoint().eval();
       }
       Eigen::FullPivLU<Eigen::Map<Eigen::Matrix<T, Eigen::Dynamic, Eigen::Dynamic>>> lu(eigen_input);
+      if (!lu.isInvertible()) {
+        // Do not emit the finite garbage returned by FullPivLU::inverse() for singular inputs.
+        eigen_output.setZero();
+        continue;
+      }
       eigen_output = lu.inverse();
     }
   } else {
@@ -124,6 +129,11 @@ void MatrixInverseCpuKernelMod::LaunchMatrixInverse(const std::vector<KernelTens
           eigen_input = eigen_input.adjoint().eval();
         }
         Eigen::FullPivLU<Eigen::Map<Eigen::Matrix<T, Eigen::Dynamic, Eigen::Dynamic>>> lu(eigen_input);
+        if (!lu.isInvertible()) {
+          // Do not emit the finite garbage returned by FullPivLU::inverse() for singular inputs.
+          eigen_output.setZero();
+          continue;
+        }
         eigen_output = lu.inverse();
       }
     };
