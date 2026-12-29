@@ -108,8 +108,6 @@ _set_dispatch_mode(int(os.environ['MS_DEV_DISABLE_AUTO_H2D']))
 os.environ['RANK'] = os.getenv('RANK_ID', '0')
 os.environ['WORLD_SIZE'] = os.getenv('MS_WORKER_NUM', '1')
 
-if 'RANK_TABLE_FILE' in os.environ:
-    del os.environ['RANK_TABLE_FILE']
 
 class memory_format(IntEnum):
     preserve_format = 0
