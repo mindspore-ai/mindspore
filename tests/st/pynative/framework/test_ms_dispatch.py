@@ -1495,6 +1495,26 @@ def test_ms_dispatch_disable_mode_isolated_between_python_threads():
     assert RUN_OPS == ["Sin"]
 
 
+@arg_mark(plat_marks=['cpu_linux', 'platform_ascend910b'], level_mark='level0', card_mark='onecard')
+def test_ms_dispatch_disable_mode_on_async_add():
+    """
+    Feature: Tensor dispatch state on PyNative worker threads.
+    Description: Use a subclass in a guarded add and repeat the same add after leaving the guard.
+    Expectation: Only the second add invokes the subclass hook and both results are correct.
+    """
+    x = _make_base_dtensor([1.0, 2.0])
+    with _DisableMsDispatchMode():
+        plain = mint.add(x, x)
+    np.testing.assert_array_equal(plain.asnumpy(), [2.0, 4.0])
+    assert not isinstance(plain, DTensor)
+    assert not RUN_OPS
+
+    wrapped = mint.add(x, x)
+    np.testing.assert_array_equal(wrapped.asnumpy(), [2.0, 4.0])
+    assert isinstance(wrapped, DTensor)
+    assert RUN_OPS == ["AddExt"]
+
+
 def test_ms_dispatch_disable_mode_guard_with_dtensor():
     """
     Feature: Ms dispatch

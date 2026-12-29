@@ -335,9 +335,8 @@ class _TorchOpProxy:
     local tensors. ``__name__`` exposes the Torch op name while ``__call__``
     forwards to the original MindSpore callback.
 
-    Both bridge paths ultimately invoke a generated OpFunc, which accepts
-    positional arguments. Keyword arguments are therefore flattened into the
-    schema order and omitted trailing defaults are restored.
+    API overloads accept the forwarded keywords unchanged. Generated PyBoost
+    callbacks and OpFuncs instead require positional arguments in schema order.
     """
 
     __slots__ = (
@@ -347,6 +346,7 @@ class _TorchOpProxy:
         "_outer_is_list",
         "_original_args",
         "_fallback_mode",
+        "_accepts_kwargs",
         "_torch_function",
         "__name__",
         "name",
@@ -354,13 +354,14 @@ class _TorchOpProxy:
 
     def __init__(self, op, torch_name, schema_arg_count=None,
                  outer_prefix=None, original_args=(), fallback_mode=False,
-                 outer_is_list=False):
+                 outer_is_list=False, accepts_kwargs=False):
         self._op = op
         self._schema_arg_count = schema_arg_count
         self._outer_prefix = outer_prefix
         self._outer_is_list = outer_is_list
         self._original_args = tuple(original_args)
         self._fallback_mode = fallback_mode
+        self._accepts_kwargs = accepts_kwargs
         self.__name__ = torch_name
         self.name = f"aten::{torch_name}"
         self._torch_function = _resolve_torch_callable(torch_name) or self
@@ -379,6 +380,8 @@ class _TorchOpProxy:
         """Invoke the original MindSpore callback without re-entering bridges."""
         if self._fallback_mode:
             with _no_fallback(), _disable_ms_dispatch():
+                if self._accepts_kwargs and self._outer_prefix is None:
+                    return self._op(*args, **kwargs)
                 call_args = self._prepare_positional_args(args, kwargs)
                 if self._schema_arg_count is not None and len(call_args) < self._schema_arg_count \
                         and self._original_args:
@@ -668,6 +671,10 @@ def _ms_fallback_bridge(cls, func, args=(), kwargs=None):
     Classes that only implement ``__torch_dispatch__`` are handled later by
     ``__ms_dispatch__`` instead.
     """
+    # HandleFallback supplies a kwargs dict (even when empty) for API overloads.
+    # The positional PyBoost path supplies only its input list. Both use OpCall
+    # with the same name, so preserve this distinction before normalizing args.
+    accepts_kwargs = kwargs is not None
     kwargs = dict(kwargs) if kwargs else {}
     op_args, outer_prefix, outer_is_list = _normalize_fallback_args(args)
     torch_name = get_torch_op_name(getattr(func, "name", None))
@@ -678,16 +685,13 @@ def _ms_fallback_bridge(cls, func, args=(), kwargs=None):
     if torch_name is None:
         return _call_fallback_passthrough(
             func, op_args, kwargs, outer_prefix, outer_is_list, disable_ms_dispatch=True)
-    if function_impl is None or function_impl is base_function_impl \
-            or function_disabled or _is_internal_torch_function(function_impl):
-        proxy = _TorchOpProxy(
-            func, torch_name, len(op_args), outer_prefix, op_args, fallback_mode=True,
-            outer_is_list=outer_is_list)
-        return _dispatch_or_run_proxy(proxy, torch_name, op_args, kwargs)
-
     proxy = _TorchOpProxy(
         func, torch_name, len(op_args), outer_prefix, op_args, fallback_mode=True,
-        outer_is_list=outer_is_list)
+        outer_is_list=outer_is_list, accepts_kwargs=accepts_kwargs)
+    if function_impl is None or function_impl is base_function_impl \
+            or function_disabled or _is_internal_torch_function(function_impl):
+        return _dispatch_or_run_proxy(proxy, torch_name, op_args, kwargs)
+
     types = _collect_types(op_args, kwargs)
     return _invoke_torch_function(cls, proxy, types, op_args, kwargs)
 
