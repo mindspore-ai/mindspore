@@ -787,6 +787,20 @@ def test_histogram_bin_edges():
 
 @arg_mark(plat_marks=['platform_ascend', 'platform_gpu', 'cpu_linux', 'cpu_windows', 'cpu_macos'], level_mark='level2',
           card_mark='onecard')
+def test_histogram_bin_edges_float64():
+    x = onp.array([0.1, 0.2, 0.5, 0.9], dtype=onp.float64)
+    mnp_res = mnp.histogram_bin_edges(to_tensor(x, mstype.float64), bins=3)
+    onp_res = onp.histogram_bin_edges(x, bins=3)
+    assert mnp_res.dtype == mstype.float64
+    match_all_arrays(mnp_res, onp_res, error=7)
+    mnp_res = mnp.histogram_bin_edges(to_tensor(x, mstype.float64), bins=3, range=(0.1, 0.9))
+    onp_res = onp.histogram_bin_edges(x, bins=3, range=(0.1, 0.9))
+    assert mnp_res.dtype == mstype.float64
+    match_all_arrays(mnp_res, onp_res, error=7)
+
+
+@arg_mark(plat_marks=['platform_ascend', 'platform_gpu', 'cpu_linux', 'cpu_windows', 'cpu_macos'], level_mark='level2',
+          card_mark='onecard')
 def test_randn():
     """
     Feature: Numpy method randn.

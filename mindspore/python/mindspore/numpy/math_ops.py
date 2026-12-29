@@ -4336,10 +4336,15 @@ def searchsorted(a, v, side='left', sorter=None):
     """
     if side not in ('left', 'right'):
         _raise_value_error('invalid value for keyword "side"')
-    a = _to_tensor(a).astype(mstype.float32)
+    a = _to_tensor(a)
     if ops.rank(a) != 1:
         _raise_value_error('`a` should be 1-D array')
     v = _to_tensor(v)
+    if a.dtype == mstype.float64 or v.dtype == mstype.float64:
+        a = a.astype(mstype.float64)
+        v = v.astype(mstype.float64)
+    else:
+        a = a.astype(mstype.float32)
     shape = ops.shape(v)
     if sorter is not None:
         if ops.rank(sorter) != 1 or sorter.size != a.size:

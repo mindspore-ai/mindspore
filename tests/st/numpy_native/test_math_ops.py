@@ -1774,6 +1774,16 @@ def test_searchsorted():
 
 @arg_mark(plat_marks=['platform_ascend', 'platform_gpu', 'cpu_linux', 'cpu_windows', 'cpu_macos'], level_mark='level2',
           card_mark='onecard')
+def test_searchsorted_float64():
+    x = onp.array([0.1, 0.3666666666666667, 0.6333333333333333, 0.9], dtype=onp.float64)
+    y = onp.array([0.1, 0.2, 0.5, 0.9], dtype=onp.float64)
+    for side in ('left', 'right'):
+        match_all_arrays(mnp.searchsorted(to_tensor(x, ms.float64), to_tensor(y, ms.float64), side=side),
+                         onp.searchsorted(x, y, side=side), error=1)
+
+
+@arg_mark(plat_marks=['platform_ascend', 'platform_gpu', 'cpu_linux', 'cpu_windows', 'cpu_macos'], level_mark='level2',
+          card_mark='onecard')
 def test_interp():
     x = onp.random.randint(-15, 15, size=(2, 3, 4)) + onp.random.choice([0, 0.5], (2, 3, 4))
     xp = onp.arange(-10, 10)
@@ -1805,6 +1815,19 @@ def test_histogram():
         # pylint: disable=redefined-builtin
         for range in [None, (2, 20)]:
             match_res(mnp.histogram, onp.histogram, x, bins=bins, range=range, error=1)
+
+
+@arg_mark(plat_marks=['platform_ascend', 'platform_gpu', 'cpu_linux', 'cpu_windows', 'cpu_macos'], level_mark='level2',
+          card_mark='onecard')
+def test_histogram_float64():
+    x = onp.array([0.1, 0.2, 0.5, 0.9], dtype=onp.float64)
+    for bins, range_ in [(3, None), (3, (0.1, 0.9)), (4, None)]:
+        mnp_res = mnp.histogram(to_tensor(x, ms.float64), bins=bins, range=range_)
+        onp_res = onp.histogram(x, bins=bins, range=range_)
+        match_all_arrays(mnp_res[0], onp_res[0], error=5)
+        match_all_arrays(mnp_res[1], onp_res[1], error=7)
+        assert mnp_res[1].dtype == ms.float64
+        assert int(mnp_res[0].asnumpy().sum()) == x.size
 
 
 @arg_mark(plat_marks=['platform_ascend', 'platform_gpu', 'cpu_linux', 'cpu_windows', 'cpu_macos'], level_mark='level1',
