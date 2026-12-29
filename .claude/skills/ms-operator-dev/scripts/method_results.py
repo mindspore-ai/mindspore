@@ -7,6 +7,13 @@ def ensure(condition, message):
         raise ValueError(message)
 
 
+def public_entry(name):
+    """Return the full public entry, tolerating a task operator that already
+    carries the leading 'mindspore.' (the historical convention prepended it)."""
+    name = str(name)
+    return name if name.startswith('mindspore.') else 'mindspore.' + name
+
+
 def target_pass(row, target):
     """Verify successful public-target calls and their original contract checks."""
     events = [e for e in row['events'] if target in (

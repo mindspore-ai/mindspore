@@ -23,11 +23,12 @@
       "cpplint": "2.0.2",
       "cmakelint": "1.4.1",
       "cppcheck": "1.90",
-      "markdownlint": "0.9.33"
+      "markdownlint": "0.9.33",
+      "lizard": "1.17.19"
     }
   },
   "credentials": {
-    "token_env": "GITCODE_ACCESS_TOKEN",
+    "token_env": "GITHUB_TOKEN",
     "token_file": ""
   },
   "revisions": {}

@@ -7,7 +7,7 @@ import re
 
 from evidence_io import digest
 from quality_contracts import evidence
-from method_results import target_pass
+from method_results import public_entry, target_pass
 from pta_reports import manifest_records, method_rows
 
 
@@ -102,7 +102,7 @@ def compute(operator, original, before, after):
                                            'upstream_skip'), 'unreliable mapped execution: ' + method)
                 ensure(r['status'] in ('passed', 'parity_failure', 'metadata_only', 'no_target_call',
                                        'excluded_out', 'excluded_unmapped'), 'unknown mapped status: ' + r['status'])
-                outcomes.append(target_pass(r, 'mindspore.' + operator))
+                outcomes.append(target_pass(r, public_entry(operator)))
             methods.append([name, method, *outcomes])
     total = len(methods)
     ensure(total, 'no comparable methods')

@@ -4,7 +4,7 @@
 
 PTA 对拍测试仓和 ATK 测试仓的位置由用户指定，不从当前开发 worktree、历史机器路径或目录名称推断。这里的 PTA 路径是 MS/PTA 对拍框架所在的测试仓根目录；torch_npu/op-plugin 原始源码位置和固定版本另行核对，不能混作同一路径。
 
-当前独立框架为 [ms-pta-parity](https://gitcode.com/luochao60/ms-pta-parity)：`pta_root` 指其仓库根目录，模块为 `pta_parity/`；PTA 源码在 `third_party/torch_npu`，op-plugin 在其内部 `third_party/op-plugin`。这些是用户所选仓内的相对布局，不是对某台机器安装路径的约定。
+当前独立框架为 `ms-pta-parity`：`pta_root` 指其仓库根目录，模块为 `pta_parity/`；PTA 源码在 `third_party/torch_npu`，op-plugin 在其内部 `third_party/op-plugin`。这些是用户所选仓内的相对布局，不是对某台机器安装路径的约定。
 
 ## 首次使用与复用
 

@@ -61,6 +61,11 @@ class AcceptanceCounts(unittest.TestCase):
         result = self.check([self.empty(), self.event(self.compare())])
         self.assertEqual((result['passed_methods'], result['numerical_checks']), (1, 1))
 
+    def test_operator_may_already_carry_public_namespace(self):
+        self.task['operator'] = 'mindspore.mint.op'
+        result = self.check([self.event(self.compare())])
+        self.assertEqual(result['numerical_checks'], 1)
+
     def test_fake_empty_dtype_and_shape_failures_are_rejected(self):
         self.spec['count_unit'] = 'target_checks'
         for change in ({'pta_shape': [1], 'ms_shape': [1]}, {'ms_shape': [0, 3]},

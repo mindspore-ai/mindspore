@@ -106,6 +106,7 @@ class PublicFeatureTests(unittest.TestCase):
                    "---\nname: ms-pylint-fix\n---\nDon't fix pylint issues: no-member\n")
         self.write('.jenkins/rules/pylint/pylintrc', '[MASTER]\n')
         self.write('.jenkins/check/config/filter_pylint.txt', '')
+        self.write('.jenkins/check/config/whitelizard.txt', '')
         self.git('add', '.')
         self.git('commit', '-qm', 'Baseline component')
         self.base = self.git('rev-parse', 'HEAD')
@@ -135,8 +136,9 @@ class PublicFeatureTests(unittest.TestCase):
         task['pynative']['reason'] = '纯 Python 生成工具，不执行 MindSpore runtime。'
         task['delivery'].update(issue='I123', pr_title='Fix shared tooling')
         task['publication_authorized'] = True
-        task['lint_tools'] = {'pylint': [sys.executable, str(self.repo / 'lint_driver.py')]}
-        task['lint_versions'] = {'pylint': '1.0'}
+        task['lint_tools'] = {'pylint': [sys.executable, str(self.repo / 'lint_driver.py')],
+                              'lizard': [sys.executable, str(self.repo / 'lint_driver.py')]}
+        task['lint_versions'] = {'pylint': '1.0', 'lizard': '1.0'}
         task['tests'] = {
             'build': {'category': 'build', 'role': 'existing', 'paths': ['runner.py'],
                       'scenarios': 'Compile changed Python inputs', 'assertions': 'Syntax compilation succeeds'},
@@ -578,7 +580,7 @@ class PublicFeatureTests(unittest.TestCase):
         self.git('commit', '-qm', 'Extend shared tooling')
         self.update(lambda task: task['scope'].update({'extra.py': 'Related public extension'}))
         self.update(lambda task: task['tests']['lint']['scope_paths'].append('extra.py'))
-        self.git('remote', 'add', 'origin', 'https://gitcode.com/contributor/mindspore.git')
+        self.git('remote', 'add', 'origin', 'https://github.com/contributor/mindspore.git')
         _, task = public.load(self.path)
         _, response = self.fake_remote(task)
         if previous_title is not None:
@@ -637,11 +639,11 @@ class PublicFeatureTests(unittest.TestCase):
             return final['pr']
         with patch('remote_readback.fetch_issue', return_value=issue), \
                 patch('remote_readback.fetch_pr', side_effect=[previous, final]), \
-                patch('gitcode_delivery_pr.ensure_pr', side_effect=ensure):
+                patch('github_delivery_pr.ensure_pr', side_effect=ensure):
             self.assertEqual(self.quiet(public.publish, argparse.Namespace(task=str(self.path))), 0)
         with patch('remote_readback.fetch_issue', return_value=issue), \
                 patch('remote_readback.fetch_pr', return_value=final), \
-                patch('gitcode_delivery_pr.ensure_pr', side_effect=ensure) as backend:
+                patch('github_delivery_pr.ensure_pr', side_effect=ensure) as backend:
             self.assertEqual(self.quiet(public.publish, argparse.Namespace(task=str(self.path))), 0)
             backend.assert_called_once()
 
@@ -654,7 +656,7 @@ class PublicFeatureTests(unittest.TestCase):
                   'branch': 'public-feature', 'fork': 'contributor/mindspore',
                   'metadata': {key: previous['pr'][key] for key in ('title', 'body', 'draft')}}
         server = copy.deepcopy(previous['pr'])
-        server['html_url'] = 'https://gitcode.com/mindspore/mindspore/pulls/42'
+        server['html_url'] = 'https://github.com/mindspore-ai/mindspore/pull/42'
         return previous, task, target, server
 
     def test_live_history_rejects_external_same_head_metadata_but_prefix_is_unaffected(self):
@@ -673,13 +675,13 @@ class PublicFeatureTests(unittest.TestCase):
 
     def test_transport_rejects_external_same_head_metadata_before_push_or_patch(self):
         """Keep an imported PR's frozen metadata authoritative at the transport's first fresh GET."""
-        from gitcode_delivery_pr import ensure_pr
+        from github_delivery_pr import ensure_pr
         _, _, target, server = self.metadata_fixture()
         server['body'] = 'External reviewer edit'
         with patch('delivery_evidence.validate_publication_gate'), \
-                patch('gitcode_delivery_pr.token', return_value='fake'), \
-                patch('gitcode_delivery_pr.request_json', return_value=copy.deepcopy(server)) as endpoint, \
-                patch('gitcode_delivery_pr.push') as push, \
+                patch('github_delivery_pr.token', return_value='fake'), \
+                patch('github_delivery_pr.request_json', return_value=copy.deepcopy(server)) as endpoint, \
+                patch('github_delivery_pr.push') as push, \
                 self.assertRaisesRegex(ValueError, 'metadata changed remotely'):
             ensure_pr(self.path, existing_target=target)
         push.assert_not_called()
@@ -687,7 +689,7 @@ class PublicFeatureTests(unittest.TestCase):
 
     def test_transport_accepts_reviewed_partial_metadata_and_completed_retry(self):
         """Recover a permitted partial update, then verify the same completed target without another PATCH."""
-        from gitcode_delivery_pr import ensure_pr
+        from github_delivery_pr import ensure_pr
         previous, task, target, server = self.metadata_fixture()
         server['body'] = (self.directory / 'pr.md').read_text(encoding='utf-8')
         writes = []
@@ -712,9 +714,9 @@ class PublicFeatureTests(unittest.TestCase):
             server['head']['sha'] = self.git('rev-parse', 'HEAD')
 
         with patch('delivery_evidence.validate_publication_gate'), \
-                patch('gitcode_delivery_pr.token', return_value='fake'), \
-                patch('gitcode_delivery_pr.request_json', side_effect=endpoint), \
-                patch('gitcode_delivery_pr.push', side_effect=push):
+                patch('github_delivery_pr.token', return_value='fake'), \
+                patch('github_delivery_pr.request_json', side_effect=endpoint), \
+                patch('github_delivery_pr.push', side_effect=push):
             ensure_pr(self.path, existing_target=target)
             self.assertEqual(server['title'], task['delivery']['pr_title'])
             self.assertEqual(len(writes), 1)
@@ -730,7 +732,7 @@ class PublicFeatureTests(unittest.TestCase):
 
     def test_transport_refuses_concurrent_metadata_edit_after_checked_get(self):
         """A later GET cannot turn an external edit into the helper's new authorized baseline."""
-        from gitcode_delivery_pr import ensure_pr
+        from github_delivery_pr import ensure_pr
         _, _, target, server = self.metadata_fixture()
         requests = []
 
@@ -748,9 +750,9 @@ class PublicFeatureTests(unittest.TestCase):
             server['body'] = 'External concurrent edit'
 
         with patch('delivery_evidence.validate_publication_gate'), \
-                patch('gitcode_delivery_pr.token', return_value='fake'), \
-                patch('gitcode_delivery_pr.request_json', side_effect=endpoint), \
-                patch('gitcode_delivery_pr.push', side_effect=push), \
+                patch('github_delivery_pr.token', return_value='fake'), \
+                patch('github_delivery_pr.request_json', side_effect=endpoint), \
+                patch('github_delivery_pr.push', side_effect=push), \
                 self.assertRaisesRegex(ValueError, 'changed remotely'):
             ensure_pr(self.path, existing_target=target)
         self.assertEqual(requests, ['GET', 'GET'])
@@ -787,9 +789,9 @@ class PublicFeatureTests(unittest.TestCase):
 
         with patch('remote_readback.fetch_issue', return_value=issue), \
                 patch('remote_readback.fetch_pr', side_effect=fetch), \
-                patch('gitcode_delivery_pr.token', return_value='fake'), \
-                patch('gitcode_delivery_pr.request_json', side_effect=endpoint), \
-                patch('gitcode_delivery_pr.push') as push:
+                patch('github_delivery_pr.token', return_value='fake'), \
+                patch('github_delivery_pr.request_json', side_effect=endpoint), \
+                patch('github_delivery_pr.push') as push:
             self.assertEqual(self.quiet(public.publish, argparse.Namespace(task=str(self.path))), 0)
         push.assert_called_once()
         self.assertEqual(len(writes), 1)
@@ -997,7 +999,7 @@ class PublicFeatureTests(unittest.TestCase):
     def test_publish_reuses_backend_and_strict_remote_readback(self):
         """Verify publish reuses backend and strict remote readback."""
         self.prepare()
-        self.git('remote', 'add', 'origin', 'https://gitcode.com/contributor/mindspore.git')
+        self.git('remote', 'add', 'origin', 'https://github.com/contributor/mindspore.git')
         _, task = public.load(self.path)
         issue, response = self.fake_remote(task)
         def ensure(path):
@@ -1005,7 +1007,7 @@ class PublicFeatureTests(unittest.TestCase):
             delivery_evidence.validate_publication_gate(path)
             self.update(lambda task: task['delivery'].update(pr='42'))
             return response['pr']
-        with patch('gitcode_delivery_pr.ensure_pr', side_effect=ensure) as backend, \
+        with patch('github_delivery_pr.ensure_pr', side_effect=ensure) as backend, \
                 patch('remote_readback.fetch_issue', return_value=issue), \
                 patch('remote_readback.fetch_pr', return_value=response):
             self.assertEqual(self.quiet(public.publish, argparse.Namespace(task=str(self.path))), 0)
@@ -1016,7 +1018,7 @@ class PublicFeatureTests(unittest.TestCase):
     def test_remote_closed_wrong_fork_or_scope_rejected(self):
         """Verify remote closed wrong fork or scope rejected."""
         self.prepare()
-        self.git('remote', 'add', 'origin', 'https://gitcode.com/contributor/mindspore.git')
+        self.git('remote', 'add', 'origin', 'https://github.com/contributor/mindspore.git')
         self.update(lambda task: task['delivery'].update(pr='42'))
         _, task = public.load(self.path)
         for overrides in ({'state': 'closed'}, {'fork': 'someone/mindspore'}, {'scope': ['component.py']}):
@@ -1041,13 +1043,13 @@ class PublicFeatureTests(unittest.TestCase):
         """Verify publish requires authorization and exclusive lock."""
         self.prepare()
         self.update(lambda task: task.update(publication_authorized=False))
-        with patch('gitcode_delivery_pr.ensure_pr') as backend, self.assertRaisesRegex(ValueError, 'authorization'):
+        with patch('github_delivery_pr.ensure_pr') as backend, self.assertRaisesRegex(ValueError, 'authorization'):
             public.publish(argparse.Namespace(task=str(self.path)))
         backend.assert_not_called()
         self.update(lambda task: task.update(publication_authorized=True))
         with (self.directory / 'publication.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            with patch('gitcode_delivery_pr.ensure_pr') as backend, self.assertRaises(BlockingIOError):
+            with patch('github_delivery_pr.ensure_pr') as backend, self.assertRaises(BlockingIOError):
                 public.publish(argparse.Namespace(task=str(self.path)))
             backend.assert_not_called()
 
@@ -1057,7 +1059,7 @@ class PublicFeatureTests(unittest.TestCase):
         _, task = public.load(self.path)
         issue, _ = self.fake_remote(task)
         with patch('remote_readback.fetch_issue', return_value=issue), \
-                patch('gitcode_delivery_pr.ensure_pr',
+                patch('github_delivery_pr.ensure_pr',
                       side_effect=ValueError('uncertain response; search before retry')) as backend, \
                 self.assertRaisesRegex(ValueError, 'uncertain response'):
             public.publish(argparse.Namespace(task=str(self.path)))

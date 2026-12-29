@@ -119,7 +119,7 @@ def init(args):
     require(not (directory / 'task.json').exists(), 'task already exists')
     directory.mkdir(parents=True, exist_ok=True)
     task = {'schema_version': 1, 'kind': 'public_feature', 'name': args.name,
-            # The existing Feature Issue transport searches this label only.
+            # The existing Feature Issue transport searches by title only.
             'operator': args.name, 'mode': 'new', 'repo': repo,
             'base_ref': args.base, 'base_commit': tool().git(repo, 'rev-parse', args.base + '^{commit}'),
             'target_repo': args.target_repo, 'target_branch': args.target_branch,
@@ -729,7 +729,7 @@ def remote(path, task, delivered=False, previous_metadata=None):
             issue_detail.get('body', '').strip() == expected.strip(),
             'remote Feature Issue differs from reviewed draft')
     if delivered:
-        from gitcode_delivery_pr import fork_name, _validate_pr_identity
+        from github_delivery_pr import fork_name, _validate_pr_identity
         number = str(task['delivery']['pr'])
         response = fetch_pr(task['target_repo'], number)
         pr = response['pr']
@@ -767,7 +767,7 @@ def remote(path, task, delivered=False, previous_metadata=None):
 
 def history_identity(task, response, number):
     """Match a published PR to its exact source, target and local commit chain."""
-    from gitcode_delivery_pr import fork_name, _validate_pr_identity
+    from github_delivery_pr import fork_name, _validate_pr_identity
     pr = response['pr']
     branch = pr.get('head', {}).get('ref')
     head = pr.get('head', {}).get('sha')
@@ -892,7 +892,7 @@ def issue(args):
     """Create or reconcile an authorized Feature Issue under the publication lock."""
     path, task = load(args.task)
     require(task.get('publication_authorized') is True, 'record user publication authorization first')
-    from gitcode_delivery_issue import ensure_issue
+    from github_delivery_issue import ensure_issue
     with (path.parent / 'publication.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         ensure_issue(path)
@@ -903,7 +903,7 @@ def publish(args):
     """Check, publish once and confirm the exact server result under one lock."""
     path, task = load(args.task)
     require(task.get('publication_authorized') is True, 'record user publication authorization first')
-    from gitcode_delivery_pr import ensure_pr
+    from github_delivery_pr import ensure_pr
     with (path.parent / 'publication.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         check(argparse.Namespace(task=str(path), remote=True, delivered=False))

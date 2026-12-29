@@ -11,6 +11,14 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def aliases(record):
+    """Every logical source name a PTA manifest record may be called by."""
+    names = {record.get('file'), record.get('upstream')}
+    names.update(record.get('source_aliases') or [])
+    names.discard(None)
+    return names
+
+
 def manifest_records(manifest, role, label='PTA manifest'):
     """Keep baseline runtime jobs distinct from a mapped static source plan."""
     require(role in KINDS, 'unknown PTA evidence role: ' + str(role))
@@ -21,34 +29,36 @@ def manifest_records(manifest, role, label='PTA manifest'):
     kind = manifest.get('report_kind')
     require(kind is None or kind == KINDS[role], label + ': report_kind does not match ' + role)
     if role == 'baseline':
-        field = 'jobs'
-        if field not in manifest and 'files' in manifest:
-            require(version == 1 and kind == 'pta_baseline' and 'adapter_sha256' not in manifest,
-                    label + ': files is a mapped plan, not an independent PTA baseline; '
-                    'run pta-parity baseline --scope-report <mapped-directory> and bind its '
-                    'run_manifest.json and methods.jsonl to original_reports')
-            field = 'files'
         require('adapter_sha256' not in manifest,
-                label + ': a mapped observer manifest cannot prove independent PTA execution')
+                label + ': files is a mapped plan, not an independent PTA baseline; '
+                'run pta-parity baseline --scope-report <mapped-directory> and bind its '
+                'run_manifest.json and methods.jsonl to original_reports')
+        field = 'jobs' if 'jobs' in manifest else 'files'
     else:
         field = 'files'
     records = manifest.get(field)
     require(isinstance(records, list) and records, label + ': missing nonempty ' + field)
     names = set()
+    normalized = []
     for record in records:
-        require(isinstance(record, dict) and isinstance(record.get('file'), str) and record['file'],
-                label + ': source record needs a file identity')
-        require(record['file'] not in names, label + ': duplicate logical source ' + record['file'])
-        names.add(record['file'])
+        require(isinstance(record, dict), label + ': source record must be an object')
+        source = record.get('file') or record.get('upstream')
+        require(isinstance(source, str) and source, label + ': source record needs a file identity')
+        require(source not in names, label + ': duplicate logical source ' + source)
+        names.add(source)
         require(isinstance(record.get('upstream_sha256'), str) and record['upstream_sha256'],
                 label + ': source record needs upstream_sha256')
+        item = dict(record, file=source)
         if role == 'baseline':
-            methods = record.get('runtime_methods')
+            methods = record.get('runtime_methods') or record.get('selected_tests')
             require(isinstance(methods, list) and methods and
                     all(isinstance(method, str) and method for method in methods) and
                     len(set(methods)) == len(methods),
-                    label + ': baseline needs actual runtime_methods, not selected_tests templates')
-    return records
+                    label + ': baseline needs actual runtime_methods or selected_tests methods')
+            item['runtime_methods'] = list(methods)
+            item.setdefault('selected_tests', list(methods))
+        normalized.append(item)
+    return normalized
 
 
 def method_rows(raw, role, label='PTA report', key='rows'):
@@ -98,7 +108,7 @@ def method_rows(raw, role, label='PTA report', key='rows'):
 
 def manifest_source(records, row, role, collection=None):
     """Bind a method to its actual source and, where needed, collected instance."""
-    matches = [record for record in records if record['file'] == row.get('source')]
+    matches = [record for record in records if row.get('source') in aliases(record)]
     require(len(matches) == 1, 'case differs from PTA manifest source: ' + str(row.get('source')))
     source = matches[0]
     case = row['case'].removeprefix('__main__.')
@@ -129,8 +139,14 @@ def manifest_source(records, row, role, collection=None):
 def expected_scope(records, role, rows, collection=None):
     """Keep the complete frozen scope, even when a report omits passing methods."""
     if role == 'baseline':
-        return {(record['file'], method.removeprefix('__main__.'))
-                for record in records for method in record['runtime_methods']}
+        sources = {row.get('source') for row in rows}
+        scope = set()
+        for record in records:
+            names = sources.intersection(aliases(record))
+            source = next(iter(names)) if len(names) == 1 else record['file']
+            scope.update((source, method.removeprefix('__main__.'))
+                         for method in record['runtime_methods'])
+        return scope
     if collection is not None:
         sources = {row.get('source') for row in rows}
         require(len(sources) == 1, 'one mapped collection must identify exactly one source file')

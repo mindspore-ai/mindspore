@@ -2,5 +2,6 @@
 cpplint==2.0.2
 cmakelint==1.4.1
 pymarkdownlnt==0.9.33
+lizard==1.17.19
 # Also install pylint and clang-format at the target checkout/CI versions.
 # Native tools (git, bash, cppcheck) are not installed by this requirements file.

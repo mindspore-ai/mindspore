@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import xml.etree.ElementTree as ET
 import operator_config
 
@@ -16,8 +17,11 @@ CMAKE_FILTER = ('+convention/filename,+linelength,+package/consistency,+readabil
                 '-readability/mixedcase,-readability/wonkycase,-syntax,+whitespace/eol,'
                 '+whitespace/extra,+whitespace/indent,+whitespace/mismatch,+whitespace/newline,+whitespace/tabs')
 LABELS = ('Feature', 'Description', 'Expectation')
-VERSION = 1
-TOOL_VERSIONS = {'cpplint': '2.0.2', 'cmakelint': '1.4.1', 'cppcheck': '1.90', 'markdownlint': '0.9.33'}
+VERSION = 2
+TOOL_VERSIONS = {'cpplint': '2.0.2', 'cmakelint': '1.4.1', 'cppcheck': '1.90',
+                 'markdownlint': '0.9.33', 'lizard': '1.17.19'}
+LIZARD_CCN = 19
+LIZARD_NLOC = 100
 
 
 def policy_hash():
@@ -30,6 +34,8 @@ def scopes(files):
     return {
         'cpplint': sorted(p for p in files if Path(p).suffix in CXX and not p.startswith('tests/')),
         'cppcheck': sorted(p for p in files if Path(p).suffix in SOURCE and not p.startswith('tests/')),
+        'lizard': sorted(p for p in files if Path(p).suffix in CXX | {'.py'}
+                         and not any(part in ('tests', 'test', 'third_party') for part in Path(p).parts)),
         'cmakelint': sorted(p for p in files if Path(p).suffix == '.cmake' or Path(p).name.lower() == 'cmakelists.txt'),
         'markdownlint': sorted(p for p in files if Path(p).suffix == '.md'),
         'test_design': sorted(p for p in files if p.startswith('tests/') and Path(p).suffix in CXX | {'.py'}),
@@ -234,7 +240,33 @@ def tool_commands(python):
         'cmakelint': [python, '-c', 'from cmakelint.main import main; raise SystemExit(main())'],
         'cppcheck': ['cppcheck'],
         'markdownlint': [python, '-m', 'pymarkdown'],
+        'lizard': [python, '-m', 'lizard'],
     }
+
+
+def lizard_whitelist(repo, task):
+    """Normalize the repository whitelist to local repo-relative paths."""
+    source = repo / operator_config.repo_file(task, 'whitelizard')
+    lines = []
+    for raw in source.read_text(encoding='utf-8').splitlines():
+        path, separator, functions = raw.partition(':')
+        if separator and (path.startswith('mindspore/mindspore/') or path.startswith('mindspore/model_zoo/')):
+            raw = path[len('mindspore/'):] + separator + functions
+        lines.append(raw)
+    return '\n'.join(lines) + '\n'
+
+
+def lizard_findings(text):
+    """Parse warnings-only Lizard output into structured findings."""
+    findings = []
+    for line in text.splitlines():
+        match = re.match(r'^(.+?):(\d+): warning: (.+) has (\d+) NLOC, (\d+) CCN,', line)
+        if match:
+            findings.append({'path': match.group(1), 'line': int(match.group(2)),
+                             'function': match.group(3), 'message': match.group(3),
+                             'nloc': int(match.group(4)), 'ccn': int(match.group(5)),
+                             'symbol': 'lizard'})
+    return findings
 
 
 def verify_version(task, name, text):
@@ -304,6 +336,19 @@ def run(path, task, files, python, command, read_log, parse_filters, filter_mess
                     (repo / config).read_text(encoding="utf-8"), parse_filters), repo, set())
                 row.update(findings=active, filtered=filtered)
                 row['status'] = 'passed' if item['exit_code'] == 0 and not active else 'failed'
+            elif name == 'lizard':
+                config = operator_config.repo_file(task, 'whitelizard')
+                configs.append(config)
+                with tempfile.TemporaryDirectory() as temporary:
+                    whitelist = Path(temporary) / 'whitelizard.txt'
+                    whitelist.write_text(lizard_whitelist(repo, task), encoding='utf-8')
+                    item = command(path, argv + ['-l', 'cpp', '-l', 'python', '-l', 'java',
+                                                 '-C', str(LIZARD_CCN), '-L', str(LIZARD_NLOC),
+                                                 '-W', str(whitelist), '-w', *selected], repo)
+                commands.append(item)
+                findings = lizard_findings(read_log(item))
+                row.update(findings=findings, filtered=[])
+                row['status'] = 'passed' if item['exit_code'] == 0 and not findings else 'failed'
             elif name == 'cmakelint':
                 item = command(path, argv + ['--filter=' + CMAKE_FILTER, '--spaces=2',
                                '--linelength=120', '--quiet', *selected], repo)

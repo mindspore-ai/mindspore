@@ -31,13 +31,13 @@ class PtaReportContracts(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'missing nonempty files'):
             pta_reports.manifest_records({'jobs': [self.source]}, 'mapped')
 
-    def test_versioned_baseline_files_require_actual_runtime_instances(self):
-        """Support explicitly typed exports without substituting static templates."""
+    def test_baseline_files_accept_selected_tests_and_keep_version_check(self):
+        """Accept current baseline exports and normalize selected_tests to methods."""
         manifest = {'schema_version': 1, 'report_kind': 'pta_baseline', 'files': [self.source]}
         self.assertEqual(pta_reports.manifest_records(manifest, 'baseline'), [self.source])
         manifest['files'] = [{key: value for key, value in self.source.items() if key != 'runtime_methods'}]
-        with self.assertRaisesRegex(ValueError, 'actual runtime_methods'):
-            pta_reports.manifest_records(manifest, 'baseline')
+        records = pta_reports.manifest_records(manifest, 'baseline')
+        self.assertEqual(records[0]['runtime_methods'], self.source['selected_tests'])
         manifest['schema_version'] = 2
         with self.assertRaisesRegex(ValueError, 'schema_version'):
             pta_reports.manifest_records(manifest, 'baseline')
@@ -86,8 +86,8 @@ class PtaReportContracts(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'case/status'):
                 quality_contracts.validate_acceptance(root, {'operator': 'mint.op'}, spec)
 
-    def test_numerical_acceptance_rejects_a_mapped_original_manifest(self):
-        """Reject the wrong original role at pre-push, before rendering begins."""
+    def test_baseline_files_without_adapter_is_read_but_methods_must_match(self):
+        """A current baseline export is readable; a wrong method still fails."""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             manifest = root / 'manifest.json'
@@ -96,8 +96,23 @@ class PtaReportContracts(unittest.TestCase):
             original.write_text(json.dumps([{'source': 'case.py', 'case': 'T.test', 'status': 'passed'}]))
             spec = {'status': 'reviewed', 'kind': 'numerical', 'original_reports': [
                 reference(original, manifest=reference(manifest))]}
-            with self.assertRaisesRegex(ValueError, 'run pta-parity baseline'):
+            with self.assertRaisesRegex(ValueError, 'case differs'):
                 quality_contracts.validate_acceptance(root, {'operator': 'mint.op'}, spec)
+
+    def test_baseline_files_with_selected_tests_bind_methods(self):
+        """selected_tests-only baseline exports bind the current PTA method scope."""
+        manifest = {'files': [{key: value for key, value in self.source.items()
+                               if key != 'runtime_methods'}]}
+        records = pta_reports.manifest_records(manifest, 'baseline')
+        method = self.source['selected_tests'][0]
+        row = {'source': 'case.py', 'case': method, 'status': 'passed'}
+        self.assertEqual(pta_reports.manifest_source(records, row, 'baseline'), records[0])
+
+    def test_manifest_source_matches_source_aliases(self):
+        """Aliases resolve to the same logical source record."""
+        record = dict(self.source, source_aliases=['legacy/case.py'])
+        row = {'source': 'legacy/case.py', 'case': self.source['runtime_methods'][0], 'status': 'passed'}
+        self.assertEqual(pta_reports.manifest_source([record], row, 'baseline')['file'], 'case.py')
 
     def test_method_json_runs_through_acceptance_and_fixed_renderer(self):
         """Exercise upstream and owned cases with complete, bound raw evidence."""

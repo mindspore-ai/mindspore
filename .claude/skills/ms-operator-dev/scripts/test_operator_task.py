@@ -884,6 +884,7 @@ Fixes #I12
         self.write(tasktool.PYLINT_SKILL, "---\nname: ms-pylint-fix\n---\nDon't fix pylint issues: no-member\n")
         self.write('.jenkins/rules/pylint/pylintrc', '[MASTER]\n')
         self.write('.jenkins/check/config/filter_pylint.txt', '"mindspore/op.py" "unused-import"\n')
+        self.write('.jenkins/check/config/whitelizard.txt', '')
         self.write('.jenkins/rules/markdownlint/markdownlint_mindspore.rb', 'all\n')
         self.git('add', '.')
         self.git('commit', '--amend', '-qm', 'fix: python fixture')
@@ -891,6 +892,9 @@ Fixes #I12
         output = json.dumps(messages) if raw is None else raw
         executable.write_text('#!' + sys.executable + '\nimport sys\n'
                               'if "pymarkdown" in sys.argv:\n    print("0.9.33" if "version" in sys.argv else "")\n'
+                              'elif "lizard" in sys.argv:\n'
+                              '    if "--version" in sys.argv:\n        print("1.17.19")\n'
+                              '    raise SystemExit(0)\n'
                               'elif "--version" in sys.argv:\n    print("fixture pylint")\n'
                               'else:\n    print(' + repr(output) + ')\n    raise SystemExit(' + str(code) + ')\n')
         executable.chmod(0o755)

@@ -2,7 +2,7 @@
 
 仅在需要核对 mint.npu 薄包装、YAML 生成或前反向细节时阅读。执行步骤见 [mint.npu 流程](../mint-npu-operator-workflow.md)；本案例不选择后续开发样本，也不把历史支持范围设为其他算子的默认值。
 
-流程依据为 [MindSpore !93451](https://gitcode.com/mindspore/mindspore/merge_requests/93451)，核对的 head 为 `92dd99893da4abc585152e78441e48d72dc5f004`，base 为 `4033f7a59b2ce7bb23b5d0cb8b1dff81cf57f7c1`。该 PR 新增 `mint.npu` 模块及 `npu_rms_norm` 前反向。此处记录的是固定提交的实现，不能据此假定 PR 已合入或目标分支已经具备该模块；PR 中的历史测试结果也不代表后续算子的验证结果。
+流程依据为历史 MindSpore PR !93451，核对的 head 为 `92dd99893da4abc585152e78441e48d72dc5f004`，base 为 `4033f7a59b2ce7bb23b5d0cb8b1dff81cf57f7c1`。该 PR 新增 `mint.npu` 模块及 `npu_rms_norm` 前反向。此处记录的是固定提交的实现，不能据此假定 PR 已合入或目标分支已经具备该模块；PR 中的历史测试结果也不代表后续算子的验证结果。
 
 ## 已核对实现
 

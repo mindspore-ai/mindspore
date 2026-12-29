@@ -1,4 +1,4 @@
-"""Standalone release preparation, review binding and gated GitCode publication."""
+"""Standalone release preparation, review binding and gated GitHub publication."""
 import argparse
 import json
 from pathlib import Path
@@ -103,7 +103,7 @@ def render(args):
 
 def create_issue(args):
     """Verify create issue."""
-    from gitcode_delivery_issue import ensure_issue
+    from github_delivery_issue import ensure_issue
     ensure_issue(Path(args.task).resolve())
     return 0
 
@@ -114,7 +114,7 @@ def publish(args):
     """Precheck -> one bounded publication -> live readback; never runs operator tests."""
     import fcntl
     import operator_task as tool
-    from gitcode_delivery_pr import ensure_pr
+    from github_delivery_pr import ensure_pr
     path, task = tool.load_task(args.task)
     with (path.parent / 'publication.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

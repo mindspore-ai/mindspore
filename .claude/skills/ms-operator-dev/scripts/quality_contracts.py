@@ -8,7 +8,8 @@ from xml.etree import ElementTree
 import execution_contracts
 import delivery_protocol
 from evidence_io import digest
-from pta_reports import expected_scope, manifest_records, manifest_source, method_rows
+from method_results import public_entry
+from pta_reports import aliases, expected_scope, manifest_records, manifest_source, method_rows
 
 
 ERROR = re.compile(r'\[ERROR\]|^Traceback \(most recent call last\):')
@@ -242,7 +243,7 @@ def validate_contract_acceptance(root, task, spec):
                 execution = event.get('execution') or {}
                 require(event.get('status') == 'metadata_only' and
                         execution.get('public_api') is True and
-                        execution.get('actual_entry') == 'mindspore.' + task['operator'],
+                        execution.get('actual_entry') == public_entry(task['operator']),
                         'metadata check is outside target public entry: ' + name)
                 for comparison in event.get('comparisons', []):
                     require(comparison.get('passed') is True and
@@ -434,7 +435,7 @@ def source_assertion(event, contract, negative, operator):
             not all(isinstance(name, str) and name for name in expected) or
             not set(expected).intersection(negative.get('exception_mro', [])) or
             execution.get('public_api') is not True or
-            execution.get('actual_entry') != 'mindspore.' + operator):
+            execution.get('actual_entry') != public_entry(operator)):
         return False
     pattern = contract.get('pattern')
     return pattern is None or (isinstance(pattern, str) and
@@ -447,7 +448,7 @@ def optimizer_metadata(event, operator):
     forward = event.get('forward') or {}
     require(event.get('phase') == 'constructor' and execution.get('phase') == 'constructor' and
             execution.get('entry_kind') == 'optimizer' and execution.get('public_api') is True and
-            execution.get('actual_entry') == 'mindspore.' + operator and forward.get('passed') is True and
+            execution.get('actual_entry') == public_entry(operator) and forward.get('passed') is True and
             forward.get('numerical_validation') is False and
             forward.get('validation_limit') == 'optimizer_constructor_contract',
             'unverified optimizer constructor metadata')
@@ -482,7 +483,7 @@ def constructor_exception(event, operator):
     return (event.get('phase') == 'constructor' and execution.get('phase') == 'constructor' and
             execution.get('entry_kind') == 'optimizer' and event.get('exception_source') == 'source_assertion' and
             negative.get('phase') == 'constructor' and negative.get('execution') == execution and
-            execution.get('actual_entry') == 'mindspore.' + operator and execution.get('public_api') is True and
+            execution.get('actual_entry') == public_entry(operator) and execution.get('public_api') is True and
             isinstance(expected, list) and bool(expected) and
              all(isinstance(name, str) and name for name in expected) and
             isinstance(mro, list) and bool(mro) and all(isinstance(name, str) and name for name in mro) and
@@ -539,14 +540,14 @@ def validate_acceptance(root, task, spec):
             jobs = manifest_records(manifest, 'baseline', reference['manifest']['path'])
             sources = {original.get('source', '') for original in original_rows}
             for job in jobs:
-                if job['file'] in sources:
-                    original_scope.update((job['file'], case.removeprefix('__main__.'))
+                for source in sources.intersection(aliases(job)):
+                    original_scope.update((source, case.removeprefix('__main__.'))
                                           for case in job['runtime_methods'])
             for original in original_rows:
                 case = original['case'].removeprefix('__main__.')
                 ident = (original.get('source', ''), case)
                 require(ident not in originals, 'duplicate original mixed contract method')
-                matched_jobs = [job for job in jobs if job['file'] == ident[0]]
+                matched_jobs = [job for job in jobs if ident[0] in aliases(job)]
                 require(len(matched_jobs) == 1 and case in matched_jobs[0]['runtime_methods'],
                         'mixed original method differs from manifest')
                 require(ident in rows and rows[ident].get('upstream_sha256') == matched_jobs[0]['upstream_sha256'],
@@ -575,7 +576,7 @@ def validate_acceptance(root, task, spec):
         if not spec.get('target_public_only'):
             return True
         execution = event.get('execution') or {}
-        return execution.get('public_api') is True and execution.get('actual_entry') == 'mindspore.' + task['operator']
+        return execution.get('public_api') is True and execution.get('actual_entry') == public_entry(task['operator'])
 
     for ident, row in rows.items():
         name = ident[1]

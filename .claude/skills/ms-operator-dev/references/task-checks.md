@@ -14,7 +14,7 @@ export MS_OPERATOR_CONFIG="$operator_config_file"
 python "$MS_SKILL_ROOT/scripts/operator_task.py" init \
   --repo "$ms_task_worktree" --base upstream/next_gen \
   --operator mint.example --mode repair \
-  --target-repo mindspore/mindspore --target-branch next_gen \
+  --target-repo mindspore-ai/mindspore --target-branch next_gen \
   --directory "$operator_task_dir"
 ```
 
@@ -103,9 +103,9 @@ python "$MS_SKILL_ROOT/scripts/operator_task.py" reuse \
 
 ## 执行 lint
 
-`lint` 现在按完整 PR 变更范围执行本地检查矩阵：ClangFormat、Pylint、Cpplint、Cppcheck、Cmakelint、Markdown 和测试说明检查；不适用项记为 `not_applicable`。回执包含策略哈希和逐项文件覆盖，`pre-push` 拒绝旧的或缺项的 lint 回执。工具/配置缺失或解析失败不能记通过。
+`lint` 现在按完整 PR 变更范围执行本地检查矩阵：ClangFormat、Pylint、Cpplint、Cppcheck、Lizard、Cmakelint、Markdown 和测试说明检查；不适用项记为 `not_applicable`。回执包含策略哈希和逐项文件覆盖，`pre-push` 拒绝旧的或缺项的 lint 回执。工具/配置缺失或解析失败不能记通过。
 
-Python 环境需有 `cpplint==2.0.2`、`cmakelint==1.4.1`、`pymarkdownlnt==0.9.33`（仅适用类型需要），Cppcheck 默认 `1.90`，ClangFormat/Pylint 仍按目标仓规则。`task.json` 可通过 `lint_tools.<检查名>` 的 argv 列表指定工具路径，通过 `lint_versions.<检查名>` 记录明确的工具基线；路径只放本机任务配置，不写入可迁移 skill 默认值。Markdown 本地使用 PyMarkdown 并转换仓库 MD 规则，不宣称与 CI Ruby 引擎完全等价。共享规则改变或新增其他语言时先核对 CI 要求，不能仅凭这张本地矩阵宣称全 CI 通过。
+Python 环境需有 `cpplint==2.0.2`、`cmakelint==1.4.1`、`pymarkdownlnt==0.9.33`、`lizard==1.17.19`（仅适用类型需要），Cppcheck 默认 `1.90`，ClangFormat/Pylint 仍按目标仓规则。`task.json` 可通过 `lint_tools.<检查名>` 的 argv 列表指定工具路径，通过 `lint_versions.<检查名>` 记录明确的工具基线；路径只放本机任务配置，不写入可迁移 skill 默认值。Markdown 本地使用 PyMarkdown 并转换仓库 MD 规则，不宣称与 CI Ruby 引擎完全等价；Lizard 默认按 CI 阈值 `-C 19 -L 100` 检查变更的 C/C++ 与 Python 源文件，并使用仓库 `whitelizard` 过滤存量例外。共享规则改变或新增其他语言时先核对 CI 要求，不能仅凭这张本地矩阵宣称全 CI 通过。
 
 ```bash
 python "$MS_SKILL_ROOT/scripts/operator_task.py" lint \
@@ -128,9 +128,9 @@ Python 使用目标 checkout 的 `.claude/skills/ms-pylint-fix/SKILL.md`、pylin
 
 ## 远端核验边界
 
-当前内置 GitCode v5 只读查询，凭据由脚本内部从 `GITCODE_ACCESS_TOKEN` 或现有 gitcode-skills 本机配置读取；不把凭据放进 task.json、命令行或报告。工具只发 GET，不发布、修改或关闭任何 Issue/PR。网络、权限、字段或分页异常均报未验证，不降级为通过。远端原始响应保存在任务目录，检查时重新查询，不用旧缓存代替实时结果。
+当前内置 GitHub API 只读查询，凭据由脚本内部从 `GITHUB_TOKEN`/`GH_TOKEN` 或现有 `github-skills` 本机配置读取；不把凭据放进 task.json、命令行或报告。工具只发 GET/查询请求，不发布、修改或关闭任何 Issue/PR。网络、权限、字段或分页异常均报未验证，不降级为通过。远端原始响应保存在任务目录，检查时重新查询，不用旧缓存代替实时结果。
 
-接口依据：[Issue 详情](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo-issues-number/)、[PR 关联 Issue](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo-pulls-number-issues/)。PR 详情、文件及 commits 使用同版本 API；平台迁移或字段不兼容时先调整核验工具，不猜测远端状态。
+接口依据：[Issue 详情](https://docs.github.com/en/rest/issues/issues#get-an-issue)、[PR closingIssuesReferences](https://docs.github.com/en/graphql/reference/objects#pullrequest)。PR 详情、文件及 commits 使用同版本 REST API；平台迁移或字段不兼容时先调整核验工具，不猜测远端状态。
 
 离线自测命令：`python scripts/test_operator_task.py`（从 skill 目录运行）。测试在临时 Git 仓库和模拟 API/工具输出上执行，不代表 Ascend 算子、真实 pylint 或线上 PR 已验收。
 
@@ -178,7 +178,7 @@ Python 使用目标 checkout 的 `.claude/skills/ms-pylint-fix/SKILL.md`、pylin
    python "$MS_SKILL_ROOT/scripts/operator_task.py" publish --task "$operator_task_dir/task.json"
    ```
 
-   入口依次核对复核/生成记录、完整 pre-push、执行一次受控 GitCode 发布、完整 delivered 回读。缺 lint、必需验收失败、模板缺项、过期源码或改动正文时不会调用发布端。创建正式 `open/draft=false` PR，并核对源码、正文、提交及 Issue；回读失败保留 published_unverified，不自动重复创建。已有不确定远端结果先只读核查后再恢复。
+   入口依次核对复核/生成记录、完整 pre-push、执行一次受控 GitHub 发布、完整 delivered 回读。缺 lint、必需验收失败、模板缺项、过期源码或改动正文时不会调用发布端。创建正式 `open/draft=false` PR，并核对源码、正文、提交及 Issue；回读失败保留 published_unverified，不自动重复创建。已有不确定远端结果先只读核查后再恢复。
 
 `publish` 只复查已有回执，不执行 build/run/lint，不重跑数值用例；缺检查返回对应阶段补齐。模型无法调用独立 reviewer 时继续其余开发验证，如实报告未完成，不伪造记录。用户明确要求临时联调时仍按固定模板保留已完成/未完成边界，不使用正式 publish 将未完成任务报为交付。
 

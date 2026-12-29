@@ -212,12 +212,12 @@ class PortableConfig(unittest.TestCase):
             self.assertEqual(test_repositories.config_path(str(legacy)), legacy)
             self.assertEqual(test_repositories.check(self.file, ['pta'])['repositories']['pta'], str(self.repo))
 
-    def test_gitcode_credentials_follow_configured_environment(self):
+    def test_github_credentials_follow_configured_environment(self):
         self.save({'credentials': {'token_env': 'OPERATOR_FIXTURE_TOKEN'}})
         with patch.dict(os.environ, {'MS_OPERATOR_CONFIG': str(self.file), 'OPERATOR_FIXTURE_TOKEN': 'fixture-value'}):
             self.assertEqual(remote_readback.token(), 'fixture-value')
 
-    def test_gitcode_credentials_follow_configured_file(self):
+    def test_github_credentials_follow_configured_file(self):
         token_file = self.file.parent / 'credential.json'
         token_file.write_text('{"access_token":"fixture-file-value"}')
         self.save({'credentials': {'token_env': 'NO_TOKEN', 'token_file': 'credential.json'}})

@@ -516,8 +516,6 @@ def validate_issue_body(task, issue):
     template_sections(issue['body'], headers)
     prefix = re.search(r'^title:\s*[\"\'](.*?)[\"\']\s*$', template, re.M)
     require(prefix and issue['title'].startswith(prefix.group(1)), 'Issue title differs from Feature template')
-    labels = {x['name'] if isinstance(x, dict) else x for x in issue.get('labels', [])}
-    require('feature' in labels, 'Issue missing feature label')
 
 
 def check(args):

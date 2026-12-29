@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only preflight. Never builds, sources scripts, contacts GitCode, or initializes devices."""
+"""Read-only preflight. Never builds, sources scripts, contacts GitHub, or initializes devices."""
 import argparse
 import json
 from pathlib import Path
@@ -132,8 +132,8 @@ def check(data, source, stages, repo_override=None, kinds=('pta', 'atk'), test_c
         def credentials():
             value, reference = config.credential_token(data)
             if not value:
-                raise ValueError('configure GitCode token environment or token file; do not store the token in config')
-            return {'provider': 'GitCode', 'source': reference, 'network_verified': False}
+                raise ValueError('configure GitHub token environment or token file; do not store the token in config')
+            return {'provider': 'GitHub', 'source': reference, 'network_verified': False}
         verify('delivery_credentials', credentials)
     return {'configuration': str(source) if source else None, 'checks': rows,
             'passed': all(row['status'] == 'passed' for row in rows),

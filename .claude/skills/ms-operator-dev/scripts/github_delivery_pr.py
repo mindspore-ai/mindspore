@@ -1,4 +1,4 @@
-"""Push one reviewed operator commit and create/update its GitCode PR from the host."""
+"""Push one reviewed operator commit and create/update its GitHub PR from the host."""
 import json
 import os
 from pathlib import Path
@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from urllib.parse import urlparse
 
-from gitcode_delivery_issue import IssueError, atomic_write, request_json, token
+from github_delivery_issue import IssueError, atomic_write, graphql, request_json, token
 from pr_render import git
 
 
@@ -48,11 +48,13 @@ def sanitize_pr_body(body, issue):
 
 def fork_name(worktree):
     """Verify fork name."""
-    remote = git(worktree, 'remote', 'get-url', 'origin')
-    path = urlparse(remote).path.strip('/').removesuffix('.git')
-    if not remote.startswith('https://gitcode.com/') or not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', path):
-        raise PullRequestError('origin fetch URL must identify a GitCode fork')
-    return path
+    remote = git(worktree, 'remote', 'get-url', 'origin').strip()
+    match = re.fullmatch(
+        r'(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)'
+        r'([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?', remote)
+    if not match:
+        raise PullRequestError('origin fetch URL must identify a GitHub fork')
+    return match.group(1)
 
 
 def matching_prs(repo, fork, branch, base, access_token):
@@ -64,13 +66,13 @@ def matching_prs(repo, fork, branch, base, access_token):
         if not isinstance(result, list):
             raise PullRequestError('PR search returned an invalid response')
         for item in result:
-            source = item.get('head', {}).get('ref') or item.get('source_branch')
-            target = item.get('base', {}).get('ref') or item.get('target_branch')
-            if source != branch or target != base:
+            head, target = item.get('head') or {}, item.get('base') or {}
+            if head.get('ref') != branch or target.get('ref') != base:
                 continue
-            if not item.get('head', {}).get('repo') and item.get('number'):
+            if not head.get('repo') and item.get('number'):
                 item = request_json('GET', 'repos/' + repo + '/pulls/' + str(item['number']), access_token)
-            if item.get('head', {}).get('repo', {}).get('full_name', '').lower() == fork.lower():
+                head, target = item.get('head') or {}, item.get('base') or {}
+            if (head.get('repo') or {}).get('full_name', '').lower() == fork.lower():
                 matched.append(item)
         if len(result) < 100:
             return matched
@@ -79,17 +81,17 @@ def matching_prs(repo, fork, branch, base, access_token):
 
 def git_auth_env(access_token, directory):
     """Use a temporary askpass helper without putting the token in Git URLs."""
-    askpass = Path(directory) / 'gitcode-askpass.sh'
+    askpass = Path(directory) / 'github-askpass.sh'
     askpass.write_text('''#!/bin/sh
 case "$1" in
-  *Username*) printf '%s\\n' oauth2 ;;
-  *Password*) printf '%s\\n' "$OPDEV_GITCODE_TOKEN" ;;
+  *Username*) printf '%s\\n' x-access-token ;;
+  *Password*) printf '%s\\n' "$OPDEV_GITHUB_TOKEN" ;;
   *) exit 1 ;;
 esac
 ''', encoding='utf-8')
     askpass.chmod(0o700)
     env = dict(os.environ, GIT_ASKPASS=str(askpass), GIT_TERMINAL_PROMPT='0',
-               OPDEV_GITCODE_TOKEN=access_token)
+               OPDEV_GITHUB_TOKEN=access_token)
     return env
 
 
@@ -103,9 +105,9 @@ def push(worktree, fork, branch, commit, base, access_token, expected_head=None)
     lfs = any(subprocess.run(['git', '-C', str(worktree), 'show', 'HEAD:' + name],
                              capture_output=True, check=False).stdout.startswith(
                                  b'version https://git-lfs.github.com/spec/v1') for name in changed)
-    url = 'https://gitcode.com/' + fork + '.git'
+    url = 'https://github.com/' + fork + '.git'
     ref = 'refs/heads/' + branch
-    with tempfile.TemporaryDirectory(prefix='opdev-gitcode-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='opdev-github-') as temporary:
         env = git_auth_env(access_token, temporary)
         if not lfs:
             env['GIT_LFS_SKIP_PUSH'] = '1'
@@ -142,16 +144,33 @@ def _validate_pr_identity(detail, repo, number, fork, branch, base, commit):
         raise PullRequestError('PR identity changed; reconcile repository, head, fork, branch, target and state')
 
 
+def mark_ready(detail, access_token):
+    """Convert a draft PR to ready-for-review through the GitHub GraphQL mutation."""
+    node_id = detail.get('node_id')
+    if not isinstance(node_id, str) or not node_id:
+        raise PullRequestError('PR lacks node_id required to leave draft state')
+    query = ('mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id})'
+             '{pullRequest{isDraft}}}')
+    try:
+        data = graphql(query, {'id': node_id}, access_token)
+    except IssueError as exc:
+        raise PullRequestError(str(exc)) from None
+    result = data.get('markPullRequestReadyForReview')
+    if not isinstance(result, dict) or (result.get('pullRequest') or {}).get('isDraft') is not False:
+        raise PullRequestError('PR draft state update was not confirmed')
+
+
 def update_existing_pr(repo, number, access_token, *, fork, branch, base, commit, title, body, previous):
-    """Update one verified PR: JSON once, then at most one form compatibility write.
+    """Update one verified PR: one JSON write, then read back the exact result.
 
     ``previous`` is the caller's verified remote metadata baseline, not the new
     local draft. Re-read before and after writes; refuse third-party edits.
     An uncertain write is resolved only by GET and never blindly retried.
     """
     endpoint = 'repos/' + repo + '/pulls/' + str(number)
-    desired = {'title': title, 'body': body, 'draft': False}
-    if not isinstance(previous, dict) or any(key not in previous for key in desired):
+    desired = {'title': title, 'body': body}
+    if not isinstance(previous, dict) or any(
+            key not in previous for key in ('title', 'body', 'draft')):
         raise PullRequestError('Verified previous PR metadata is required before updating')
     previous_head = previous.get('head')
     if not isinstance(previous_head, dict) or not previous_head.get('sha'):
@@ -167,35 +186,41 @@ def update_existing_pr(repo, number, access_token, *, fork, branch, base, commit
         for key, value in desired.items():
             if key not in detail or (detail[key] != previous[key] and detail[key] != value):
                 raise PullRequestError('PR ' + key + ' changed remotely; reconcile before overwriting')
+        if 'draft' not in detail or detail['draft'] not in (previous.get('draft'), False):
+            raise PullRequestError('PR draft changed remotely; reconcile before overwriting')
         return detail
 
     def complete(detail):
         return (detail.get('title') == title and detail.get('body') == body
                 and detail.get('draft') is False)
 
-    for form in (False, True):
-        before = readback()
-        if complete(before):
-            return before
-        # Use the immediately observed metadata as the next concurrency baseline.
-        previous = {key: before[key] for key in desired}
-        payload = {key: value for key, value in desired.items() if before.get(key) != value}
-        if 'body' in payload:
-            payload['description'] = body
-        write_error = None
+    before = readback()
+    if complete(before):
+        return before
+    # Use the immediately observed metadata as the next concurrency baseline.
+    previous = {key: before.get(key) for key in ('title', 'body', 'draft')}
+    payload = {key: value for key, value in desired.items() if before.get(key) != value}
+    write_error = None
+    if payload:
         try:
-            request_json('PATCH', endpoint, access_token, payload=payload, **({'form': True} if form else {}))
+            request_json('PATCH', endpoint, access_token, payload=payload)
         except IssueError as exc:
             write_error = exc
+    after = readback()
+    if complete(after):
+        return after
+    if write_error is not None:
+        raise PullRequestError(str(write_error)) from None
+    if after.get('draft') is True and payload:
+        # Title/body updates landed; convert the still-draft PR only after readback.
+        mark_ready(after, access_token)
         after = readback()
-        if complete(after):
-            return after
-        if write_error is not None:
-            raise PullRequestError(str(write_error)) from None
-        # A successful HTTP status with unchanged/partially applied metadata is
-        # not success. Only the bounded form fallback may follow a JSON write.
-        previous = {key: after[key] for key in desired}
-    raise PullRequestError('PR update readback differs after JSON and form attempts; reconcile before retrying')
+    elif after.get('draft') is True and not payload:
+        mark_ready(after, access_token)
+        after = readback()
+    if complete(after):
+        return after
+    raise PullRequestError('PR update readback differs after JSON update; reconcile before retrying')
 
 
 def ensure_pr(task_path, existing_target=None):
@@ -273,11 +298,9 @@ def ensure_pr(task_path, existing_target=None):
             detail = update_existing_pr(repo, number, access_token, fork=fork, branch=branch, base=base,
                                         commit=commit, title=title, body=body, previous=existing[0])
         else:
-            owner, name = repo.split('/')
-            created = request_json('POST', 'repos/' + owner + '/' + name + '/pulls', access_token,
+            created = request_json('POST', path, access_token,
                                    payload={'title': title, 'head': fork.split('/')[0] + ':' + branch,
-                                            'base': base, 'body': body, 'draft': False,
-                                            'fork_path': fork, 'inner_issue_nums': issue})
+                                            'base': base, 'body': body, 'draft': False})
             number = str(created.get('number', ''))
             if not number.isdigit():
                 raise PullRequestError('PR create response lacks number; search before retrying')

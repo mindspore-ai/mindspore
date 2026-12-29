@@ -194,7 +194,7 @@ class FixedDescription(unittest.TestCase):
 
     def test_verified_test_shas_remain_internal(self):
         """Verify verified test shas remain internal."""
-        refs = {'pta': {'url': 'https://gitcode.com/fixture/pta/pull/12', 'commit': 'a' * 40}}
+        refs = {'pta': {'url': 'https://github.com/fixture/pta/pull/12', 'commit': 'a' * 40}}
         body, bindings = description.render(self.data, TEMPLATE, '12', root=self.root, test_prs=refs)
         self.assertIn(refs['pta']['url'], body)
         self.assertNotIn('a' * 40, body)
@@ -211,7 +211,7 @@ class FixedDescription(unittest.TestCase):
 
     def test_generated_body_already_matches_publication_normalization(self):
         """The real publication sanitizer must not rewrite either template."""
-        from gitcode_delivery_pr import sanitize_pr_body
+        from github_delivery_pr import sanitize_pr_body
         for route in ('native', 'thirdparty'):
             data = fixture(self.root, route)
             body, _ = self.render(data)

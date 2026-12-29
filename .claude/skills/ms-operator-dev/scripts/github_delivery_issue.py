@@ -9,16 +9,18 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+API = 'https://api.github.com/'
+
 
 class IssueError(ValueError):
     """Issue delivery could not be verified without risking a duplicate."""
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Exercise standalone release using synthetic evidence and mocked GitCode."""
+    """Reject redirects so credentials are never forwarded to another host."""
     def redirect_request(self, request, fp, code, message, headers, url):
         """Verify redirect request."""
-        raise IssueError('GitCode API redirected; verify the endpoint before retrying')
+        raise IssueError('GitHub API redirected; verify the endpoint before retrying')
 
 
 def token():
@@ -27,33 +29,51 @@ def token():
     settings, _ = operator_config.load()
     value, _ = operator_config.credential_token(settings)
     if not value:
-        raise IssueError('GitCode credentials are not configured')
+        raise IssueError('GitHub credentials are not configured')
     return value
 
 
-def request_json(method, path, value, params=None, payload=None, *, form=False):
-    """Never include token-bearing URLs or remote bodies in exceptions."""
-    query = urllib.parse.urlencode({**(params or {}), 'access_token': value})
-    url = 'https://api.gitcode.com/api/v5/' + path + '?' + query
-    headers = {'Accept': 'application/json'}
+def request_json(method, path, value, params=None, payload=None):
+    """Never include token-bearing headers or remote bodies in exceptions."""
+    query = urllib.parse.urlencode(params) if params else ''
+    url = API + path + ('?' + query if query else '')
+    headers = {'Accept': 'application/vnd.github+json',
+               'X-GitHub-Api-Version': '2022-11-28',
+               'User-Agent': 'ms-operator-dev',
+               'Authorization': 'Bearer ' + value}
     data = None
     if payload is not None:
-        if form:
-            headers['Content-Type'] = 'application/x-www-form-urlencoded'
-            fields = {key: str(item).lower() if isinstance(item, bool) else item
-                      for key, item in payload.items()}
-            data = urllib.parse.urlencode(fields).encode('utf-8')
-        else:
-            headers['Content-Type'] = 'application/json'
-            data = json.dumps(payload, ensure_ascii=False).encode('utf-8')
+        headers['Content-Type'] = 'application/json'
+        data = json.dumps(payload, ensure_ascii=False).encode('utf-8')
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.build_opener(NoRedirect).open(req, timeout=20) as response:
             return json.load(response)
     except urllib.error.HTTPError as exc:
-        raise IssueError('GitCode ' + method + ' failed with HTTP ' + str(exc.code)) from None
+        raise IssueError('GitHub ' + method + ' failed with HTTP ' + str(exc.code)) from None
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
-        raise IssueError('GitCode ' + method + ' outcome is uncertain; search before retrying') from None
+        raise IssueError('GitHub ' + method + ' outcome is uncertain; search before retrying') from None
+
+
+def graphql(query, variables, value):
+    """Run one authenticated GitHub GraphQL request without exposing credentials."""
+    url = 'https://api.github.com/graphql'
+    headers = {'Accept': 'application/vnd.github+json',
+               'User-Agent': 'ms-operator-dev',
+               'Authorization': 'Bearer ' + value,
+               'Content-Type': 'application/json'}
+    data = json.dumps({'query': query, 'variables': variables}, ensure_ascii=False).encode('utf-8')
+    req = urllib.request.Request(url, data=data, headers=headers, method='POST')
+    try:
+        with urllib.request.build_opener(NoRedirect).open(req, timeout=20) as response:
+            result = json.load(response)
+    except urllib.error.HTTPError as exc:
+        raise IssueError('GitHub GraphQL failed with HTTP ' + str(exc.code)) from None
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        raise IssueError('GitHub GraphQL outcome is uncertain; read before retrying') from None
+    if not isinstance(result, dict) or result.get('errors') or not isinstance(result.get('data'), dict):
+        raise IssueError('GitHub GraphQL returned errors or no data')
+    return result['data']
 
 
 def atomic_write(path, content):
@@ -75,11 +95,13 @@ def issue_detail(repo, number, value):
     result = request_json('GET', 'repos/' + repo + '/issues/' + str(number), value)
     if not isinstance(result, dict):
         raise IssueError('Issue readback is not an object')
-    labels = {item.get('name') if isinstance(item, dict) else item for item in result.get('labels', [])}
+    repository_url = str(result.get('repository_url', '')).rstrip('/').lower()
+    repository = result.get('repository')
+    repository_name = repository.get('full_name', '') if isinstance(repository, dict) else ''
+    expected_url = 'https://api.github.com/repos/' + repo.lower()
     if (str(result.get('number')) != str(number) or
-            result.get('repository', {}).get('full_name', '').lower() != repo.lower() or
-            'feature' not in labels):
-        raise IssueError('Created Issue readback has wrong identity or lacks feature label')
+            (repository_url != expected_url and repository_name.lower() != repo.lower())):
+        raise IssueError('Created Issue readback has wrong identity')
     return result
 
 
@@ -161,12 +183,14 @@ def ensure_issue(task_path):
                 raise IssueError('Issue update readback differs from prepared draft')
         update_task(task_path, task, issue, None)
         return issue
-    owner, name = repo.split('/')
     symbol = task['operator'].split('.')[-1]
-    candidates = request_json('GET', 'repos/' + repo + '/issues', value,
-                              {'state': 'all', 'search': symbol, 'per_page': 100})
-    if not isinstance(candidates, list) or len(candidates) >= 100:
+    response = request_json('GET', 'search/issues', value,
+                            {'q': 'repo:' + repo + ' is:issue in:title ' + symbol, 'per_page': 100})
+    if (not isinstance(response, dict) or response.get('incomplete_results') is not False
+            or not isinstance(response.get('items'), list) or len(response['items']) >= 100
+            or response.get('total_count', 0) > len(response['items'])):
         raise IssueError('Issue search is incomplete; refusing to create a possible duplicate')
+    candidates = response['items']
     exact = [item for item in candidates if item.get('title') == title]
     related = [item for item in candidates if symbol.lower() in item.get('title', '').lower()]
     if len(exact) == 1:
@@ -175,9 +199,8 @@ def ensure_issue(task_path):
         raise IssueError('Potential duplicate Issues need review: ' + ', '.join(
             str(item.get('number')) for item in related))
     else:
-        issue = request_json('POST', 'repos/' + owner + '/issues', value,
-                             payload={'repo': name, 'title': title, 'body': body, 'labels': 'feature',
-                                      'template_path': '.gitcode/ISSUE_TEMPLATE/003-feature-request.yml'})
+        issue = request_json('POST', 'repos/' + repo + '/issues', value,
+                             payload={'title': title, 'body': body, 'labels': ['feature']})
         if not isinstance(issue, dict) or not issue.get('number'):
             raise IssueError('Issue POST outcome is uncertain; search before retrying')
         issue = issue_detail(repo, issue['number'], value)

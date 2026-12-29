@@ -6,7 +6,7 @@
 
 ## PR 模板和内容
 
-先读取目标仓、目标分支固定版本的实际官方 PR 模板，保留官方栏目、顺序、关联 Issue 及自检项。MindSpore 当前可使用 `.gitcode/PULL_REQUEST_TEMPLATE.zh-CN.md`；以目标仓实际文件为准，不把本机旧模板或算子正文表格冒充官方模板。[公共特性填充示例](../assets/pr-public-feature.md) 是内容组织说明，不是替代官方模板。
+先读取目标仓、目标分支固定版本的实际官方 PR 模板，保留官方栏目、顺序、关联 Issue 及自检项。MindSpore 使用目标分支实际提供的中文 PR 模板（按 `repository.pr_template` 配置定位）；以目标仓实际文件为准，不把本机旧模板或算子正文表格冒充官方模板。[公共特性填充示例](../assets/pr-public-feature.md) 是内容组织说明，不是替代官方模板。
 
 正文须使不了解开发过程的 reviewer 能直接判断：
 
@@ -49,7 +49,7 @@ CMake、生成器、发布器等非运行时特性使用实际的配置、工具
 python "$MS_SKILL_ROOT/scripts/operator_task.py" public init \
   --repo "$public_worktree" --base upstream/next_gen \
   --name "$component_name" --component runtime \
-  --target-repo mindspore/mindspore --target-branch next_gen \
+  --target-repo mindspore-ai/mindspore --target-branch next_gen \
   --directory "$public_task_dir" --config "$operator_config_file"
 ```
 

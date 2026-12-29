@@ -8,8 +8,8 @@ import unittest
 from unittest.mock import patch
 
 import delivery_workflow as workflow
-import gitcode_delivery_issue as issues
-import gitcode_delivery_pr as prs
+import github_delivery_issue as issues
+import github_delivery_pr as prs
 import operator_task as tool
 import test_operator_task as fixtures
 from test_pr_description import fixture as description_fixture, reference as description_reference
@@ -17,7 +17,7 @@ ISSUE = dict(fixtures.ISSUE, html_url='https://example.invalid/issues/I12')
 
 
 class DeliveryWorkflow(unittest.TestCase):
-    """Exercise standalone release using synthetic evidence and mocked GitCode."""
+    """Exercise standalone release using synthetic evidence and mocked GitHub."""
     setUp = fixtures.TaskChecks.setUp
     tearDown = fixtures.TaskChecks.tearDown
     git = fixtures.TaskChecks.git
@@ -177,8 +177,8 @@ class DeliveryWorkflow(unittest.TestCase):
         original = (self.directory / 'pr.md').read_text(encoding='utf-8')
         materials = json.loads(source.read_text(encoding='utf-8'))
         references = {
-            'pta': {'url': 'https://gitcode.com/fixture/pta/pull/12', 'commit': 'a' * 40},
-            'atk': {'url': 'https://gitcode.com/fixture/atk/merge_requests/34', 'commit': 'b' * 40},
+            'pta': {'url': 'https://github.com/fixture/pta/pull/12', 'commit': 'a' * 40},
+            'atk': {'url': 'https://github.com/fixture/atk/merge_requests/34', 'commit': 'b' * 40},
         }
         materials['delivery']['test_prs'] = references
         tool.save(source, materials)
@@ -198,11 +198,11 @@ class DeliveryWorkflow(unittest.TestCase):
         original = (self.directory / 'pr.md').read_bytes()
         materials = json.loads(source.read_text(encoding='utf-8'))
         invalid = [
-            {'pta': {'url': 'https://gitcode.com/fixture/pta', 'commit': 'a' * 40}},
-            {'atk': {'url': 'https://gitcode.com/fixture/atk/pull/1', 'commit': 'abc123'}},
-            {'pta': {'url': 'https://gitcode.com/fixture/pta/pull/1?access_token=secret',
+            {'pta': {'url': 'https://github.com/fixture/pta', 'commit': 'a' * 40}},
+            {'atk': {'url': 'https://github.com/fixture/atk/pull/1', 'commit': 'abc123'}},
+            {'pta': {'url': 'https://github.com/fixture/pta/pull/1?access_token=secret',
                      'commit': 'a' * 40}},
-            {'other': {'url': 'https://gitcode.com/fixture/pta/pull/1', 'commit': 'a' * 40}},
+            {'other': {'url': 'https://github.com/fixture/pta/pull/1', 'commit': 'a' * 40}},
             {'pta': None},
             [],
         ]
@@ -219,10 +219,10 @@ class DeliveryWorkflow(unittest.TestCase):
         source = self.prepared()
         materials = json.loads(source.read_text(encoding='utf-8'))
         materials['delivery']['test_prs'] = {
-            'pta': {'url': 'https://gitcode.com/fixture/pta/pull/12', 'commit': 'a' * 40}}
+            'pta': {'url': 'https://github.com/fixture/pta/pull/12', 'commit': 'a' * 40}}
         tool.save(source, materials)
         workflow.render(self.args)
-        materials['delivery']['test_prs']['pta']['url'] = 'https://gitcode.com/fixture/pta/pull/13'
+        materials['delivery']['test_prs']['pta']['url'] = 'https://github.com/fixture/pta/pull/13'
         tool.save(source, materials)
         task = json.loads(self.path.read_text(encoding='utf-8'))
         with self.assertRaisesRegex(ValueError, 'input changed'):
@@ -230,8 +230,8 @@ class DeliveryWorkflow(unittest.TestCase):
         workflow.render(self.args)
         workflow.validate_generated(self.path, task)
         body = (self.directory / 'pr.md').read_text(encoding='utf-8')
-        self.assertIn('https://gitcode.com/fixture/pta/pull/13', body)
-        self.assertNotIn('https://gitcode.com/fixture/pta/pull/12', body)
+        self.assertIn('https://github.com/fixture/pta/pull/13', body)
+        self.assertNotIn('https://github.com/fixture/pta/pull/12', body)
 
     def test_preview_never_replaces_body_or_receipt(self):
         """Verify preview never replaces body or receipt."""
@@ -372,7 +372,9 @@ class DeliveryWorkflow(unittest.TestCase):
         (self.directory / 'pr.md').unlink()
         (self.directory / 'issue.md').write_text(ISSUE['title'] + '\n' + ISSUE['body'], encoding='utf-8')
         with patch.object(issues, 'token', return_value='offline-fixture-token'), \
-                patch.object(issues, 'request_json', side_effect=[[], {'number': 'I12'}, ISSUE]) as request:
+                patch.object(issues, 'request_json', side_effect=[
+                    {'total_count': 0, 'incomplete_results': False, 'items': []},
+                    {'number': 'I12'}, ISSUE]) as request:
             issues.ensure_issue(self.path)
         self.assertEqual(request.call_count, 3)
         updated = json.loads(self.path.read_text(encoding='utf-8'))

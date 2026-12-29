@@ -15,6 +15,7 @@ REPO_DEFAULTS = {
     'pylint_filters': '.jenkins/check/config/filter_pylint.txt',
     'cpplint_filters': '.jenkins/check/config/filter_cpplint.txt',
     'cppcheck_filters': '.jenkins/check/config/filter_cppcheck.txt',
+    'whitelizard': '.jenkins/check/config/whitelizard.txt',
     'markdown_rules': '.jenkins/rules/markdownlint/markdownlint_mindspore.rb',
 }
 
@@ -63,7 +64,7 @@ def load(override=None):
     lint = data.get('lint', {})
     if set(lint) - {'tools', 'versions'}:
         raise ValueError('lint supports tools and versions only')
-    tools = {'clang_format', 'pylint', 'cpplint', 'cmakelint', 'cppcheck', 'markdownlint'}
+    tools = {'clang_format', 'pylint', 'cpplint', 'cmakelint', 'cppcheck', 'markdownlint', 'lizard'}
     for key in ('tools', 'versions'):
         value = lint.get(key, {})
         if not isinstance(value, dict) or set(value) - tools:
@@ -185,11 +186,15 @@ def pylint_exclusions(task, skill):
 def credential_token(data):
     """Read a credential reference; the caller must never print the returned token."""
     options = data.get('credentials', {})
-    environment = options.get('token_env') or 'GITCODE_ACCESS_TOKEN'
+    environment = options.get('token_env') or 'GITHUB_TOKEN'
     value = os.environ.get(environment, '').strip()
     if value:
         return value, 'environment:' + environment
-    file = Path(options.get('token_file') or Path.home() / '.config/gitcode-skills/config.json')
+    if not options.get('token_env'):
+        value = os.environ.get('GH_TOKEN', '').strip()
+        if value:
+            return value, 'environment:GH_TOKEN'
+    file = Path(options.get('token_file') or Path.home() / '.config/github-skills/config.json')
     if not file.is_file():
         return '', str(file)
     record = json.loads(file.read_text(encoding='utf-8'))

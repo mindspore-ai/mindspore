@@ -133,7 +133,7 @@ def validate_generated(path, task):
 
 
 def validate_publication_gate(path):
-    """The bundled GitCode backend also refuses a call without the current gate."""
+    """The bundled GitHub backend also refuses a call without the current gate."""
     path = Path(path).resolve()
     task = json.loads(path.read_text(encoding='utf-8'))
     require(task.get('schema_version') == 1, 'unsupported task schema')

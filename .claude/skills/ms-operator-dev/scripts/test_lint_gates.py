@@ -23,6 +23,7 @@ class AdditionalLint(unittest.TestCase):
         self.outputs = {}
         for name in ('cpplint', 'cppcheck'):
             self.write('.jenkins/check/config/filter_' + name + '.txt', '')
+        self.write('.jenkins/check/config/whitelizard.txt', '')
 
     def write(self, name, text):
         path = self.repo / name
@@ -34,12 +35,15 @@ class AdditionalLint(unittest.TestCase):
         del path, repo
         if '--version' in argv or argv[-1] == 'version':
             name = ('cppcheck' if argv[0] == 'cppcheck' else 'cpplint' if 'cpplint' in argv
+                    else 'lizard' if 'lizard' in argv
                     else 'cmakelint' if '-c' in argv else 'markdownlint')
             rc, output = 0, gates.TOOL_VERSIONS[name]
         elif argv[0] == 'cppcheck':
             rc, output = self.outputs.get('cppcheck', (0, '<?xml version="1.0"?><results><errors/></results>'))
         elif 'cpplint' in argv:
             rc, output = self.outputs.get('cpplint', (0, ''))
+        elif 'lizard' in argv:
+            rc, output = self.outputs.get('lizard', (0, ''))
         else:
             rc, output = self.outputs.get('other', (0, ''))
         return {'argv': argv, 'log': output, 'exit_code': rc}
@@ -64,6 +68,28 @@ class AdditionalLint(unittest.TestCase):
         result = self.run_checks(['op.cc'])
         self.assertEqual(result['local_checks']['cpplint']['status'], 'failed')
 
+    def test_lizard_warning_blocks_and_keeps_threshold_details(self):
+        self.outputs['lizard'] = (1, 'op.cc:3: warning: ns::Bad has 112 NLOC, 27 CCN, 500 token, '
+                                     '3 PARAM, 120 length, 0 ND\n')
+        row = self.run_checks(['op.cc'])['local_checks']['lizard']
+        self.assertEqual(row['status'], 'failed')
+        self.assertEqual(row['findings'][0]['nloc'], 112)
+        self.assertEqual(row['findings'][0]['ccn'], 27)
+        self.assertEqual(row['findings'][0]['function'], 'ns::Bad')
+
+    def test_lizard_clean_scan_passes_and_whitelist_is_normalized(self):
+        self.write('.jenkins/check/config/whitelizard.txt',
+                   '# legacy\nmindspore/mindspore/ops/op.cc:Legacy\nFuncOnly\n')
+        self.assertEqual(gates.lizard_whitelist(self.repo, self.task),
+                         '# legacy\nmindspore/ops/op.cc:Legacy\nFuncOnly\n')
+        row = self.run_checks(['op.cc'])['local_checks']['lizard']
+        self.assertEqual(row['status'], 'passed')
+        self.assertEqual(row['findings'], [])
+
+    def test_lizard_unparsed_failure_is_not_a_clean_scan(self):
+        self.outputs['lizard'] = (1, 'internal tool error')
+        self.assertEqual(self.run_checks(['op.cc'])['local_checks']['lizard']['status'], 'failed')
+
     def test_existing_exact_filter_keeps_raw_nonzero_and_passes(self):
         self.outputs['cpplint'] = (1, 'op.cc:3: Legacy indent [whitespace/indent] [3]')
         self.write('.jenkins/check/config/filter_cpplint.txt', '"mindspore/op.cc" "whitespace/indent"\n')
@@ -80,7 +106,7 @@ class AdditionalLint(unittest.TestCase):
             del path, repo
             return {'argv': argv, 'log': 'executable unavailable', 'exit_code': 127}
         result = self.run_checks(['op.cc'], command=missing)
-        for name in ('cpplint', 'cppcheck'):
+        for name in ('cpplint', 'cppcheck', 'lizard'):
             self.assertEqual(result['local_checks'][name]['status'], 'failed')
 
     def test_missing_version_and_uncovered_checks_cannot_be_accepted(self):
@@ -92,9 +118,10 @@ class AdditionalLint(unittest.TestCase):
             gates.validate(record, ['op.cc'])
 
     def test_scopes_include_aggregate_files_and_new_cmake_markdown(self):
-        files = ['first.cc', 'second.h', 'CMakeLists.txt', 'design.md', 'tests/st/test_op.py']
+        files = ['first.cc', 'second.h', 'source.py', 'CMakeLists.txt', 'design.md', 'tests/st/test_op.py']
         scope = gates.scopes(files)
         self.assertEqual(scope['cpplint'], ['first.cc', 'second.h'])
+        self.assertEqual(scope['lizard'], ['first.cc', 'second.h', 'source.py'])
         self.assertEqual(scope['cmakelint'], ['CMakeLists.txt'])
         self.assertEqual(scope['markdownlint'], ['design.md'])
         self.assertEqual(scope['test_design'], ['tests/st/test_op.py'])
