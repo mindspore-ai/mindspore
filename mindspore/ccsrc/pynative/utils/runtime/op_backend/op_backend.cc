@@ -26,7 +26,6 @@
 #include "include/pynative/utils/runtime/op_executor.h"
 #include "include/pynative/utils/runtime/op_runner.h"
 #include "include/pynative/utils/runtime/meta_tensor_utils.h"
-#include "include/runtime/utils/runtime_conf/runtime_conf.h"
 #include "include/backend/common/device_address_utils.h"
 #include "include/runtime/pipeline/pipeline.h"
 #include "pybind_api/gil_scoped_long_running.h"
@@ -38,13 +37,6 @@
 
 namespace mindspore::compile {
 namespace {
-#if !defined(__APPLE__)
-bool EnablePyNativeSyncRunning() {
-  bool sync_stream = runtime::RuntimeConf::GetInstance()->launch_blocking();
-  return sync_stream;
-}
-#endif
-
 bool DisableRunOpAsync(const OpCompilerInfoPtr &op_compiler_info, const session::BackendOpRunInfoPtr &op_run_info) {
 #if defined(__APPLE__)
   return true;
@@ -52,8 +44,7 @@ bool DisableRunOpAsync(const OpCompilerInfoPtr &op_compiler_info, const session:
   return op_run_info->base_op_run_info.has_dynamic_output ||  // Infer output is dynamic.
          op_compiler_info->need_refresh_abstract_ ||          // Graph output is dynamic after IR Pass. (e.g. Dropout)
          op_compiler_info->need_erase_ ||                     // Random op cache need to be erased.
-         runtime::OpExecutor::NeedSync() ||                   // Cannot find a wait point before compile graph.
-         EnablePyNativeSyncRunning();                         // context.set_context(pynative_synchronize=True)
+         runtime::OpExecutor::NeedSync();
 #endif
 }
 

@@ -16,11 +16,13 @@
 
 #include "include/runtime/memory/mem_pool/mem_tracker.h"
 
+#include <atomic>
 #include <cstdint>
 #include <fstream>
 #include <memory>
 #include <mutex>
 #include <numeric>
+#include <shared_mutex>
 #include <string>
 #include <unordered_map>
 #include <map>
@@ -42,7 +44,91 @@ namespace {
 constexpr int64_t kUserTaskNumThreshold = 1e6;
 constexpr size_t kLogThreshold = 10;
 constexpr size_t kLogPersentage = 100;
+// Share one debug flag across tracker sessions and backend libraries.
+std::atomic<bool> memory_debug_info_enabled{false};
+std::atomic<uint64_t> generation{0};
+std::shared_mutex session_lock;
+std::shared_ptr<MemTracker> session;
+
+bool LegacyEnabled() {
+  static const bool enabled = memory::mem_pool::IsEnableMemTrack();
+  return enabled;
+}
 }  // namespace
+
+void MemTracker::SetEnableMemoryDebugInfo(bool enable_memory_debug_info) {
+  memory_debug_info_enabled.store(enable_memory_debug_info);
+}
+
+bool MemTracker::enable_memory_debug_info() { return memory_debug_info_enabled.load(); }
+
+MemoryTrackerEnabled::MemoryTrackerEnabled(const std::string &directory)
+    : directory_(directory), graph_(std::make_shared<graph::TrackerGraph>()) {
+  if (!directory.empty()) {
+    time_stamp_ = 1;  // Zero denotes allocations that predate the window.
+  }
+}
+
+uint64_t MemTrackerManager::Generation() { return generation.load(std::memory_order_acquire); }
+bool MemTrackerManager::IsDynamic() { return Generation() != 0; }
+bool MemTrackerManager::IsEnabled() { return LegacyEnabled() || IsDynamic(); }
+
+TrackerAccess MemTrackerManager::Acquire() {
+  if (LegacyEnabled()) {
+    return TrackerAccess(&MemoryTrackerEnabled::getInstance());
+  }
+  const auto id = Generation();
+  if (MS_UNLIKELY(id != 0)) {
+    std::shared_lock lock(session_lock);
+    if (id == Generation()) {
+      return TrackerAccess(session.get(), std::move(lock));
+    }
+  }
+  return TrackerAccess(&MemoryTrackerDisabled::getInstance());
+}
+
+void MemTrackerManager::Start(DynamicMemPool *pool, const std::string &directory) {
+  MS_EXCEPTION_IF_NULL(pool);
+  auto tracker = std::shared_ptr<MemoryTrackerEnabled>(new MemoryTrackerEnabled(directory),
+                                                       [](MemoryTrackerEnabled *ptr) { delete ptr; });
+  const auto pool_name = pool->GetMemoryPoolType();
+  auto visit = [&](const void *addr, size_t size, uint32_t stream, bool persistent, bool small) {
+    auto block = std::make_shared<MemBlockInfo>();
+    block->device_addr = addr;
+    block->size = size;
+    block->pool_name = pool_name;
+    block->stream_id = stream;
+    block->is_persistent = persistent;
+    block->is_small = small;
+    block->start_time_stamp = 0;
+    tracker->device_mem_block_map.emplace(addr, block);
+    tracker->live_at_start_.push_back(block);
+  };
+  auto publish = [&]() {
+    std::unique_lock lock(session_lock);
+    if (IsEnabled()) {
+      MS_LOG(EXCEPTION) << "MemoryTracker is already active.";
+    }
+    static uint64_t next_id = 0;
+    session = tracker;
+    generation.store(++next_id, std::memory_order_release);
+  };
+  if (!pool->SnapshotAllocations(visit, publish)) {
+    MS_LOG(EXCEPTION) << "MemoryTracker cannot snapshot " << pool_name;
+  }
+}
+
+void MemTrackerManager::Stop(bool dump) {
+  std::shared_ptr<MemTracker> closed;
+  generation.store(0, std::memory_order_release);
+  {
+    std::unique_lock lock(session_lock);
+    closed.swap(session);
+  }
+  if (closed && dump) {
+    closed->Dump(SIZE_MAX);
+  }
+}
 
 void MemoryTrackerEnabled::AddTask(const std::string &task_name, const std::string &node_name,
                                    const std::string &graph_name, const bool to_graph, const std::string &file_name,
@@ -72,7 +158,7 @@ void MemoryTrackerEnabled::AddTask(const std::string &task_name, const std::stri
   if (to_graph) {
     time_stamp_++;
     task_list_.push_back(task_info);
-    graph::TrackerGraph::getInstance().AddOperator(task_info);
+    graph_->AddOperator(task_info);
   }
 }
 void MemoryTrackerEnabled::AddTask(const std::string &task_name, const std::string &node_name,
@@ -101,7 +187,7 @@ void MemoryTrackerEnabled::CacheLastTask() {
   }
   cache = task_list_.back();
   task_list_.pop_back();
-  graph::TrackerGraph::getInstance().CacheLastTask();
+  graph_->CacheLastTask();
 }
 
 void MemoryTrackerEnabled::EmptyCache() {
@@ -111,7 +197,7 @@ void MemoryTrackerEnabled::EmptyCache() {
   }
   task_list_.push_back(cache);
   cache = nullptr;
-  graph::TrackerGraph::getInstance().EmptyCache();
+  graph_->EmptyCache();
 }
 
 void MemoryTrackerEnabled::AddNestedTask(const std::string &task_name, const std::string &node_name,
@@ -156,8 +242,8 @@ void MemoryTrackerEnabled::MarkTensorAsInput(const std::string &task_name, const
     return;
   }
   auto mem_block = mem_block_iter->second;
-  auto input_tensor = graph::TrackerGraph::getInstance().AddTensor(mem_block, device_ptr, dtype, shape, tensor_info);
-  graph::TrackerGraph::getInstance().AddOperatorInput(task_info, input_tensor);
+  auto input_tensor = graph_->AddTensor(mem_block, device_ptr, dtype, shape, tensor_info);
+  graph_->AddOperatorInput(task_info, input_tensor);
 }
 
 void MemoryTrackerEnabled::MarkTensorAsOutput(const std::string &task_name, const std::string &device_name,
@@ -183,8 +269,17 @@ void MemoryTrackerEnabled::MarkTensorAsOutput(const std::string &task_name, cons
     return;
   }
   auto mem_block = mem_block_iter->second;
-  auto output_tensor = graph::TrackerGraph::getInstance().AddTensor(mem_block, device_ptr, dtype, shape, tensor_info);
-  graph::TrackerGraph::getInstance().AddOperatorOutput(task_info, output_tensor);
+  // PyBoost can allocate outputs before queuing AddNestedTask. Resolve the producer
+  // from the actual output address, leaving views and pre-window inputs untouched.
+  if (!directory_.empty() && mem_block->start_time_stamp > 0 && mem_block->start_time_stamp <= task_info->time_stamp) {
+    auto info = mem_block->mem_info.lock();
+    if (info && info->type == MemType::kPyNativeOutput && info->user_tasks.empty() &&
+        (!info->producer_task || info->producer_task->time_stamp < mem_block->start_time_stamp)) {
+      info->producer_task = task_info;
+    }
+  }
+  auto output_tensor = graph_->AddTensor(mem_block, device_ptr, dtype, shape, tensor_info);
+  graph_->AddOperatorOutput(task_info, output_tensor);
 }
 
 MemInfoPtr MemoryTrackerEnabled::NewMemInfo(const std::string &task_name, MemType type, size_t size,
@@ -198,6 +293,12 @@ MemInfoPtr MemoryTrackerEnabled::NewMemInfo(const std::string &task_name, MemTyp
   mem_info->line_num = line_num;
   auto iter = task_map_.find(task_name);
   if (iter == task_map_.end()) {
+    if (!directory_.empty() && task_name == "PyNative" &&
+        (type == MemType::kPyNativeOutput || type == MemType::kPyNativeInput || type == MemType::kWeight)) {
+      // PyBoost can allocate inputs and outputs before the first task. Only outputs can be backfilled.
+      mem_info_list_.push_back(mem_info);
+      return mem_info;
+    }
     MS_LOG(ERROR) << "MemoryTracker AddMemInfo failed, task_name:" << task_name << " not found, " << file_name << ":"
                   << line_num;
     return nullptr;
@@ -221,7 +322,7 @@ void MemoryTrackerEnabled::AddMemInfo(const std::string &task_name, MemType type
 
   auto mem_info = NewMemInfo(task_name, type, size, nullptr, file_name, line_num);
   device_address_mem_map[device_address] = mem_info;
-  if (MS_UNLIKELY(enable_memory_debug_info_)) {
+  if (MS_UNLIKELY(enable_memory_debug_info())) {
     auto &&iter = task_map_.find(task_name);
     if (iter != task_map_.end()) {
       device::DynamicMemAllocatorDebugInfo::SetDebugInfo(iter->second->node_name, type);
@@ -363,6 +464,9 @@ void MemoryTrackerEnabled::UseMemBlock(const std::string &task_name, DeviceMemPt
     return;
   }
   auto mem_info = iter->second->mem_info.lock();
+  if (iter->second->start_time_stamp == 0 && !mem_info) {
+    return;  // The producer ran before the window.
+  }
   if (mem_info == nullptr) {
     MS_LOG(ERROR) << "MemoryTracker UseMemBlock failed, mem_info is null, " << file_name << ":" << line_num
                   << ", addr:" << device_addr;
@@ -421,32 +525,28 @@ const std::vector<std::pair<std::string, std::function<void(const MemBlockInfoPt
   {"producer_task",
    [](const MemBlockInfoPtr &mem_block, std::ofstream &oss) {
      auto mem_info = mem_block->mem_info.lock();
-     if (mem_info) {
-       MS_EXCEPTION_IF_NULL(mem_info->producer_task);
+     if (mem_info && mem_info->producer_task) {
        oss << mem_info->producer_task->time_stamp;
      }
    }},
   {"task_name",
    [](const MemBlockInfoPtr &mem_block, std::ofstream &oss) {
      auto mem_info = mem_block->mem_info.lock();
-     if (mem_info) {
-       MS_EXCEPTION_IF_NULL(mem_info->producer_task);
+     if (mem_info && mem_info->producer_task) {
        oss << mem_info->producer_task->task_name;
      }
    }},
   {"node_name",
    [](const MemBlockInfoPtr &mem_block, std::ofstream &oss) {
      auto mem_info = mem_block->mem_info.lock();
-     if (mem_info) {
-       MS_EXCEPTION_IF_NULL(mem_info->producer_task);
+     if (mem_info && mem_info->producer_task) {
        oss << mem_info->producer_task->node_name;
      }
    }},
   {"graph_name",
    [](const MemBlockInfoPtr &mem_block, std::ofstream &oss) {
      auto mem_info = mem_block->mem_info.lock();
-     if (mem_info) {
-       MS_EXCEPTION_IF_NULL(mem_info->producer_task);
+     if (mem_info && mem_info->producer_task) {
        oss << mem_info->producer_task->graph_name;
      }
    }},
@@ -475,8 +575,7 @@ const std::vector<std::pair<std::string, std::function<void(const MemBlockInfoPt
   {"python_stack",
    [](const MemBlockInfoPtr &mem_block, std::ofstream &oss) {
      auto mem_info = mem_block->mem_info.lock();
-     if (mem_info) {
-       MS_EXCEPTION_IF_NULL(mem_info->producer_task);
+     if (mem_info && mem_info->producer_task) {
        oss << mem_info->producer_task->python_stack;
      }
    }},
@@ -495,20 +594,37 @@ const std::vector<std::pair<std::string, std::function<void(const TaskInfoPtr &,
 };
 }  // namespace
 
+std::string MemoryTrackerEnabled::OutputPath(size_t rank, const std::string &name, const std::string &suffix) const {
+  return directory_.empty() ? memory::mem_pool::GeneratePath(rank, name, suffix)
+                            : directory_ + "/" + name + "." + suffix;
+}
+
+void MemoryTrackerEnabled::DumpLiveBlocks() const {
+  std::ofstream file(directory_ + "/live_at_start.csv");
+  file << "device_addr,size,stream_id,pool_type,is_persistent,is_small,end_time_stamp\n";
+  for (const auto &block : live_at_start_) {
+    file << block->device_addr << "," << block->size << "," << block->stream_id << "," << block->pool_name << ","
+         << block->is_persistent << "," << block->is_small << "," << block->end_time_stamp << "\n";
+  }
+  file.close();
+  if (!file) {
+    MS_LOG(EXCEPTION) << "Failed to write live allocations in " << directory_;
+  }
+}
+
 void MemoryTrackerEnabled::Dump(size_t rank_id) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (has_dump) {
     return;
   }
-  has_dump = true;
 
   // Check if need dump
-  if (task_list_.empty() && !graph::TrackerGraph::getInstance().NeedDump()) {
+  if (directory_.empty() && task_list_.empty() && !graph_->NeedDump()) {
     MS_LOG(WARNING) << "MemoryTracker skip Dump, since no data has been collected";
     return;
   }
 
-  auto graph_path = memory::mem_pool::GeneratePath(rank_id, "tracker_graph", "ir");
+  auto graph_path = OutputPath(rank_id, "tracker_graph", "ir");
   if (graph_path.empty()) {
     MS_LOG(ERROR) << "Generate graph path failed, rank_id : " << rank_id << ".";
     return;
@@ -533,16 +649,20 @@ void MemoryTrackerEnabled::Dump(size_t rank_id) {
   }
   MS_LOG(WARNING) << "MemoryTracker Dump start, task num: " << task_list_.size()
                   << ", mem block num: " << mem_block_list_.size() << ", user task num: " << user_task_num;
-  graph::TrackerGraph::getInstance().Dump(graph_path);
+  graph_->Dump(graph_path, !directory_.empty());
 
   MS_LOG(INFO) << "MemoryTracker Dump start";
   DumpMemoryBlock(rank_id);
   DumpTaskFile(rank_id);
+  if (!directory_.empty()) {
+    DumpLiveBlocks();
+  }
+  has_dump = true;
   MS_LOG(INFO) << "MemoryTracker Dump end";
 }
 
 void MemoryTrackerEnabled::DumpMemoryBlock(size_t rank_id) {
-  std::string memory_block_csv_path = memory::mem_pool::GeneratePath(rank_id, "memory_block", "csv");
+  std::string memory_block_csv_path = OutputPath(rank_id, "memory_block", "csv");
   if (memory_block_csv_path.empty()) {
     MS_LOG(ERROR) << "Generate memory block csv path failed, rank_id : " << rank_id << ".";
     return;
@@ -575,17 +695,19 @@ void MemoryTrackerEnabled::DumpMemoryBlock(size_t rank_id) {
     block_file << "\n";
     // print log
     if (i > log_threshold) {
-      MS_LOG(WARNING) << "MemoryTracker MemBlock Dump progress: " << (i + 1) * kLogPersentage / mem_block_list_.size()
-                      << "%";
+      MS_LOG(WARNING) << "MemoryTracker MemBlock Dump progress: " << i * kLogPersentage / mem_block_list_.size() << "%";
       log_threshold += mem_block_list_.size() / kLogThreshold;
     }
   }
   block_file.close();
+  if (!directory_.empty() && !block_file) {
+    MS_LOG(EXCEPTION) << "Failed to write " << memory_block_csv_path;
+  }
   MS_LOG(INFO) << "Not bind size : " << not_bind_size << ".";
 }
 
 void MemoryTrackerEnabled::DumpTaskFile(size_t rank_id) {
-  std::string task_csv_path = memory::mem_pool::GeneratePath(rank_id, "task", "csv");
+  std::string task_csv_path = OutputPath(rank_id, "task", "csv");
   if (task_csv_path.empty()) {
     MS_LOG(ERROR) << "Generate task csv path failed, rank_id : " << rank_id << ".";
     return;
@@ -611,11 +733,14 @@ void MemoryTrackerEnabled::DumpTaskFile(size_t rank_id) {
     task_file << "\n";
     // print log
     if (i > log_threshold) {
-      MS_LOG(WARNING) << "MemoryTracker Task Dump progress: " << (i + 1) * kLogPersentage / task_list_.size() << "%";
+      MS_LOG(WARNING) << "MemoryTracker Task Dump progress: " << i * kLogPersentage / task_list_.size() << "%";
       log_threshold += task_list_.size() / kLogThreshold;
     }
   }
   task_file.close();
+  if (!directory_.empty() && !task_file) {
+    MS_LOG(EXCEPTION) << "Failed to write " << task_csv_path;
+  }
 }
 
 void MemoryTrackerEnabled::UpdateProfilingPos() {
@@ -631,7 +756,7 @@ void MemoryTrackerDisabled::AddTask(const std::string &task_name, const std::str
 void MemoryTrackerDisabled::AddTask(const std::string &task_name, const std::string &node_name,
                                     const std::string &graph_name, const bool to_graph, const std::string &file_name,
                                     size_t line_num) {
-  if (MS_UNLIKELY(enable_memory_debug_info_)) {
+  if (MS_UNLIKELY(enable_memory_debug_info())) {
     LockGuard lock(lock_);
     task_map_[task_name] = node_name;
   }
@@ -646,7 +771,7 @@ void MemoryTrackerDisabled::AddNestedTask(const std::string &task_name, const st
 void MemoryTrackerDisabled::AddMemInfo(const std::string &task_name, MemType type, size_t size,
                                        DeviceAddress *device_address, const std::string &file_name,
                                        const size_t line_num) {
-  if (MS_UNLIKELY(enable_memory_debug_info_)) {
+  if (MS_UNLIKELY(enable_memory_debug_info())) {
     LockGuard lock(lock_);
     auto &&iter = task_map_.find(task_name);
     if (iter == task_map_.end()) {

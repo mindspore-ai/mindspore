@@ -14,13 +14,14 @@
 # ============================================================================
 """test runtime api"""
 import numpy as np
+import pytest
 from tests.mark_utils import arg_mark
 import mindspore
 from mindspore import nn
 from mindspore import Tensor
 from mindspore.ops import operations as P
-from mindspore._c_expression import current_stream_id as current_stream_id_
-from mindspore.graph.api import _bind_device_context
+from mindspore._c_expression import RuntimeConf, current_stream_id as current_stream_id_
+from mindspore.graph.api import _bind_device_context, _pynative_executor
 
 
 class Add(nn.Cell):
@@ -30,6 +31,49 @@ class Add(nn.Cell):
 
     def construct(self, x1, x2):
         return self.add(x1, x2)
+
+
+@arg_mark(plat_marks=['cpu_linux'], level_mark='level1', card_mark='onecard')
+@pytest.mark.parametrize("name, other", [("host_blocking", "launch_blocking"), ("launch_blocking", "host_blocking")])
+def test_runtime_blocking(monkeypatch, name, other):
+    """
+    Feature: Independent host and launch blocking settings.
+    Description: Switch modes after warm-up and simulate a synchronization failure.
+    Expectation: Successful switches preserve results and a failed switch leaves the old mode active.
+    """
+    conf = RuntimeConf.get_instance()
+    switch = getattr(mindspore.runtime, name)
+    get_setting = getattr(conf, "get_" + name)
+    get_other = getattr(conf, "get_" + other)
+    original, unchanged = get_setting(), get_other()
+    try:
+        switch(False)
+        x = Tensor(np.array([1], np.float32))
+        y = x + x
+        switch()
+        assert get_setting()
+        assert get_other() == unchanged
+        z = x + y
+        switch(enable=False)
+        assert not get_setting()
+        assert get_other() == unchanged
+        np.testing.assert_array_equal((x + z).asnumpy(), [4])
+
+        def fail_sync():
+            raise RuntimeError("sync failed")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(_pynative_executor, "sync", fail_sync)
+            switch(False)
+            for value in (1, None):
+                with pytest.raises(TypeError, match="enable"):
+                    switch(value)
+            with pytest.raises(RuntimeError, match="sync failed"):
+                switch(True)
+            assert not get_setting()
+            assert get_other() == unchanged
+    finally:
+        switch(original)
 
 
 @arg_mark(plat_marks=['platform_gpu'], level_mark='level1', card_mark='onecard')

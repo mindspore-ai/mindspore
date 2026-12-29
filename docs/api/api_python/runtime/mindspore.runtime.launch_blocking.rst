@@ -1,9 +1,19 @@
 mindspore.runtime.launch_blocking
 =======================================
 
-.. py:function:: mindspore.runtime.launch_blocking()
+.. py:function:: mindspore.runtime.launch_blocking(enable=True)
 
-    表示启动设备同步执行，会降低程序的执行性能。
+    控制算子下发后是否等待设备执行完成。开启同步有助于根据调用栈定位出错的算子，可能降低执行性能。
 
-    - 未调用此接口的初始状态下，算子会在设备上以异步方式执行。此时，当算子执行出错时，将无法定位特定错误脚本代码的位置。
-    - 调用此接口后，算子会在设备上以同步方式执行。此时，当算子执行出错时，可以根据错误的调用栈来定位错误脚本代码的位置。
+    此设置对整个进程生效。请在主线程调用，并确保切换期间没有其他线程提交算子。
+    切换前会等待已提交的 PyNative 任务和设备流执行完成。如果同步失败，接口将抛出异常并保留原设置。
+
+    初始值由环境变量 `MS_DEV_LAUNCH_BLOCKING` 决定。传入 ``False`` 可覆盖环境变量的初始值。
+    仿真等级为 3 或设置了 ``pynative_synchronize=True`` 时仍会强制同步。
+    此接口不改变 :func:`mindspore.runtime.host_blocking` 的设置。
+
+    参数：
+        - **enable** (bool，可选) - 传入 ``True`` 开启同步，传入 ``False`` 允许异步执行。默认值：``True``。
+
+    异常：
+        - **TypeError** - 如果 `enable` 不是 bool 类型。

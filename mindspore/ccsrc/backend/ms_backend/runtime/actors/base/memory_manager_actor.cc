@@ -150,7 +150,7 @@ bool MemoryManagerActor::AllocateContinuousMemory(KernelTensor *kernel_tensor, c
       device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddMemInfo, from_aid.Name(),
                                                      memory::mem_pool::MemType::kContinuousMemory,
                                                      device_address->GetSize(), device_tensor);
-      if (device::tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+      if (device::tracker::MemTrackerManager::IsEnabled()) {
         device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(BindDevicePtr, device_tensor, device_addresses[i]);
       }
     }

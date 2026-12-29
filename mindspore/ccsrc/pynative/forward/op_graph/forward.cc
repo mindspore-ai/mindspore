@@ -107,7 +107,7 @@ void CreateDeviceAddressForTensor(const FrontendOpRunInfoPtr &op_run_info, const
 
   device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(AddTask, "PyNative", op_run_info->base_op_run_info.op_name, "");
   kernel::pyboost::PyBoostUtils::MallocForInput(device_context, tensor);
-  static bool enable_tracker = device::tracker::MemTrackerManager::GetInstance().IsEnabled();
+  const bool enable_tracker = device::tracker::MemTrackerManager::IsEnabled();
   if (MS_UNLIKELY(enable_tracker)) {
     auto device_address = tensor->device_address();
     MS_EXCEPTION_IF_NULL(device_address);
@@ -443,8 +443,7 @@ void ForwardExecutor::InitOpRunInfo(const FrontendOpRunInfoPtr &op_run_info) {
 
 void ForwardExecutor::ReInit() {
   device_target_ = device::GetDeviceTypeByName(MsContext::GetInstance()->get_param<std::string>(MS_CTX_DEVICE_TARGET));
-  bool sync_stream = runtime::RuntimeConf::GetInstance()->launch_blocking();
-  enable_async_ = !sync_stream;
+  enable_async_ = true;
 }
 
 void ForwardExecutor::Init() {
@@ -473,7 +472,7 @@ bool ForwardExecutor::enable_async() const {
 #if defined(ENABLE_TEST) || defined(__APPLE__)
   return false;
 #else
-  return enable_async_;
+  return enable_async_ && !runtime::RuntimeConf::GetInstance()->launch_blocking();
 #endif
 }
 

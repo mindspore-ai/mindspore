@@ -65,14 +65,14 @@ class TrackerGraph {
   void AddOperator(TaskInfoPtr task_info);
   void AddOperatorInput(TaskInfoPtr task_info, TrackerTensorPtr tensor);
   void AddOperatorOutput(TaskInfoPtr task_info, TrackerTensorPtr tensor);
-  void Dump(const std::string &graph_path);
+  void Dump(const std::string &graph_path, bool window = false);
+  TrackerGraph() = default;
   bool NeedDump();
   // For some special tracker scenarios, need to cache the last task
   void CacheLastTask();
   void EmptyCache();
 
  private:
-  TrackerGraph() = default;
   std::mutex mutex_;
   bool begin_race_check_ = false;
   std::vector<TrackerTensorPtr> tensors_;

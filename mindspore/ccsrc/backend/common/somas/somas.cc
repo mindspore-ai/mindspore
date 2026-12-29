@@ -1988,7 +1988,7 @@ void Somas::DumpParameters(std::ostringstream &oss) const {
 }
 
 void Somas::DumpSomasModelInfo(const string &tag, uint32_t graph_id) const {
-  bool force_dump = device::tracker::MemTrackerManager::GetInstance().IsEnabled() && tag == "somas_tensor_offset";
+  bool force_dump = device::tracker::MemTrackerManager::IsEnabled() && tag == "somas_tensor_offset";
   if (save_debug_info_ || force_dump) {
     std::string file_path =
       GetSaveGraphsPathName("/" + device_name_ + "_" + tag + "_" + std::to_string(graph_id) + ".ir", debug_info_path_);

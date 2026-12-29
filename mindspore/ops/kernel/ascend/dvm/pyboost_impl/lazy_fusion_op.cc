@@ -88,10 +88,7 @@ bool IsFloatType(const TypeId &type) {
   }
 }
 
-bool NeedSync() {
-  static auto need_sync = runtime::OpExecutor::NeedSync();
-  return (need_sync && !runtime::OpExecutor::GetInstance().async_for_graph());
-}
+bool NeedSync() { return runtime::OpExecutor::NeedSyncForDispatch(); }
 
 bool IsFloatIntType(const TypeId &type) { return IsFloatType(type) || type == kNumberTypeInt32; }
 
@@ -2003,13 +2000,16 @@ TensorPtr BatchNormElemtGradAscendDvm::Call(const TensorPtr &dout_tensor, const 
   return outputs_.front();
 }
 
-#define MS_REPLACE_DVM_OP(op_level, clazz)                                                                         \
-  if (EnableFuse(#clazz, op_level)) {                                                                              \
-    MS_LOG(INFO) << "Register dvm op [" << #clazz << "]";                                                          \
-    OpFactory<clazz>::Get().op_creator()[device::DeviceType::kAscend] = []() {                                     \
-      return std::make_shared<clazz##AscendDvm>(prim::kPrim##clazz,                                                \
-                                                runtime::OpRunner::GetDeviceContext(device::DeviceType::kAscend)); \
-    };                                                                                                             \
+#define MS_REPLACE_DVM_OP(op_level, clazz)                                                                       \
+  if (EnableFuse(#clazz, op_level)) {                                                                            \
+    MS_LOG(INFO) << "Register dvm op [" << #clazz << "]";                                                        \
+    OpFactory<clazz>::Get().op_creator()[device::DeviceType::kAscend] = []() -> std::shared_ptr<clazz##Ascend> { \
+      auto device_context = runtime::OpRunner::GetDeviceContext(device::DeviceType::kAscend);                    \
+      if (runtime::RuntimeConf::GetInstance()->launch_blocking()) {                                              \
+        return std::make_shared<clazz##Ascend>(prim::kPrim##clazz, device_context);                              \
+      }                                                                                                          \
+      return std::make_shared<clazz##AscendDvm>(prim::kPrim##clazz, device_context);                             \
+    };                                                                                                           \
   }
 
 void RegisterLazyFusionOp() {
@@ -2076,7 +2076,7 @@ void RegisterLazyFusionOp() {
 }
 
 bool LazyFusionAscendInit() {
-  if (LazyFusionFlags::GetInstance().opt_level < OptLevel_1 || runtime::RuntimeConf::GetInstance()->launch_blocking()) {
+  if (LazyFusionFlags::GetInstance().opt_level < OptLevel_1) {
     MS_LOG(INFO) << "Skip init lazy fusion.";
     return false;
   }

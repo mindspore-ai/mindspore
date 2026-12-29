@@ -361,7 +361,6 @@ void AscendResManager::Initialize() {
     device::ascend::AscendHalManager::GetInstance().SetOpExecuteTimeOut(op_execute_timeout);
   }
 
-  enable_memory_tracker_ = device::tracker::MemTrackerManager::GetInstance().IsEnabled();
   pin_mem_allocator_ = std::make_shared<PinMemoryAllocator>(swap_manager_);
   shared_mem_allocator_ = SharedMemoryAllocator::getInstance();
   initialized_ = true;
@@ -436,7 +435,7 @@ bool AscendResManager::AllocateMemory(DeviceAddress *const &address, uint32_t st
 
   address->set_from_mem_pool(true);
   address->set_ptr(device_ptr);
-  if (enable_memory_tracker_) {
+  if (device::tracker::MemTrackerManager::IsEnabled()) {
     device::tracker::CALL_MEMORY_TRACKER_WITH_FILE(BindDevicePtr, address, device_ptr);
   }
   return true;
