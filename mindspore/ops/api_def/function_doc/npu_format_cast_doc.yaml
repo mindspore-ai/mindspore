@@ -1,0 +1,45 @@
+npu_format_cast:
+  description: |
+    npu_format_cast(input, acl_format, *, customize_dtype=None, input_dtype=None) -> Tensor
+
+    Converts the physical storage format of an Ascend tensor. The second overload is
+    ``npu_format_cast(input, dst, *, customize_dtype=None, input_dtype=None)``. The destination tensor
+    supplies only the target format.
+
+    .. versionadded:: 3.0
+
+    Note:
+        This operator supports Ascend PyNative mode. Available layout and dtype combinations depend on the
+        chip and CANN version. A matching format may return the input itself. The gradient with respect to
+        the input is the incoming gradient. Explicit conversions use internal layouts when supported.
+        Before reading values on the host, convert to the original dense format. A direct read of NHWC
+        or a private layout with a non-default block width may reorder values or fail.
+
+    Args:
+        input (Tensor): Input tensor. The logical shape and dtype are preserved.
+        acl_format (int): Target ACL format, such as 2 (ND) or 29 (FRACTAL_NZ).
+        dst (Tensor): Ascend tensor used instead of `acl_format` in the second overload.
+
+    Keyword Args:
+        customize_dtype (Union[mindspore.dtype, int], optional): Type or type code used for storage tiling.
+            Default: ``None``, which uses an explicit `input_dtype` if provided and the device default otherwise.
+        input_dtype (Union[mindspore.dtype, int], optional): Logical input type or matching type code used
+            for the device descriptor. Default: ``None``, which uses the input dtype.
+
+    Returns:
+        Tensor with the same logical shape and dtype as `input`. Its storage may include padding.
+
+    Raises:
+        RuntimeError: If the requested layout or dtype combination is unsupported.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> from mindspore import mint
+        >>> x = mint.ones((15, 17), dtype=ms.float16)
+        >>> packed = mint.npu.npu_format_cast(x, 29)
+        >>> result = mint.npu.npu_format_cast(packed, 2)
+        >>> print(result.shape)
+        (15, 17)

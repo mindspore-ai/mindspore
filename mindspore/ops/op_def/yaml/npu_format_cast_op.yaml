@@ -1,0 +1,21 @@
+# operator npu_format_cast
+npu_format_cast:
+  args:
+    input:
+      dtype: tensor
+    acl_format:
+      dtype: int
+    customize_dtype:
+      dtype: int
+      default: None
+    input_dtype:
+      dtype: int
+      default: None
+  returns:
+    output:
+      dtype: tensor
+  dispatch:
+    enable: True
+    Ascend: NpuFormatCastAscend
+  function:
+    disable: True

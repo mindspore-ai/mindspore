@@ -31,11 +31,12 @@ from mindspore.ops.auto_generate.gen_ops_prim import NpuMoeTokenPermute as _NpuM
 from mindspore.ops.auto_generate.gen_ops_prim import NpuMoeTokenPermuteGrad as _NpuMoeTokenPermuteGrad
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSparseFlashAttention as _NpuSparseFlashAttention
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSparseLightningIndexerGradKlLoss as _NpuSparseLightningIndexerGradKlLoss
+from mindspore.ops.functional_overload import npu_format_cast as _npu_format_cast
 from mindspore.ops.functional_overload import npu_grouped_matmul as _npu_grouped_matmul
 
 __all__ = [
     'npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu', 'npu_moe_token_unpermute', 'npu_grouped_matmul',
-    'npu_rotary_mul',
+    'npu_format_cast', 'npu_rotary_mul',
     'npu_moe_token_permute', 'npu_sparse_flash_attention',
     'npu_sparse_lightning_indexer_grad_kl_loss'
 ]
@@ -884,3 +885,31 @@ def npu_sparse_lightning_indexer_grad_kl_loss(
         query, key, query_index, key_index, weights, sparse_indices, softmax_max,
         softmax_sum, scale_value, query_rope, key_rope, actual_seq_qlen,
         actual_seq_klen, layout, sparse_mode, pre_tokens, next_tokens, sinks)
+
+
+_FORMAT_CAST_TYPES = {
+    mstype.uint8: 0, mstype.int8: 1, mstype.int16: 2, mstype.int32: 3, mstype.int64: 4,
+    mstype.float16: 5, mstype.float32: 6, mstype.float64: 7, mstype.bool_: 11, mstype.bfloat16: 15,
+    mstype.float8_e5m2: 23, mstype.float8_e4m3fn: 24, mstype.float8_e8m0fnu: 44,
+}
+
+
+def _format_cast_type(value):
+    if isinstance(value, Tensor):
+        return int(value)
+    return _FORMAT_CAST_TYPES.get(value, value)
+
+
+def npu_format_cast(*args, customize_dtype=None, input_dtype=None, **kwargs):
+    """Convert the storage format of an Ascend tensor."""
+    return _npu_format_cast(*args, customize_dtype=_format_cast_type(customize_dtype),
+                            input_dtype=_format_cast_type(input_dtype), **kwargs)
+
+
+npu_format_cast.__doc__ = _npu_format_cast.__doc__
+npu_format_cast.__signature__ = inspect.Signature([
+    inspect.Parameter("input", inspect.Parameter.POSITIONAL_OR_KEYWORD),
+    inspect.Parameter("acl_format", inspect.Parameter.POSITIONAL_OR_KEYWORD),
+    inspect.Parameter("customize_dtype", inspect.Parameter.KEYWORD_ONLY, default=None),
+    inspect.Parameter("input_dtype", inspect.Parameter.KEYWORD_ONLY, default=None),
+])
