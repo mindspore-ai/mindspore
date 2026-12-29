@@ -27,6 +27,7 @@ class Dice(Metric):
     value of the Dice coefficient is 1 when the segmentation result is the best and is 0 when the segmentation result
     is the worst. The Dice coefficient is the ratio of the intersection of the predicted values
     and the true values to the union of the predicted values and the true values.
+    The coefficient is computed for each sample in a batch, and the metric result is the mean over all samples.
     The function is shown as follows:
 
     .. math::
@@ -52,7 +53,7 @@ class Dice(Metric):
         >>> metric.update(x, y)
         >>> dice = metric.eval()
         >>> print(dice)
-        0.20467791371802546
+        0.6245434064716113
     """
 
     def __init__(self, smooth=1e-5):
@@ -94,11 +95,13 @@ class Dice(Metric):
                              f"should have same shape, but got predicted value shape: {y_pred.shape}, "
                              f"true value shape: {y.shape}.")
 
-        intersection = np.dot(y_pred.flatten(), y.flatten())
-        unionset = np.dot(y_pred.flatten(), y_pred.flatten()) + np.dot(y.flatten(), y.flatten())
+        y_pred = y_pred.reshape(y_pred.shape[0], -1)
+        y = y.reshape(y.shape[0], -1)
+        intersection = np.sum(y_pred * y, axis=1)
+        unionset = np.sum(y_pred * y_pred, axis=1) + np.sum(y * y, axis=1)
 
-        single_dice_coeff = 2 * float(intersection) / float(unionset + self.smooth)
-        self._dice_coeff_sum += single_dice_coeff
+        single_dice_coeff = 2 * intersection / (unionset + self.smooth)
+        self._dice_coeff_sum += float(np.sum(single_dice_coeff))
 
     def eval(self):
         r"""
