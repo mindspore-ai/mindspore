@@ -1,0 +1,105 @@
+{
+  "repository": "https://gitcode.com/zlynn/ops-transformer.git",
+  "commit": "3f3d1a667ee50a41da31683012436c405c7eb9b7",
+  "repository_note": "ops-transformer working fork of the zlynn account, pristine checkout (no local modifications); the upstream project remote is not recorded in the fork's git remotes.",
+  "operator_directories": [
+    "attention/sparse_flash_mla",
+    "attention/sparse_flash_mla_metadata",
+    "attention/sparse_flash_mla_grad",
+    "attention/sparse_flash_mla_grad_metadata"
+  ],
+  "public_names": [
+    "cann_ops_transformer.sparse_flash_mla",
+    "cann_ops_transformer.sparse_flash_mla_metadata",
+    "cann_ops_transformer.sparse_flash_mla_grad",
+    "cann_ops_transformer.sparse_flash_mla_grad_metadata"
+  ],
+  "device_ops": "SparseFlashMla / SparseFlashMlaMetadata / SparseFlashMlaGrad / SparseFlashMlaGradMetadata (CANN built-in ops-transformer component, not a vendor package)",
+  "aclnn": [
+    "aclnnSparseFlashMla",
+    "aclnnSparseFlashMlaMetadata",
+    "aclnnSparseFlashMlaGrad",
+    "aclnnSparseFlashMlaGradMetadata"
+  ],
+  "chip_support_upstream": {
+    "Ascend 950PR/950DT series": true,
+    "Ascend 960DT series": true,
+    "Atlas A3 series": true,
+    "Atlas A2 series": true,
+    "source": "product support tables of the vendored aclnnSparseFlashMla.md and aclnnSparseFlashMlaGrad.md"
+  },
+  "files": {
+    "LICENSE": "32a9fe9e42ffbeef62ad2a4cb6e0d9acba4bf95f84b78a1e16c05c5c4d34072e",
+    "aclnnSparseFlashMla.md": "2fc5cd376b76611fec40f1809d4fc1145cadf471c4ef66df72862cdbd9aa494c",
+    "aclnnSparseFlashMla_en.md": "b98889a6b160e71f38cc5548f7120970dcd35975093186aa80c3bbd09e02b9c0",
+    "aclnnSparseFlashMlaMetadata.md": "057f4b743136cfd94022d037fce747a363f8caedde30432d4ca44d716a3fda91",
+    "aclnnSparseFlashMlaMetadata_en.md": "e80fc806713e05a080c2260b9ab629453c02262d1e1e47242fcdc724ff9280b5",
+    "aclnnSparseFlashMlaGrad.md": "63dfd53ac354234f1107a427e72468991470d011bb2759f9908bfdb416e74325",
+    "aclnnSparseFlashMlaGrad_en.md": "b63b99a268ec932ce1fa5bfff85dbaddc56b86056327454735186e5d6f1eeda9",
+    "aclnnSparseFlashMlaGradMetadata.md": "862cfe6d87ea308cbcb4521857f79ea0831868e75bfbcfd52b21b07cf21ecbce",
+    "aclnnSparseFlashMlaGradMetadata_en.md": "7141264261abbaa64be128bb0f7a4828c0033b0f89f88c6018c31c7bad2ece23"
+  },
+  "source_paths": {
+    "LICENSE": "LICENSE",
+    "aclnnSparseFlashMla.md": "attention/sparse_flash_mla/docs/aclnnSparseFlashMla.md",
+    "aclnnSparseFlashMla_en.md": "attention/sparse_flash_mla/docs/aclnnSparseFlashMla_en.md",
+    "aclnnSparseFlashMlaMetadata.md": "attention/sparse_flash_mla_metadata/docs/aclnnSparseFlashMlaMetadata.md",
+    "aclnnSparseFlashMlaMetadata_en.md": "attention/sparse_flash_mla_metadata/docs/aclnnSparseFlashMlaMetadata_en.md",
+    "aclnnSparseFlashMlaGrad.md": "attention/sparse_flash_mla_grad/docs/aclnnSparseFlashMlaGrad.md",
+    "aclnnSparseFlashMlaGrad_en.md": "attention/sparse_flash_mla_grad/docs/aclnnSparseFlashMlaGrad_en.md",
+    "aclnnSparseFlashMlaGradMetadata.md": "attention/sparse_flash_mla_grad_metadata/docs/aclnnSparseFlashMlaGradMetadata.md",
+    "aclnnSparseFlashMlaGradMetadata_en.md": "attention/sparse_flash_mla_grad_metadata/docs/aclnnSparseFlashMlaGradMetadata_en.md"
+  },
+  "source_paths_note": "All source_paths values are ops-transformer repository-root relative; the LICENSE lives at the repository root and is vendored once, next to the forward operator's contract.",
+  "test_source_boundary": {
+    "upstream_atk_cases": [],
+    "upstream_python_accuracy_suite": null,
+    "reason": "The upstream ST assets are the ATK executors (tests/st/aclnnSparseFlashMla{,Grad}/executor_aclnnSparseFlashMla{,Grad}.py), which are coupled to the atk.tasks harness and torch_npu; they carry no host-side numeric assertion runnable without that environment, so they are recorded by path and sha256 instead of vendored. The torch-side python wrappers, their csrc bridges, the kernel/host sources and the pytest golden suite are recorded the same way.",
+    "uncopied_upstream_references": {
+      "files": {
+        "sparse_flash_mla.py": "6401a283f2ba2185255d37cebf34e4e95281f75e75f2b1256824b2d3f1324e9f",
+        "sparse_flash_mla.cpp": "844c02f74dde0e969201c92ff345aa2850fdebf898e040e7d5b8aae98b18d80e",
+        "executor_aclnnSparseFlashMla.py": "30ebe137dc545fbe0d44a6b2e87b757a643ddc0917fc949d2b8f34709fe925f1",
+        "sparse_flash_mla_golden.py": "0df2affa3a1c7ff060a9604038d2154dc97bbbbe18a30ae0eb7693170c2a5041",
+        "sparse_flash_mla_kernel.cpp": "d2b7498b2da729980a5f2bbe39056ad4fed8ca6b1e6dffc2fb49618200a10899",
+        "aclnn_sparse_flash_mla_metadata.cpp": "436c2f76e4c8d3aaf72501809cbadad3334157b6caf484985be3f733b594d1d7",
+        "sparse_flash_mla_grad.py": "faa325236ba442200e9b84e8d3fb4719598c866b1040714dd51825f9b65e2edd",
+        "sparse_flash_mla_grad.cpp": "a2b50c393346f719ae2004e452e972f3965f13a4051f4dbcb13139832ed0ffec",
+        "executor_aclnnSparseFlashMlaGrad.py": "a0d5c4148cfb96d58487bf1d82589eaf4463f4dc88d9509a8db5cc06fdce1d06",
+        "sparse_flash_mla_grad_kernel.cpp": "0c67317c14a160f39c77c02bf18c5cf376d30f28f880becadc8d36982fa6a3ed",
+        "sparse_flash_mla_grad_metadata_check.h": "d3846f2d59035eb4f34f882d9d840fe7f6797140a3598956fe84c44e89d30059",
+        "aclnn_sparse_flash_mla_grad_metadata.cpp": "714aec0e8d2d849be9a37a04851dcfacc7844149d583b94f52226a9aa16d52f3"
+      },
+      "source_paths": {
+        "sparse_flash_mla.py": "attention/sparse_flash_mla/torch_extension/sparse_flash_mla.py",
+        "sparse_flash_mla.cpp": "attention/sparse_flash_mla/torch_extension/csrc/sparse_flash_mla.cpp",
+        "executor_aclnnSparseFlashMla.py": "attention/sparse_flash_mla/tests/st/aclnnSparseFlashMla/executor_aclnnSparseFlashMla.py",
+        "sparse_flash_mla_golden.py": "attention/sparse_flash_mla/tests/pytest/sparse_flash_mla_golden.py",
+        "sparse_flash_mla_kernel.cpp": "attention/sparse_flash_mla/op_kernel/sparse_flash_mla.cpp",
+        "aclnn_sparse_flash_mla_metadata.cpp": "attention/sparse_flash_mla_metadata/op_host/op_api/aclnn_sparse_flash_mla_metadata.cpp",
+        "sparse_flash_mla_grad.py": "attention/sparse_flash_mla_grad/torch_extension/sparse_flash_mla_grad.py",
+        "sparse_flash_mla_grad.cpp": "attention/sparse_flash_mla_grad/torch_extension/csrc/sparse_flash_mla_grad.cpp",
+        "executor_aclnnSparseFlashMlaGrad.py": "attention/sparse_flash_mla_grad/tests/st/aclnnSparseFlashMlaGrad/executor_aclnnSparseFlashMlaGrad.py",
+        "sparse_flash_mla_grad_kernel.cpp": "attention/sparse_flash_mla_grad/op_kernel/sparse_flash_mla_grad.cpp",
+        "sparse_flash_mla_grad_metadata_check.h": "attention/sparse_flash_mla_grad_metadata/op_host/sparse_flash_mla_grad_metadata_check.h",
+        "aclnn_sparse_flash_mla_grad_metadata.cpp": "attention/sparse_flash_mla_grad_metadata/op_host/op_api/aclnn_sparse_flash_mla_grad_metadata.cpp"
+      }
+    }
+  },
+  "numeric_standard": {
+    "forward_and_metadata": "MS-owned documented-semantics reference (sparse_flash_mla_reference.py, float64) mirroring the upstream ATK executor golden logic (executor_aclnnSparseFlashMla.py): the sink-inclusive softmax keeps one probability entry per attention sink (m = max(max_k(qk_scaled), sink), lse = log(sum_k exp(qk_scaled - m) + exp(sink - m)) + m), P runs over the selected KV rows only, the output never receives a sink value, sparse TopK rows come from ori_sparse_indices truncated by ori_topk_length with out-of-range entries dropped, and a token without a legal row keeps lse = sinks with a zero output row. Two recipes are accepted on Ascend 950DT (CANN 9.3.0-beta.1): the BSND sparse TopK recipe (ori_mask_mode=0 with ori_sparse_indices + ori_topk_length, sinks, planner metadata pre-computed with the same attributes) and the CSA planner-example recipe (TND query + PA_BBND paged caches, ori_mask_mode=4 window 127/0, cmp_mask_mode=3 TopK=512 over the cmp_ratio=4 compressed cache). On-device acceptance: the BSND forward matches the float64 reference (attention max abs diff 6.5e-3, bf16 quantization; LSE abs diff 2.4e-7, fp32 rounding); the CSA forward matches within max abs diff 1.3e-3 on the attention output and 5.1e-7 on the LSE (numpy.allclose(rtol=2e-2, atol=2e-2) on the output, rtol=1e-5/atol=1e-6 on the LSE). The forward metadata planner's capacity is self-certified against the installed kernel: runtimes expose restricted per-thread core counts, so the TU probes GetWorkspaceSize with candidate capacities (formula hint plus a 1024-multiples scan) and caches the kernel-accepted size (2048 int32 words on this build).",
+    "grad": "The gradient operator is numerically accepted on-device against the float64 executor-golden backward (executor_aclnnSparseFlashMlaGrad.py: P = exp(qk_scaled - lse), dp = dO @ V^T without scale, sgrad = P * (dp - sum_d(dO * out)), dq = (sgrad @ V) * scale, dkv = (sgrad^T @ q) * scale + P^T @ dO with the second term unscaled, dsinks = -sum_{token, k} P * dp * exp(sink - lse)). Measured on Ascend 950DT: BSND dq max abs diff 3.3e-3 and dkv 4.1e-3 (bf16 quantization), dsinks 8.9e-8 against the kernel LSE; CSA (TND dense views of the same paged pages) dq rel 3.3e-3, dori_kv rel 2.7e-3, dsinks 7.3e-7. The autograd rule re-runs the grad_metadata planner and feeds the real forward LSE; its gradients match the raw grad entry bit-exactly after both fixes (probe-verified 0.0 diff).",
+    "build_divergences_and_blocks": [
+      "the gradient kernel consumes a schedule produced by aclnnSparseFlashMlaGradMetadata: pairing it with the forward planner's schedule makes the gradient silently all-zero (verified on-device, no error raised), so the autograd rule re-runs the backward planner with the saved forward scenario",
+      "the gradient kernel consumes the forward LSE (P = exp(qk - lse)): feeding the empty placeholder that the forward returns when return_softmax_lse is false makes the gradient silently wrong (q gradient rel deviation 3.8e+1 and a malformed dsinks shape on-device), so the autograd rule always materializes the real LSE internally; the user-facing LSE contract is unchanged",
+      "the grad_metadata planner accepts layout_q == layout_kv with BSND/TND only per the upstream sparse_flash_mla_grad_metadata_check.h, so the paged PA_BBND forward combinations have no backward; the autograd rule surfaces that gate as a RuntimeError instead of silently returning gradients",
+      "the forward metadata planner's required capacity is not exposed by a public API (the per-thread aclrtGetDeviceResLimit view reports 32/64 cores where the kernel validates against PlatformInfo counts, yielding 2048 instead of 1024 on this build), so the TU self-certifies the capacity against the kernel"
+    ],
+    "tolerance_disclosure": "numpy.allclose(rtol=2e-2, atol=2e-2) on float64-cast bf16 outputs (attention and KV gradients against the float64 reference), rtol=1e-5/atol=1e-6 on the fp32 LSE and rtol=1e-4/atol=1e-5 on the fp32 dsinks, which the executor computes in fp32 against the kernel LSE. The upstream ATK executors declare their own per-case golden sections; those are kept verbatim upstream and not rewritten here.",
+    "contract_basis": "aclnnSparseFlashMla{,Metadata,Grad,GradMetadata}.md (two-phase C prototypes, scenario matrix, per-product constraint sections), the upstream torch wrappers' validation logic, and the upstream ATK executors' golden math drive the MS-owned contract checks"
+  },
+  "local_adjustments": {
+    "files": [],
+    "scope": "Vendored docs and the LICENSE are verbatim byte copies; no local edits."
+  }
+}

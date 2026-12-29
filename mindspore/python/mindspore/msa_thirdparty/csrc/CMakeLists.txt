@@ -16,6 +16,10 @@ pybind11_add_module(msa_thirdparty NO_EXTRAS
     cann_ops_transformer/lightning_indexer.cpp
     cann_ops_transformer/lightning_indexer_metadata.cpp
     cann_ops_transformer/attention/sparse_flash_attention_grad.cpp
+    cann_ops_transformer/attention/sparse_flash_mla.cpp
+    cann_ops_transformer/attention/sparse_flash_mla_metadata.cpp
+    cann_ops_transformer/attention/sparse_flash_mla_grad.cpp
+    cann_ops_transformer/attention/sparse_flash_mla_grad_metadata.cpp
     cann_ops_transformer/mhc_pre_sinkhorn.cpp
     cann_ops_transformer/mhc/mhc_pre_sinkhorn_backward.cpp
     cann_ops_transformer/mhc/mhc_post.cpp
