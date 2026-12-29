@@ -14,6 +14,8 @@
 * limitations under the License.
 */
 
+#include <array>
+#include <future>
 #include "gtest/gtest.h"
 #include "mockcpp/mockcpp.hpp"
 #include "include/pynative/utils/pyboost/functions/dispatch.h"
@@ -189,5 +191,25 @@ TEST_F(DispatchTest, TestGetDeviceFromMixedValueAndTensor) {
 
   auto device_type = get_device(cpu_tensor, gpu_value);
   ASSERT_EQ(device_type, device::DeviceType::kGPU);
+}
+
+/// Feature: PyBoost device fallback.
+/// Description: Interleave repeated scalar-only lookups with an explicit device.
+/// Expectation: Logging a fallback does not pin later dispatches to that device.
+TEST_F(DispatchTest, TestRepeatedDefaultDeviceFallback) {
+  // Keep lazy OpRunStatus initialization off the test runner thread used by subsequent CPU tests.
+  auto devices = std::async(std::launch::async, []() {
+    auto &status = kernel::pyboost::OpRunStatus::Get();
+    status.set_run_info(kernel::pyboost::OpStatus(false, device::DeviceType::kCPU));
+    const auto tensor = MakeTensor(device::DeviceType::kGPU);
+    const auto first = get_device(1);
+    const auto second = get_device(2);
+    const auto explicit_device = get_device(tensor);
+    status.set_run_info(kernel::pyboost::OpStatus(false, device::DeviceType::kGPU));
+    return std::array<device::DeviceType, 4>{first, second, explicit_device, get_device<false>(3, 4)};
+  });
+  const std::array<device::DeviceType, 4> expected{device::DeviceType::kCPU, device::DeviceType::kCPU,
+                                                  device::DeviceType::kGPU, device::DeviceType::kGPU};
+  EXPECT_EQ(devices.get(), expected);
 }
 } // namespace mindspore
