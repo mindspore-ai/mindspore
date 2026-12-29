@@ -2328,7 +2328,12 @@ def histogram_bin_edges(a, bins=10, range=None, weights=None):  # pylint: disabl
     if isinstance(bins, str):
         # linspace does not support Tensor for num
         _raise_unimplemented_error('string value for `bins` not implemented')
-    a = a.ravel().astype(mstype.float32)
+    a = a.ravel()
+    # Keep float64 precision when computing bin edges, like numpy.result_type does.
+    # Integer and lower-precision floating inputs are promoted to float32 as before.
+    edge_dtype = mstype.float64 if a.dtype == mstype.float64 else mstype.float32
+    if edge_dtype != mstype.float64:
+        a = a.astype(mstype.float32)
     if range is None:
         start = ops.reduce_min(a)
         end = ops.reduce_max(a)
@@ -2338,11 +2343,17 @@ def histogram_bin_edges(a, bins=10, range=None, weights=None):  # pylint: disabl
         start, end = range
         if start > end:
             _raise_value_error('max must be larger than min in range parameter')
-        start, end = _to_tensor(start, end)
+        if any(isinstance(bound, Tensor) and bound.dtype == mstype.float64 for bound in (start, end)):
+            edge_dtype = mstype.float64
+        if edge_dtype == mstype.float64:
+            start = start.astype(edge_dtype) if isinstance(start, Tensor) else Tensor(start, edge_dtype)
+            end = end.astype(edge_dtype) if isinstance(end, Tensor) else Tensor(end, edge_dtype)
+        else:
+            start, end = _to_tensor(start, end)
     no_range = (end - start) == 0
     start = where(no_range, start - 0.5, start)
     end = where(no_range, end + 0.5, end)
-    return linspace(start, end, bins + 1)
+    return linspace(start, end, bins + 1, dtype=edge_dtype)
 
 
 def _pad_empty(arr, pad_width):
