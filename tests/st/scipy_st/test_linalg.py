@@ -70,6 +70,49 @@ def test_inv(data_type, shape):
 
 
 @arg_mark(plat_marks=['platform_gpu', 'cpu_linux', 'cpu_macos'], level_mark='level1', card_mark='onecard')
+@pytest.mark.parametrize('data_type', [onp.float32, onp.float64])
+def test_inv_singular(data_type):
+    """
+    Feature: ALL TO ALL
+    Description: test cases for inv with singular matrices
+    Expectation: LinAlgError is raised
+    """
+    rank_one = onp.array([[1., 2., 3.], [2., 4., 6.], [3., 6., 9.]], dtype=data_type)
+    dependent_rows = onp.array([[1., 2., 3.], [4., 5., 6.], [5., 7., 9.]], dtype=data_type)
+    zero_matrix = onp.zeros((3, 3), dtype=data_type)
+    for a in (rank_one, dependent_rows, zero_matrix):
+        with pytest.raises(onp.linalg.LinAlgError):
+            msp.linalg.inv(Tensor(a))
+
+
+@arg_mark(plat_marks=['platform_gpu', 'cpu_linux', 'cpu_macos'], level_mark='level1', card_mark='onecard')
+@pytest.mark.parametrize('data_type, delta, tol',
+                         [(onp.float64, 1e-10, 1e-4), (onp.float32, 1e-5, 1e-2)])
+def test_inv_ill_conditioned(data_type, delta, tol):
+    """
+    Feature: ALL TO ALL
+    Description: test cases for inv with ill-conditioned but invertible matrices
+    Expectation: a finite inverse close to I is returned instead of being rejected
+    """
+    a = onp.array([[1., 1.], [1., 1. + delta]], dtype=data_type)
+    ms_res = msp.linalg.inv(Tensor(a)).asnumpy()
+    assert onp.all(onp.isfinite(ms_res))
+    assert onp.allclose(a.astype(onp.float64) @ ms_res.astype(onp.float64), onp.eye(2), rtol=tol, atol=tol)
+
+
+@arg_mark(plat_marks=['platform_gpu', 'cpu_linux', 'cpu_macos'], level_mark='level1', card_mark='onecard')
+def test_inv_small_scale():
+    """
+    Feature: ALL TO ALL
+    Description: test cases for inv with a tiny determinant but well-conditioned matrix
+    Expectation: the inverse is computed instead of being rejected by a fixed determinant threshold
+    """
+    a = onp.eye(3, dtype=onp.float64) * 1e-8
+    ms_res = msp.linalg.inv(Tensor(a)).asnumpy()
+    assert onp.allclose(ms_res, onp.eye(3, dtype=onp.float64) * 1e8, rtol=1e-5)
+
+
+@arg_mark(plat_marks=['platform_gpu', 'cpu_linux', 'cpu_macos'], level_mark='level1', card_mark='onecard')
 @pytest.mark.parametrize('n', [4, 5, 6])
 @pytest.mark.parametrize('lower', [True, False])
 @pytest.mark.parametrize('data_type', [onp.float32, onp.float64])

@@ -15,10 +15,15 @@
 """Linear algebra submodule"""
 from __future__ import absolute_import
 __all__ = ['block_diag', 'inv', 'cho_factor', 'cholesky',
-           'cho_solve', 'eigh', 'lu_factor', 'lu', 'solve_triangular', 'lstsq']
+           'cho_solve', 'eigh', 'lu_factor', 'lu', 'solve_triangular', 'lstsq', 'LinAlgError']
+from numpy.linalg import LinAlgError
+# The graph parser only accepts standard exception names in raise statements. LinAlgError is a
+# ValueError subclass, so bind the name here to raise the documented LinAlgError in both modes.
+ValueError = LinAlgError  # pylint: disable=redefined-builtin,invalid-name
 from .ops import LU, SolveTriangular
 from .utils import _nd_transpose, _value_check, _type_check, _dtype_check, _mstype_check, _square_check, _solve_check
 from .utils_const import _raise_value_error
+from .. import context as _context
 from .. import numpy as mnp
 from .. import ops
 from ..common import dtype as mstype
@@ -26,6 +31,12 @@ from ..ops.operations.math_ops import Cholesky
 from ..ops.operations.linalg_ops import Eigh
 from ..ops import functional as F
 from ..ops import operations as P
+from ..ops.primitive import constexpr
+
+
+@constexpr
+def _is_pynative_mode():
+    return _context.get_context("mode") == _context.PYNATIVE_MODE
 
 
 def solve_triangular(a, b, trans=0, lower=False, unit_diagonal=False, overwrite_b=False, debug=None, check_finite=True):
@@ -210,7 +221,31 @@ def inv(a, overwrite_a=False, check_finite=True):
     if F.dtype(a) in (mstype.int32, mstype.int64):
         a = F.cast(a, mstype.float64)
     matrix_inverse = P.MatrixInverse(adjoint=False)
-    return matrix_inverse(a)
+    a_inv = matrix_inverse(a)
+    _check_inverse_residual(a, a_inv)
+    return a_inv
+
+
+def _check_inverse_residual(a, a_inv):
+    """Reject a returned 'inverse' whose backward error is far beyond rounding error."""
+    eps = 2.0 ** (-23) if F.dtype(a) == mstype.float32 else 2.0 ** (-52)
+    n = a.shape[-1]
+    eye = mnp.eye(n, dtype=F.dtype(a))
+    residual = mnp.abs(mnp.dot(a, a_inv) - eye)
+    residual_max = mnp.max(residual)
+    norm_a = mnp.max(mnp.sum(mnp.abs(a), axis=-1))
+    norm_inv = mnp.max(mnp.sum(mnp.abs(a_inv), axis=-1))
+    # A backward-stable inverse satisfies ||A @ inv(A) - I|| <= O(n * eps * ||A|| * ||inv(A)||).
+    # Strictly singular matrices produce an invalid inverse with O(1) residual unless ||inv(A)||
+    # blows up, so scale the tolerance with the matrix norms to keep ill-conditioned but
+    # genuinely invertible matrices acceptable.
+    tolerance = 64.0 * eps * n * norm_a * norm_inv
+    condition = residual_max <= tolerance
+    if _is_pynative_mode():
+        if not bool(condition):
+            raise ValueError("Singular matrix")
+    else:
+        ops.Assert()(condition, [a, a_inv])
 
 
 def cho_factor(a, lower=False, overwrite_a=False, check_finite=True):
