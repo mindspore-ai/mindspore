@@ -18,6 +18,7 @@ import inspect
 from mindspore import Tensor
 from mindspore import dtype as mstype
 from mindspore._c_expression import pyboost_detach as _detach
+from mindspore.ops.auto_generate.gen_ops_prim import NpuGroupedDynamicMxQuant as _NpuGroupedDynamicMxQuant
 from mindspore.ops.auto_generate.gen_ops_prim import NpuFusionAttention as _NpuFusionAttention
 from mindspore.ops.auto_generate.gen_ops_prim import NpuRmsNorm as _NpuRmsNorm
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSwiglu as _NpuSwiglu
@@ -34,12 +35,14 @@ from mindspore.ops.auto_generate.gen_ops_prim import NpuSparseLightningIndexerGr
 from mindspore.ops.functional_overload import npu_grouped_matmul as _npu_grouped_matmul
 
 __all__ = [
+    'npu_grouped_dynamic_mx_quant',
     'npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu', 'npu_moe_token_unpermute', 'npu_grouped_matmul',
     'npu_rotary_mul',
     'npu_moe_token_permute', 'npu_sparse_flash_attention',
     'npu_sparse_lightning_indexer_grad_kl_loss'
 ]
 
+_npu_grouped_dynamic_mx_quant = _NpuGroupedDynamicMxQuant()
 _npu_rms_norm = _NpuRmsNorm()
 _npu_fusion_attention = _NpuFusionAttention()
 _npu_swiglu = _NpuSwiglu()
@@ -884,3 +887,64 @@ def npu_sparse_lightning_indexer_grad_kl_loss(
         query, key, query_index, key_index, weights, sparse_indices, softmax_max,
         softmax_sum, scale_value, query_rope, key_rope, actual_seq_qlen,
         actual_seq_klen, layout, sparse_mode, pre_tokens, next_tokens, sinks)
+
+
+def npu_grouped_dynamic_mx_quant(
+        x, group_index, *, round_mode="rint", dst_type=23, blocksize=32, scale_alg=0,
+        dst_type_max=0.0):
+    r"""
+    Quantizes each row group of `x` independently along the first axis using microscaling (MX).
+
+    Each block shares a power-of-two scale. Consecutive scales are stored in pairs.
+    This forward operation is available in PyNative mode on Ascend 950DT.
+    CANN must provide ``aclnnGroupedDynamicMxQuantV2``. The original interface cannot be used even
+    with the default arguments.
+
+    .. versionadded:: 3.0
+
+    Args:
+        x (Tensor): Float16 or bfloat16 matrix of shape :math:`(M, N)`. FP4 requires an even `N`.
+        group_index (Tensor): A nonempty int32 or int64 vector of length `G` with cumulative row counts.
+            Entries must be nonnegative and nondecreasing, and the last entry must equal `M`.
+
+    Keyword Args:
+        round_mode (str, optional): Rounding mode. Use ``"rint"`` for FP8. FP4 also accepts ``"floor"``
+            and ``"round"``. Default: ``"rint"``.
+        dst_type (Union[int, mindspore.dtype], optional): Use ``296`` for FP4 E2M1, ``297`` for FP4 E1M2,
+            ``23`` or ``291`` for FP8 E5M2 and ``24`` or ``292`` for FP8 E4M3FN. Corresponding
+            MindSpore FP8 dtypes are also accepted. Default: ``23``.
+        blocksize (int, optional): Elements per block. Only ``32`` is supported. Default: ``32``.
+        scale_alg (int, optional): Scale algorithm. Use ``0`` for exponent scaling, ``1``
+            for FP8 maximum-based scaling or ``2`` for FP4 E2M1 maximum-based scaling.
+            Default: ``0``.
+        dst_type_max (Union[float, None], optional): Override the FP4 E2M1 maximum with a value in [6, 12]
+            for algorithm 2. Zero or ``None`` uses the type maximum. Default: ``0.0``.
+
+    Returns:
+        A tuple of two tensors.
+
+        - **y** - The FP8 tensor retains the input shape. FP4 packs two values per uint8 element,
+          halving the size of the last dimension.
+        - **mxscale** - E8M0 bytes in a uint8 tensor of shape :math:`(\lfloor M/64 \rfloor + G, N, 2)`.
+
+    Raises:
+        RuntimeError: If the input ranks or group attributes are invalid, the FP4 width is odd,
+            or the destination type is unsupported.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> from mindspore import mint
+        >>> x = mint.ones((64, 128), dtype=ms.float16)
+        >>> groups = ms.Tensor([32, 64], ms.int32)
+        >>> y, scale = mint.npu.npu_grouped_dynamic_mx_quant(x, groups)
+        >>> print(y.shape, scale.shape)
+        (64, 128) (3, 128, 2)
+    """
+    if dst_type is mstype.float8_e5m2:
+        dst_type = 23
+    elif dst_type is mstype.float8_e4m3fn:
+        dst_type = 24
+    return _npu_grouped_dynamic_mx_quant(x, group_index, round_mode, dst_type, blocksize, scale_alg, dst_type_max)

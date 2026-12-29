@@ -1,0 +1,38 @@
+# operator npu_grouped_dynamic_mx_quant
+npu_grouped_dynamic_mx_quant:
+  args:
+    x:
+      dtype: tensor
+    group_index:
+      dtype: tensor
+    round_mode:
+      dtype: str
+      default: "'rint'"
+    dst_type:
+      dtype: int
+      type_cast: bool
+      default: 23
+    blocksize:
+      dtype: int
+      type_cast: bool
+      default: 32
+    scale_alg:
+      dtype: int
+      type_cast: bool
+      default: None
+    dst_type_max:
+      dtype: float
+      type_cast: int, bool
+      default: None
+  returns:
+    y:
+      dtype: tensor
+    mxscale:
+      dtype: tensor
+  function:
+    disable: True
+  dispatch:
+    enable: True
+    Ascend: NpuGroupedDynamicMxQuantAscend
+    CPU: None
+    GPU: None
