@@ -22,6 +22,7 @@
 #include <mutex>
 #include <string>
 #include <utility>
+#include <vector>
 #include "ir/tensor.h"
 #include "ir/dtype.h"
 
@@ -79,6 +80,9 @@ MS_CORE_API void RegisterGeneratorBackend(const std::string &device, GeneratorFa
                                           LegacyGeneratorStep legacy_step = nullptr);
 MS_CORE_API GeneratorPtr CreateGenerator(const std::string &device, int32_t device_id);
 MS_CORE_API std::pair<uint64_t, uint64_t> StepLegacyGenerator(const GeneratorPtr &generator, uint64_t increment);
+// The plugin owns the engine format. Serialize each draw and its state update on the generator.
+using CPUGeneratorDraw = std::function<void(uint64_t, std::vector<uint8_t> *)>;
+MS_CORE_API void WithCPUGeneratorState(const GeneratorPtr &generator, const CPUGeneratorDraw &draw);
 MS_CORE_API void ManualSeedAllGenerators(uint64_t seed);
 MS_CORE_API GeneratorPtr GetDefaultGenerator(const std::string &device, int32_t device_id);
 }  // namespace mindspore::random
