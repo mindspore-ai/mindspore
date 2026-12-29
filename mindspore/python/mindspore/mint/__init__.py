@@ -1170,7 +1170,6 @@ def sqrt(input):
     return ops.auto_generate.sqrt(input)
 
 
-@jit_view_unsupported
 def squeeze(input, dim):
     r"""
     Return the Tensor after deleting the dimension of size 1 in the specified `dim`.

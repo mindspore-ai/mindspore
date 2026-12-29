@@ -35,6 +35,7 @@ void SqueezeView::GetWorkSpaceInfo(const std::vector<KernelTensor *> &inputs,
                                    const std::vector<KernelTensor *> &outputs) {
   UpdateOutputTensorInfo(inputs, outputs);
 }
+MS_HOST_REG_KERNEL(Squeeze, SqueezeView);
 MS_HOST_REG_KERNEL(SqueezeView, SqueezeView);
 }  // namespace kernel
 }  // namespace mindspore
