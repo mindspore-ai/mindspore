@@ -73,6 +73,24 @@ def test_softplus_1d_fp32():
 
 
 @arg_mark(plat_marks=['cpu_linux', 'cpu_windows', 'cpu_macos'], level_mark='level1', card_mark='onecard')
+def test_softplus_1d_fp64():
+    """
+    Feature: test ops.Softplus
+    Description: test the Softplus with 1d fp64 inputs, the output should keep fp64 precision
+    Expectation: success
+    """
+    x_np = np.concatenate((np.array([-8.25, -1.75, 0.25, 3.5, 8.75]), np.random.random((45,)))).astype(np.float64)
+    y_np = SoftplusCompute(x_np)
+
+    x_ms = Tensor(x_np)
+    net = SoftplusNet()
+    y_ms = net(x_ms)
+
+    assert y_ms.asnumpy().dtype == np.float64
+    np.testing.assert_allclose(y_ms.asnumpy(), y_np, rtol=1e-12, atol=1e-15)
+
+
+@arg_mark(plat_marks=['cpu_linux', 'cpu_windows', 'cpu_macos'], level_mark='level1', card_mark='onecard')
 def test_softplus_2d_fp32():
     """
     Feature: test ops.Softplus
