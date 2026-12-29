@@ -25,6 +25,8 @@ void RegisterBlockAttentionResidualsBackward(pybind11::module_ &module);
 void RegisterLightningIndexer(pybind11::module_ &module);
 void RegisterLightningIndexerMetadata(pybind11::module_ &module);
 void RegisterSparseFlashAttentionGrad(pybind11::module_ &module);
+void RegisterSparseLightningIndexerKlLossGrad(pybind11::module_ &module);
+void RegisterSparseLightningIndexerKlLossGradMetadata(pybind11::module_ &module);
 void RegisterMhcPreSinkhorn(pybind11::module_ &module);
 void RegisterMhcPreSinkhornBackward(pybind11::module_ &module);
 void RegisterMhcPost(pybind11::module_ &module);
