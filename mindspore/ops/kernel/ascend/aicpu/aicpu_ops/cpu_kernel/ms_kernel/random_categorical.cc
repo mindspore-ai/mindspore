@@ -17,6 +17,9 @@
 #include <random>
 #include <complex>
 #include <algorithm>
+#include <cmath>
+#include <limits>
+#include <type_traits>
 #if __has_include("context/common/cpu_kernel_utils.h")
 #include "context/common/cpu_kernel_utils.h"
 #else
@@ -58,38 +61,43 @@ uint32_t RandomCategoricalCpuKernel::RandomCategoricalCompute(CpuKernelContext &
 
   int64_t limit_row = batch_size_;
   int64_t start_row = 0;
-  Eigen::Tensor<T, 1, Eigen::RowMajor> cdf(num_classes_);
+  // Accumulate the CDF in float for float16/float32 logits and double for float64 logits.
+  using AccT = std::conditional_t<std::is_same_v<T, double>, double, float>;
+  Eigen::Tensor<AccT, 1, Eigen::RowMajor> cdf(num_classes_);
   for (int64_t b = start_row; b < limit_row; ++b) {
     const auto *logits_row = &logits(b, 0);
 
-    T max = std::numeric_limits<T>::lowest();
+    AccT max = -std::numeric_limits<AccT>::infinity();
     for (int64_t j = 0; j < num_classes_; ++j) {
       if (Eigen::numext::isfinite(logits_row[j])) {
-        max = std::max(max, logits_row[j]);
+        max = std::max(max, static_cast<AccT>(logits_row[j]));
       }
     }
-    const T max_logit = static_cast<T>(max);
-    cdf = (logits.chip(b, 0) - max_logit).exp();
 
-    T running_total = static_cast<T>(0);
+    AccT running_total = static_cast<AccT>(0);
     for (int64_t j = 0; j < num_classes_; ++j) {
       if (Eigen::numext::isfinite(logits_row[j])) {
-        running_total += cdf(j);
+        running_total += std::exp(static_cast<AccT>(logits_row[j]) - max);
       }
       cdf(j) = running_total;
     }
 
-    const T *cdf_begin = cdf.data();
-    const T *cdf_end = cdf.data() + num_classes_;
+    const AccT *cdf_begin = cdf.data();
+    const AccT *cdf_end = cdf.data() + num_classes_;
 
     std::default_random_engine rng;
     rng.seed(std::random_device()());
     std::uniform_real_distribution<> dist(0, 1);
 
     for (int64_t j = 0; j < num_samples; ++j) {
-      const double to_find = dist(rng) * running_total;
-      auto found_iter = std::upper_bound(cdf_begin, cdf_end, to_find);
-      output(b, j) = static_cast<S>(std::distance(cdf_begin, found_iter));
+      int64_t idx = 0;
+      if (running_total > static_cast<AccT>(0) && std::isfinite(static_cast<double>(running_total))) {
+        const AccT to_find = static_cast<AccT>(dist(rng) * static_cast<double>(running_total));
+        auto found_iter = std::upper_bound(cdf_begin, cdf_end, to_find);
+        idx = std::min<int64_t>(static_cast<int64_t>(std::distance(cdf_begin, found_iter)),
+                                static_cast<int64_t>(num_classes_) - 1);
+      }
+      output(b, j) = static_cast<S>(idx);
     }
   }
   return KERNEL_STATUS_OK;

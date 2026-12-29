@@ -17,6 +17,8 @@
 #include "kernel/cpu/native/random_categorical_cpu_kernel.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <type_traits>
 #include <vector>
 #include <map>
 #include <utility>
@@ -79,46 +81,44 @@ int RandomCategoricalCpuKernel::Resize(const std::vector<KernelTensor *> &inputs
   return KRET_OK;
 }
 
-template <typename T>
-void GetCdf(T *logits_addr, T *dev_cdf, const size_t batch_size, const size_t num_classes) {
+template <typename T, typename AccT>
+void GetCdf(const T *logits_addr, AccT *dev_cdf, const size_t batch_size, const size_t num_classes) {
   if (num_classes == 0) {
     MS_LOG(EXCEPTION) << "num_classes must > 0";
   }
-  size_t size = num_classes * batch_size;
-  for (size_t pos = 0; pos < size; pos += num_classes) {
-    size_t cur_row = pos / num_classes;
-    size_t cur_col = pos % num_classes;
-    if (cur_col != 0) {
-      return;
-    }
-    T max_of_row = logits_addr[pos];
-    for (size_t i = 1; i < num_classes; i++) {
-      if (logits_addr[pos + i] > max_of_row) {
-        max_of_row = logits_addr[pos + i];
+  for (size_t cur_row = 0; cur_row < batch_size; ++cur_row) {
+    const size_t row_offset = cur_row * num_classes;
+    AccT max_of_row = -std::numeric_limits<AccT>::infinity();
+    for (size_t i = 0; i < num_classes; ++i) {
+      AccT logit = static_cast<AccT>(logits_addr[row_offset + i]);
+      if (std::isfinite(logit) && logit > max_of_row) {
+        max_of_row = logit;
       }
     }
-    float exp1 = static_cast<float>(logits_addr[pos] - max_of_row);
-    dev_cdf[cur_row * num_classes] = static_cast<T>(std::exp(exp1));
-    for (size_t i = 1; i < num_classes; i++) {
-      float exp2 = static_cast<float>(logits_addr[pos + i] - max_of_row);
-      T tmp = static_cast<T>(std::exp(exp2));
-      dev_cdf[cur_row * num_classes + i] = dev_cdf[cur_row * num_classes + i - 1] + tmp;
+    AccT running_total = static_cast<AccT>(0);
+    for (size_t i = 0; i < num_classes; ++i) {
+      AccT logit = static_cast<AccT>(logits_addr[row_offset + i]);
+      if (std::isfinite(logit)) {
+        running_total += std::exp(logit - max_of_row);
+      }
+      dev_cdf[row_offset + i] = running_total;
     }
   }
 }
 
-template <typename T1, typename T2>
-void RandomCategoricalFunc(const size_t num_samples, const T1 *dev_rand, const T1 *dev_cdf, const size_t batch_size,
+template <typename T1, typename AccT, typename T2>
+void RandomCategoricalFunc(const size_t num_samples, const T1 *dev_rand, const AccT *dev_cdf, const size_t batch_size,
                            const size_t num_classes, T2 *output_addr) {
   size_t size = num_samples * batch_size;
   for (size_t pos = 0; pos < size; pos++) {
     size_t cur_row = pos / num_samples;
-    size_t cur_col = pos % num_samples;
-    const T1 to_find = dev_cdf[cur_row * num_classes + num_classes - 1] * dev_rand[cur_row * num_samples + cur_col];
-
+    const AccT total = dev_cdf[cur_row * num_classes + num_classes - 1];
     size_t idx = 0;
-    while (dev_cdf[cur_row * num_classes + idx] < to_find) {
-      idx++;
+    if (total > static_cast<AccT>(0) && std::isfinite(static_cast<double>(total))) {
+      const AccT to_find = total * static_cast<AccT>(dev_rand[pos]);
+      while (idx + 1 < num_classes && dev_cdf[cur_row * num_classes + idx] < to_find) {
+        idx++;
+      }
     }
     output_addr[pos] = static_cast<T2>(idx);
   }
@@ -149,7 +149,9 @@ bool RandomCategoricalCpuKernel::LaunchKernel(const std::vector<kernel::KernelTe
   int batch_size = input_shape_[0];
   int num_classes = input_shape_[input_shape_.size() - 1];
 
-  std::vector<T1> host_cdf(batch_size * num_classes);
+  // Accumulate the CDF in float for float16/float32 logits and double for float64 logits.
+  using AccT = std::conditional_t<std::is_same_v<T1, double>, double, float>;
+  std::vector<AccT> host_cdf(batch_size * num_classes);
   GetCdf(input_tensor, host_cdf.data(), batch_size, num_classes);
   std::uniform_real_distribution<> dist(0, 1);
   // Is the op running for the first time or multiple times but the seed has changed
