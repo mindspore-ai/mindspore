@@ -7,7 +7,7 @@ from mindspore.common.device import _get_scoped_device
 from mindspore.mint import _foreach_copy_
 
 from .._bind import get_default_dtype
-from .._device import _device_target_and_index, _native_device_name
+from .._device import _native_device_name, _parse_device, _resolve_device_index
 
 
 def is_tensor(input):
@@ -37,7 +37,7 @@ def _factory_device(value, *, use_scope=True):
         yield _native_device_name(*scope) if scope is not None else None
         return
 
-    target, index = _device_target_and_index(value)
+    target, index = _parse_device(value)
     if target != "Ascend":
         yield target
         return
@@ -45,6 +45,7 @@ def _factory_device(value, *, use_scope=True):
     from ..cuda import device as cuda_device
 
     # The first allocation uses the active context. The native argument keeps the requested index for diagnostics.
+    index = _resolve_device_index(target, index)
     with cuda_device(index):
         yield _native_device_name(target, index)
 

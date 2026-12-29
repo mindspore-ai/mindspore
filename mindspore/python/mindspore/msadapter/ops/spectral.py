@@ -4,7 +4,7 @@ from mindspore import ops
 from .._bind import get_default_dtype
 from .._layout import strided
 from ..configs import HAS_OP_PLUGIN
-from ._inner import standardize_device
+from .._device import _parse_device
 # stft
 def stft(input, n_fft, hop_length=None, win_length=None,
          window=None, center=True, pad_mode='reflect',
@@ -42,7 +42,7 @@ def hann_window(window_length, periodic=True, *, dtype=None, layout=None, device
     if dtype not in (mindspore.float16, mindspore.float32, mindspore.float64, mindspore.bfloat16):
         raise TypeError("hann_window(): dtype must be a floating point dtype")
 
-    if device is not None and standardize_device(device) == 'meta':
+    if device is not None and _parse_device(device)[0] == 'meta':
         window = mindspore.Tensor(shape=(window_length,), dtype=dtype, device='meta')
         window.requires_grad = requires_grad
         return window

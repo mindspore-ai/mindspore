@@ -66,6 +66,50 @@ class TestTensorPlacement(unittest.TestCase):
             context.return_value.__exit__.assert_called_once_with(None, None, None)
             self.assertIs(result, constructor.return_value)
 
+    def test_indexless_npu_uses_current_index(self):
+        """
+        Feature: Device selection for tensor construction.
+        Description: Request an unindexed accelerator and then explicitly request card zero.
+        Expectation: The scope and native argument agree, including when zero overrides the current index.
+        """
+        current = ms.device_manager.DeviceInfo("Ascend", 1)
+        for requested, index in (("cuda", 1), ("npu:0", 0)):
+            with self.subTest(device=requested), patch.object(ms, "get_current_device", return_value=current), \
+                    patch.object(msa.cuda, "device_count", return_value=2), patch.object(ms, "DeviceCtx") as context, \
+                    patch.object(msa, "_tensor_ctor") as constructor:
+                msa.tensor([1.0], device=requested)
+                context.assert_called_once_with("Ascend", index)
+                self.assertEqual(constructor.call_args.kwargs["device"], f"Ascend:{index}")
+
+    def test_mint_factories_preserve_explicit_device_index(self):
+        """
+        Feature: Explicit device indices for creation and random operators.
+        Description: Pass an indexed accelerator to factories with a native device argument.
+        Expectation: The native device parser receives the requested index, including through like factories.
+        """
+        source = msa.tensor([1.0], device="cpu")
+        factories = {
+            "empty": ((2,),), "empty_like": (source,), "eye": (2,),
+            "zeros_like": (source,), "ones_like": (source,), "full_like": (source, 2.0),
+            "rand": (2,), "rand_like": (source,), "randn": (2,), "randn_like": (source,),
+            "randint": (3, (2,)), "randint_like": (source, 3),
+        }
+        for name, args in factories.items():
+            with self.subTest(factory=name), patch.object(ms.mint, name, return_value=source) as native:
+                getattr(msa, name)(*args, device="npu:1")
+                self.assertEqual(native.call_args.kwargs["device"], "Ascend:1")
+
+    def test_factories_with_device_name_checks(self):
+        """
+        Feature: Device selection for full and randperm.
+        Description: Pass an indexed accelerator to factories that match device names in Python.
+        Expectation: Both factories select the Ascend path.
+        """
+        for name, args in (("full", ((2,), 1.0)), ("randperm", (3,))):
+            with self.subTest(factory=name), patch.object(ms.mint, name) as native:
+                getattr(msa, name)(*args, device=msa.device("cuda:1"))
+                self.assertEqual(native.call_args.kwargs["device"], "Ascend")
+
     def test_meta_source_requires_data_for_cpu(self):
         """
         Feature: Explicit device overrides for tensor and as_tensor.

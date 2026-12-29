@@ -10,7 +10,8 @@ from .other import cumsum, searchsorted
 from .comparison import topk
 from .pointwise import div, log
 from .._bind import get_default_dtype
-from ._inner import call_ms_func, standardize_device
+from .._device import _device_to_native, _parse_device
+from ._inner import call_ms_func
 
 
 # bernoulli
@@ -56,7 +57,7 @@ def multinomial(input, num_samples, replacement=False, *, generator=None):
 has_normal = hasattr(mindspore.mint, 'normal')
 def normal(mean=0.0, std=1.0, size=None, device=None, *, generator=None, out=None):
     """Return a tensor of random numbers sampled from a normal distribution."""
-    if device is not None and standardize_device(device) == 'meta':
+    if device is not None and _parse_device(device)[0] == 'meta':
         # `mint.normal` does not accept a device argument, create the meta shell directly.
         if size is None:
             if isinstance(mean, mindspore.Tensor) and isinstance(std, mindspore.Tensor):
@@ -98,7 +99,7 @@ def rand(*size, generator=None, out=None, dtype=None, layout=msadapter.strided, 
         size = ()
     elif isinstance(size[0], (tuple, list)):
         size = size[0]
-    device = standardize_device(device)
+    device = _device_to_native(device)
     if dtype is None:
         dtype = get_default_dtype()
     if has_rand and (use_pyboost() or device is not None):
@@ -114,7 +115,7 @@ has_rand_like = hasattr(mindspore.mint, 'rand_like')
 def rand_like(input, *, dtype=None, layout=None, device=None, requires_grad=False,
               memory_format=msadapter.preserve_format):
     """Return a tensor with the same shape as `input`, filled with random numbers from a uniform distribution."""
-    device = standardize_device(device)
+    device = _device_to_native(device)
     use_mint = has_rand_like and (use_pyboost() or device is not None or
                                   (isinstance(input, mindspore.Tensor) and input.is_meta))
     if use_mint:
@@ -130,7 +131,7 @@ has_randint = hasattr(mindspore.mint, 'randint')
 def randint(*args, **kwargs):
     """Create a tensor filled with random integers."""
     device = kwargs.get("device", None)
-    device = standardize_device(device)
+    device = _device_to_native(device)
     kwargs["device"] = device
     requires_grad = kwargs.pop('requires_grad', False)
     if has_randint and (use_pyboost() or device is not None):
@@ -145,7 +146,7 @@ def randint(*args, **kwargs):
 def randint_like(*args, **kwargs):
     """Create a tensor with the same shape as input filled with random integers."""
     device = kwargs.get("device", None)
-    device = standardize_device(device)
+    device = _device_to_native(device)
     kwargs["device"] = device
     requires_grad = kwargs.pop('requires_grad', False)
     input_meta = bool(args) and isinstance(args[0], mindspore.Tensor) and args[0].is_meta
@@ -165,7 +166,7 @@ has_randn = hasattr(mindspore.mint, 'randn')
 def randn(*size, generator=None, out=None, dtype=None, layout=msadapter.strided, device=None,
           requires_grad=False, pin_memory=False):
     """Create a tensor filled with random numbers from a standard normal distribution."""
-    device = standardize_device(device)
+    device = _device_to_native(device)
     if dtype is None:
         dtype = get_default_dtype()
     if has_randn and (use_pyboost() or device is not None):
@@ -181,7 +182,7 @@ def randn_like(input, *, dtype=None, layout=None, device=None, requires_grad=Fal
                memory_format=msadapter.preserve_format):
     """Return a tensor with the same shape as `input`, filled with random numbers from a
     standard normal distribution."""
-    device = standardize_device(device)
+    device = _device_to_native(device)
     use_mint = has_randn_like and (use_pyboost() or device is not None or
                                    (isinstance(input, mindspore.Tensor) and input.is_meta))
     if use_mint:
@@ -197,7 +198,8 @@ has_randperm = hasattr(mindspore.mint, 'randperm')
 def randperm(n, *, generator=None, out=None, dtype=msadapter.int64, layout=msadapter.strided,
              device=None, requires_grad=False, pin_memory=False):
     """randperm"""
-    device = standardize_device(device)
+    # mint.randperm validates the bare device name before enum conversion.
+    device = None if device is None else _parse_device(device)[0]
     if has_randperm and (use_pyboost() or device is not None):
         tensor = mindspore.mint.randperm(n, generator=generator, dtype=dtype, device=device)
     elif mindspore.get_current_device().device_target == 'CPU':
