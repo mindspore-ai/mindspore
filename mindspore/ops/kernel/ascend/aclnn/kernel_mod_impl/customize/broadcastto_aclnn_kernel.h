@@ -34,8 +34,10 @@ class BroadcastToAclnnKernelMod : public AclnnKernelMod {
 
  private:
   DEFINE_GET_WORKSPACE_FOR_RESIZE()
+  DEFINE_GET_WORKSPACE_FOR_OPS(aclnnInplaceCopy, InplaceCopy)
 
   std::vector<int64_t> shape_;
+  KernelTensorPtr input_view_{nullptr};
 };
 }  // namespace broadcastto
 }  // namespace kernel

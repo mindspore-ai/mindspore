@@ -41,7 +41,7 @@ class DTensor(Tensor):
         t._layout = layout
         return t
 
-    def __init__(self, local_tensor, layout):
+    def __init__(self, local_tensor, layout):  # pylint: disable=super-init-not-called
         # Skip __init__. Tensor is created by Tensor._make_subclass in __new__.
         pass
 
@@ -777,7 +777,7 @@ def test_ms_dispatch_grad():
     Description: Test grad with ms dispatch.
     Expectation: Result is correct and Grad is recorded.
     """
-    x = _make_base_dtensor([1, 1, 1])
+    x = _make_base_dtensor([1., 1., 1.])
 
     def forward_fn(x):
         return x.sin()
@@ -1004,7 +1004,7 @@ def test_ms_dispatch_mode_guard_with_grad_reshape():
         def forward_fn(x):
             return x.reshape((4,)).sum()
         ms.value_and_grad(forward_fn)(x)
-    assert RUN_OPS == ["Reshape", "SumExt", "Ones", "Reshape", "Tile", "Reshape"]
+    assert RUN_OPS == ["Reshape", "SumExt", "Ones", "Reshape", "BroadcastTo", "Reshape"]
 
 
 def test_ms_dispatch_nested_mode_guard_with_grad_reshape():
@@ -1026,7 +1026,7 @@ def test_ms_dispatch_nested_mode_guard_with_grad_reshape():
                        "MsDispatchMode2", "SumExt", "MsDispatchMode1", "SumExt",
                        "MsDispatchMode2", "Ones", "MsDispatchMode1", "Ones",
                        "MsDispatchMode2", "Reshape", "MsDispatchMode1", "Reshape",
-                       "MsDispatchMode2", "Tile", "MsDispatchMode1", "Tile",
+                       "MsDispatchMode2", "BroadcastTo", "MsDispatchMode1", "BroadcastTo",
                        "MsDispatchMode2","Reshape", "MsDispatchMode1", "Reshape"]
 
 
@@ -1050,7 +1050,7 @@ def test_ms_dispatch_nested_mode_guard_and_dtensor_with_grad_reshape():
                        "MsDispatchMode2", "SumExt", "MsDispatchMode1", "SumExt", "SumExt",
                        "MsDispatchMode2", "Ones", "MsDispatchMode1", "Ones",
                        "MsDispatchMode2", "Reshape", "MsDispatchMode1", "Reshape",
-                       "MsDispatchMode2", "Tile", "MsDispatchMode1", "Tile",
+                       "MsDispatchMode2", "BroadcastTo", "MsDispatchMode1", "BroadcastTo",
                        "MsDispatchMode2","Reshape", "MsDispatchMode1", "Reshape"]
 
 
@@ -1069,7 +1069,7 @@ def test_ms_dispatch_mode_guard_with_grad_cat():
         def forward_fn(x):
             return mint.cat((x, x), dim=0).sum()
         ms.value_and_grad(forward_fn)(x)
-    assert RUN_OPS == ["Concat", "SumExt", "Ones", "Reshape", "Tile", "SplitWithSize", "Add"]
+    assert RUN_OPS == ["Concat", "SumExt", "Ones", "Reshape", "BroadcastTo", "SplitWithSize", "Add"]
 
 
 def test_ms_dispatch_nested_mode_guard_with_grad_cat():
@@ -1090,7 +1090,7 @@ def test_ms_dispatch_nested_mode_guard_with_grad_cat():
                        "MsDispatchMode2", "SumExt", "MsDispatchMode1", "SumExt",
                        "MsDispatchMode2", "Ones", "MsDispatchMode1", "Ones",
                        "MsDispatchMode2", "Reshape", "MsDispatchMode1", "Reshape",
-                       "MsDispatchMode2", "Tile", "MsDispatchMode1", "Tile",
+                       "MsDispatchMode2", "BroadcastTo", "MsDispatchMode1", "BroadcastTo",
                        "MsDispatchMode2", "SplitWithSize", "MsDispatchMode1", "SplitWithSize",
                        "MsDispatchMode2", "Add", "MsDispatchMode1", "Add"]
 
@@ -1115,7 +1115,7 @@ def test_ms_dispatch_nested_mode_guard_and_dtensor_with_grad_cat():
                        "MsDispatchMode2", "SumExt", "MsDispatchMode1", "SumExt", "SumExt",
                        "MsDispatchMode2", "Ones", "MsDispatchMode1", "Ones",
                        "MsDispatchMode2", "Reshape", "MsDispatchMode1", "Reshape",
-                       "MsDispatchMode2", "Tile", "MsDispatchMode1", "Tile",
+                       "MsDispatchMode2", "BroadcastTo", "MsDispatchMode1", "BroadcastTo",
                        "MsDispatchMode2", "SplitWithSize", "MsDispatchMode1", "SplitWithSize",
                        "MsDispatchMode2", "Add", "MsDispatchMode1", "Add"]
 
@@ -1136,7 +1136,7 @@ def test_ms_dispatch_mode_guard_with_grad_cast():
             y = ms.ops.cast(x, ms.float16)
             return ms.ops.cast(y, ms.float32).sum()
         ms.value_and_grad(forward_fn)(x)
-    assert RUN_OPS == ["Cast", "Cast", "SumExt", "Ones", "Reshape", "Tile", "Cast", "Cast"]
+    assert RUN_OPS == ["Cast", "Cast", "SumExt", "Ones", "Reshape", "BroadcastTo", "Cast", "Cast"]
 
 
 def test_ms_dispatch_nested_mode_guard_with_grad_cast():
@@ -1159,7 +1159,7 @@ def test_ms_dispatch_nested_mode_guard_with_grad_cast():
                        "MsDispatchMode2", "SumExt", "MsDispatchMode1", "SumExt",
                        "MsDispatchMode2", "Ones", "MsDispatchMode1", "Ones",
                        "MsDispatchMode2", "Reshape", "MsDispatchMode1", "Reshape",
-                       "MsDispatchMode2", "Tile", "MsDispatchMode1", "Tile",
+                       "MsDispatchMode2", "BroadcastTo", "MsDispatchMode1", "BroadcastTo",
                        "MsDispatchMode2", "Cast", "MsDispatchMode1", "Cast",
                        "MsDispatchMode2", "Cast", "MsDispatchMode1", "Cast"]
 
@@ -1186,7 +1186,7 @@ def test_ms_dispatch_nested_mode_guard_and_dtensor_with_grad_cast():
                        "MsDispatchMode2", "SumExt", "MsDispatchMode1", "SumExt", "SumExt",
                        "MsDispatchMode2", "Ones", "MsDispatchMode1", "Ones",
                        "MsDispatchMode2", "Reshape", "MsDispatchMode1", "Reshape",
-                       "MsDispatchMode2", "Tile", "MsDispatchMode1", "Tile",
+                       "MsDispatchMode2", "BroadcastTo", "MsDispatchMode1", "BroadcastTo",
                        "MsDispatchMode2", "Cast", "MsDispatchMode1", "Cast",
                        "MsDispatchMode2", "Cast", "MsDispatchMode1", "Cast"]
 
@@ -1206,7 +1206,7 @@ def test_ms_dispatch_mode_guard_with_grad_mul():
         def forward_fn(x):
             return (x * x).sum()
         ms.value_and_grad(forward_fn)(x)
-    assert RUN_OPS == ["Mul", "SumExt", "Ones", "Reshape", "Tile", "Mul", "Mul", "Add"]
+    assert RUN_OPS == ["Mul", "SumExt", "Ones", "Reshape", "BroadcastTo", "Mul", "Mul", "Add"]
 
 
 def test_ms_dispatch_nested_mode_guard_with_grad_mul():
@@ -1227,7 +1227,7 @@ def test_ms_dispatch_nested_mode_guard_with_grad_mul():
                        "MsDispatchMode2", "SumExt", "MsDispatchMode1", "SumExt",
                        "MsDispatchMode2", "Ones", "MsDispatchMode1", "Ones",
                        "MsDispatchMode2", "Reshape", "MsDispatchMode1", "Reshape",
-                       "MsDispatchMode2", "Tile", "MsDispatchMode1", "Tile",
+                       "MsDispatchMode2", "BroadcastTo", "MsDispatchMode1", "BroadcastTo",
                        "MsDispatchMode2", "Mul", "MsDispatchMode1", "Mul",
                        "MsDispatchMode2", "Mul", "MsDispatchMode1", "Mul",
                        "MsDispatchMode2", "Add", "MsDispatchMode1", "Add"]
@@ -1253,7 +1253,7 @@ def test_ms_dispatch_nested_mode_guard_and_dtensor_with_grad_mul():
                        "MsDispatchMode2", "SumExt", "MsDispatchMode1", "SumExt", "SumExt",
                        "MsDispatchMode2", "Ones", "MsDispatchMode1", "Ones",
                        "MsDispatchMode2", "Reshape", "MsDispatchMode1", "Reshape",
-                       "MsDispatchMode2", "Tile", "MsDispatchMode1", "Tile",
+                       "MsDispatchMode2", "BroadcastTo", "MsDispatchMode1", "BroadcastTo",
                        "MsDispatchMode2", "Mul", "MsDispatchMode1", "Mul", "Mul",
                        "MsDispatchMode2", "Mul", "MsDispatchMode1", "Mul", "Mul",
                        "MsDispatchMode2", "Add", "MsDispatchMode1", "Add", "Add"]
@@ -1274,7 +1274,7 @@ def test_ms_dispatch_mode_guard_with_grad_exp():
         def forward_fn(x):
             return mint.exp(x).sum()
         ms.value_and_grad(forward_fn)(x)
-    assert RUN_OPS == ["Exp", "SumExt", "Ones", "Reshape", "Tile", "Mul"]
+    assert RUN_OPS == ["Exp", "SumExt", "Ones", "Reshape", "BroadcastTo", "Mul"]
 
 
 def test_ms_dispatch_nested_mode_guard_with_grad_exp():
@@ -1295,7 +1295,7 @@ def test_ms_dispatch_nested_mode_guard_with_grad_exp():
                        "MsDispatchMode2", "SumExt", "MsDispatchMode1", "SumExt",
                        "MsDispatchMode2", "Ones", "MsDispatchMode1", "Ones",
                        "MsDispatchMode2", "Reshape", "MsDispatchMode1", "Reshape",
-                       "MsDispatchMode2", "Tile", "MsDispatchMode1", "Tile",
+                       "MsDispatchMode2", "BroadcastTo", "MsDispatchMode1", "BroadcastTo",
                        "MsDispatchMode2", "Mul", "MsDispatchMode1", "Mul"]
 
 
@@ -1319,7 +1319,7 @@ def test_ms_dispatch_nested_mode_guard_and_dtensor_with_grad_exp():
                        "MsDispatchMode2", "SumExt", "MsDispatchMode1", "SumExt", "SumExt",
                        "MsDispatchMode2", "Ones", "MsDispatchMode1", "Ones",
                        "MsDispatchMode2", "Reshape", "MsDispatchMode1", "Reshape",
-                       "MsDispatchMode2", "Tile", "MsDispatchMode1", "Tile",
+                       "MsDispatchMode2", "BroadcastTo", "MsDispatchMode1", "BroadcastTo",
                        "MsDispatchMode2", "Mul", "MsDispatchMode1", "Mul", "Mul"]
 
 
@@ -1616,7 +1616,7 @@ def test_ms_dispatch_mode_guard_with_grad_reshape_values():
     assert value.asnumpy() == 10.0
     assert grad.shape == (2, 2)
     assert np.allclose(grad.asnumpy(), np.ones((2, 2)))
-    assert RUN_OPS == ["Reshape", "SumExt", "Ones", "Reshape", "Tile", "Reshape"]
+    assert RUN_OPS == ["Reshape", "SumExt", "Ones", "Reshape", "BroadcastTo", "Reshape"]
 
 
 def test_reshape_grad_normal_view_path():
@@ -1728,7 +1728,7 @@ def test_runopstub_dispatch_grad_callback_called():
     expected_grad = -1.0 / np.sqrt(1 - np.array([0.1, 0.2, 0.3], dtype=np.float32) ** 2)
     assert np.allclose(value.asnumpy(), expected_value, atol=1e-5)
     assert np.allclose(grad.asnumpy(), expected_grad, atol=1e-5)
-    assert RUN_OPS == ["ACos", "SumExt", "Ones", "Reshape", "Tile"]
+    assert RUN_OPS == ["ACos", "SumExt", "Ones", "Reshape", "BroadcastTo", "Contiguous"]
 
 
 class SkipCallbackLayerNormMode(MsDispatchMode):
@@ -2196,6 +2196,7 @@ def test_ms_dispatch():
     test_ms_dispatch_nested_mode_guard()
     test_ms_dispatch_nested_mode_guard_with_dtensor()
 
+    test_ms_dispatch_grad()
     test_ms_dispatch_mode_guard_with_grad()
     test_ms_dispatch_nested_mode_guard_with_grad()
     test_ms_dispatch_nested_mode_guard_and_dtensor_with_grad()
