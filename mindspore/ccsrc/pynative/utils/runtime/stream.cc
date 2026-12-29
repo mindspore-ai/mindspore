@@ -111,6 +111,10 @@ uintptr_t Stream::stream_ptr() const {
   MS_LOG(DEBUG) << "stream_id:" << stream_id_;
   MS_EXCEPTION_IF_NULL(device_ctx_);
   MS_EXCEPTION_IF_NULL(device_ctx_->device_res_manager_);
+  // External callers can enqueue work directly on this stream as soon as they receive the handle.
+  if (device_ctx_->device_context_key().device_type_ == device::DeviceType::kAscend) {
+    runtime::Pipeline::Get().WaitForward();
+  }
   void *ptr = device_ctx_->device_res_manager_->GetStream(stream_id_);
   return reinterpret_cast<uintptr_t>(ptr);
 }

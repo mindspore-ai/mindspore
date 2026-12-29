@@ -34,6 +34,21 @@ from ._matmul import matmul
 StreamCtx = stream
 
 
+def _npu_stream_handle(self):
+    """Return the native handle of this Ascend stream, even after a context switch."""
+    if self.device_name != "Ascend":
+        raise AttributeError("npu_stream is only available on Ascend streams")
+    handle = int(self.stream_ptr())
+    if handle == 0:
+        raise RuntimeError("Cannot get npu_stream: native Ascend stream lookup returned a null handle")
+    return handle
+
+
+# The adapter reuses the runtime Stream type for both new and current streams.
+if not hasattr(Stream, "npu_stream"):
+    Stream.npu_stream = property(_npu_stream_handle)
+
+
 class StreamContext(stream):
     """Select a native stream and restore it on exit; ``None`` is a no-op.
 
