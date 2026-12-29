@@ -14,6 +14,7 @@
 # ============================================================================
 """Ascend NPU custom operators."""
 import inspect
+from operator import index as _index
 
 from mindspore import Tensor
 from mindspore import dtype as mstype
@@ -22,6 +23,7 @@ from mindspore.ops.auto_generate.gen_ops_prim import NpuFusionAttention as _NpuF
 from mindspore.ops.auto_generate.gen_ops_prim import NpuRmsNorm as _NpuRmsNorm
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSwiglu as _NpuSwiglu
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSwigluBackward as _NpuSwigluBackward
+from mindspore.ops.auto_generate.gen_ops_prim import NpuSwigluMxQuantWithDualAxis as _SwigluMx
 from mindspore.ops.auto_generate.gen_ops_prim import NpuGatherBackward as _NpuGatherBackward
 from mindspore.ops.auto_generate.gen_ops_prim import NpuMoeTokenUnpermute as _NpuMoeTokenUnpermute
 from mindspore.ops.auto_generate.gen_ops_prim import NpuMoeTokenUnpermuteGrad as _NpuMoeTokenUnpermuteGrad
@@ -35,6 +37,7 @@ from mindspore.ops.functional_overload import npu_grouped_matmul as _npu_grouped
 
 __all__ = [
     'npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu', 'npu_moe_token_unpermute', 'npu_grouped_matmul',
+    'npu_swiglu_mx_quant_with_dual_axis',
     'npu_rotary_mul',
     'npu_moe_token_permute', 'npu_sparse_flash_attention',
     'npu_sparse_lightning_indexer_grad_kl_loss'
@@ -44,6 +47,7 @@ _npu_rms_norm = _NpuRmsNorm()
 _npu_fusion_attention = _NpuFusionAttention()
 _npu_swiglu = _NpuSwiglu()
 _npu_swiglu_backward = _NpuSwigluBackward()
+_npu_swiglu_mx_quant_with_dual_axis = _SwigluMx()
 _npu_gather_backward = _NpuGatherBackward()
 _npu_moe_token_unpermute = _NpuMoeTokenUnpermute()
 _npu_moe_token_unpermute_grad = _NpuMoeTokenUnpermuteGrad()
@@ -175,6 +179,79 @@ def npu_swiglu(input, dim=-1):  # pylint: disable=redefined-builtin
 def npu_swiglu_backward(grad_output, input, dim=-1):  # pylint: disable=redefined-builtin
     r"""Internal first-order gradient helper for :func:`mindspore.mint.npu.npu_swiglu`."""
     return _npu_swiglu_backward(grad_output, input, dim)
+
+
+def npu_swiglu_mx_quant_with_dual_axis(
+        x, *, group_index=None, activate_left=True, round_mode="rint", scale_alg=1, dst_type=24, dst_type_max=0.0):
+    r"""
+    Applies SwiGLU and MX-quantizes the result independently along each of the last two axes.
+    Split `x` of shape :math:`(M, 2N)` in half along the last axis, apply SiLU to the selected half
+    and multiply by the other half. The resulting shape before quantization is :math:`(M, N)`.
+    Each scale describes a block of 32 values. Two consecutive scales form a pair.
+    Let :math:`G` be :math:`\lceil M/64 \rceil` without grouping or
+    :math:`\lfloor M/64 \rfloor + \text{len}(group\_index)` with grouping.
+
+    Note:
+        Supported on Ascend 950 in PyNative mode. Automatic differentiation is not supported.
+
+    Args:
+        x (Tensor): Two-dimensional float16 or bfloat16 input with an even last dimension.
+            For FP4 the last dimension must be divisible by 4.
+        group_index (Tensor, optional): One-dimensional int64 tensor of cumulative row counts for
+            quantization along the penultimate axis. Default: ``None``.
+        activate_left (bool, optional): Apply SiLU to the left half if true and the right half otherwise.
+            Default: ``True``.
+        round_mode (str, optional): Rounding mode. Only ``"rint"`` is supported. Default: ``"rint"``.
+        scale_alg (int, optional): Scale algorithm, ``0`` or ``1``. FP4 requires ``0``. Default: ``1``.
+        dst_type (Union[int, mindspore.dtype], optional): Destination format. FP8 also accepts
+            ``mindspore.float8_e4m3fn`` and ``mindspore.float8_e5m2``. Use ``24`` or ``292`` for float8_e4m3fn,
+            ``23`` or ``291`` for float8_e5m2, ``296`` for float4_e2m1, or ``297`` for float4_e1m2. Default: ``24``.
+        dst_type_max (float, optional): Maximum value for the destination format. Default: ``0.0``.
+
+    Returns:
+        A tuple of four tensors, in the following order:
+
+        1. `y1`, values quantized along the last axis. FP8 uses the selected dtype and shape :math:`(M, N)`.
+           FP4 packs two values per uint8 and has shape :math:`(M, N/2)`.
+        2. `mxscale1`, uint8 E8M0 scale bytes of shape :math:`(M, \lceil N/64 \rceil, 2)`.
+        3. `y2`, values quantized along the penultimate axis, with the same dtype and shape as `y1`.
+        4. `mxscale2`, uint8 E8M0 scale bytes of shape :math:`(G, N, 2)`.
+
+    Raises:
+        RuntimeError: If the input shape or quantization parameters are unsupported.
+        IndexError: If `group_index` is a scalar tensor.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import numpy as np
+        >>> import mindspore as ms
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE)
+        >>> x = Tensor(np.ones((4, 128)), ms.bfloat16)
+        >>> outputs = mint.npu.npu_swiglu_mx_quant_with_dual_axis(x)
+        >>> print([t.shape for t in outputs])
+        [(4, 64), (4, 1, 2), (4, 64), (1, 64, 2)]
+    """
+    if activate_left is not None and not isinstance(activate_left, (int, float, Tensor)):
+        raise RuntimeError("activate_left must be a boolean or a numeric scalar.")
+    if not isinstance(round_mode, str) or not isinstance(dst_type_max, (int, float, Tensor)):
+        raise RuntimeError("round_mode must be a string and dst_type_max must be a numeric scalar.")
+    try:
+        left = bool(activate_left)
+        algorithm = 1 if scale_alg is mstype.int8 else _index(scale_alg)
+        if dst_type is mstype.float8_e4m3fn:
+            destination = 24
+        elif dst_type is mstype.float8_e5m2:
+            destination = 23
+        else:
+            destination = _index(dst_type)
+        max_value = float(dst_type_max)
+    except (ValueError, TypeError) as error:
+        raise RuntimeError("Invalid scalar argument for npu_swiglu_mx_quant_with_dual_axis.") from error
+    return _npu_swiglu_mx_quant_with_dual_axis(
+        x, group_index, left, round_mode, algorithm, destination, max_value)
 
 
 def npu_fusion_attention(query, key, value, head_num, input_layout, pse=None, padding_mask=None, atten_mask=None,
