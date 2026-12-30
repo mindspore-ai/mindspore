@@ -38,3 +38,25 @@ def current_accelerator(check_available: bool = False) -> Optional[device]:
     if check_available and ascend.device_count() == 0:
         return None
     return device("npu")
+
+
+def is_available() -> bool:
+    """Return whether the current accelerator is available at runtime.
+
+    Mirrors ``torch.accelerator.is_available``: the accelerator must be supported
+    by the build and at least one device must be visible.
+    """
+    return current_accelerator(check_available=True) is not None
+
+
+def current_stream(device=None, /):  # pylint: disable=redefined-outer-name
+    """Return the currently selected stream for the current accelerator.
+
+    ``device`` is accepted for PyTorch compatibility; ``msadapter.cuda`` owns the
+    stream of the active Ascend device.
+    """
+    import msadapter  # pylint: disable=import-outside-toplevel
+
+    if device is not None:
+        return msadapter.cuda.current_stream(device)
+    return msadapter.cuda.current_stream()
