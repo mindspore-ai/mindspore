@@ -198,6 +198,7 @@ def _try_masked_assignment(tensor, index, value):
 
 @register_to_tensor(func_name="__setitem__")
 def _setitem(self, index, value):
+    """Handle empty indices and Ascend mask assignments before falling back to native indexing."""
     # PyTorch treats assignment through an empty integer/bool tensor index as
     # a no-op. MindSpore currently rejects it as an empty condition list.
     if isinstance(index, mindspore.Tensor):
