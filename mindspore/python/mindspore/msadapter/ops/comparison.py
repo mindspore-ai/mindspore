@@ -213,7 +213,11 @@ class _TopkOp(OpOverload):
     """Use a single overload identity for policy lookup and redispatch."""
 
     # Both outputs are fresh tensors, so SAC can detach them without view aliasing.
-    _schema = SimpleNamespace(returns=(SimpleNamespace(alias_info=None), SimpleNamespace(alias_info=None)))
+    _schema = SimpleNamespace(
+        returns=(SimpleNamespace(alias_info=None), SimpleNamespace(alias_info=None)),
+        is_mutable=False,
+        arguments=(),
+    )
 
     @property
     def default(self):
