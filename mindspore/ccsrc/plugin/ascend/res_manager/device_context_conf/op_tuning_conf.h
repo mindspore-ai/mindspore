@@ -17,6 +17,7 @@
 #ifndef MINDSPORE_CCSRC_PLUGIN_DEVICE_ASCEND_DEVICE_CONTEXT_CONF_OP_TUNING_CONF_H_
 #define MINDSPORE_CCSRC_PLUGIN_DEVICE_ASCEND_DEVICE_CONTEXT_CONF_OP_TUNING_CONF_H_
 
+#include <atomic>
 #include <memory>
 #include <string>
 
@@ -47,6 +48,9 @@ class ASCEND_RES_MANAGER_EXPORT OpTuningConf {
   bool IsJitCompileConfigured() const { return !jit_compile_.empty(); }
   bool IsAoeTuneModeConfigured() const { return !aoe_tune_mode_.empty(); }
   bool IsAoeJobTypeConfigured() const { return is_aoe_job_type_configured_; }
+  // Snapshot this setting when selecting a new layout, before dispatching asynchronous work.
+  bool AllowInternalFormat() const { return allow_internal_format_.load(); }
+  void SetAllowInternalFormat(bool allow);
   bool IsEnableAclnnGlobalCache() const { return is_enable_aclnn_global_cache_; }
   size_t AclnnCacheQueueLength() const { return cache_queue_length_; }
   bool IsAclnnCacheConfigured() const { return is_aclnn_cache_configured_; }
@@ -68,6 +72,7 @@ class ASCEND_RES_MANAGER_EXPORT OpTuningConf {
   bool is_enable_aclnn_global_cache_{false};
   bool is_aclnn_cache_configured_{false};
   size_t cache_queue_length_{10000};
+  std::atomic<bool> allow_internal_format_{false};
 };
 
 ASCEND_RES_MANAGER_EXPORT void RegOpTuningConf(py::module *m);
