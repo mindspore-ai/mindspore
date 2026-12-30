@@ -15,22 +15,21 @@
  */
 #include <torch/extension.h>
 #include "utils/op_utils.h"
-#include "utils/random_utils.h"
 
 namespace op_plugin {
 namespace aten_op {
 extern "C" int NormalFloatFloat(int nparam, void **params, int *ndims, int64_t **shapes, const char **dtypes,
                                 void *stream, void *extra) {
   auto tensors = ConvertToATenTensors(nparam, params, ndims, shapes, dtypes, extra, c10::kCPU);
+  KernelInputInfo &input_info = *static_cast<KernelInputInfo *>(extra);
+  KernelInputUtils input_utils(input_info);
   double mean = tensors[0].item().toDouble();
   double std = tensors[1].item().toDouble();
-  const at::Tensor &at_seed = tensors[3];
-  const at::Tensor &at_offset = tensors[4];
 
   at::Tensor &at_output = tensors[nparam - 1];
 
-  auto gen = MakeCPUGenerator(at_seed, at_offset);
-  at_output.normal_(mean, std, gen);
+  auto *gen = input_utils.GetGeneratorInput(3);
+  at_output.normal_(mean, std, *gen);
 
   return 0;
 }

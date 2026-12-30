@@ -18,20 +18,17 @@
 #include <iostream>
 
 #include "utils/op_utils.h"
-#include "utils/random_utils.h"
 
 namespace op_plugin {
 namespace aten_op {
 extern "C" int UniformExt(int nparam, void **params, int *ndims,
                           int64_t **shapes, const char **dtypes, void *stream,
                           void *extra) {
-  // Parameter list according to YAML: [tensor, a, b, seed, offset, output]
-  // tensor(0), a(1-scalar), b(2-scalar), seed(3), offset(4), output(nparam-1)
+  // Parameter list according to YAML: [tensor, a, b, generator, output]
+  // tensor(0), a(1-scalar), b(2-scalar), generator(3), output(nparam-1)
   auto tensors = ConvertToATenTensors(nparam, params, ndims, shapes,
                                       dtypes, extra, c10::kCPU);
   auto at_output = tensors[nparam - 1];
-  auto at_seed = tensors[3];
-  auto at_offset = tensors[4];
 
   KernelInputInfo &input_info = *static_cast<KernelInputInfo *>(extra);
   KernelInputUtils input_utils(input_info);
@@ -39,9 +36,8 @@ extern "C" int UniformExt(int nparam, void **params, int *ndims,
   auto from_num = input_utils.GetFloatInput(1);
   auto to_num = input_utils.GetFloatInput(2);
 
-  // Get seed and offset tensors to create generator
-  auto gen = MakeCPUGenerator(at_seed, at_offset);
-  at_output.uniform_(from_num, to_num, gen);
+  auto *gen = input_utils.GetGeneratorInput(3);
+  at_output.uniform_(from_num, to_num, *gen);
 
   return 0;
 }

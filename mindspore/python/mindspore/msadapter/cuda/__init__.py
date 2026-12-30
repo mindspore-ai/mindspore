@@ -8,6 +8,7 @@ from msadapter._device import _device_target_and_index
 import mindspore
 from mindspore import Tensor, _c_expression
 from mindspore import default_generator, manual_seed
+from mindspore.common.generator import _default_generator_for as _mindspore_default_generator_for
 from mindspore.runtime import (
     launch_blocking, dispatch_threads_num, set_cpu_affinity, set_kernel_launch_group,
     set_kernel_launch_capture, Stream, communication_stream, set_cur_stream, current_stream,
@@ -20,7 +21,7 @@ from mindspore.runtime import (
 from mindspore.runtime import StreamCtx as stream
 
 from . import memory, config, tunable, random
-from .random import get_rng_state, set_rng_state
+from .random import get_rng_state, initial_seed, set_rng_state
 from .memory import (
     ctypes, CUDAPluggableAllocator, max_memory_reserved, memory_allocated,
     memory_reserved, memory_summary, reset_max_memory_allocated,
@@ -86,7 +87,9 @@ class graph:
 
 class DefaultGenerators:
     def __getitem__(self, idx):
-        return default_generator
+        if idx is None:
+            return default_generator
+        return _mindspore_default_generator_for(f"Ascend:{int(idx)}")
 
 default_generators = DefaultGenerators()
 

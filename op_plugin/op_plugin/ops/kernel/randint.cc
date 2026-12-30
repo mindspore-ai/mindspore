@@ -15,13 +15,14 @@
  */
 #include <torch/extension.h>
 #include "utils/op_utils.h"
-#include "utils/random_utils.h"
 
 namespace op_plugin {
 namespace aten_op {
 extern "C" int RandInt(int nparam, void **params, int *ndims, int64_t **shapes, const char **dtypes, void *stream,
                        void *extra) {
   auto tensors = ConvertToATenTensors(nparam, params, ndims, shapes, dtypes, extra, c10::kCPU);
+  KernelInputInfo &input_info = *static_cast<KernelInputInfo *>(extra);
+  KernelInputUtils input_utils(input_info);
 
   int64_t low = tensors[0].item<int64_t>();
   int64_t high = tensors[1].item<int64_t>();
@@ -29,10 +30,10 @@ extern "C" int RandInt(int nparam, void **params, int *ndims, int64_t **shapes, 
   auto shape_tensor = tensors[2].contiguous();
   c10::IntArrayRef shape(shape_tensor.data_ptr<int64_t>(), shape_tensor.numel());
 
-  auto gen = MakeCPUGenerator(tensors[3], tensors[4]);
+  auto *gen = input_utils.GetGeneratorInput(3);
   auto at_output = tensors[nparam - 1];
 
-  at::randint_out(at_output, low, high, shape, gen);
+  at::randint_out(at_output, low, high, shape, *gen);
   return 0;
 }
 }  // namespace aten_op

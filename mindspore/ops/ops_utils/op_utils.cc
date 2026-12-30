@@ -17,6 +17,7 @@
 #include "ops_utils/op_utils.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <map>
 #include <memory>
@@ -1184,113 +1185,137 @@ bool IsEnableHostNode(const AnfNodePtr &node) {
 constexpr char kOpPluginLoadPathEnv[] = "MS_OP_PLUGIN_PATH";
 
 void *GetOpPluginHandle() {
-  static std::once_flag init_flag;
+  static std::mutex mutex;
   static void *handle = nullptr;
-  std::call_once(init_flag, []() {
-    const char *op_plugin_path = common::EnvHelper::GetInstance()->GetEnv(kOpPluginLoadPathEnv);
+  static std::string failed_path;
+  std::lock_guard<std::mutex> lock(mutex);
+  if (handle != nullptr) {
+    return handle;
+  }
+  const char *op_plugin_path = common::EnvHelper::GetInstance()->GetEnv(kOpPluginLoadPathEnv);
 
-    if (op_plugin_path == nullptr) {
+  if (op_plugin_path == nullptr) {
+    static bool logged_unset = false;
+    if (!logged_unset) {
+      logged_unset = true;
       MS_LOG(INFO) << kOpPluginLoadPathEnv << " is not set. Op plugin will not be loaded.";
-      return;
     }
+    return nullptr;
+  }
+  // The plugin can be loaded after the first request, for example when the adapter
+  // sets MS_OP_PLUGIN_PATH on import, so an unset environment variable is not cached.
+  // A path that already failed to load is not retried.
+  if (failed_path == op_plugin_path) {
+    return nullptr;
+  }
 
-    auto real_path = FileUtils::GetRealPath(op_plugin_path).value_or("");
-    if (real_path.empty()) {
-      MS_LOG(ERROR) << "Failed to resolve the real path for " << kOpPluginLoadPathEnv << ": " << op_plugin_path;
-      return;
-    }
-    (void)DL_ERROR();
+  auto real_path = FileUtils::GetRealPath(op_plugin_path).value_or("");
+  if (real_path.empty()) {
+    MS_LOG(ERROR) << "Failed to resolve the real path for " << kOpPluginLoadPathEnv << ": " << op_plugin_path;
+    failed_path = op_plugin_path;
+    return nullptr;
+  }
+  (void)DL_ERROR();
 #ifdef _WIN32
-    SetLastError(0);
+  SetLastError(0);
 #endif
-    handle = DL_OPEN(real_path);
-    if (handle == nullptr) {
-      MS_LOG(ERROR) << "Failed to open op plugin file: " << real_path << " Error code: " << DL_ERROR();
-      return;
-    }
-    MS_LOG(INFO) << "Op plugin loaded successfully from path: " << real_path;
+  handle = DL_OPEN(real_path);
+  if (handle == nullptr) {
+    MS_LOG(ERROR) << "Failed to open op plugin file: " << real_path << " Error code: " << DL_ERROR();
+    failed_path = op_plugin_path;
+    return nullptr;
+  }
+  MS_LOG(INFO) << "Op plugin loaded successfully from path: " << real_path;
 
-    GET_OPS_CALLBACK(SetupOpPluginConfig, void, void *)(handle);
-  });
+  GET_OPS_CALLBACK(SetupOpPluginConfig, void, void *)(handle);
   return handle;
 }
 
 bool IsOpPluginKernel(const std::string &op_name) {
-  static const std::unordered_set<std::string> *op_names_cache = nullptr;
-  static std::once_flag cache_flag;
-  std::call_once(cache_flag, []() { op_names_cache = &GetAllOpPluginKernelNames(); });
+  const auto &op_names = GetAllOpPluginKernelNames();
   // Early return if no plugins are loaded (empty set)
-  if (op_names_cache->empty()) {
+  if (op_names.empty()) {
     return false;
   }
-  return op_names_cache->find(op_name) != op_names_cache->end();
+  return op_names.find(op_name) != op_names.end();
 }
 
 const std::unordered_set<std::string> &GetAllOpPluginKernelNames() {
-  static std::once_flag init_flag;
-  static int (*get_op_count)() = nullptr;
-  static char **(*get_all_ops)() = nullptr;
+  static std::mutex mutex;
+  static std::atomic<bool> loaded{false};
   static std::unordered_set<std::string> op_names;
-  std::call_once(init_flag, []() {
-    void *handle = GetOpPluginHandle();
-    if (handle == nullptr) {
-      return;
-    }
-    constexpr auto get_op_count_func_name = "GetRegisteredOpCount";
-    constexpr auto get_all_ops_func_name = "GetAllRegisteredOps";
-    get_op_count = reinterpret_cast<std::add_pointer<int()>::type>(DL_SYM(handle, get_op_count_func_name));
-    get_all_ops = reinterpret_cast<std::add_pointer<char **()>::type>(DL_SYM(handle, get_all_ops_func_name));
-    if (get_op_count == nullptr || get_all_ops == nullptr) {
-      MS_LOG(ERROR) << "Error occurs when fetching function '" << get_op_count_func_name << "' or '"
-                    << get_all_ops_func_name << "' from op plugin library. Error code: " << DL_ERROR();
-      return;
-    }
-    int op_count = get_op_count();
-    char **op_names_ptr = get_all_ops();
-    for (int i = 0; i < op_count; ++i) {
-      op_names.insert(std::string(op_names_ptr[i]));
-    }
-  });
+  if (loaded.load(std::memory_order_acquire)) {
+    return op_names;
+  }
+  std::lock_guard<std::mutex> lock(mutex);
+  if (loaded.load(std::memory_order_relaxed)) {
+    return op_names;
+  }
+  void *handle = GetOpPluginHandle();
+  if (handle == nullptr) {
+    // The plugin is not loaded yet; a later request retries.
+    return op_names;
+  }
+  constexpr auto get_op_count_func_name = "GetRegisteredOpCount";
+  constexpr auto get_all_ops_func_name = "GetAllRegisteredOps";
+  auto get_op_count = reinterpret_cast<std::add_pointer<int()>::type>(DL_SYM(handle, get_op_count_func_name));
+  auto get_all_ops = reinterpret_cast<std::add_pointer<char **()>::type>(DL_SYM(handle, get_all_ops_func_name));
+  if (get_op_count == nullptr || get_all_ops == nullptr) {
+    MS_LOG(ERROR) << "Error occurs when fetching function '" << get_op_count_func_name << "' or '"
+                  << get_all_ops_func_name << "' from op plugin library. Error code: " << DL_ERROR();
+    loaded.store(true, std::memory_order_release);
+    return op_names;
+  }
+  int op_count = get_op_count();
+  char **op_names_ptr = get_all_ops();
+  for (int i = 0; i < op_count; ++i) {
+    op_names.insert(std::string(op_names_ptr[i]));
+  }
+  loaded.store(true, std::memory_order_release);
   return op_names;
 }
 
 const std::unordered_set<std::string> &GetAllOpPluginComputeDependOps() {
-  static std::once_flag init_flag;
-  static int (*get_op_count)() = nullptr;
-  static char **(*get_all_ops)() = nullptr;
+  static std::mutex mutex;
+  static std::atomic<bool> loaded{false};
   static std::unordered_set<std::string> op_names;
-  std::call_once(init_flag, []() {
-    void *handle = GetOpPluginHandle();
-    if (handle == nullptr) {
-      return;
-    }
-    constexpr auto get_op_count_func_name = "GetComputeDependOpCount";
-    constexpr auto get_all_ops_func_name = "GetAllOpPluginComputeDependOps";
-    get_op_count = reinterpret_cast<std::add_pointer<int()>::type>(DL_SYM(handle, get_op_count_func_name));
-    get_all_ops = reinterpret_cast<std::add_pointer<char **()>::type>(DL_SYM(handle, get_all_ops_func_name));
-    if (get_op_count == nullptr || get_all_ops == nullptr) {
-      // Not an error - older plugins may not have this function
-      MS_LOG(INFO) << "Compute depend ops functions not found in op plugin library. "
-                   << "This is expected for older plugin versions.";
-      return;
-    }
-    int op_count = get_op_count();
-    char **op_names_ptr = get_all_ops();
-    for (int i = 0; i < op_count; ++i) {
-      op_names.insert(std::string(op_names_ptr[i]));
-    }
-  });
+  if (loaded.load(std::memory_order_acquire)) {
+    return op_names;
+  }
+  std::lock_guard<std::mutex> lock(mutex);
+  if (loaded.load(std::memory_order_relaxed)) {
+    return op_names;
+  }
+  void *handle = GetOpPluginHandle();
+  if (handle == nullptr) {
+    return op_names;
+  }
+  constexpr auto get_op_count_func_name = "GetComputeDependOpCount";
+  constexpr auto get_all_ops_func_name = "GetAllOpPluginComputeDependOps";
+  auto get_op_count = reinterpret_cast<std::add_pointer<int()>::type>(DL_SYM(handle, get_op_count_func_name));
+  auto get_all_ops = reinterpret_cast<std::add_pointer<char **()>::type>(DL_SYM(handle, get_all_ops_func_name));
+  if (get_op_count == nullptr || get_all_ops == nullptr) {
+    // Not an error - older plugins may not have this function
+    MS_LOG(INFO) << "Compute depend ops functions not found in op plugin library. "
+                 << "This is expected for older plugin versions.";
+    loaded.store(true, std::memory_order_release);
+    return op_names;
+  }
+  int op_count = get_op_count();
+  char **op_names_ptr = get_all_ops();
+  for (int i = 0; i < op_count; ++i) {
+    op_names.insert(std::string(op_names_ptr[i]));
+  }
+  loaded.store(true, std::memory_order_release);
   return op_names;
 }
 
 bool IsOpPluginComputeDependOp(const std::string &op_name) {
-  static const std::unordered_set<std::string> *op_names_cache = nullptr;
-  static std::once_flag cache_flag;
-  std::call_once(cache_flag, []() { op_names_cache = &GetAllOpPluginComputeDependOps(); });
-  if (op_names_cache->empty()) {
+  const auto &op_names = GetAllOpPluginComputeDependOps();
+  if (op_names.empty()) {
     return false;
   }
-  return op_names_cache->find(op_name) != op_names_cache->end();
+  return op_names.find(op_name) != op_names.end();
 }
 }  // namespace ops
 }  // namespace mindspore

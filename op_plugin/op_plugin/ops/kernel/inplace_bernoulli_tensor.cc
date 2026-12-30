@@ -16,24 +16,23 @@
 #include <torch/extension.h>
 
 #include "utils/op_utils.h"
-#include "utils/random_utils.h"
 
 namespace op_plugin {
 namespace aten_op {
 extern "C" int InplaceBernoulliTensor(int nparam, void **params, int *ndims, int64_t **shapes, const char **dtypes,
                                       void *stream, void *extra) {
-  // Parameter list: [input, p (tensor), seed, offset, output]
+  // Parameter list: [input, p (tensor), generator, output]
   // For inplace operation, output is the same as input
   auto tensors = ConvertToATenTensors(nparam, params, ndims, shapes, dtypes, extra, c10::kCPU);
   auto self = tensors[0];
   auto p = tensors[1];
   auto out = tensors[nparam - 1];
 
-  constexpr size_t seed_idx = 2;
-  constexpr size_t offset_idx = 3;
-  auto gen = MakeCPUGenerator(tensors[seed_idx], tensors[offset_idx]);
+  KernelInputInfo &input_info = *static_cast<KernelInputInfo *>(extra);
+  KernelInputUtils input_utils(input_info);
+  auto *gen = input_utils.GetGeneratorInput(2);
 
-  at::bernoulli_out(out, self, p, gen);
+  at::bernoulli_out(out, self, p, *gen);
   return 0;
 }
 }  // namespace aten_op

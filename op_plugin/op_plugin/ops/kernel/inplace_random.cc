@@ -17,18 +17,19 @@
 #include <torch/extension.h>
 
 #include "utils/op_utils.h"
-#include "utils/random_utils.h"
 
 namespace op_plugin {
 namespace aten_op {
 extern "C" int InplaceRandom(int nparam, void **params, int *ndims, int64_t **shapes, const char **dtypes,
                              void *stream, void *extra) {
   auto tensors = ConvertToATenTensors(nparam, params, ndims, shapes, dtypes, extra, c10::kCPU);
+  KernelInputInfo &input_info = *static_cast<KernelInputInfo *>(extra);
+  KernelInputUtils input_utils(input_info);
   at::Tensor &input_tensor = tensors[0];
   int64_t low = tensors[1].item<int64_t>();
   int64_t high = tensors[2].item<int64_t>();
-  auto gen = MakeCPUGenerator(tensors[3], tensors[4]);
-  at::randint_out(input_tensor, low, high, input_tensor.sizes(), gen);
+  auto *gen = input_utils.GetGeneratorInput(3);
+  at::randint_out(input_tensor, low, high, input_tensor.sizes(), *gen);
   return 0;
 }
 }  // namespace aten_op

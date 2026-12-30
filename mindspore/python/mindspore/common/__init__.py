@@ -42,7 +42,8 @@ from mindspore.graph.symbol import Symbol
 from mindspore.common.recompute import recompute
 from mindspore.common import generator
 from mindspore.common.generator import (
-    Generator, default_generator, seed, manual_seed, initial_seed, get_rng_state, set_rng_state)
+    Generator, default_generator, seed, manual_seed, initial_seed, get_rng_state, set_rng_state,
+    get_cpu_rng_state, set_cpu_rng_state, get_device_rng_state, set_device_rng_state)
 from mindspore.ops.function.array_func import from_numpy
 from mindspore.common._grad_function import _Function
 from mindspore.graph.dynamic_shape.enable_dynamic import enable_dynamic

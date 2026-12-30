@@ -132,7 +132,7 @@ from mindspore.ops import auto_generate as gen
 from mindspore._c_expression import run_backward
 from mindspore._c_expression.typing import Type as dtype
 from ._device import _device_target_and_index, _parse_device
-from mindspore import Tensor, default_generator, Generator as msGenerator
+from mindspore import Tensor, Generator as msGenerator
 from mindspore.common.api import _pynative_executor
 from msadapter.configs import MS28
 _pynative_executor.set_grad_flag(True)
@@ -159,6 +159,11 @@ class Generator(msGenerator):
         self.manual_seed(67280421310721)
 
 
+# torch.default_generator is the CPU default generator, so the RNG entry points below
+# must be published before any submodule imports them.
+from msadapter.random import default_generator, get_rng_state, initial_seed, manual_seed, seed, set_rng_state
+
+
 dtype = Type
 Event = None
 _tensor_classes: set[type["msadapter.Tensor"]] = set()
@@ -171,7 +176,6 @@ from msadapter.storage import UntypedStorage
 from msadapter.serialization import load, save
 from msadapter.amp import autocast, GradScaler
 from msadapter import amp, random, serialization,  utils, jit
-from msadapter.random import get_rng_state, initial_seed, manual_seed, seed, set_rng_state
 from msadapter import optim, ops, nn, distributions, cuda, distributed, multiprocessing, accelerator
 from msadapter.autograd import no_grad, enable_grad, inference_mode, set_grad_enabled
 from msadapter._bind import get_default_dtype, set_default_dtype, iinfo, finfo

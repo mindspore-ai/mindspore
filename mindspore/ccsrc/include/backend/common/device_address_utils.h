@@ -26,6 +26,7 @@
 #include "include/runtime/hardware_abstract/stream/multi_stream_controller.h"
 #include "include/runtime/hardware_abstract/kernel_base/kernel.h"
 #include "mindapi/base/type_traits.h"
+#include "ir/generator.h"
 
 template <typename T>
 struct is_optional : public std::false_type {};
@@ -94,6 +95,9 @@ class BACKEND_COMMON_EXPORT DeviceAddressUtils {
   static KernelTensorPtr CreateInputKernelTensor(const DeviceContext *device_context, size_t stream_id,
                                                  const abstract::AbstractBasePtr &abs, size_t index,
                                                  const TypePtr &type_ptr);
+  static KernelTensorPtr CreateInputKernelTensor(const DeviceContext *device_context, size_t stream_id,
+                                                 const abstract::AbstractBasePtr &abs, size_t index,
+                                                 const random::GeneratorPtr &generator);
   template <typename T>
   static KernelTensorPtr CreateInputKernelTensor(const DeviceContext *device_context, size_t stream_id,
                                                  const abstract::AbstractBasePtr &abs, size_t index, const T &t) {

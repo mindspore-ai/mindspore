@@ -16,13 +16,12 @@
 #include <torch/extension.h>
 
 #include "utils/op_utils.h"
-#include "utils/random_utils.h"
 
 namespace op_plugin {
 namespace aten_op {
 extern "C" int InplaceExponential(int nparam, void **params, int *ndims, int64_t **shapes, const char **dtypes,
                                   void *stream, void *extra) {
-  // Parameter list: [input, lambd (scalar), seed, offset, output]
+  // Parameter list: [input, lambd (scalar), generator, output]
   auto tensors = ConvertToATenTensors(nparam, params, ndims, shapes, dtypes, extra, c10::kCPU);
   auto self = tensors[0];
 
@@ -30,14 +29,13 @@ extern "C" int InplaceExponential(int nparam, void **params, int *ndims, int64_t
   KernelInputUtils input_utils(input_info);
 
   constexpr size_t lambd_idx = 1;
-  constexpr size_t seed_idx = 2;
-  constexpr size_t offset_idx = 3;
+  constexpr size_t generator_idx = 2;
 
   c10::Scalar lambd_scalar = input_utils.GetScalarInput(lambd_idx);
-  auto gen = MakeCPUGenerator(tensors[seed_idx], tensors[offset_idx]);
+  auto *gen = input_utils.GetGeneratorInput(generator_idx);
   double lambd_value = lambd_scalar.toDouble();
 
-  (void)self.exponential_(lambd_value, gen);
+  (void)self.exponential_(lambd_value, *gen);
   return 0;
 }
 }  // namespace aten_op

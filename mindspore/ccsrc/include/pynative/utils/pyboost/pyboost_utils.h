@@ -32,6 +32,7 @@
 #include "utils/simple_info.h"
 #include "include/runtime/hardware_abstract/kernel_base/common_utils.h"
 #include "include/utils/pynative/abstract_converter.h"
+#include "ir/generator.h"
 #include "ops/ops_func_impl/simple_infer.h"
 #include "tools/profiler/profiler.h"
 
@@ -206,6 +207,12 @@ class PYBOOST_API PyBoostUtils {
       (void)kernel_tensor_ptr_list->emplace_back(kernel_tensor);
     }
   }
+
+  static void GetKernelTensor(const DeviceContext *device_context, size_t stream_id,
+                              const abstract::AbstractBasePtr &input_abs, size_t index,
+                              std::vector<kernel::KernelTensor *> *kernel_tensor_list,
+                              std::vector<kernel::KernelTensorPtr> *kernel_tensor_ptr_list,
+                              const std::optional<random::GeneratorPtr> &generator);
 
   static void GetKernelTensor(const DeviceContext *device_context, size_t stream_id,
                               const abstract::AbstractBasePtr &input_abs, size_t index,

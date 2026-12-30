@@ -47,7 +47,8 @@ def test_rng_state_roundtrip_across_devices(non_blocking):
 def test_npu_random_initialization_replays_host_rng(operation, custom_generator, dtype, requires_grad):
     """Replay NPU initialization from an RNG state snapshot stored on the host."""
     with ms.DeviceCtx("Ascend", int(os.environ.get("DEVICE_ID", "0"))), msa.no_grad():
-        generator = msa.Generator(device="npu") if custom_generator else msa.default_generator
+        generator = (msa.Generator(device="npu") if custom_generator
+                     else msa.npu.default_generators[int(os.environ.get("DEVICE_ID", "0"))])
         saved_state = generator.get_state()
         try:
             generator.manual_seed(1234)
