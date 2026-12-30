@@ -217,6 +217,8 @@ def generate_random_numbers(m, e):
     return random_numbers
 
 
+# These cases use the internal GroupedMatmul layout with transpose_b=True.
+@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend310p'], level_mark='level0',
         card_mark='onecard', mem_peak=1.00)
 @pytest.mark.parametrize('m', [32])
@@ -236,6 +238,7 @@ def test_gmm_increment(m, k, n, e):
                          trans_b=True, net_phase="increment")
 
 
+@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend310p'], level_mark='level0',
         card_mark='onecard', mem_peak=1.00)
 @pytest.mark.parametrize('m', [1000])
@@ -255,6 +258,7 @@ def test_gmm_prefill(m, k, n, e):
                          trans_b=True, net_phase="prefill")
 
 
+@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend310p'], level_mark='level0',
         card_mark='onecard', mem_peak=1.00)
 @pytest.mark.parametrize('m', [32])

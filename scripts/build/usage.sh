@@ -69,5 +69,6 @@ usage()
   echo "    -o Compile aio plugin, default off"
   echo "    Linux defaults to libstdc++ ABI 1. Set ENABLE_GLIBCXX=OFF to build with ABI 0."
   echo "    ABI 1 skips bundled internal kernels. Both ABIs write packages to output/."
+  echo "    Linux ABI 1 builds leave in-place libraries unchanged unless running unit tests."
   echo "    MS_ATB=AUTO|ON|OFF selects optional, required or disabled Ascend ATB support."
 }

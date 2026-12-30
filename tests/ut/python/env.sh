@@ -16,12 +16,11 @@
 CURRPATH=$(dirname "${BASH_SOURCE-$0}")
 PROJECT_PATH=$(cd ${CURRPATH}/../../.. || exit; pwd)
 
-if [ $BUILD_PATH ];then
-    echo "BUILD_PATH = $BUILD_PATH"
-else
-    BUILD_PATH=${PROJECT_PATH}/build
-    echo "BUILD_PATH = $BUILD_PATH"
+if [[ -z "${BUILD_PATH:-}" ]]; then
+    source "$PROJECT_PATH/scripts/build/abi.sh" || return 1
+    set_ms_build_path "$PROJECT_PATH" || return 1
 fi
+echo "BUILD_PATH = $BUILD_PATH"
 
 MINDSPORE_PYTHON=${PROJECT_PATH}/mindspore/python
 

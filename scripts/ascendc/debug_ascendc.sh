@@ -14,30 +14,41 @@
 # limitations under the License.
 # ============================================================================
 
+set -e
 script_path=$(realpath "$(dirname "${BASH_SOURCE[0]}")")
 ms_path=$(realpath "${script_path}/../../")
+source "$ms_path/scripts/build/abi.sh"
+set_ms_build_path "$ms_path"
 echo "The ms project is located in: ${ms_path}"
 ascendc_910_path=${ms_path}/mindspore/ops/kernel/ascend/ascendc/custom_ascendc_910
 ascendc_910b_path=${ms_path}/mindspore/ops/kernel/ascend/ascendc/custom_ascendc_910b
-ascendc_ascendc_ops_path=${ms_path}/mindspore/ops/kernel/ascend/ascendc/prebuild/$(arch)/custom_ascendc_ops/
-build_build_path=${ms_path}/build/package/build/lib/mindspore/lib/plugin/ascend
-build_ms_path=${ms_path}/build/package/mindspore/lib/plugin/ascend
-ms_python_path=${ms_path}/mindspore/python/mindspore/lib/plugin/ascend
-echo "Custom ascendc prebuild ops path: ${ascendc_ascendc_ops_path}"
-echo "Package build path: ${build_build_path}"
-echo "Package ms path: ${build_ms_path}"
+ascendc_prebuild_path=${ms_path}/mindspore/ops/kernel/ascend/ascendc/prebuild/$(arch)/custom_ascendc_ops
+plugin_paths=(
+  "$BUILD_PATH/package/build/lib/mindspore/lib/plugin/ascend"
+  "$BUILD_PATH/package/mindspore/lib/plugin/ascend"
+)
+# The source tree can still contain an ABI 0 installation after an ABI 1 build.
+if [[ "$ENABLE_GLIBCXX" == "OFF" ]]; then
+  plugin_paths+=("$ms_path/mindspore/python/mindspore/lib/plugin/ascend")
+fi
+echo "Custom ascendc prebuild ops path: ${ascendc_prebuild_path}"
+echo "Package path: $BUILD_PATH/package"
 
 copy_ascendc_custom() {
-  echo "Copy ascendc prebuild ops to build dictionary."
-  cp -r ${ascendc_ascendc_ops_path}/* ${build_build_path}
-  cp -r ${ascendc_ascendc_ops_path}/* ${build_ms_path}
-  cp -r ${ascendc_ascendc_ops_path}/* ${ms_python_path}
+  local path
+  for path in "${plugin_paths[@]}"; do
+    mkdir -p "$path"
+    cp -r "$ascendc_prebuild_path"/. "$path/"
+  done
 }
 
 delete_ascendc_custom() {
+  local path
   echo "Delete custom ascendc cache."
-  rm -rf ${ascendc_910_path} ${ascendc_910b_path} ${ascendc_ascendc_ops_path} ${ms_python_path}/custom_ascendc_*
-  rm -rf ${build_build_path}/custom_ascendc_* ${build_ms_path}/custom_ascendc_*
+  rm -rf "$ascendc_910_path" "$ascendc_910b_path" "$ascendc_prebuild_path"
+  for path in "${plugin_paths[@]}"; do
+    rm -rf "$path"/custom_ascendc_*
+  done
 }
 
 if [[ "$1" != "" ]]; then
@@ -50,10 +61,8 @@ if [[ "$1" != "" ]]; then
     ;;
   -f)
     delete_ascendc_custom
-    bash ${script_path}/ascendc_compile.sh
-    if [ $? -eq 0 ]; then
-      copy_ascendc_custom
-    fi
+    bash "$script_path/ascendc_compile.sh"
+    copy_ascendc_custom
     ;;
   esac
 fi

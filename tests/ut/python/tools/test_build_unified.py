@@ -21,9 +21,10 @@ class NativeBuildFlowTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root)
-        for name in ('scripts/packaging', 'third_party/torch_npu/ci', 'op_plugin', 'bin'):
+        for name in ('scripts/build', 'scripts/packaging', 'third_party/torch_npu/ci', 'op_plugin', 'bin'):
             (self.root / name).mkdir(parents=True)
         shutil.copy2(ROOT / 'scripts/build_unified.sh', self.root / 'scripts/build_unified.sh')
+        shutil.copy2(ROOT / 'scripts/build/abi.sh', self.root / 'scripts/build/abi.sh')
         shutil.copy2(ROOT / 'scripts/packaging/resolve_torch_npu_wheel.py',
                      self.root / 'scripts/packaging/resolve_torch_npu_wheel.py')
         self.write('bin/git', '#!/bin/bash\nprintf "git %s\\n" "$*" >> "$TRACE"\n', executable=True)
