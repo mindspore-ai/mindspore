@@ -106,7 +106,7 @@ with patch.object(native, 'Stream', FakeStream), \
 def test_stream_context_ascend(tmp_path):
     """
     Feature: Native stream context on Ascend.
-    Description: Switch real streams with nesting and an exception on the selected device.
+    Description: Record a top-level event on a nested stream and wait after an exceptional exit.
     Expectation: Every exit restores the previous stream without suppressing exceptions.
     """
     _run_python(tmp_path, """
@@ -123,8 +123,11 @@ with cuda.StreamContext(stream=first):
     with pytest.raises(RuntimeError, match='^sentinel$'):
         with cuda.StreamContext(second):
             assert ms.runtime.current_stream() == second
+            event = torch.Event()
+            event.record()
             raise RuntimeError('sentinel')
     assert ms.runtime.current_stream() == first
+    first.wait_event(event)
 assert ms.runtime.current_stream() == original
 """)
 

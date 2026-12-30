@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-"""Contract test for the torch.autograd.function.FunctionCtx name in MSAdapter."""
+"""Contracts for the autograd context exposed through the Torch proxy."""
 
 from mindspore import msadapter  # noqa: F401  # pylint: disable=unused-import
 from mindspore.common._grad_function import _Function
@@ -31,3 +31,28 @@ def test_functionctx_annotation_resolves():
         return ctx
 
     assert forward.__annotations__["ctx"] is _Function
+
+
+def test_custom_bwd_uses_forward_autocast():
+    """
+    Feature: AMP state on a custom autograd context.
+    Description: Call backward outside the NPU BF16 forward scope.
+    Expectation: Backward sees the forward state and restores the caller's state on exit.
+    """
+    def state():
+        return torch.is_autocast_enabled("npu"), torch.get_autocast_dtype("npu")
+
+    @torch.amp.custom_fwd(device_type="npu")
+    def forward(ctx):
+        ctx.forward_state = state()
+
+    @torch.amp.custom_bwd(device_type="npu")
+    def backward(ctx):
+        assert state() == ctx.forward_state
+
+    context = torch.autograd.function.FunctionCtx()
+    with torch.autocast("npu", enabled=False, dtype=torch.float16):
+        with torch.autocast("npu", dtype=torch.bfloat16):
+            forward(context)
+        backward(context)
+        assert state() == (False, torch.float16)

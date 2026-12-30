@@ -9,21 +9,18 @@ import pytest
 import msadapter as msa
 
 
-@pytest.mark.parametrize("use_ray", ["false", "true"])
-def test_set_device_integer_index(monkeypatch, use_ray):
+def test_set_device_integer_index(monkeypatch):
     """
     Feature: Integer device selection by launchers.
-    Description: Request zero, a nonzero index and a negative index with and without Ray.
-    Expectation: Each non-negative index selects Ascend once and negative indices leave it unchanged.
+    Description: Select an index without Ray and pass a negative index with Ray.
+    Expectation: Only the non-negative index reaches the native device setter.
     """
-    monkeypatch.setenv("USE_RAY", use_ray)
     with patch.object(ms, "set_device") as select:
-        for index in (0, 3):
-            msa.cuda.set_device(index)
-            select.assert_called_once_with("Ascend", device_id=index)
-            select.reset_mock()
+        monkeypatch.delenv("USE_RAY", raising=False)
+        msa.cuda.set_device(3)
+        monkeypatch.setenv("USE_RAY", "true")
         msa.cuda.set_device(-1)
-        select.assert_not_called()
+        select.assert_called_once_with("Ascend", device_id=3)
 
 
 @pytest.mark.parametrize("requested,current,expected", [

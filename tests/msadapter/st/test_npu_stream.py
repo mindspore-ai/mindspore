@@ -25,24 +25,6 @@ from tests.mark_utils import arg_mark
 
 @pytest.mark.env_onecard
 @arg_mark(plat_marks=["platform_ascend"], level_mark="level0", card_mark="onecard", mem_peak=0.1)
-def test_top_level_event_on_npu_stream():
-    """
-    Feature: Top-level MSAdapter events.
-    Description: Record an event on a non-default stream and wait on it from the current stream.
-    Expectation: The native runtime accepts the event and reports completion after synchronization.
-    """
-    ms.set_device("Ascend", int(os.environ.get("DEVICE_ID", "0")))
-    stream = msa.npu.Stream()
-    event = msa.Event()
-    assert isinstance(event, ms.runtime.Event)
-    event.record(stream)
-    msa.npu.current_stream().wait_event(event)
-    event.synchronize()
-    assert event.query()
-
-
-@pytest.mark.env_onecard
-@arg_mark(plat_marks=["platform_ascend"], level_mark="level0", card_mark="onecard", mem_peak=0.1)
 def test_npu_stream_handle():
     """
     Feature: MSAdapter NPU stream handles.

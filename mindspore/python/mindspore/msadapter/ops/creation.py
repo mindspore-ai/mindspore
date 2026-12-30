@@ -3,15 +3,8 @@ import builtins
 from contextlib import nullcontext
 import msadapter
 import numpy as np
+from ml_dtypes import bfloat16 as np_bfloat16
 import mindspore
-
-try:
-    from ml_dtypes import bfloat16 as np_bfloat16
-except ModuleNotFoundError as exc:
-    if exc.name != "ml_dtypes":
-        raise
-    from mindspore.common.np_dtype import bfloat16 as np_bfloat16
-
 try:
     from mindspore._c_expression import Tensor as CTensor # pylint: disable=no-name-in-module, import-error
 except ImportError:

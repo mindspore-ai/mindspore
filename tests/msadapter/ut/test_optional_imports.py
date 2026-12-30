@@ -12,35 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-"""Check MSAdapter imports with optional dependencies and features."""
+"""Optional distributed and CUDA imports must not claim unsupported execution."""
 import subprocess
 import sys
 import textwrap
 
 
-def _run(script, *, before_import=""):
-    script = before_import + "\nfrom mindspore import msadapter\n" + textwrap.dedent(script)
+def _run(script):
+    script = "from mindspore import msadapter\n" + textwrap.dedent(script)
     result = subprocess.run([sys.executable, "-c", script],
                             capture_output=True, text=True, check=False, timeout=90)
     assert result.returncode == 0, result.stdout + result.stderr
-
-
-def test_import_without_ml_dtypes():
-    """
-    Feature: Optional ml_dtypes dependency.
-    Description: Block ml_dtypes before the first MSAdapter import in a fresh interpreter.
-    Expectation: Creation ops use the native NumPy BF16 type and can construct a BF16 tensor.
-    """
-    _run('''
-        import numpy as np
-        from mindspore.common import np_dtype
-        from msadapter.ops import creation
-        assert creation.np_bfloat16 is np_dtype.bfloat16
-        data = np.array([1., -2.], dtype=creation.np_bfloat16)
-        x = msadapter.from_numpy(data)
-        assert x.dtype == msadapter.bfloat16
-        np.testing.assert_array_equal(x.asnumpy().astype(np.float32), [1., -2.])
-    ''', before_import='import sys\nsys.modules["ml_dtypes"] = None')
 
 
 def test_fsdp_import_does_not_load_implementation():
