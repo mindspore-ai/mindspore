@@ -154,13 +154,16 @@ def _getitem(self, index):
 
 @register_to_tensor(func_name="__setitem__")
 def _setitem(self, index, value):
+    """Write values into the tensor, materializing Python scalars on its device."""
     # PyTorch treats assignment through an empty integer/bool tensor index as
     # a no-op. MindSpore currently rejects it as an empty condition list.
-    if isinstance(index, mindspore.Tensor):
-        if index.numel() == 0:
-            return None
-        if index.dtype == mindspore.bool_ and isinstance(value, (bool, int, float)) and self.device.type == "npu":
-            value = msadapter.tensor(value, dtype=self.dtype, device=self.device)
+    if isinstance(index, mindspore.Tensor) and index.numel() == 0:
+        return None
+    # A Python scalar assigned into an NPU tensor must be materialized on the
+    # target device. Otherwise it becomes a CPU scalar and dispatch rejects the
+    # mixed-device assignment. This covers masks, slices and integer indices.
+    if isinstance(value, (bool, int, float)) and self.device.type == "npu":
+        value = msadapter.tensor(value, dtype=self.dtype, device=self.device)
     return _ori_tensor_setitem(self, _normalize_index(index), value)
 
 
