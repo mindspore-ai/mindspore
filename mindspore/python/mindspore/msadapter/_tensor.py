@@ -155,21 +155,25 @@ def _getitem(self, index):
     return _ori_tensor_getitem(self, _normalize_index(index))
 
 
+def _can_scatter_masked_values(tensor, mask, value):
+    """Only use masked scatter for compatible tensors on the same NPU."""
+    return (isinstance(mask, Tensor) and mask.dtype == mindspore.bool_
+            and isinstance(value, Tensor) and value.dtype == tensor.dtype
+            and tensor.device.type == "npu" and mask.device == tensor.device == value.device)
+
+
 def _try_masked_assignment(tensor, index, value):
     """Keep exact-shape boolean writes on Ascend. Delegate broadcasting to native indexing."""
     mixed = isinstance(index, tuple) and len(index) == tensor.ndim and bool(index)
     mask = index[-1] if mixed else index
-    if not isinstance(mask, Tensor) or mask.dtype != mindspore.bool_:
-        return False
-    if (not isinstance(value, Tensor) or value.dtype != tensor.dtype or tensor.device.type != "npu"
-            or mask.device != tensor.device or value.device != tensor.device):
+    if not _can_scatter_masked_values(tensor, mask, value):
         return False
 
     # A trailing boolean mask selects columns of a basic slice. Restrict the
-    # prefix to view-producing indices, since advanced indexing returns a copy.
+    # prefix to basic indices. Booleans are integers but use advanced indexing.
     if mixed:
         if (mask.ndim != 1 or mask.shape[0] != tensor.shape[-1]
-                or not all(type(i) is int or isinstance(i, slice) for i in index[:-1])):
+                or not all(isinstance(i, (int, slice)) and not isinstance(i, bool) for i in index[:-1])):
             return False
         view = _ori_tensor_getitem(tensor, index[:-1] + (slice(None),))
         if value.ndim != view.ndim or value.shape[:-1] != view.shape[:-1]:
@@ -243,22 +247,22 @@ def resize_(self, *sizes, memory_format=None):
     return self.copy_(self.resize(sizes))
 
 
-_ori_masked_scatter = Tensor.masked_scatter
-_ori_inplace_masked_scatter = getattr(Tensor, "masked_scatter_", None)
+# Capture the native method before the adapter registers masked_scatter_ below.
+if hasattr(Tensor, "masked_scatter_"):
+    _ori_masked_scatter = Tensor.masked_scatter
+    _ori_inplace_masked_scatter = Tensor.masked_scatter_
 
+    @register_to_tensor
+    def masked_scatter(self, mask, source):
+        """Scatter into a new tensor and retain both gradient paths on Ascend."""
+        if self.device.type != "npu" or not self.requires_grad or not msadapter.is_grad_enabled():
+            return _ori_masked_scatter(self, mask, source)
 
-@register_to_tensor
-def masked_scatter(self, mask, source):
-    """Scatter into a new tensor and retain both gradient paths on Ascend."""
-    # MaskedScatter's input gradient currently builds a CPU zero tensor.
-    # InplaceMaskedScatter uses a scalar fill, so both gradients stay on
-    # Ascend. Clone the broadcast input to preserve out-of-place semantics.
-    if (_ori_inplace_masked_scatter is not None and self.device.type == "npu"
-            and self.requires_grad and msadapter.is_grad_enabled()):
+        # Native MaskedScatter backward builds a CPU zero tensor. The in-place
+        # kernel uses a scalar fill, so both gradients stay on Ascend.
         shape = msadapter.broadcast_shapes(self.shape, mask.shape)
         result = self if shape == self.shape else self.expand(shape)
         return _ori_inplace_masked_scatter(result.clone(), mask, source)
-    return _ori_masked_scatter(self, mask, source)
 
 
 @register_to_tensor
