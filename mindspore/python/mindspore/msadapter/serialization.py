@@ -25,6 +25,7 @@ import zipfile
 import tarfile
 import warnings
 import tempfile
+import threading
 import operator
 import struct
 import mmap as mmap_lib
@@ -998,21 +999,38 @@ element_size_map = {
 }
 
 # These are serialization symbols only. Native torch resolves them as StorageType.
-_native_storage_symbols = {}
-for _storage_name in storage_map.values():
-    _symbol = type(_storage_name, (), {"__module__": "torch"})
-    if _storage_name in vars(msadapter):
-        raise RuntimeError(f"Refusing to overwrite {_storage_name}")
-    setattr(msadapter, _storage_name, _symbol)
-    _native_storage_symbols[_storage_name] = _symbol
+_native_storage_symbols = {
+    _storage_name: type(_storage_name, (), {"__module__": "torch"})
+    for _storage_name in storage_map.values()
+}
+_native_storage_symbols_lock = threading.RLock()
+
+
+@contextmanager
+def _registered_native_storage_symbols():
+    """Expose the native storage symbols only while a checkpoint is pickled."""
+    torch_module = sys.modules.get("torch")
+    if torch_module is None:
+        raise RuntimeError("The torch compatibility proxy is not initialized")
+    with _native_storage_symbols_lock:
+        namespace = vars(torch_module)
+        for storage_name in _native_storage_symbols:
+            if hasattr(torch_module, storage_name):
+                raise RuntimeError(f"Refusing to overwrite {storage_name}")
+        namespace.update(_native_storage_symbols)
+        try:
+            yield
+        finally:
+            for storage_name, symbol in _native_storage_symbols.items():
+                if namespace.get(storage_name) is symbol:
+                    namespace.pop(storage_name)
 
 
 class _InteropPickler(pickle.Pickler):
     """Encode plain, dense checkpoint tensors using native v2 rebuild semantics."""
     def reducer_override(self, obj):
         if type(obj) in (Tensor, _tensor.StubTensor):
-            if not obj.is_contiguous():
-                raise TypeError("This checkpoint prototype requires contiguous tensors")
+            # __reduce_ex__ copies a non-contiguous tensor through contiguous() first.
             _, (_, _, args, _) = obj.__reduce_ex__(2)
             data, offset, shape, stride = args[:4]
             return (_rebuild_tensor_v2,
@@ -1474,7 +1492,11 @@ def _save(
     pickler_cls = _InteropPickler if pickle_module is pickle and pickle_protocol == 2 else pickle_module.Pickler
     pickler = pickler_cls(data_buf, protocol=pickle_protocol)
     pickler.persistent_id = persistent_id
-    pickler.dump(obj)
+    if pickler_cls is _InteropPickler:
+        with _registered_native_storage_symbols():
+            pickler.dump(obj)
+    else:
+        pickler.dump(obj)
     data_value = data_buf.getvalue()
     zip_file.write_record("archive/data.pkl", data_value, len(data_value))
     zip_file.write_record("archive/version", bytes(str(3), encoding='utf-8'))

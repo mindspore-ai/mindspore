@@ -105,17 +105,50 @@ def test_non_default_pickle_settings(module, protocol):
 
 
 @arg_mark(plat_marks=["cpu_linux"], level_mark="level0", card_mark="onecard")
-def test_reject_non_contiguous_tensor():
+@pytest.mark.parametrize("view_kind, expected", [
+    ("transpose", [[0.0, 3.0], [1.0, 4.0], [2.0, 5.0]]),
+    ("slice", [[1.0, 2.0], [4.0, 5.0]]),
+    ("as_strided", [[0.0, 2.0, 4.0], [1.0, 3.0, 5.0]]),
+])
+def test_save_non_contiguous_tensor(view_kind, expected):
     """
-    Feature: Contiguous-only tensor export.
-    Description: Save a strided view through the default checkpoint writer.
-    Expectation: The writer explicitly rejects the view before the original reducer can copy it.
+    Feature: Native tensor reconstruction for views.
+    Description: Save transpose, slice and as_strided views through the default checkpoint writer.
+    Expectation: Non-contiguous tensors are copied by the existing reducer and keep their values.
     """
-    base = msa.tensor([0, 1, 2, 3, 4, 5], dtype=msa.float32, device="cpu")
-    view = msa.as_strided(base, (2, 3), (1, 2))
+    base = msa.tensor([[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]], dtype=msa.float32, device="cpu")
+    if view_kind == "transpose":
+        view = base.transpose(0, 1)
+    elif view_kind == "slice":
+        view = base[:, 1:3]
+    else:
+        view = msa.as_strided(base, (2, 3), (1, 2))
     assert not view.is_contiguous()
-    with pytest.raises(TypeError, match="contiguous"):
-        msa.save(view, io.BytesIO())
+    stream = io.BytesIO()
+    msa.save(view, stream)
+    assert b"msadapter" not in _checkpoint_pickle(stream)
+    stream.seek(0)
+    restored = msa.load(stream)
+    assert restored.shape == view.shape
+    np.testing.assert_array_equal(restored.asnumpy(), expected)
+
+
+@arg_mark(plat_marks=["cpu_linux"], level_mark="level0", card_mark="onecard")
+def test_storage_symbols_are_scoped_to_save():
+    """
+    Feature: Serialization-only storage symbols.
+    Description: Check the torch namespace before and after writing a checkpoint.
+    Expectation: Storage symbols are exposed only while the pickle stream is written.
+    """
+    torch_module = sys.modules.get("torch")
+    for storage_name in ("FloatStorage", "ByteStorage"):
+        assert not hasattr(msa, storage_name)
+        assert torch_module is None or not hasattr(torch_module, storage_name)
+    stream = io.BytesIO()
+    msa.save(msa.tensor([0, 1], dtype=msa.float32, device="cpu"), stream)
+    for storage_name in ("FloatStorage", "ByteStorage"):
+        assert not hasattr(msa, storage_name)
+        assert torch_module is None or not hasattr(torch_module, storage_name)
 
 
 _NATIVE_ROUND_TRIP = """
@@ -176,5 +209,6 @@ def test_native_pytorch_checkpoint_round_trip(tmp_path):
     for key in ("weight", "rng"):
         assert restored[key].dtype == state[key].dtype
         np.testing.assert_array_equal(restored[key].asnumpy(), state[key].asnumpy())
+    assert restored["weight"].requires_grad
     assert restored["step"].dtype == msa.int64 and restored["step"].shape == ()
     assert restored["step"].asnumpy().item() == 8
