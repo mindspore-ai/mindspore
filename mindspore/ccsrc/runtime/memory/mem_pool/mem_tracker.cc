@@ -50,6 +50,8 @@ std::atomic<uint64_t> generation{0};
 std::shared_mutex session_lock;
 std::shared_ptr<MemTracker> session;
 
+uint64_t CurrentGeneration() { return generation.load(std::memory_order_acquire); }
+
 bool LegacyEnabled() {
   static const bool enabled = memory::mem_pool::IsEnableMemTrack();
   return enabled;
@@ -60,7 +62,7 @@ void MemTracker::SetEnableMemoryDebugInfo(bool enable_memory_debug_info) {
   memory_debug_info_enabled.store(enable_memory_debug_info);
 }
 
-bool MemTracker::enable_memory_debug_info() { return memory_debug_info_enabled.load(); }
+bool MemTracker::enable_memory_debug_info() { return MemTrackerManager::IsMemoryDebugInfoEnabled(); }
 
 MemoryTrackerEnabled::MemoryTrackerEnabled(const std::string &directory)
     : directory_(directory), graph_(std::make_shared<graph::TrackerGraph>()) {
@@ -69,18 +71,20 @@ MemoryTrackerEnabled::MemoryTrackerEnabled(const std::string &directory)
   }
 }
 
-uint64_t MemTrackerManager::Generation() { return generation.load(std::memory_order_acquire); }
-bool MemTrackerManager::IsDynamic() { return Generation() != 0; }
-bool MemTrackerManager::IsEnabled() { return LegacyEnabled() || IsDynamic(); }
+uint64_t MemTrackerManager::Generation() { return CurrentGeneration(); }
+bool MemTrackerManager::IsDynamic() { return CurrentGeneration() != 0; }
+bool MemTrackerManager::IsLegacyEnabled() { return LegacyEnabled(); }
+bool MemTrackerManager::IsEnabled() { return LegacyEnabled() || CurrentGeneration() != 0; }
+bool MemTrackerManager::IsMemoryDebugInfoEnabled() { return memory_debug_info_enabled.load(); }
 
 TrackerAccess MemTrackerManager::Acquire() {
   if (LegacyEnabled()) {
     return TrackerAccess(&MemoryTrackerEnabled::getInstance());
   }
-  const auto id = Generation();
+  const auto id = CurrentGeneration();
   if (MS_UNLIKELY(id != 0)) {
     std::shared_lock lock(session_lock);
-    if (id == Generation()) {
+    if (id == CurrentGeneration()) {
       return TrackerAccess(session.get(), std::move(lock));
     }
   }
@@ -322,7 +326,7 @@ void MemoryTrackerEnabled::AddMemInfo(const std::string &task_name, MemType type
 
   auto mem_info = NewMemInfo(task_name, type, size, nullptr, file_name, line_num);
   device_address_mem_map[device_address] = mem_info;
-  if (MS_UNLIKELY(enable_memory_debug_info())) {
+  if (MS_UNLIKELY(MemTrackerManager::IsMemoryDebugInfoEnabled())) {
     auto &&iter = task_map_.find(task_name);
     if (iter != task_map_.end()) {
       device::DynamicMemAllocatorDebugInfo::SetDebugInfo(iter->second->node_name, type);
@@ -756,7 +760,7 @@ void MemoryTrackerDisabled::AddTask(const std::string &task_name, const std::str
 void MemoryTrackerDisabled::AddTask(const std::string &task_name, const std::string &node_name,
                                     const std::string &graph_name, const bool to_graph, const std::string &file_name,
                                     size_t line_num) {
-  if (MS_UNLIKELY(enable_memory_debug_info())) {
+  if (MS_UNLIKELY(MemTrackerManager::IsMemoryDebugInfoEnabled())) {
     LockGuard lock(lock_);
     task_map_[task_name] = node_name;
   }
@@ -771,7 +775,7 @@ void MemoryTrackerDisabled::AddNestedTask(const std::string &task_name, const st
 void MemoryTrackerDisabled::AddMemInfo(const std::string &task_name, MemType type, size_t size,
                                        DeviceAddress *device_address, const std::string &file_name,
                                        const size_t line_num) {
-  if (MS_UNLIKELY(enable_memory_debug_info())) {
+  if (MS_UNLIKELY(MemTrackerManager::IsMemoryDebugInfoEnabled())) {
     LockGuard lock(lock_);
     auto &&iter = task_map_.find(task_name);
     if (iter == task_map_.end()) {

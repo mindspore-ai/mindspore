@@ -309,6 +309,9 @@ class TrackerAccess {
 class BACKEND_EXPORT MemTrackerManager {
  public:
   static bool IsEnabled();
+  // Only MS_ALLOC_CONF tracking is fixed for the lifetime of the process.
+  static bool IsLegacyEnabled();
+  static bool IsMemoryDebugInfoEnabled();
   static bool IsDynamic();
   static uint64_t Generation();
   static void Start(DynamicMemPool *pool, const std::string &directory);

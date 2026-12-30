@@ -1779,7 +1779,7 @@ bool SuperKernelActor::IsHighPerfModeAtComp() {
     debug_aid_ != nullptr,
     recorder_aid_ != nullptr,
     EnableExecuteOrderDump(),
-    memory::mem_pool::IsEnableMemTrack(),
+    device::tracker::MemTrackerManager::IsLegacyEnabled(),
     common::GetEnv("MS_ENABLE_CKPT_D2H_ASYNC") == "1",
     memory::mem_pool::IsNeedProfilieMemoryLog(),
     is_tft_disable_hp_mode != nullptr && is_tft_disable_hp_mode(),
@@ -1797,7 +1797,7 @@ bool SuperKernelActor::IsHighPerfModeAtExec() {
   std::vector<bool> conditions = {
     mindspore::runtime::RuntimeConf::GetInstance()->launch_blocking(),
     device::tracker::MemTrackerManager::IsDynamic(),
-    device::tracker::MemTrackerManager::Acquire()->enable_memory_debug_info(),
+    device::tracker::MemTrackerManager::IsMemoryDebugInfoEnabled(),
     mindspore::runtime::ProfilerAnalyzer::GetInstance().profiler_enable(),
     std::any_of(prof_instances_.begin(), prof_instances_.end(),
                 [](const auto &p) { return p->GetEnableFlag() || p->GetOpTimeFlag(); }),

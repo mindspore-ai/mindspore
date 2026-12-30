@@ -899,7 +899,7 @@ std::vector<tensor::TensorPtr> PyBoostUtils::CastTensor(const std::vector<tensor
 
 bool ProfileTracker::ProfileTrackerTask(const PrimitivePtr &primitive) {
   const bool enable_trace_mem = device::tracker::MemTrackerManager::IsEnabled();
-  if (MS_UNLIKELY(enable_trace_mem || device::tracker::MemTrackerManager::Acquire()->enable_memory_debug_info())) {
+  if (MS_UNLIKELY(enable_trace_mem || device::tracker::MemTrackerManager::IsMemoryDebugInfoEnabled())) {
     const auto generation = device::tracker::MemTrackerManager::Generation();
     PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>([primitive, generation]() {
       if (generation != device::tracker::MemTrackerManager::Generation()) {
