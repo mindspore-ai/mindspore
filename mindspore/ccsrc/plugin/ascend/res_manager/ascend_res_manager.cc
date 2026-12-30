@@ -31,6 +31,7 @@
 #include <string>
 
 #include "ir/tensor_new.h"
+#include "utils/shape_utils.h"
 #include "hccl/hccl.h"
 #include "include/runtime/hardware_abstract/collective/collective_comm_lib_loader.h"
 #include "include/runtime/utils/runtime_conf/runtime_conf.h"
@@ -764,9 +765,54 @@ const std::set<Format> op_need_trans_format = {
   Format::NHWC,       Format::HWCN,        Format::NC1HWC0,       Format::FRACTAL_Z, Format::C1HWNCoC0,
   Format::FRACTAL_NZ, Format::NC1HWC0_C04, Format::FRACTAL_Z_C04, Format::NDC1HWC0,  Format::FRACTAL_Z_3D};
 
+bool IsDenseFormatAlias(const DeviceAddressExt &src, const DeviceAddressExt &dst, size_t src_size, size_t dst_size) {
+  const auto &info = src.tensor_storage_info_;
+  if (src.format_ != Format::NHWC || info == nullptr || !info->is_dense_format_alias) {
+    return false;
+  }
+  if (!info->is_contiguous || info->storage_offset != 0 || info->shape != src.shape_vector_ ||
+      info->shape != dst.shape_vector_ || NBytesOf(src.dtype_id_, info->shape) != src_size ||
+      NBytesOf(dst.dtype_id_, info->shape) != dst_size) {
+    MS_LOG(EXCEPTION) << "Invalid dense format alias for device to host copy: " << src.ToString();
+  }
+  return true;
+}
+
+bool IsValidNzStorage(const TensorStorageInfo &info, const ShapeVector &logical, TypeId dtype, size_t bytes) {
+  // The logical [..., M, N] is stored as [..., N1, M1, M0, N0]. The last tile
+  // dimension is chosen by the producer and need not match the dtype default.
+  constexpr size_t kMatrixRank = 2;
+  constexpr int64_t kTileRows = 16;
+  const auto &physical = info.ori_shape;
+  const auto rank = logical.size();
+  if (rank < kMatrixRank || physical.size() != rank + kMatrixRank || info.shape != logical || !info.is_contiguous ||
+      info.storage_offset != 0 || info.strides != info.ori_strides || info.strides.size() != rank ||
+      !std::equal(logical.begin(), logical.end() - kMatrixRank, physical.begin())) {
+    return false;
+  }
+  const auto rows = logical[rank - kMatrixRank];
+  const auto cols = logical.back();
+  const auto tile_cols = physical.back();
+  if (rows <= 0 || cols <= 0 || tile_cols <= 0 || physical[rank] != kTileRows) {
+    return false;
+  }
+  return physical[rank - kMatrixRank] == (cols - 1) / tile_cols + 1 &&
+         physical[rank - 1] == (rows - 1) / kTileRows + 1 && bytes != 0 && NBytesOf(dtype, physical) == bytes;
+}
+
 ShapeVector GetDeviceShape(ShapeVector *host_shape, const DeviceAddress *src_device_address,
                            const DeviceAddressExtPtr &src_ext) {
   MS_EXCEPTION_IF_NULL(host_shape);
+  const auto &info = src_ext->tensor_storage_info_;
+  // A regular view has one original stride per original dimension. NZ producers
+  // record the physical shape alongside the original logical strides instead.
+  if (src_ext->format_ == Format::FRACTAL_NZ && info != nullptr && info->ori_shape.size() != info->ori_strides.size()) {
+    if (src_ext->shape_vector_ != *host_shape ||
+        !IsValidNzStorage(*info, *host_shape, src_ext->dtype_id_, src_device_address->GetSize())) {
+      MS_LOG(EXCEPTION) << "Invalid FRACTAL_NZ storage for device to host copy: " << src_ext->ToString();
+    }
+    return info->ori_shape;
+  }
   ShapeVector device_shape;
   auto node_index = src_device_address->GetNodeIndex();
   if (src_ext->format_ == Format::FRACTAL_NZ || src_ext->format_ == Format::NCDHW) {
@@ -978,7 +1024,8 @@ bool AscendResManager::AsyncDeviceToHost(const DeviceAddressPtr &dst_device_sync
 
   // Check format.
   static const std::set<Format> basic_format = {Format::NCHW, Format::DEFAULT_FORMAT, Format::NCDHW, Format::ND};
-  if (basic_format.find(src_ext->format_) == basic_format.end()) {
+  if (basic_format.find(src_ext->format_) == basic_format.end() &&
+      !IsDenseFormatAlias(*src_ext, *dst_ext, src_device_address->GetSize(), dst_device_address->GetSize())) {
     MS_LOG(DEBUG) << "Can not copy from device to host directly, format is different, src:"
                   << src_device_address->ToString() << " metadata:" << src_ext->ToString()
                   << " dst:" << dst_device_address->ToString() << " metadata:" << dst_ext->ToString();
