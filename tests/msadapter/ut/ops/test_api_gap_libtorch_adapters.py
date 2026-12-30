@@ -169,6 +169,21 @@ def test_api_gap_tensor_semantics():
     _run_in_both_pyboost_modes(run)
 
 
+def test_mask_keeps_feature_dimensions():
+    """
+    Feature: Boolean indexing of feature vectors.
+    Description: Select two positions in a 3-D tensor with a 2-D mask.
+    Expectation: Each selected position retains its full vector and receives its gradient.
+    """
+    x = torch.tensor([[[1., 2.], [3., 4.]], [[5., 6.], [7., 8.]]],
+                     device=torch.get_default_device(), requires_grad=True)
+    mask = torch.tensor([[False, True], [True, False]], device=x.device)
+    selected = x[mask]
+    assert selected.tolist() == [[3., 4.], [5., 6.]]
+    selected.sum().backward()
+    assert x.grad.tolist() == [[[0., 0.], [1., 1.]], [[1., 1.], [0., 0.]]]
+
+
 def test_tensor_new_full_skips_target_query_with_plugin():
     """
     Feature: MSAdapter Tensor.new_full with the operator plugin.
