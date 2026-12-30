@@ -103,6 +103,12 @@ def current_device():
 def is_available():
     return True
 
+def stress_detect(detect_type='aic'):
+    """Run the Ascend stress detection test through MindSpore tools."""
+    from mindspore.tools import stress_detect as _stress_detect  # pylint: disable=import-outside-toplevel
+
+    return _stress_detect(detect_type)
+
 def device_count():
     return mindspore.device_context.ascend.device_count()
 
