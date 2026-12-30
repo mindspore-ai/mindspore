@@ -343,6 +343,23 @@ BroadcastIterator::BroadcastIterator(ShapeVector input_shape_a, ShapeVector inpu
   InitStrides();
 }
 
+BroadcastIterator::BroadcastIterator(ShapeVector output_shape, std::array<ShapeVector, 2> strides)
+    : coordinates_(output_shape.size(), 0),
+      output_shape_(std::move(output_shape)),
+      input_strides_a_(std::move(strides[0])),
+      input_strides_b_(std::move(strides[1])),
+      output_dimension_(SizeToInt(output_shape_.size())) {
+  if (input_strides_a_.size() != output_shape_.size() || input_strides_b_.size() != output_shape_.size()) {
+    MS_EXCEPTION(ValueError) << "BroadcastIterator requires one stride per output dimension for each operand.";
+  }
+  input_back_strides_a_.reserve(output_shape_.size());
+  input_back_strides_b_.reserve(output_shape_.size());
+  for (size_t i = 0; i < output_shape_.size(); ++i) {
+    input_back_strides_a_.push_back((output_shape_[i] - 1) * input_strides_a_[i]);
+    input_back_strides_b_.push_back((output_shape_[i] - 1) * input_strides_b_[i]);
+  }
+}
+
 void BroadcastIterator::SetPos(size_t pos) {
   for (int i = output_dimension_ - 1; i >= 0 && pos != 0; --i) {
     coordinates_[i] = pos % output_shape_[i];

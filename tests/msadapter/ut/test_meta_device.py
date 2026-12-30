@@ -145,6 +145,40 @@ def test_to_meta_noop_preserves_identity_and_copy_records_grad(no_grad):
     assert (result.grad_fn is None) == no_grad
 
 
+def test_to_meta_implicit_device_preserves_identity():
+    """
+    Feature: Meta tensor identity for Tensor.to.
+    Description: Request the same dtype or a matching tensor with the device omitted or set to None.
+    Expectation: Each no-op conversion returns the original object, including with non_blocking=True.
+    """
+    source = msa.empty((2, 3), device="meta")
+    other = msa.empty((1,), device="meta", dtype=source.dtype)
+
+    assert source.to(source.dtype) is source
+    assert source.to(dtype=source.dtype) is source
+    assert source.to(other) is source
+    assert source.to(other=other) is source
+    assert source.to(None, source.dtype, True) is source
+    assert source.to(device=None, dtype=source.dtype) is source
+
+
+def test_to_meta_explicit_copy_preserves_new_object():
+    """
+    Feature: Explicit copies of Meta tensors with Tensor.to.
+    Description: Pass copy=True by position or keyword to the device, dtype and other overloads.
+    Expectation: Every overload returns a new object even when the target matches the source.
+    """
+    source = msa.empty((2, 3), device="meta")
+    other = msa.empty((1,), device="meta", dtype=source.dtype)
+
+    assert source.to(source.dtype, False, True) is not source
+    assert source.to(other, False, True) is not source
+    assert source.to(other=other, copy=True) is not source
+    assert source.to(None, False, True) is not source
+    assert source.to(None, source.dtype, False, True) is not source
+    assert source.to("meta", source.dtype, False, True) is not source
+
+
 @pytest.mark.parametrize("requires_grad", [False, True])
 def test_parameter_meta_comes_from_native_tensor(requires_grad):
     """

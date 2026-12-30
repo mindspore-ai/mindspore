@@ -14,6 +14,7 @@
 # ============================================================================
 # pylint: disable=unused-variable
 "test copy"
+import time
 import pytest
 import numpy as np
 import mindspore as ms
@@ -213,25 +214,34 @@ def copy_h2d_d2h_discontiguous(non_blocking):
     """
     Feature: test copy functional API.
     Description: testcase for copy functional API with h2d and d2h discontiguous.
-    Expectation: the result match with expected result.
+    Expectation: The copy preserves the original storage and releases its staging buffer.
     """
     #h2d
-    alloc_mem1 = ms.runtime.memory_allocated()
     dst1 = ms.mint.randn((512, 1024), dtype=ms.float32)
     discontig1 = dst1.t()
     src1 = ms.Tensor(np.random.randn(1024, 512).astype(np.float32))
+    src_ptr = src1.data_ptr()
+    alloc_mem1 = ms.runtime.memory_allocated()
     discontig1.copy_(src1, non_blocking=non_blocking)
-    assert (ms.runtime.memory_allocated() - alloc_mem1) == 4195328
-    assert np.all(discontig1.asnumpy() == src1.asnumpy())
+    assert src1.device == "CPU" and src1.data_ptr() == src_ptr
+    np.testing.assert_array_equal(dst1.asnumpy().T, src1.asnumpy())
+    # The non-blocking DMA callback can release its buffer after the stream completes.
+    if non_blocking:
+        deadline = time.monotonic() + 5
+        while ms.runtime.memory_allocated() > alloc_mem1 and time.monotonic() < deadline:
+            time.sleep(0.01)
+    assert ms.runtime.memory_allocated() == alloc_mem1
 
     #d2h
-    alloc_mem2 = ms.runtime.memory_allocated()
     src2 = ms.mint.randn((512, 1024), dtype=ms.float32)
     discontig2 = src2.t()
     dst2 = ms.mint.empty_like(discontig2, device="CPU")
+    dst_ptr = dst2.data_ptr()
+    alloc_mem2 = ms.runtime.memory_allocated()
     dst2.copy_(discontig2, non_blocking=non_blocking)
-    assert (ms.runtime.memory_allocated() - alloc_mem2) == 4195328
-    assert np.all(dst2.asnumpy() == discontig2.asnumpy())
+    assert dst2.device == "CPU" and dst2.data_ptr() == dst_ptr
+    np.testing.assert_array_equal(dst2.asnumpy(), src2.asnumpy().T)
+    assert ms.runtime.memory_allocated() == alloc_mem2
 
 
 def copy_h2d_d2h_h2h_empty(non_blocking):

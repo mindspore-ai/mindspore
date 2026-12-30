@@ -129,9 +129,9 @@ from mindspore.runtime import Stream
 from mindspore.mint import _foreach_lerp as _mint_foreach_lerp, _foreach_lerp_ as _mint_foreach_lerp_
 from mindspore.ops.function import nn_func
 from mindspore.ops import auto_generate as gen
-from mindspore._c_expression import run_backward
+from mindspore._c_expression import _tensor_ctor, run_backward
 from mindspore._c_expression.typing import Type as dtype
-from ._device import _device_target_and_index, _parse_device
+from ._device import _parse_device
 from mindspore import Tensor, default_generator, Generator as msGenerator
 from mindspore.common.api import _pynative_executor
 from msadapter.configs import MS28
@@ -164,7 +164,7 @@ Event = None
 _tensor_classes: set[type["msadapter.Tensor"]] = set()
 
 from msadapter.ops import *
-from msadapter.ops.tensor import create_tensor_on_device
+from msadapter.ops.tensor import _factory_device
 from msadapter._C.typed_tensor import *
 from msadapter._C import is_grad_enabled, read_vitals, set_vital, vitals_enabled
 from msadapter.storage import UntypedStorage
@@ -254,20 +254,11 @@ def get_default_device():
     return device(target)
 
 
-def tensor(data, dtype=None, device=None, requires_grad=False, pin_memory=False):  # pylint: disable=redefined-outer-name
-    """Create a tensor from data, optionally on the specified device."""
-    if device is None:
-        out = Tensor(data, dtype=dtype)
-    else:
-        target, index = _device_target_and_index(device)
-        if target == "Ascend":
-            # Device selection is shared by PyNative threads; do not enter this scope concurrently.
-            with cuda.device(index):
-                out = create_tensor_on_device(data, dtype, device).detach()
-        else:
-            out = create_tensor_on_device(data, dtype, device)
-    out.requires_grad = requires_grad
-    return out
+def tensor(data, *, dtype=None, device=None, requires_grad=False, pin_memory=False):  # pylint: disable=redefined-outer-name
+    """Construct an independent leaf from data on the requested device."""
+    with _factory_device(device) as target:
+        return _tensor_ctor(data, dtype=dtype, device=target, requires_grad=requires_grad,
+                            pin_memory=pin_memory, default_dtype=get_default_dtype())
 
 
 def relu_(data: msadapter.Tensor):

@@ -19,12 +19,18 @@ import logging
 import threading
 
 import msadapter
+from mindspore._c_expression import typing
+from ._device import _device_from_native, _device_to_native
+from ._layout import Layout
+from ._ops import OpOverload
 from .overrides import (
     _base_impl,
     _iter_leaf_args,
     _order_types_by_subclass,
     _protocol_disabled,
     _protocol_impl,
+    handle_torch_dispatch,
+    has_torch_dispatch,
 )
 
 try:
@@ -48,9 +54,51 @@ except ImportError:  # pragma: no cover - MindSpore always provides Primitive
     _Primitive = None
 
 _LOGGER = logging.getLogger(__name__)
+_BRIDGE_STATE = threading.local()
+
+# Capture the native descriptor before MSAdapter replaces Tensor.layout.
+_NATIVE_LAYOUT = msadapter.Tensor.layout
 
 
-# MSAdapter-visible Torch op name for each MindSpore op class/primitive name.
+def _to_copy(source, *, dtype=None, device=None, layout=None, non_blocking=False):
+    """Resume the active native copy or start a copy for a direct aten call."""
+    target = _device_to_native(device)
+    callback = getattr(_BRIDGE_STATE, "to_copy", None)
+    if callback is not None:
+        dtype_id = None if dtype is None else typing.type_to_type_id(dtype)
+        layout_name = None if layout is None else layout.value
+        return callback(source, dtype_id, target, layout_name, non_blocking)
+
+    from mindspore.ops.auto_generate.gen_ops_prim import to_copy_op
+    if layout is not None and layout.value != _NATIVE_LAYOUT.__get__(source).name:
+        raise RuntimeError("_to_copy cannot change the tensor layout")
+    return to_copy_op(source, target, dtype, non_blocking)
+
+
+def _dispatch_to_copy(func, source, dtype, device, layout, non_blocking):
+    """Expose only the source as a positional argument to __torch_dispatch__."""
+    options = {}
+    if dtype is not None:
+        options["dtype"] = typing.type_id_to_type(dtype)
+    if device is not None:
+        options["device"] = _device_from_native(device)
+    if layout is not None:
+        options["layout"] = Layout(layout)
+    if non_blocking:
+        options["non_blocking"] = True
+
+    # Nested dispatch must restore the outer callback even if the handler raises.
+    previous = getattr(_BRIDGE_STATE, "to_copy", None)
+    _BRIDGE_STATE.to_copy = func
+    try:
+        return handle_torch_dispatch(_TO_COPY, (source,), source, **options)
+    finally:
+        _BRIDGE_STATE.to_copy = previous
+
+
+_TO_COPY = OpOverload("aten::_to_copy", _to_copy, dispatch=_dispatch_to_copy)
+
+# Strings use the Torch proxy. Registered overloads handle native dispatch directly.
 # The target names match the operators registered by HyperParallel
 # (hyper_parallel/core/shard/ops/yaml/*.yaml). In-place MS names used by
 # HyperParallel's bypass/partial-validation logic are kept unchanged.
@@ -214,6 +262,7 @@ _MS_OP_TO_TORCH = {
     "ToDtype": "cast",
     "ToDevice": "cast",
     "ToOther": "cast",
+    "ToCopy": _TO_COPY,
     "Clone": "clone",
     "Contiguous": "contiguous",
     "EmptyLike": "empty_like",
@@ -265,14 +314,15 @@ _TORCH_OP_SCHEMAS = {
 # generated callback may pass that value positionally.
 _TORCH_FUNCTION_IDENTITY_NAMES = frozenset(("linear",))
 
-_BRIDGE_STATE = threading.local()
-
 
 def get_torch_op_name(ms_op_name):
     """Return the HyperParallel/Torch registry name for a MindSpore op name."""
     if not ms_op_name:
         return None
-    return _MS_OP_TO_TORCH.get(ms_op_name)
+    target = _MS_OP_TO_TORCH.get(ms_op_name)
+    if isinstance(target, OpOverload):
+        return target.name().rsplit("::", 1)[-1]
+    return target
 
 
 @contextlib.contextmanager
@@ -735,10 +785,15 @@ def _ms_dispatch_bridge(cls, func, args=(), kwargs=None):
     kwargs = kwargs or {}
     raw_args = tuple(args)
     op_args, outer_prefix = _normalize_op_call_args(func, raw_args)
-    torch_name = get_torch_op_name(getattr(func, "name", None))
-    if torch_name is None:
+    target = _MS_OP_TO_TORCH.get(getattr(func, "name", None))
+    if target is None:
         return _call_with_dispatch_disabled(func, raw_args, kwargs)
+    if isinstance(target, OpOverload):
+        if not has_torch_dispatch(op_args):
+            return _call_with_dispatch_disabled(func, raw_args, kwargs)
+        return target.dispatch(func, *op_args)
 
+    torch_name = target
     function_impl = _protocol_impl(cls, "__torch_function__")
     base_function_impl = _base_impl("__torch_function__")
     function_disabled = _protocol_disabled("__torch_function__")

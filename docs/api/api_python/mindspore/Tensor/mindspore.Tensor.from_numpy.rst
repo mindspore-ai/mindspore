@@ -4,9 +4,8 @@ mindspore.Tensor.from_numpy
 .. py:method:: mindspore.Tensor.from_numpy(array)
     :staticmethod:
 
-    将Numpy数组转换为张量。
-
-    当数据为非C连续时，数据会被拷贝成C连续数据后创建张量，否则通过不复制数据的方式将NumPy数组转换为张量。
+    创建与NumPy数组共享存储的CPU张量，保留数组按元素计的步长。
+    支持的布局和字节序见 :func:`mindspore.from_numpy` 。
 
     .. warning::
         该接口已废弃，2.9.0（不含）之后版本将删除。

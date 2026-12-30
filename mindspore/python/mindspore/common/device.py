@@ -49,6 +49,11 @@ class _ThreadLocalStack:
 _DEVICE_STACK = _ThreadLocalStack()
 
 
+def _get_scoped_device():
+    """Return the active device when the current thread is in a DeviceCtx scope."""
+    return None if _DEVICE_STACK.is_empty() else get_current_device()
+
+
 def _is_same_device(device_info, device_target, device_id):
     """Return True if the device info matches the target device."""
     return device_info.device_target == device_target and device_info.device_id == device_id

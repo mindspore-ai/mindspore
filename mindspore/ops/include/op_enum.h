@@ -17,6 +17,7 @@
 #ifndef MINDSPORE_OPS_OP_ENUM_H_
 #define MINDSPORE_OPS_OP_ENUM_H_
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 #include <memory>
@@ -26,6 +27,13 @@
 
 namespace mindspore {
 namespace ops {
+struct ParsedEnum {
+  int64_t value;
+  // Only an explicit ordinal in the input, independent of the runtime device.
+  std::optional<uint32_t> requested_device_id;
+};
+
+OPS_API ParsedEnum ParseEnumArg(const std::string &op_name, const std::string &arg_name, const std::string &value);
 OPS_API int64_t StringToEnumImpl(const std::string &op_name, const std::string &arg_name,
                                  const std::string &enum_string);
 

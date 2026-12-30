@@ -1,6 +1,6 @@
 """creation ops"""
 import builtins
-from contextlib import nullcontext
+from contextlib import contextmanager
 import msadapter
 import numpy as np
 from ml_dtypes import bfloat16 as np_bfloat16
@@ -13,8 +13,9 @@ from mindspore import ops
 from mindspore.ops._primitive_cache import _get_cache_prim
 from ..configs import use_pyboost, on_orange_pi, MS26, HAS_OP_PLUGIN, use_mint_pynative
 from .._bind import get_default_dtype
+from .._device import _device_target_and_index, _device_to_native, _parse_device
 from ._promotion import normalize_scalar
-from ._inner import get_item, standardize_device
+from ._inner import get_item
 
 
 _TypeDict = {
@@ -45,7 +46,7 @@ def sparse_coo_tensor(indices, values, size=None, *, dtype=None, device=None, pi
     if requires_grad or pin_memory:
         raise NotImplementedError("Sparse autograd and pinned COO storage are not supported")
     return mindspore.sparse_coo_tensor(
-        indices, values, size, dtype=dtype, device=standardize_device(device),
+        indices, values, size, dtype=dtype, device=_device_to_native(device),
         check_invariants=False if check_invariants is None else check_invariants,
         is_coalesced=is_coalesced,
     )
@@ -62,7 +63,8 @@ def as_strided(input, size, stride, storage_offset=None):
 
 # from_numpy
 def from_numpy(ndarray):
-    return mindspore.Tensor(ndarray)
+    """Share the storage and element strides of a NumPy array on CPU."""
+    return mindspore.from_numpy(ndarray)
 
 
 # zeros
@@ -84,8 +86,15 @@ def _use_mint_creation():
     return (HAS_OP_PLUGIN or use_pyboost()) and (HAS_OP_PLUGIN or not _creation_target_is_cpu())
 
 
-def _normalize_device(device):
-    return standardize_device(device) if device is not None else None
+@contextmanager
+def _creation_device(device):
+    """Select the explicit device before choosing a creation kernel and pass its type to the kernel."""
+    if device is None:
+        yield None
+        return
+    target, index = _device_target_and_index(device)
+    with mindspore.DeviceCtx(target, index):
+        yield target
 
 
 def zeros(*size, dtype=None, device=None, requires_grad=False, **kwargs):
@@ -103,8 +112,7 @@ def zeros(*size, dtype=None, device=None, requires_grad=False, **kwargs):
         dtype = py2dtype[dtype]
     if isinstance(size[0], (tuple, list, mindspore.Tensor)):
         size = size[0]
-    with msadapter.device(device) if device is not None else nullcontext():
-        normalized_device = _normalize_device(device)
+    with _creation_device(device) as normalized_device:
         if normalized_device == 'meta' and isinstance(size, (tuple, list)) and any(dim < 0 for dim in size):
             raise ValueError(f"zeros() expected non-negative dimensions, got {size}")
         if normalized_device == 'CPU' and not _creation_target_is_cpu():
@@ -140,7 +148,7 @@ def zeros_like(input, *, dtype=None, layout=None, device=None, requires_grad=Non
             requires_grad=requires_grad, memory_format=memory_format)
     if dtype is None:
         dtype = input.dtype
-    device = _normalize_device(device)
+    device = _device_to_native(device)
     use_mint = has_zeros_like and (_use_mint_creation() or device is not None or
                                    (isinstance(input, mindspore.Tensor) and input.is_meta))
     if use_mint:
@@ -175,8 +183,7 @@ def ones(*size, dtype=None, device=None, requires_grad=False, **kwargs):
         dtype = get_default_dtype()
     if dtype == bool:
         dtype = mindspore.bool_
-    with msadapter.device(device) if device is not None else nullcontext():
-        normalized_device = _normalize_device(device)
+    with _creation_device(device) as normalized_device:
         if (use_mint_pynative() or use_pyboost()) and has_ones:
             tensor = mindspore.mint.ones(size, dtype=dtype, device=normalized_device)
         else:
@@ -202,7 +209,7 @@ def ones_like(input, *, dtype=None, layout=None, device=None, requires_grad=None
     """
     if dtype is None:
         dtype = input.dtype
-    device = _normalize_device(device)
+    device = _device_to_native(device)
     use_mint = has_ones_like and (_use_mint_creation() or device is not None or
                                   (isinstance(input, mindspore.Tensor) and input.is_meta))
     if use_mint:
@@ -225,12 +232,10 @@ def arange(start=0, end=None, step=1, *, out=None, dtype=None, layout=msadapter.
     start = get_item(start)
     end = get_item(end)
     step = get_item(step)
-    # Select the device before dispatch so CPU fallback and indexed/meta
-    # allocations follow the requested device without a post-allocation copy.
-    with msadapter.device(device) if device is not None else nullcontext():
+    with _creation_device(device) as normalized_device:
         if _use_mint_creation() and has_arange:
             tensor = mindspore.mint.arange(start, end, step, dtype=dtype)
-        elif device is not None and standardize_device(device) == 'meta' and has_arange:
+        elif normalized_device == 'meta' and has_arange:
             # The legacy ops.arange path converts scalars via ScalarToTensor and relies on
             # value-dependent Range inference, which cannot infer a static meta shape.
             tensor = mindspore.mint.arange(start, end, step, dtype=dtype)
@@ -245,7 +250,7 @@ def range(start=0, end=None, step=1, *, out=None, dtype=None, layout=msadapter.s
     """Return a 1-D tensor of numbers from `start` to `end` (inclusive) with step size `step`."""
     if end is None:
         start, end = 0, start
-    if device is not None and standardize_device(device) == 'meta':
+    if device is not None and _parse_device(device)[0] == 'meta':
         out = mindspore.mint.arange(start, end + 1, step, dtype=dtype, device='meta')
     else:
         out = ops.range(start, end + 1, step)
@@ -262,8 +267,7 @@ def linspace(start, end, steps, *, out=None, dtype=None, layout=msadapter.stride
     """Return the requested number of evenly spaced values from start to end."""
     if dtype is None:
         dtype = mindspore.float32
-    with msadapter.device(device) if device is not None else nullcontext():
-        normalized_device = _normalize_device(device)
+    with _creation_device(device) as normalized_device:
         if has_linspace and (use_pyboost() or normalized_device is not None):
             steps = steps.item() if isinstance(steps, mindspore.Tensor) else steps
             tensor = mindspore.mint.linspace(start, end, steps, dtype=dtype, device=normalized_device)
@@ -276,7 +280,7 @@ def linspace(start, end, steps, *, out=None, dtype=None, layout=msadapter.stride
 def logspace(start, end, steps, base=10.0, *, out=None, dtype=None, layout=msadapter.strided,
              device=None, requires_grad=False):
     """Return a 1-D tensor of `steps` points evenly spaced on a log scale."""
-    if device is not None and standardize_device(device) == 'meta':
+    if device is not None and _parse_device(device)[0] == 'meta':
         steps = steps.item() if isinstance(steps, mindspore.Tensor) else steps
         tensor = mindspore.Tensor(shape=(int(steps),),
                                   dtype=dtype if dtype is not None else mindspore.float32,
@@ -290,7 +294,7 @@ def logspace(start, end, steps, base=10.0, *, out=None, dtype=None, layout=msada
 has_eye = hasattr(mindspore.mint, 'eye')
 def eye(n, m=None, *, out=None, dtype=None, layout=msadapter.strided, device=None, requires_grad=False):
     """Return a 2-D tensor with ones on the diagonal and zeros elsewhere."""
-    device = _normalize_device(device)
+    device = _device_to_native(device)
     if has_eye and (use_pyboost() or device is not None):
         tensor = mindspore.mint.eye(n, m, dtype, device=device)
     else:
@@ -305,7 +309,7 @@ has_empty = hasattr(mindspore.mint, 'empty') and MS26
 def empty(*size, dtype=None, device=None, requires_grad=False, pin_memory=False, **kwargs):
     """Return an uninitialized tensor of the requested size."""
     size = kwargs.get('size', size)
-    device = standardize_device(device)
+    device = _device_to_native(device)
     if isinstance(size[0], (tuple, list)):
         size = size[0]
 
@@ -345,7 +349,7 @@ def empty_like(input, *, dtype=None, layout=None, device=None, requires_grad=Non
             requires_grad=requires_grad, memory_format=memory_format, pin_memory=pin_memory)
     if device is None:
         device = input.device
-    device = standardize_device(device)
+    device = _device_to_native(device)
     tensor = mindspore.mint.empty_like(input, dtype=dtype, device=device, pin_memory=pin_memory)
     if requires_grad:
         tensor.requires_grad = requires_grad
@@ -371,7 +375,8 @@ def full(size, fill_value, *, out=None, dtype=None, layout=msadapter.strided, de
             dtype = mindspore.complex128 if get_default_dtype() == mindspore.float64 else mindspore.complex64
         else:
             dtype = get_default_dtype()
-    target = standardize_device(device)
+    # In a CPU scope, mint.full selects its Ascend kernel by the bare device name.
+    target = None if device is None else _parse_device(device)[0]
     if target == 'meta' or (target == 'Ascend' and has_full):
         tensor = mindspore.mint.full(size, fill_value, dtype=dtype, device=target)
     elif has_full and (_use_mint_creation() or target is not None):
@@ -388,7 +393,7 @@ has_full_like = hasattr(mindspore.mint, 'full_like')
 def full_like(input, fill_value, *, dtype=None, layout=msadapter.strided, device=None, requires_grad=None,
               memory_format=msadapter.preserve_format):
     """Return a tensor with the input shape filled with fill_value."""
-    device = _normalize_device(device)
+    device = _device_to_native(device)
     use_mint = has_full_like and (_use_mint_creation() or device is not None or
                                   (isinstance(input, mindspore.Tensor) and input.is_meta))
     if use_mint:

@@ -34,6 +34,7 @@ MS_CORE_API MemOverlap IsInternalOverlap(const TensorPtr &variable_tensor);
 MS_CORE_API void ThrowExpectionWhenInternalOverlap(const TensorPtr &variable_tensor);
 MS_CORE_API void ThrowExpectionWhenInternalOverlap(const ValueTuplePtr &variable_tensors);
 
+MS_CORE_API bool IsNonOverlappingAndDense(const ShapeVector &shape, const ShapeVector &strides);
 MS_CORE_API MemOverlapStatus GetOverlapStatus(const TensorPtr &a, const TensorPtr &b);
 MS_CORE_API void ThrowExpectionWhenPartialOverlap(const TensorPtr &a, const TensorPtr &b);
 MS_CORE_API void CheckMemory(const std::vector<TensorPtr> &inputs, const std::vector<TensorPtr> &outputs);

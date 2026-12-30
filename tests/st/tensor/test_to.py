@@ -420,6 +420,24 @@ def test_tensor_to_uninitialized_initializer_tensor(target_kind):
         _pynative_executor.sync()
 
 
+@arg_mark(plat_marks=['cpu_linux', 'platform_ascend'], level_mark='level2', card_mark='onecard')
+@pytest.mark.parametrize("copy", [False, True])
+def test_tensor_to_meta_with_uninitialized_source(copy):
+    """
+    Feature: Tensor.to
+    Description: Compare an explicit Meta target with a Meta reference tensor before init_data().
+    Expectation: Only the explicit device overload accepts a shape-only source.
+    """
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    source = initializer(TruncatedNormal(), (4, 4), ms.float32)
+    meta = source.to(device="meta", copy=copy)
+    assert meta.is_meta and meta.shape == source.shape and meta.dtype == source.dtype
+
+    with pytest.raises(RuntimeError, match="is uninitialized"):
+        _ = source.to(meta, copy=copy)
+        _pynative_executor.sync()
+
+
 @arg_mark(plat_marks=['cpu_linux', 'cpu_windows', 'cpu_macos', 'platform_gpu', 'platform_ascend'],
           level_mark='level2',
           card_mark='onecard')

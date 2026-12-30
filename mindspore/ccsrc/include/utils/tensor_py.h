@@ -117,10 +117,6 @@ class COMMON_EXPORT TensorPy {
   /// \param[in] flag [bool] The tensor initialization state.
   void SetInitFinished(bool flag);
 
-  // Only _make_subclass marks the Python wrapper; ordinary Tensor copies do not inherit this state.
-  bool IsSubclassConstructed() const { return subclass_constructed_; }
-  void SetSubclassConstructed() { subclass_constructed_ = true; }
-
   /// \brief Whether the tensor is a constant when it is used for the argument of a network.
   /// \return True or False, the tensor is constant or not.
   bool IsConstArg();
@@ -353,7 +349,6 @@ class COMMON_EXPORT TensorPy {
 
  private:
   bool init_finished_flag_{false};
-  bool subclass_constructed_{false};
   bool const_arg_flag_{false};
   bool virtual_flag_{false};
   bool ms_parameter_output_{false};
@@ -409,6 +404,11 @@ COMMON_EXPORT TensorPtr ConvertPyObjectToTensor(PyObject *obj);
 
 COMMON_EXPORT const ValuePtr ConvertToValue(const py::handle &obj);
 COMMON_EXPORT const ValuePtr ConvertPyObjectToValue(PyObject *obj);
+
+/// Normalize Python numeric data to a NumPy array and resolve its target dtype.
+/// Metadata-only construction skips integer conversion and range checks.
+COMMON_EXPORT std::pair<py::array, TypePtr> PrepareNumericData(const py::object &data, const TypePtr &dtype,
+                                                               TypeId default_dtype, bool metadata_only);
 
 /// \brief Create Tensor from a numpy array object.
 /// \param[in] input [py::array] Data value of the tensor.

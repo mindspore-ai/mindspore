@@ -1,4 +1,4 @@
-"""Translate adapter device descriptors to MindSpore device names."""
+"""Translate between adapter device descriptors and MindSpore device names."""
 
 import mindspore
 
@@ -10,6 +10,18 @@ _DEVICE_TARGETS = {
     "ascend": "Ascend",
     "meta": "meta",
 }
+
+
+def _device_from_native(value):
+    """Translate a native device name without dropping an explicit index."""
+    from .types import device
+
+    result = device(value)
+    if result.type == "Ascend":
+        result.type = "npu"
+    elif result.type == "CPU":
+        result.type = "cpu"
+    return result
 
 
 def _parse_device(value):
@@ -32,9 +44,29 @@ def _parse_device(value):
     return target, index
 
 
+def _resolve_device_index(target, index):
+    """Resolve an omitted index only when a concrete device is needed."""
+    if index is not None:
+        return index
+    current = mindspore.get_current_device()
+    return current.device_id if current.device_target == target else 0
+
+
 def _device_target_and_index(value):
+    """Resolve the target and index used by a device context."""
     target, index = _parse_device(value)
-    if index is None:
-        current = mindspore.get_current_device()
-        index = current.device_id if current.device_target == target else 0
-    return target, index
+    return target, _resolve_device_index(target, index)
+
+
+def _native_device_name(target, index):
+    """Preserve the requested Ascend index for native device diagnostics."""
+    if target == "Ascend" and index is not None:
+        return f"{target}:{index}"
+    return target
+
+
+def _device_to_native(value):
+    """Translate an explicit device without applying factory defaults."""
+    if value is None:
+        return None
+    return _native_device_name(*_parse_device(value))

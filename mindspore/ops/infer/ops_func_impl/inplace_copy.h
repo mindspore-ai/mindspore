@@ -21,6 +21,8 @@
 #include "ops/ops_func_impl/op_func_impl.h"
 
 namespace mindspore::ops {
+OPS_API void CheckInplaceCopyShape(const ShapeVector &dst_shape, const ShapeVector &src_shape);
+
 class InplaceCopyFuncImpl : public OpFuncImpl {
  public:
   ShapeArray InferShape(const PrimitivePtr &primitive, const InferInfoPtrList &input_infos) const override;
