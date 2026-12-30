@@ -25,6 +25,7 @@
 #include <vector>
 #include "base/bfloat16.h"
 #include "base/float16.h"
+#include "ir/generator.h"
 #include "include/runtime/hardware_abstract/kernel_base/kernel_tensor.h"
 #include "kernel/cpu/op_plugin/custom_kernel_input_info.h"
 
@@ -38,6 +39,16 @@ class KernelInputInfoImpl : public KernelInputInfo {
   KernelInputInfoImpl &operator=(KernelInputInfoImpl &&) = default;
   void SetKernelInput(std::vector<kernel::KernelTensor *> inputs) { inputs_ = std::move(inputs); }
   size_t GetInputSize() { return inputs_.size(); }
+  random::GeneratorPtr GetCPUGenerator(size_t idx) const {
+    const auto *input = inputs_.at(idx);
+    MS_EXCEPTION_IF_NULL(input);
+    if (input->dtype_id() == kMetaTypeNone) {
+      return random::GetDefaultGenerator("CPU", 0);
+    }
+    const auto value = input->GetValue();
+    MS_EXCEPTION_IF_NULL(value);
+    return value->cast<random::GeneratorPtr>();
+  }
   bool IsScalarInput(size_t idx) final { return inputs_[idx]->type_id() != TypeId::kObjectTypeTensorType; }
 
   bool GetBoolInput(size_t idx) { return inputs_[idx]->GetValueWithCheck<bool>(); }

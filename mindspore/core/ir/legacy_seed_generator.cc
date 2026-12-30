@@ -20,32 +20,59 @@
 
 namespace mindspore::random {
 namespace {
-// Preserve the existing CPU/GPU Generator state protocol. This is a host seed
-// counter, not a replacement for those backends' independent sampling engines.
+// Keep the seed/offset prefix for legacy consumers. CPU plugin draws also need
+// the engine snapshot, including any cached normal variate after an odd draw.
 class LegacySeedGeneratorImpl final : public GeneratorImpl {
  public:
   LegacySeedGeneratorImpl(std::string device, int32_t index) : GeneratorImpl(std::move(device), index) {}
   void ManualSeed(uint64_t seed) override {
     std::lock_guard<std::mutex> lock(mutex_);
     state_ = {seed, 0};
+    engine_state_.clear();
   }
   uint64_t InitialSeed() const override {
     std::lock_guard<std::mutex> lock(mutex_);
     return state_[0];
   }
   tensor::TensorPtr GetState() const override {
-    auto tensor = std::make_shared<tensor::Tensor>(kNumberTypeUInt8, ShapeVector{16});
     std::lock_guard<std::mutex> lock(mutex_);
-    std::memcpy(tensor->data_c(), state_.data(), sizeof(state_));
+    const uint64_t length = engine_state_.size();
+    const auto size = sizeof(state_) + (length == 0 ? 0 : sizeof(length) + length);
+    auto tensor = std::make_shared<tensor::Tensor>(kNumberTypeUInt8, ShapeVector{static_cast<int64_t>(size)});
+    auto *data = static_cast<uint8_t *>(tensor->data_c());
+    std::memcpy(data, state_.data(), sizeof(state_));
+    if (!engine_state_.empty()) {
+      std::memcpy(data + sizeof(state_), &length, sizeof(length));
+      std::memcpy(data + sizeof(state_) + sizeof(length), engine_state_.data(), length);
+    }
     return tensor;
   }
   void SetState(const tensor::TensorPtr &tensor) override {
     MS_EXCEPTION_IF_NULL(tensor);
-    if (tensor->data_type() != kNumberTypeUInt8 || tensor->shape() != ShapeVector{16}) {
-      MS_EXCEPTION(ValueError) << "Legacy Generator state must be a 16-byte uint8 vector.";
+    const auto size = tensor->DataSize();
+    if (tensor->data_type() != kNumberTypeUInt8 || tensor->shape().size() != 1 || size < sizeof(state_) ||
+        (device_ != "CPU" && size != sizeof(state_))) {
+      MS_EXCEPTION(ValueError) << "Invalid " << device_ << " Generator state.";
+    }
+    const auto *data = static_cast<const uint8_t *>(tensor->data_c());
+    uint64_t length = 0;
+    if (size > sizeof(state_)) {
+      constexpr auto header_size = sizeof(state_) + sizeof(length);
+      if (size <= header_size) {
+        MS_EXCEPTION(ValueError) << "Incomplete CPU Generator state.";
+      }
+      std::memcpy(&length, data + sizeof(state_), sizeof(length));
+      if (length != size - header_size) {
+        MS_EXCEPTION(ValueError) << "Invalid CPU Generator engine state length.";
+      }
     }
     std::lock_guard<std::mutex> lock(mutex_);
-    std::memcpy(state_.data(), tensor->data_c(), sizeof(state_));
+    engine_state_.assign(data + size - length, data + size);
+    std::memcpy(state_.data(), data, sizeof(state_));
+  }
+  void Draw(const CPUGeneratorDraw &draw) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    draw(state_[0], &engine_state_);
   }
   std::shared_ptr<GeneratorImpl> Clone() const override {
     auto copy = std::make_shared<LegacySeedGeneratorImpl>(device_, device_id_);
@@ -61,6 +88,7 @@ class LegacySeedGeneratorImpl final : public GeneratorImpl {
 
  private:
   std::array<uint64_t, 2> state_{0, 0};
+  std::vector<uint8_t> engine_state_;
 };
 const bool registered = [] {
   for (const auto &device : {"CPU", "GPU"}) {
@@ -75,4 +103,13 @@ const bool registered = [] {
   return true;
 }();
 }  // namespace
+
+void WithCPUGeneratorState(const GeneratorPtr &generator, const CPUGeneratorDraw &draw) {
+  MS_EXCEPTION_IF_NULL(generator);
+  auto impl = std::dynamic_pointer_cast<LegacySeedGeneratorImpl>(generator->impl());
+  if (impl == nullptr || impl->device() != "CPU") {
+    MS_EXCEPTION(ValueError) << "Expected a CPU Generator.";
+  }
+  impl->Draw(draw);
+}
 }  // namespace mindspore::random

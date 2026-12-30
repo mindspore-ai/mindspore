@@ -686,8 +686,8 @@ def device(self):
 if MS271:
     _ms_to = mindspore.Tensor.to
 
-    class _ToMeta(mindspore._Function):
-        """Retain the source of metadata-only transfers without a native gradient edge."""
+    class _ToDevice(mindspore._Function):
+        """Restore source placement for transfers without a device-aware gradient edge."""
 
         @staticmethod
         def forward(ctx, source, output):
@@ -701,6 +701,15 @@ if MS271:
         def backward(ctx, grad_output):
             """Convert the incoming gradient back to the source device and dtype."""
             return _ms_to(grad_output, device=ctx.source_device, dtype=ctx.source_dtype), None
+
+    def _needs_cpu_copy_backward(source, result, args, kwargs):
+        """Check whether a CPU autograd node needs its gradient copied back from Ascend."""
+        has_target = (kwargs.get("device") is not None or "other" in kwargs
+                      or (args and isinstance(args[0], (str, Tensor))))
+        if not has_target or result is source or not source.requires_grad or not msadapter.is_grad_enabled():
+            return False
+        return (source.device.type == "cpu" and result.device.type == "npu"
+                and (result.is_floating_point() or result.is_complex()))
 
     @register_to_tensor(func_name="to")
     def _to_with_device(self, *args, **kwargs):
@@ -716,6 +725,10 @@ if MS271:
 
         result = _ms_to(self, *args, **kwargs)
         if not result.is_meta:
+            # MoveTo currently forwards dout unchanged. A CPU autograd node must receive
+            # its gradient on CPU even when its output was consumed on Ascend.
+            if _needs_cpu_copy_backward(self, result, args, kwargs):
+                return _ToDevice.apply(self, result.detach())
             return result
         if self.is_meta and result.dtype == self.dtype:
             copy_index = 3 if args and (args[0] is None or isinstance(args[0], str)) else 2
@@ -723,7 +736,7 @@ if MS271:
                 return self
         if result is not self and self.requires_grad and msadapter.is_grad_enabled():
             if (result.is_floating_point() or result.is_complex()) and result.grad_fn is None:
-                return _ToMeta.apply(self, result)
+                return _ToDevice.apply(self, result)
         return result
 else:
     @register_to_tensor(func_name="to")
