@@ -1579,9 +1579,14 @@ REG_BPROP_BUILDER("MatMulExt").FreeUselessValues(FreeTensorsOfMul).SetBody(BODYF
   bool is_x_empty = IsShapeNone(x_shape);
   bool is_w_empty = IsShapeNone(w_shape);
   if (is_x_empty || is_w_empty) {
-    dx = x->need_compute_grad_out() ? (is_x_empty ? x : ib->OutZeros(x)) : ib->OutZeros(x);
-    dw = w->need_compute_grad_out() ? (is_w_empty ? w : ib->OutZeros(w)) : ib->OutZeros(x);
-    return {dx, dw};
+    // OutZeros means no gradient in PyNative. FreeTensorsOfMul may have released the operand's data.
+    auto zero_grad = [ib](const NodePtr &operand) {
+      if (!operand->need_compute_grad_out()) {
+        return ib->OutZeros(operand);
+      }
+      return ib->Zeros(ib->Shape(operand), ib->Value(static_cast<int64_t>(ib->GetDtypeId(operand))));
+    };
+    return {zero_grad(x), zero_grad(w)};
   }
   auto x_type = ib->GetDtype(x);
   auto w_type = ib->GetDtype(w);
