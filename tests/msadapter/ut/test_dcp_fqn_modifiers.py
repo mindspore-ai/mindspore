@@ -12,7 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-"""Verify DCP state names declared by transparent wrappers."""
+"""Verify DCP state name resolution and transparent wrappers."""
+
+import gc
+import weakref
 
 import pytest
 from tests.mark_utils import arg_mark
@@ -21,6 +24,28 @@ import mindspore as ms
 from mindspore import msadapter as msa
 from mindspore.msadapter.distributed.checkpoint import state_dict as api
 from mindspore.msadapter.distributed.utils import _replace_by_prefix
+
+
+@arg_mark(plat_marks=["cpu_linux"], level_mark="level0", card_mark="onecard")
+def test_fqn_resolution_releases_models():
+    """
+    Feature: Distributed checkpoint state names.
+    Description: Resolve the same parameter paths on successive models.
+    Expectation: Name resolution preserves both paths and releases discarded models.
+    """
+    class Model:
+        weight = object()
+
+    refs = []
+    for _ in range(32):
+        model = Model()
+        model.child = Model()
+        refs.append(weakref.ref(model))
+        assert api._get_fqns(model, "weight") == {"weight"}
+        assert api._get_fqns(model, "child.weight") == {"child.weight"}
+    del model
+    gc.collect()
+    assert all(ref() is None for ref in refs)
 
 
 class _Wrapper(msa.nn.Module):

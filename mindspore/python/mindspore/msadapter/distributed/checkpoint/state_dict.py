@@ -167,7 +167,6 @@ class _StateDictInfo(StateDictOptions):
     fsdp_modules: List[nn.Module] = field(default_factory=list)
 
 
-@functools.lru_cache(maxsize=None)
 def _get_fqns(
     model: nn.Module,
     name: str,
@@ -319,8 +318,7 @@ def _verify_options(
             cast(Set[str], fqn_param_mapping[param]).update(fqns)
             shared_params_mapping[param] = fqn_param_mapping[param]
         else:
-            # We need to do copy as _get_fqns is lru_cached
-            fqn_param_mapping[param] = fqns.copy()
+            fqn_param_mapping[param] = fqns
         for fqn in fqns:
             if not isinstance(param, _ExtraState):
                 fqn_param_mapping[fqn] = param
