@@ -506,8 +506,19 @@ def _clone_with_dispatch(value, func, fallback):
 
 
 @register_to_tensor
-def clone(self):
-    return _clone_with_dispatch(self, clone, _clone_tensor)
+def clone(self, *, memory_format=None):
+    """Return a copy of the tensor, optionally in the requested memory format."""
+    result = _clone_with_dispatch(self, clone, _clone_tensor)
+    return _apply_memory_format(result, memory_format)
+
+
+def _apply_memory_format(tensor, memory_format):
+    """Apply a Torch memory_format request to an already-created tensor."""
+    if memory_format is None or memory_format == msadapter.preserve_format:
+        return tensor
+    if memory_format == msadapter.contiguous_format:
+        return tensor.contiguous()
+    raise ValueError(f"Unsupported memory_format: {memory_format}")
 
 
 def _clone_tensor(self):
@@ -710,10 +721,11 @@ if MS271:
         device = kwargs.get("device", None)
         if device is not None:
             kwargs['device'] = _device_to_ms(device)
+        memory_format = kwargs.pop("memory_format", None)
 
         result = _ms_to(self, *args, **kwargs)
         if not result.is_meta:
-            return result
+            return _apply_memory_format(result, memory_format)
         if self.is_meta and result.dtype == self.dtype:
             copy_index = 3 if args and (args[0] is None or isinstance(args[0], str)) else 2
             if not kwargs.get("copy", args[copy_index] if len(args) > copy_index else False):
