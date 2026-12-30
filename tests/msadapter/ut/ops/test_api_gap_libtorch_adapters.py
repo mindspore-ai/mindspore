@@ -172,17 +172,17 @@ def test_api_gap_tensor_semantics():
 def test_tensor_new_full_skips_target_query_with_plugin():
     """
     Feature: MSAdapter Tensor.new_full with the operator plugin.
-    Description: Create a scalar with the source dtype and the plugin enabled.
-    Expectation: The adapter calls the native factory without querying the device target.
+    Description: Let the native factory infer the source dtype when the plugin is enabled.
+    Expectation: Dispatch without querying the device target or materializing source metadata.
     """
-    source = mock.Mock(dtype=mindspore.float32)
+    source = mock.Mock(spec=[])
     with mock.patch.object(tensor_impl, "HAS_OP_PLUGIN", True), \
             mock.patch.object(mindspore, "get_context") as context, \
             mock.patch.object(tensor_impl, "ori_new_full") as native:
         result = tensor_impl.new_full(source, (), 1.25)
 
     context.assert_not_called()
-    native.assert_called_once_with(source, (), 1.25, dtype=source.dtype)
+    native.assert_called_once_with(source, (), 1.25, dtype=None)
     assert result is native.return_value
 
 
@@ -205,7 +205,7 @@ def test_tensor_new_full_preserves_fallback_and_meta_dispatch():
 
     meta.assert_called_once_with((2,), 5, dtype=source.dtype, device="meta")
     fallback.assert_called_once_with((2,), 5, dtype=source.dtype)
-    native.assert_called_once_with(source, (2,), 5, dtype=source.dtype)
+    native.assert_called_once_with(source, (2,), 5, dtype=None)
 
 
 def test_api_gap_composite_apis():

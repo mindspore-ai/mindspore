@@ -19,6 +19,7 @@ from mindspore._c_expression import typing
 from mindspore._c_expression.typing import Type
 from mindspore import Tensor, ops, mint
 from mindspore._c_expression import pyboost_detach
+from mindspore.common import _no_grad
 from mindspore.common.hook_handle import _TensorHookHandle
 
 try:
@@ -807,17 +808,23 @@ ori_new_full = Tensor.new_full
 def new_full(self, size, fill_value, *, dtype=None, device=None, requires_grad=False,
              layout=msadapter.strided, pin_memory=False):
     """Create a tensor of the given shape filled with fill_value."""
-    if dtype is None:
-        dtype = self.dtype
+    if requires_grad is not None and not isinstance(requires_grad, bool):
+        raise TypeError(f"new_full(): argument 'requires_grad' must be bool, not {type(requires_grad).__name__}")
     if device is not None:
+        dtype = self.dtype if dtype is None else dtype
         with msadapter.device(device):
             result = msadapter.full(size, fill_value, dtype=dtype, device=device)
     elif not HAS_OP_PLUGIN and mindspore.get_context('device_target') == 'CPU':
-        result = mindspore.ops.full(size, fill_value, dtype=dtype)
+        result = mindspore.ops.full(size, fill_value, dtype=self.dtype if dtype is None else dtype)
     else:
-        result = ori_new_full(self, size, fill_value, dtype=dtype)
-    if requires_grad and not result.requires_grad:
-        result.requires_grad = True
+        # Native NewFull inherits dtype without waiting for the source tensor in Python.
+        # Suppress its autograd edge only when recording is enabled.
+        with _no_grad() if msadapter.is_grad_enabled() else nullcontext():
+            result = ori_new_full(self, size, fill_value, dtype=dtype)
+    if requires_grad:
+        if not (result.is_floating_point() or result.is_complex()):
+            raise RuntimeError("Only Tensors of floating point and complex dtype can require gradients")
+        result.requires_grad_(True)
     return result
 
 _native_layout = Tensor.layout.fget
