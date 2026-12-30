@@ -41,7 +41,7 @@ from .ops import (transpose, mean, repeat_interleave, unsqueeze, pow, clamp,
                   sin, sqrt, square, sub, trunc, abs, exp, floor, gather,
                   matmul, mul, ne, absolute, amax, equal, nan_to_num, addcdiv,
                   addcmul, lerp, triu, as_strided, add as _add, unflatten as _unflatten,
-                  unfold as _unfold, topk)
+                  unfold as _unfold, topk, sort as _sort)
 from .ops.other import _diff_impl
 from .ops._promotion import normalize_scalar, npu_scalar
 from .ops._inner import get_item
@@ -122,6 +122,11 @@ def unflatten(self, dim, size):
 def unfold(self, dimension, size, step):
     """Return sliding windows with PyTorch Tensor.unfold argument semantics."""
     return _unfold(self, dimension, size, step)
+
+@register_to_tensor
+def sort(self, dim=-1, descending=False, stable=False):
+    """Sort elements along a dimension and return values and indices."""
+    return _sort(self, dim=dim, descending=descending, stable=stable)
 
 _ori_tensor_setitem = Tensor.__setitem__
 _ori_tensor_getitem = Tensor.__getitem__
@@ -339,6 +344,15 @@ def is_leaf(self):
     return self._is_leaf
 
 @register_to_tensor
+def is_inference(self):
+    """Return whether this tensor is an inference tensor.
+
+    MSAdapter's ``inference_mode`` only disables autograd and does not create
+    inference tensors, so every tensor keeps its version counter.
+    """
+    return False
+
+@register_to_tensor
 def requires_grad_(self, requires_grad=True):
     """Set whether gradients are required for this tensor."""
     if not hasattr(self, "requires_grad"):
@@ -515,8 +529,19 @@ def _clone_with_dispatch(value, func, fallback):
 
 
 @register_to_tensor
-def clone(self):
-    return _clone_with_dispatch(self, clone, _clone_tensor)
+def clone(self, *, memory_format=None):
+    """Return a copy of the tensor, optionally in the requested memory format."""
+    result = _clone_with_dispatch(self, clone, _clone_tensor)
+    return _apply_memory_format(result, memory_format)
+
+
+def _apply_memory_format(tensor, memory_format):
+    """Apply a Torch memory_format request to an already-created tensor."""
+    if memory_format is None or memory_format == msadapter.preserve_format:
+        return tensor
+    if memory_format == msadapter.contiguous_format:
+        return tensor.contiguous()
+    raise ValueError(f"Unsupported memory_format: {memory_format}")
 
 
 def _clone_tensor(self):
@@ -728,14 +753,15 @@ if MS271:
         device = kwargs.get("device", None)
         if device is not None:
             kwargs['device'] = _device_to_ms(device)
+        memory_format = kwargs.pop("memory_format", None)
 
         result = _ms_to(self, *args, **kwargs)
         if not result.is_meta:
             # MoveTo currently forwards dout unchanged. A CPU autograd node must receive
             # its gradient on CPU even when its output was consumed on Ascend.
             if _needs_cpu_copy_backward(self, result, args, kwargs):
-                return _ToDevice.apply(self, result.detach())
-            return result
+                return _apply_memory_format(_ToDevice.apply(self, result.detach()), memory_format)
+            return _apply_memory_format(result, memory_format)
         if self.is_meta and result.dtype == self.dtype:
             copy_index = 3 if args and (args[0] is None or isinstance(args[0], str)) else 2
             if not kwargs.get("copy", args[copy_index] if len(args) > copy_index else False):

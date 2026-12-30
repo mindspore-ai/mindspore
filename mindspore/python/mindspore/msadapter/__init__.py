@@ -280,6 +280,28 @@ def relu_(data: msadapter.Tensor):
 def is_same_size(tensor1: Tensor, tensor2: Tensor) -> bool:
     return tensor1.size() == tensor2.size()
 
+def is_inference(input):  # pylint: disable=redefined-builtin
+    """Return whether ``input`` is an inference tensor."""
+    return input.is_inference()
+
+def sym_min(a, b):
+    """Return the smaller of two values, delegating symbolic inputs when supported."""
+    if hasattr(a, "__sym_min__"):
+        return a.__sym_min__(b)
+    if hasattr(b, "__sym_min__"):
+        return b.__sym_min__(a)
+    result = _builtins.min(a, b)
+    return _builtins.float(result) if isinstance(a, _builtins.float) or isinstance(b, _builtins.float) else result
+
+def sym_max(a, b):
+    """Return the larger of two values, delegating symbolic inputs when supported."""
+    if hasattr(a, "__sym_max__"):
+        return a.__sym_max__(b)
+    if hasattr(b, "__sym_max__"):
+        return b.__sym_max__(a)
+    result = _builtins.max(a, b)
+    return _builtins.float(result) if isinstance(a, _builtins.float) or isinstance(b, _builtins.float) else result
+
 def use_deterministic_algorithms(deterministic: bool, warn_only: bool=False):
     mindspore.set_deterministic(deterministic)
 
