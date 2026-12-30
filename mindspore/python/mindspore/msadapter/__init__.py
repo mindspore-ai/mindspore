@@ -369,11 +369,12 @@ def get_device_module(device: Optional[Union[Device, str]] = None):  # pylint: d
         device_module_name = 'cuda'
     else:
         raise RuntimeError(f"Invalid value of device '{device}', expect msadapter.device, str, or None")
-    if device_module_name != 'cuda':
+    module = getattr(msadapter, device_module_name, None)
+    if device_module_name not in ('cuda', 'npu', 'cpu') or module is None:
         raise RuntimeError(
             f"Device '{device_module_name}' does not have a corresponding module "
             f"registered as 'msadapter.{device_module_name}'.")
-    return cuda
+    return module
 
 def is_warn_always_enabled(*args, **kwargs):
     return False
