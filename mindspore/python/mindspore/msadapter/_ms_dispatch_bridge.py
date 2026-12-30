@@ -16,6 +16,7 @@
 
 import contextlib
 import logging
+import math
 import threading
 
 import msadapter
@@ -177,6 +178,7 @@ _MS_OP_TO_TORCH = {
     "Squeeze": "squeeze",
     "Flatten": "flatten",
     "FlattenExt": "flatten",
+    "Unflatten": "unflatten",
     "BroadcastTo": "expand",
     "BroadcastToView": "expand",
     "ExpandAs": "expand_as",
@@ -253,6 +255,7 @@ _TORCH_OP_SCHEMAS = {
     "sum": (("input", "dim", "keepdim", "dtype"), (_MISSING, None, False, None)),
     "topk": (("input", "k", "dim", "largest", "sorted"),
              (_MISSING, _MISSING, -1, True, True)),
+    "unflatten": (("input", "dim", "sizes"), (_MISSING, _MISSING, _MISSING)),
     "npu_fusion_attention": (
         ("query", "key", "value", "head_num", "input_layout", "pse", "padding_mask", "atten_mask",
          "scale", "keep_prob", "pre_tockens", "next_tockens", "inner_precise", "prefix", "actual_seq_qlen",
@@ -266,7 +269,7 @@ _TORCH_OP_SCHEMAS = {
 # positional signatures are identical.  Functions with keyword-only Torch
 # arguments, such as ``add(alpha=...)``, must use the proxy because the
 # generated callback may pass that value positionally.
-_TORCH_FUNCTION_IDENTITY_NAMES = frozenset(("linear",))
+_TORCH_FUNCTION_IDENTITY_NAMES = frozenset(("linear", "unflatten"))
 
 _BRIDGE_STATE = threading.local()
 
@@ -331,6 +334,29 @@ def _is_internal_torch_function(impl):
     return "msadapter" in module and module.split(".")[-2:] == ["nn", "parameter"]
 
 
+def _unflatten_view_shape(shape, dim, sizes):
+    """Infer against the selected dimension, even when a different axis is empty."""
+    if not sizes:
+        raise RuntimeError("unflatten: sizes must be non-empty")
+    if not -len(shape) <= dim < len(shape):
+        raise IndexError(f"unflatten: dimension {dim} out of range for a {len(shape)}-D tensor")
+    dim %= len(shape)
+    sizes = list(sizes)
+    if min(sizes) < -1 or sizes.count(-1) > 1:
+        raise RuntimeError(f"unflatten: invalid sizes {sizes}")
+    length = shape[dim]
+    if -1 in sizes:
+        index = sizes.index(-1)
+        sizes[index] = 1
+        known = math.prod(sizes)
+        if not known or length % known:
+            raise RuntimeError(f"unflatten: cannot infer size for dimension {dim} of length {length}")
+        sizes[index] = length // known
+    elif math.prod(sizes) != length:
+        raise RuntimeError(f"unflatten: sizes {sizes} do not match dimension {dim} of length {length}")
+    return [*shape[:dim], *sizes, *shape[dim + 1:]]
+
+
 class _TorchOpProxy:
     """Torch-style callable proxy for a MindSpore op callback.
 
@@ -378,6 +404,19 @@ class _TorchOpProxy:
     def torch_function(self):
         """Return the public callable exposed to ``__torch_function__`` hooks."""
         return self._torch_function
+
+    def dispatch_call(self, args, kwargs):
+        """Expose the view overload only at the lower-level Torch dispatch boundary."""
+        # Only the shape overload shares this identity. ViewAs and ViewDtype
+        # also map to "view", but have different signatures.
+        if self.__name__ == "view" and getattr(self._op, "name", None) == "View":
+            return msadapter.ops.aten.view.default, args, kwargs
+        if self.__name__ != "unflatten":
+            return self, args, kwargs
+        tensor, dim, sizes = self._prepare_positional_args(args, kwargs)
+        with _no_fallback(), _disable_ms_dispatch():
+            shape = tensor.shape
+        return msadapter.ops.aten.view.default, (tensor, _unflatten_view_shape(shape, dim, sizes)), {}
 
     def invoke_original_direct(self, args, kwargs):
         """Invoke the original MindSpore callback without re-entering bridges."""
@@ -562,11 +601,12 @@ def _dispatch_or_run_proxy(proxy, op_name, args, kwargs):
         if depth == 0:
             _BRIDGE_STATE.dispatch_handler_depth = depth + 1
             try:
+                func, args, kwargs = proxy.dispatch_call(args, kwargs)
                 for tp in dispatch_types:
                     handler = getattr(tp, "__torch_dispatch__", None)
                     if handler is None:
                         continue
-                    result = handler(proxy, types, args, kwargs)
+                    result = handler(func, types, args, kwargs)
                     if result is not NotImplemented:
                         return result
             finally:

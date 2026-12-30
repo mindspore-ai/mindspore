@@ -114,9 +114,24 @@ class TypedStorageProxy:
     def _resize_(self, new_size):
         return self.tensor.untyped_storage().resize_(new_size * self.dtyped_size)
 
+
+_SIZE_NOT_GIVEN = object()
+
+
 @register_to_tensor
-def unflatten(self, dim, size):
-    return _unflatten(self, dim, size)
+def unflatten(self, dim, sizes=_SIZE_NOT_GIVEN, *, size=_SIZE_NOT_GIVEN):
+    """Accept Torch's sizes argument and the legacy MSAdapter size keyword."""
+    if size is not _SIZE_NOT_GIVEN:
+        if sizes is not _SIZE_NOT_GIVEN:
+            raise TypeError("unflatten() got multiple values for argument 'sizes'")
+        sizes = size
+    if sizes is _SIZE_NOT_GIVEN:
+        raise TypeError("unflatten() missing required argument 'sizes'")
+    # Preserve the method identity before both entry points reach the same Unflatten op.
+    if msadapter.overrides.has_torch_function((self,)):
+        return msadapter.overrides.handle_torch_function(Tensor.unflatten, (self,), self, dim, sizes)
+    return _unflatten(self, dim, sizes)
+
 
 @register_to_tensor
 def unfold(self, dimension, size, step):
@@ -986,7 +1001,6 @@ def is_contiguous(self, **kwargs):
     return _original_is_contiguous(self)
 
 ori_new_empty = Tensor.new_empty
-_SIZE_NOT_GIVEN = object()
 
 
 def _new_empty_size(dims, size):

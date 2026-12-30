@@ -28,7 +28,6 @@ from msadapter._ms_dispatch_bridge import (  # pylint: disable=wrong-import-orde
     _TorchOpProxy,
     get_torch_op_name,
 )
-from tests.mark_utils import arg_mark
 
 # The helpers and assertions intentionally reach into dispatcher internals.
 # pylint: disable=protected-access
@@ -558,6 +557,192 @@ def test_max_multi_output_keeps_subclass():
     np.testing.assert_array_equal(indices._local_tensor.asnumpy(), [1, 0])
     func = _TorchFunctionTensor.calls[0][0]
     _assert_torch_function_name(func, "max")
+
+
+@pytest.fixture(name="unflatten_device")
+def _unflatten_device():
+    """Select the test backend explicitly since msa.tensor defaults to CPU."""
+    return "npu" if mindspore.get_current_device().device_target == "Ascend" else "cpu"
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend910b"], level_mark="level0", card_mark="onecard")
+def test_unflatten_proxy_keyword_order():
+    """
+    Feature: Unflatten proxy keyword binding.
+    Description: Forward sizes before dim and repeat with the required dim omitted.
+    Expectation: Arguments follow schema order and the missing dim raises TypeError.
+    """
+    assert get_torch_op_name("Unflatten") == "unflatten"
+    proxy = _TorchOpProxy(lambda *args: args, "unflatten", 3)
+    assert proxy("x", sizes=(2, -1), dim=-1) == ("x", -1, (2, -1))
+    with pytest.raises(TypeError, match="dim"):
+        proxy("x", sizes=(2, 2))
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend910b"], level_mark="level0", card_mark="onecard")
+@pytest.mark.parametrize("entry", ["method", "method_keywords", "function"])
+def test_unflatten_preserves_subclass_and_gradient(entry, unflatten_device):
+    """
+    Feature: Unflatten dispatch to a tensor subclass.
+    Description: Expand a local shard through the method and function with distinct output weights.
+    Expectation: The hook sees the exact public callable once and preserves element order and gradients.
+    """
+    values = np.arange(8, dtype=np.float32).reshape(2, 4)
+    local = msa.tensor(values, device=unflatten_device, requires_grad=True)
+    x = _TorchFunctionTensor(local)
+    _TorchFunctionTensor.calls.clear()
+    if entry == "method":
+        output = x.unflatten(1, (2, 2))
+    elif entry == "method_keywords":
+        output = x.unflatten(dim=-1, sizes=(2, -1))
+    else:
+        output = msa.unflatten(input=x, sizes=[2, -1], dim=-1)
+
+    assert len(_TorchFunctionTensor.calls) == 1
+    expected = msa.unflatten if entry == "function" else msa.Tensor.unflatten
+    assert _TorchFunctionTensor.calls[0][0] is expected
+    assert isinstance(output, _TorchFunctionTensor)
+    result = output._local_tensor
+    assert result.device.type == unflatten_device and result.dtype == local.dtype
+    np.testing.assert_array_equal(result.asnumpy(), values.reshape(2, 2, 2))
+    weights = np.arange(1, 9, dtype=np.float32).reshape(2, 2, 2)
+    (result * msa.tensor(weights, device=unflatten_device)).sum().backward()
+    assert local.grad is not None and local.grad.device == local.device
+    np.testing.assert_array_equal(local.grad.asnumpy(), weights.reshape(2, 4))
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend910b"], level_mark="level0", card_mark="onecard")
+@pytest.mark.parametrize("entry", ["method", "function"])
+def test_unflatten_torch_dispatch_subclass(entry, unflatten_device):
+    """
+    Feature: Unflatten decomposition for a dispatch-only subclass.
+    Description: Split the last axis using a negative dim and an inferred length.
+    Expectation: The view overload exposes its Torch names, gets the full shape and preserves storage and gradients.
+    """
+    values = np.arange(8, dtype=np.float32).reshape(2, 4)
+    local = msa.tensor(values, device=unflatten_device, requires_grad=True)
+    x = _TorchDispatchTensor(local)
+    _TorchDispatchTensor.calls.clear()
+    if entry == "method":
+        output = x.unflatten(dim=-1, sizes=(2, -1))
+    else:
+        output = msa.unflatten(input=x, sizes=[2, -1], dim=-1)
+
+    assert len(_TorchDispatchTensor.calls) == 1
+    func, _, args, kwargs = _TorchDispatchTensor.calls[0]
+    assert func is msa.ops.aten.view.default
+    assert func.__name__ == "view.default"
+    assert func.name() == "aten::view"
+    assert len(args) == 2 and args[0] is x and args[1] == [2, 2, 2] and not kwargs
+    assert isinstance(output, _TorchDispatchTensor)
+    result = output._local_tensor
+    assert result.data_ptr() == local.data_ptr()
+    np.testing.assert_array_equal(result.asnumpy(), values.reshape(2, 2, 2))
+    weights = np.arange(1, 9, dtype=np.float32).reshape(2, 2, 2)
+    (result * msa.tensor(weights, device=unflatten_device)).sum().backward()
+    np.testing.assert_array_equal(local.grad.asnumpy(), weights.reshape(2, 4))
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend910b"], level_mark="level0", card_mark="onecard")
+@pytest.mark.parametrize("entry", ["method", "function"])
+def test_unflatten_delegates_to_view(entry, unflatten_device):
+    """
+    Feature: Delegation between Torch subclass protocols.
+    Description: Delegate unflatten through super() on a non-contiguous tensor.
+    Expectation: The function hook sees unflatten and the dispatch hook sees view exactly once.
+    """
+    values = np.arange(8, dtype=np.float32).reshape(4, 2)
+    local = msa.tensor(values, device=unflatten_device).transpose(0, 1)
+    x = _SuperDelegateTensor(local)
+    _SuperDelegateTensor.calls.clear()
+    _SuperDelegateTensor.funcs.clear()
+    if entry == "method":
+        output = x.unflatten(1, (2, 2))
+    else:
+        output = msa.unflatten(x, 1, (2, 2))
+
+    assert _SuperDelegateTensor.calls == ["function", "dispatch"]
+    expected = msa.unflatten if entry == "function" else msa.Tensor.unflatten
+    assert _SuperDelegateTensor.funcs[0][1] is expected
+    assert _SuperDelegateTensor.funcs[1][1] is msa.ops.aten.view.default
+    assert output._local_tensor.data_ptr() == local.data_ptr()
+    np.testing.assert_array_equal(output._local_tensor.asnumpy(), values.T.reshape(2, 2, 2))
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend910b"], level_mark="level0", card_mark="onecard")
+def test_unflatten_dispatch_empty_and_invalid_sizes(unflatten_device):
+    """
+    Feature: Dimension-specific validation before unflatten dispatch.
+    Description: Infer sizes with an empty outer axis and reject invalid shapes and dimensions.
+    Expectation: Only valid shapes reach the view hook, even if the tensor has no elements.
+    """
+    x = _TorchDispatchTensor(msa.tensor(np.empty((0, 4), np.float32), device=unflatten_device))
+    _TorchDispatchTensor.calls.clear()
+    assert x.unflatten(1, (2, -1))._local_tensor.shape == (0, 2, 2)
+    assert x.unflatten(0, (0, 2))._local_tensor.shape == (0, 2, 4)
+    assert [call[2][1] for call in _TorchDispatchTensor.calls] == [[0, 2, 2], [0, 2, 4]]
+    for dim, sizes in [(-3, ()), (1, ()), (1, (-2, 2)), (1, (2, 3)), (1, (-1, -1)), (1, (3, -1)), (0, (0, -1))]:
+        with pytest.raises(RuntimeError):
+            x.unflatten(dim, sizes)
+    with pytest.raises(IndexError):
+        x.unflatten(-3, (2, 2))
+    assert len(_TorchDispatchTensor.calls) == 2
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend910b"], level_mark="level0", card_mark="onecard")
+def test_unflatten_dispatch_disabled(unflatten_device):
+    """
+    Feature: Disabling Torch dispatch around unflatten.
+    Description: Expand a dimension with dispatch disabled, then repeat outside the guard.
+    Expectation: The native path works under the guard and the view hook is restored afterwards.
+    """
+    x = _TorchDispatchTensor(msa.tensor([[1., 2., 3., 4.]], device=unflatten_device))
+    _TorchDispatchTensor.calls.clear()
+    with msa.overrides.DisableTorchDispatch():
+        result = x.unflatten(1, (2, 2))
+    assert not _TorchDispatchTensor.calls
+    np.testing.assert_array_equal(result.asnumpy(), [[[1., 2.], [3., 4.]]])
+    x.unflatten(1, (2, 2))
+    assert len(_TorchDispatchTensor.calls) == 1
+    assert _TorchDispatchTensor.calls[0][0] is msa.ops.aten.view.default
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend910b"], level_mark="level0", card_mark="onecard")
+def test_unflatten_view_overload_identity(unflatten_device):
+    """
+    Feature: Stable view overload for Torch dispatch handlers.
+    Description: Invoke the overload used by unflatten directly on a subclass and a plain tensor.
+    Expectation: The same callable reaches the hook once and shares storage when run locally.
+    """
+    view = msa.ops.aten.view.default
+    local = msa.tensor([[1., 2., 3., 4.]], device=unflatten_device)
+    x = _TorchDispatchTensor(local)
+    _TorchDispatchTensor.calls.clear()
+    output = view(x, [2, 2])
+    assert len(_TorchDispatchTensor.calls) == 1
+    assert _TorchDispatchTensor.calls[0][0] is view
+    assert output._local_tensor.data_ptr() == local.data_ptr()
+    np.testing.assert_array_equal(output._local_tensor.asnumpy(), view(local, [2, 2]).asnumpy())
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend910b"], level_mark="level0", card_mark="onecard")
+def test_unflatten_size_alias_and_view(unflatten_device):
+    """
+    Feature: Tensor.unflatten size compatibility and view semantics.
+    Description: Use both size spellings, mutate the source and try duplicate and missing sizes.
+    Expectation: Both views reflect the write and invalid calls raise TypeError.
+    """
+    x = msa.tensor([[1., 2., 3., 4.]], device=unflatten_device)
+    legacy = x.unflatten(dim=1, size=(2, 2))
+    standard = x.unflatten(dim=1, sizes=(2, 2))
+    x.fill_(7.)
+    expected = np.full((1, 2, 2), 7., dtype=np.float32)
+    np.testing.assert_array_equal(legacy.asnumpy(), expected)
+    np.testing.assert_array_equal(standard.asnumpy(), expected)
+    with pytest.raises(TypeError, match="multiple values"):
+        x.unflatten(1, (2, 2), size=(2, 2))
+    with pytest.raises(TypeError, match="sizes"):
+        x.unflatten(1)
 
 
 def test_sort_kwargs_are_preserved_by_fallback():
