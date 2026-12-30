@@ -214,6 +214,13 @@ void MultiStreamController::Refresh() {
   }
 }
 
+void MultiStreamController::ClearEventPool() {
+  LockGuard lock(lock_);
+  // Releasing the pool shared_ptr destroys the cached events; the next Get()
+  // lazily creates a fresh pool whose events are created after the abort.
+  event_pool_.reset();
+}
+
 bool MultiStreamController::UpdateTaskIdOnStream(int64_t task_id_on_stream, uint32_t user_stream_id,
                                                  uint32_t memory_stream_id) {
   LockGuard lock(lock_);

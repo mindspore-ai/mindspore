@@ -433,6 +433,10 @@ bool AscendCollectiveCommLib::CommSwitchNic(const std::vector<uint32_t> &global_
 bool AscendCollectiveCommLib::ResumeHcclComm() {
   for (auto &group : groups_) {
     auto hccl_comm = HcclCommunicator(group.first);
+    if (hccl_comm == nullptr) {
+      MS_LOG(WARNING) << "Skip resuming group " << group.first << ", hccl comm is null.";
+      continue;
+    }
     HCCL_RUN_CHECK(std::string("resume communicate group"), group.first,
                    hccl::HcclAdapter::GetInstance().HcclCommResume(hccl_comm));
   }

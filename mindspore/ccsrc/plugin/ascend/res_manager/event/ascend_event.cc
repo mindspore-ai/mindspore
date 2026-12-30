@@ -226,6 +226,20 @@ bool AscendEvent::QueryEvent() {
   return status == ACL_EVENT_RECORDED_STATUS_COMPLETE;
 }
 
+bool AscendEvent::GetTimestamp(uint64_t *timestamp) {
+  MS_EXCEPTION_IF_NULL(timestamp);
+  if (event_ == nullptr) {
+    MS_LOG(DEBUG) << "The event has not been created";
+    return false;
+  }
+  auto ret = CALL_ASCEND_API(aclrtEventGetTimestamp, event_, timestamp);
+  if (ret != ACL_SUCCESS) {
+    MS_LOG(ERROR) << "aclrtEventGetTimestamp failed, ret:";
+    return false;
+  }
+  return true;
+}
+
 void AscendEvent::ElapsedTime(float *cost_time, const DeviceEvent *other) {
   MS_EXCEPTION_IF_NULL(event_);
   auto ascend_other = static_cast<const AscendEvent *>(other);

@@ -51,6 +51,9 @@ class RUNTIME_HARDWARE_EXPORT MultiStreamController {
 
   void Refresh();
 
+  // Drop the cached event pool so the next Get creates a fresh pool after a device task abort.
+  void ClearEventPool();
+
   bool UpdateTaskIdOnStream(int64_t task_id_on_stream, uint32_t user_stream_id, uint32_t memory_stream_id);
 
   int64_t QueryTaskIdOnStream(uint32_t user_stream_id, uint32_t memory_stream_id);

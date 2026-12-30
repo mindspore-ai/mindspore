@@ -16,8 +16,11 @@
 
 #ifndef MINDSPORE_TOOLS_ERROR_HANDLER_ERROR_HANDLER_H_
 #define MINDSPORE_TOOLS_ERROR_HANDLER_ERROR_HANDLER_H_
-#include <memory>
+#include <atomic>
+#include <cstdint>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 #include "include/backend/visible.h"
@@ -40,8 +43,23 @@ class BACKEND_COMMON_EXPORT ErrorHandler {
   void SaveConstants(const std::vector<KernelGraphPtr> &graphs);
   const ValuePtr &GetConstant(const AnfNodePtr &node);
   void Clear();
+  // Arm a fake UCE injection. level: 1 for HBM multi-bit ECC, 2 for device memory error.
+  // delay_launches: number of kernel launches to skip before triggering, <= 0 means trigger on the next launch.
+  // target_rank: global rank to inject on, negative means all ranks.
+  void ArmFakeUce(int32_t level, int32_t delay_launches, int32_t target_rank);
+  // Reset fake UCE state, so that a new injection can be armed. Called after error state is reset.
+  void ResetFakeUce();
+  // Consume one pending fake UCE injection. Returns true if an injection is triggered, which throws.
+  bool TriggerFakeUceIfArmed(const std::string &op_name);
 
  private:
+  void TriggerFakeUce(int level);
+
+  std::mutex fake_lock_mutex_;
+  std::atomic<bool> fake_uce_armed_{false};
+  int fake_uce_pending_{-1};
+  bool fake_uce_fired_{false};
+  int fake_uce_level_{0};
   // save constant values for uce scenario, for constant tensor device memory may be corrupted
   std::map<AnfNodePtr, ValuePtr> const_values_{};
 };
