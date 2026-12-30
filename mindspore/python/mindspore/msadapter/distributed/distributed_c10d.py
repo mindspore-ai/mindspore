@@ -225,8 +225,13 @@ def supports_complex(reduceOp: ReduceOp) -> bool:
     return reduceOp not in denyList
 
 
-def _get_pg_default_device():
-    pass
+# pylint: disable-next=redefined-outer-name
+def _get_pg_default_device(group: Optional[ProcessGroup] = None) -> msadapter.device:
+    """Return the reduction device of the given or default group, including the local HCCL index."""
+    if get_backend(group) == "hccl":
+        return msadapter.device("npu", msadapter.npu.current_device())
+    return msadapter.device(_get_object_coll_device(group))
+
 
 class Backend(str):
     """

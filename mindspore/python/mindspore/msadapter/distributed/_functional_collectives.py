@@ -129,8 +129,8 @@ And under eager execution:
 all_reduce(...)
   |--> _expand_group(...)               - same as above, but less critical for eager
   |--> c10d_functional.all_reduce(...)  - dispatches to real kernel OR records op in trace
-  |--> _maybe_wrap_tensor(...)          - AsyncTensor wrapper applied to returned tensor,
-                                          which issues wait_tensor() at the time of first use
+  |--> _maybe_wrap_tensor(...)          - wait immediately without tensor subclass dispatch,
+                                          otherwise defer wait_tensor() until the first use
 """
 
 
@@ -821,9 +821,11 @@ def _are_we_tracing() -> bool:
 
 
 def _maybe_wrap_tensor(self) -> msadapter.Tensor:
-    # Without wrapper subclasses, there is no dispatch hook to wait on first use.
-    # Complete the registered work before returning a plain tensor to the caller.
-    if not hasattr(msadapter.Tensor, "_make_wrapper_subclass") or _are_we_tracing():
+    # Without tensor subclass dispatch there is no first-use hook to wait on the registered work.
+    can_wrap = callable(getattr(msadapter._C, "_get_dispatch_mode", None)) and callable(
+        getattr(msadapter.Tensor, "_make_wrapper_subclass", None)
+    )
+    if not can_wrap or _are_we_tracing():
         return wait_tensor(self)
     res = AsyncCollectiveTensor(self)
     return cast(msadapter.Tensor, res)

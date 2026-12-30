@@ -17,15 +17,19 @@
 # pylint: disable=wrong-import-order
 
 import importlib
+from unittest.mock import patch
 
 import pytest
 
 from mindspore import msadapter
+from mindspore.mint import distributed as mint_dist
+from msadapter.distributed import distributed_c10d as c10d
 from msadapter.distributed.c10d.process_group import (
     get_work_registry_size,
     process_registry,
     register_work,
 )
+from msadapter.distributed.distributed_c10d import _get_pg_default_device
 from msadapter.ops import _c10d_functional as c10d_functional
 
 
@@ -167,6 +171,39 @@ def test_all_reduce_preserves_input_and_registers_async_work(dispatch_setup):
     assert work.wait_count == 1
     assert c10d_functional.wait_tensor(output) is output
     assert work.wait_count == 1
+
+
+def test_eager_all_reduce_waits_without_dispatch(dispatch_setup, monkeypatch):
+    """Wait when wrapper creation is available but dispatch mode lookup is missing."""
+    funcol = importlib.import_module("msadapter.distributed._functional_collectives")
+    _, group, work = dispatch_setup
+    monkeypatch.delattr("msadapter._C._get_dispatch_mode", raising=False)
+    with patch.object(msadapter.Tensor, "_make_wrapper_subclass", create=True) as wrap:
+        output = funcol.all_reduce(make_tensor((2,)), "sum", group.name)
+    wrap.assert_not_called()
+    assert work.wait_count == 1
+    assert funcol.wait_tensor(output) is output
+    assert work.wait_count == 1
+
+
+def test_all_to_all_returns_native_work_for_uneven_lists():
+    """Forward uneven buffers to the named group without waiting on an async call."""
+    group = c10d.ProcessGroup(c10d.PrefixStore("experts/", c10d.Store()), rank=0, size=2)
+    inputs = [make_tensor((1,)), make_tensor((2,))]
+    outputs = [make_tensor((1,)), make_tensor((3,))]
+    with patch.object(mint_dist, "all_to_all") as exchange:
+        work = c10d.all_to_all(outputs, inputs, group=group, async_op=True)
+    exchange.assert_called_once_with(outputs, inputs, group="experts", async_op=True)
+    assert work is exchange.return_value
+    work.wait.assert_not_called()
+
+
+def test_hccl_reduction_uses_local_device():
+    """Use the current NPU for reductions on both the default group and a subgroup."""
+    with patch.object(c10d, "get_backend", return_value="hccl"), \
+            patch.object(msadapter.npu, "current_device", return_value=4):
+        assert _get_pg_default_device() == msadapter.device("npu:4")
+        assert _get_pg_default_device(FakeProcessGroup()) == msadapter.device("npu:4")
 
 
 def test_broadcast_validates_source_and_returns_a_clone(dispatch_setup):
