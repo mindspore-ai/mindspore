@@ -151,8 +151,11 @@ def _getitem(self, index):
 def _setitem(self, index, value):
     # PyTorch treats assignment through an empty integer/bool tensor index as
     # a no-op. MindSpore currently rejects it as an empty condition list.
-    if isinstance(index, mindspore.Tensor) and index.numel() == 0:
-        return None
+    if isinstance(index, mindspore.Tensor):
+        if index.numel() == 0:
+            return None
+        if index.dtype == mindspore.bool_ and isinstance(value, (bool, int, float)) and self.device.type == "npu":
+            value = msadapter.tensor(value, dtype=self.dtype, device=self.device)
     return _ori_tensor_setitem(self, _normalize_index(index), value)
 
 
