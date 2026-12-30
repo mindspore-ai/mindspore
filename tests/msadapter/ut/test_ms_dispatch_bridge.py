@@ -20,11 +20,13 @@ import pytest
 import mindspore
 from mindspore import mint, msadapter as msa
 from msadapter import configs  # pylint: disable=wrong-import-order
+from msadapter.ops import array as array_ops  # pylint: disable=wrong-import-order
 from msadapter.nn.functional import _can_use_npu_fusion_attention  # pylint: disable=protected-access,wrong-import-order
 from msadapter._ms_dispatch_bridge import (  # pylint: disable=wrong-import-order
     _TorchOpProxy,
     get_torch_op_name,
 )
+from tests.mark_utils import arg_mark
 
 # The helpers and assertions intentionally reach into dispatcher internals.
 # pylint: disable=protected-access
@@ -403,6 +405,58 @@ def test_plain_subclass_passes_through_bridge():
 
     assert not isinstance(output, _PlainSubclass)
     np.testing.assert_allclose(output.asnumpy(), [4.0, 6.0])
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend910b"], level_mark="level0", card_mark="onecard")
+def test_chunk_proxy_keyword_order():
+    """Forward named chunk arguments in schema order and require the chunk count."""
+    assert get_torch_op_name("Chunk") == get_torch_op_name("ChunkView") == "chunk"
+    proxy = _TorchOpProxy(lambda *args: args, "chunk", 3)
+    assert proxy("x", dim=-1, chunks=2) == ("x", 2, -1)
+    with pytest.raises(TypeError, match="chunks"):
+        proxy("x", dim=1)
+
+
+@arg_mark(plat_marks=["platform_ascend910b"], level_mark="level0", card_mark="onecard")
+@pytest.mark.parametrize("chunks, sizes", [(2, (2, 2)), (3, (2, 2)), (5, (1, 1, 1, 1))])
+@pytest.mark.parametrize("entry", ["method", "function"])
+def test_chunk_multi_output_keeps_subclass(chunks, sizes, entry):
+    """
+    Feature: Tensor.chunk dispatch on an HP-style tensor subclass.
+    Description: Split the last dimension and give each returned chunk a distinct gradient.
+    Expectation: Every output keeps the subclass and contributes to the correct input slice.
+    """
+    local = msa.tensor([[1., 2., 3., 4.]], requires_grad=True)
+    x = _TorchFunctionTensor(local)
+    _TorchFunctionTensor.calls.clear()
+    outputs = x.chunk(chunks, dim=-1) if entry == "method" else msa.chunk(x, chunks=chunks, dim=-1)
+    assert _TorchFunctionTensor.calls
+    _assert_torch_function_name(_TorchFunctionTensor.calls[0][0], "chunk")
+    assert isinstance(outputs, tuple) and len(outputs) == len(sizes)
+    terms = []
+    offset = 0
+    for i, (part, width) in enumerate(zip(outputs, sizes)):
+        assert isinstance(part, _TorchFunctionTensor)
+        expected = np.arange(offset + 1, offset + width + 1).reshape(1, width)
+        np.testing.assert_array_equal(part._local_tensor.asnumpy(), expected)
+        terms.append(part._local_tensor.sum() * (i + 1))
+        offset += width
+    sum(terms).backward()
+    np.testing.assert_array_equal(local.grad.asnumpy(), np.repeat(np.arange(1, len(sizes) + 1), sizes)[None, :])
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend910b"], level_mark="level0", card_mark="onecard")
+def test_chunk_non_pyboost_keeps_subclass(monkeypatch):
+    """Keep torch.chunk visible to subclass hooks when the view primitive is unavailable."""
+    monkeypatch.setattr(array_ops, "use_pyboost", lambda: False)
+    x = _TorchFunctionTensor(msa.tensor([[1., 2., 3., 4.]]))
+    _TorchFunctionTensor.calls.clear()
+    outputs = msa.chunk(x, 2, dim=-1)
+    assert _TorchFunctionTensor.calls[0][0] is msa.chunk
+    assert len(outputs) == 2
+    for part, expected in zip(outputs, ([[1., 2.]], [[3., 4.]])):
+        assert isinstance(part, _TorchFunctionTensor)
+        np.testing.assert_array_equal(part._local_tensor.asnumpy(), expected)
 
 
 def test_max_multi_output_keeps_subclass():
