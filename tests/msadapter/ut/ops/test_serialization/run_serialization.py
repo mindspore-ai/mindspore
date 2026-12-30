@@ -1,18 +1,63 @@
-import os
+"""Check PyTorch checkpoint compatibility and tensor layout in MSAdapter."""
+
 import argparse
+import io
+import os
+import pickle
 import unittest
 import torch
 
 
 class TestSerialization(unittest.TestCase):
+    """Exercise checkpoint and layout compatibility across the two runtimes."""
+
+    def check_safe_globals(self):
+        """Load a training checkpoint containing both a tensor and Megatron arguments."""
+        serialization = torch.serialization
+        saved = serialization.get_safe_globals()
+        checkpoint = io.BytesIO()
+        tensor = torch.arange(3)
+        training_args = argparse.Namespace(step=3, params_dtype=torch.bfloat16)
+        torch.save({"args": training_args, "weight": tensor}, checkpoint)
+
+        def load_checkpoint():
+            checkpoint.seek(0)
+            return torch.load(checkpoint, weights_only=True)
+
+        try:
+            serialization.clear_safe_globals()
+            with self.assertRaisesRegex(pickle.UnpicklingError, "argparse.Namespace"):
+                load_checkpoint()
+            with serialization.safe_globals([argparse.Namespace]):
+                with serialization.safe_globals([argparse.Namespace]):
+                    self.assertEqual(load_checkpoint()["args"], training_args)
+                self.assertTrue(torch.equal(load_checkpoint()["weight"], tensor))
+            self.assertEqual(serialization.get_safe_globals(), [])
+            with self.assertRaises(pickle.UnpicklingError):
+                load_checkpoint()
+
+            entry = (argparse.Namespace, "argparse.Namespace")
+            serialization.add_safe_globals([entry, entry])
+            self.assertEqual(serialization.get_safe_globals(), [entry])
+            self.assertEqual(load_checkpoint()["args"].step, 3)
+            with self.assertRaises(RuntimeError):
+                torch.load(checkpoint, weights_only=True, pickle_module=pickle)
+        finally:
+            serialization.clear_safe_globals()
+            serialization.add_safe_globals(saved)
+
     def test(self, mode):
+        """Run the selected check on dense, transposed and sliced tensors."""
         self.mode = mode
+        if mode == 2:
+            self.check_safe_globals()
 
         x = torch.arange(12).reshape(3, 4)
         self.handle(x, '2d.pt')
         self.handle(x.t(), '2d_t.pt')
         self.handle(x.transpose(0, 1), '2d_transpose.pt')
         self.handle(x.to(torch.bfloat16).t(), '2d_t_bf16.pt')
+        self.handle(torch.tensor([1.0, 131072.0], dtype=torch.bfloat16), 'bf16_range.pt')
 
         x = torch.tensor([[-2147483648, -1, 0], [1, 257, 2147483647]], dtype=torch.int32)
         self.handle(x, '2d_int32.pt')
@@ -52,15 +97,22 @@ class TestSerialization(unittest.TestCase):
         self.handle(x.to(torch.bfloat16)[1:3:, 1:3, 3:5, 1:3], '4d14.pt')
 
     def handle(self, tensor, pt_file):
+        """Save a tensor, compare it to a reference, or check its strides."""
         if self.mode == 1:
             torch.save(tensor, pt_file)
         elif self.mode == 2:
             loaded = torch.load(pt_file, weights_only=True)
             assert tensor.dtype == loaded.dtype
-            assert torch.equal(tensor, loaded)
+            if tensor.dtype == torch.bfloat16:
+                # CPU Equal lacks BF16 support. FP32 represents each BF16 value exactly.
+                assert torch.equal(tensor.float(), loaded.float())
+            else:
+                assert torch.equal(tensor, loaded)
             os.remove(pt_file)
         elif self.mode == 3:
-            result = torch._utils._is_contiguous_by_shape_stride(tensor.shape, tensor.stride())
+            # The reference save process runs with native PyTorch only.
+            from msadapter._utils import _is_contiguous_by_shape_stride
+            result = _is_contiguous_by_shape_stride(tensor.shape, tensor.stride())
             assert result == tensor.is_contiguous()
         else:
             assert False
