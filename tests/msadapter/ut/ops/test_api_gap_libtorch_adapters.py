@@ -189,18 +189,20 @@ def test_tensor_new_full_skips_target_query_with_plugin():
 def test_tensor_new_full_preserves_fallback_and_meta_dispatch():
     """
     Feature: MSAdapter Tensor.new_full device selection.
-    Description: Exercise explicit Meta and CPU or Ascend targets without the operator plugin.
-    Expectation: Meta takes priority and only a CPU target uses the fallback.
+    Description: Create from CPU and NPU sources with the Ascend target and no operator plugin.
+    Expectation: Explicit Meta takes priority and only the CPU source uses the CPU fallback.
     """
     source = mock.Mock(dtype=mindspore.float32)
+    source.device.type = "cpu"
     with mock.patch.object(tensor_impl, "HAS_OP_PLUGIN", False), \
-            mock.patch.object(mindspore, "get_context", side_effect=["CPU", "Ascend"]) as context, \
+            mock.patch.object(mindspore, "get_context", return_value="Ascend") as context, \
             mock.patch.object(torch, "full") as meta, \
             mock.patch.object(mindspore.ops, "full") as fallback, \
             mock.patch.object(tensor_impl, "ori_new_full") as native:
         assert tensor_impl.new_full(source, (2,), 5, device="meta") is meta.return_value
         context.assert_not_called()
         assert tensor_impl.new_full(source, (2,), 5) is fallback.return_value
+        source.device.type = "npu"
         assert tensor_impl.new_full(source, (2,), 5) is native.return_value
 
     meta.assert_called_once_with((2,), 5, dtype=source.dtype, device="meta")

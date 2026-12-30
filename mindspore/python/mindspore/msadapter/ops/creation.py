@@ -205,7 +205,9 @@ def ones_like(input, *, dtype=None, layout=None, device=None, requires_grad=None
     device = _normalize_device(device)
     use_mint = has_ones_like and (_use_mint_creation() or device is not None or
                                   (isinstance(input, mindspore.Tensor) and input.is_meta))
-    if use_mint:
+    # Backward seeds CPU outputs even while Ascend is the active device.
+    # OnesLikeExt needs the optional CPU plugin for those inputs.
+    if use_mint and (HAS_OP_PLUGIN or device is not None or input.device.type != "cpu"):
         tensor = mindspore.mint.ones_like(input, dtype=dtype, device=device)
     else:
         tensor = ops.ones_like(input, dtype=dtype)

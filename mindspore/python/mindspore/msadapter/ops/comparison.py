@@ -37,10 +37,21 @@ def eq(input, other, *, out=None):
 has_equal = hasattr(mindspore.mint, 'equal')
 def equal(input, other):
     """Return whether the tensors have the same shape and element values."""
-    if has_equal and (use_pyboost() or (HAS_OP_PLUGIN and input.device.type == other.device.type == 'cpu')):
-        return mindspore.mint.equal(input, other)
     if input.shape != other.shape:
         return False
+    if input.device.type == other.device.type == 'cpu':
+        if has_equal and HAS_OP_PLUGIN:
+            return mindspore.mint.equal(input, other)
+        # The native CPU Equal kernel does not accept BF16. FP32 represents
+        # every BF16 value exactly, including the original NaN semantics.
+        with msadapter.device("cpu"):
+            if input.dtype == mindspore.bfloat16:
+                input = input.float()
+            if other.dtype == mindspore.bfloat16:
+                other = other.float()
+            return bool(ops.eq(input, other).all().item())
+    if has_equal and use_pyboost() and input.device.type == other.device.type == 'npu':
+        return mindspore.mint.equal(input, other)
     return bool(eq(input, other).all().item())
 
 # ge
@@ -176,10 +187,13 @@ def not_equal(input, other):
 
 # sort
 has_sort = hasattr(mindspore.mint, 'sort')
-def sort(input, *, dim=-1, descending=False, stable=False):
-    if use_pyboost() and has_sort:
-        return mindspore.mint.sort(input, dim=dim, descending=descending, stable=stable)
-    return ops.sort(input, dim, descending)
+def sort(input, dim=-1, descending=False, *, stable=False):
+    """Return sorted values and int64 indices with tuple and attribute access."""
+    if use_pyboost() and has_sort and (HAS_OP_PLUGIN or input.device.type != "cpu"):
+        values, indices = mindspore.mint.sort(input, dim=dim, descending=descending, stable=stable)
+    else:
+        values, indices = ops.sort(input, dim, descending)
+    return _SortResult((values, indices.to(mindspore.int64)))
 
 # topk
 has_topk = hasattr(mindspore.mint, 'topk')
@@ -199,6 +213,12 @@ class _TopkResult(tuple):
     def indices(self):
         """The selected indices, also available at index one."""
         return self[1]
+
+
+class _SortResult(_TopkResult):
+    """Sort and topk both return a values/indices pair."""
+
+    __slots__ = ()
 
 
 def _topk_impl(input, k, dim=-1, largest=True, sorted=True):  # pylint: disable=redefined-builtin

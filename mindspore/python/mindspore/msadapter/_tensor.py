@@ -41,7 +41,7 @@ from .ops import (transpose, mean, repeat_interleave, unsqueeze, pow, clamp,
                   sin, sqrt, square, sub, trunc, abs, exp, floor, gather,
                   matmul, mul, ne, absolute, amax, equal, nan_to_num, addcdiv,
                   addcmul, lerp, triu, as_strided, add as _add, unflatten as _unflatten,
-                  unfold as _unfold, topk)
+                  unfold as _unfold, sort, topk)
 from .ops.other import _diff_impl
 from .ops._promotion import normalize_scalar, npu_scalar
 from .ops._inner import get_item
@@ -139,13 +139,58 @@ def _normalize_index(index):
     return index
 
 
+def _is_prefix_mask(tensor, mask):
+    """A boolean mask over leading dimensions selects whole rows of features."""
+    return 0 < mask.ndim < tensor.ndim and mask.shape == tensor.shape[:mask.ndim]
+
+
 @register_to_tensor(func_name="__getitem__")
 def _getitem(self, index):
     if isinstance(index, mindspore.Tensor) and index.dtype == mindspore.bool_:
+        if _is_prefix_mask(self, index):
+            return mindspore.ops.gather_nd(self, mindspore.ops.nonzero(index))
         if HAS_OP_PLUGIN and hasattr(mindspore.mint, "masked_select"):
             return mindspore.mint.masked_select(self, index)
         return mindspore.ops.masked_select(self, index)
     return _ori_tensor_getitem(self, _normalize_index(index))
+
+
+def _try_masked_assignment(tensor, index, value):
+    """Keep exact-shape boolean writes on Ascend. Delegate broadcasting to native indexing."""
+    mixed = isinstance(index, tuple) and len(index) == tensor.ndim and bool(index)
+    mask = index[-1] if mixed else index
+    if not isinstance(mask, Tensor) or mask.dtype != mindspore.bool_:
+        return False
+    if (not isinstance(value, Tensor) or value.dtype != tensor.dtype or tensor.device.type != "npu"
+            or mask.device != tensor.device or value.device != tensor.device):
+        return False
+
+    # A trailing boolean mask selects columns of a basic slice. Restrict the
+    # prefix to view-producing indices, since advanced indexing returns a copy.
+    if mixed:
+        if (mask.ndim != 1 or mask.shape[0] != tensor.shape[-1]
+                or not all(type(i) is int or isinstance(i, slice) for i in index[:-1])):
+            return False
+        view = _ori_tensor_getitem(tensor, index[:-1] + (slice(None),))
+        if value.ndim != view.ndim or value.shape[:-1] != view.shape[:-1]:
+            return False
+        count = value.shape[-1]
+    elif _is_prefix_mask(tensor, mask):
+        if value.ndim == 0 or value.shape[1:] != tensor.shape[mask.ndim:]:
+            return False
+        view = tensor
+        mask = mask.reshape(tuple(mask.shape) + (1,) * (view.ndim - mask.ndim))
+        count = value.shape[0]
+    else:
+        return False
+
+    # masked_scatter accepts extra source entries, whereas assignment must
+    # check the selected extent. Only synchronize after the shape checks.
+    if count != mask.sum().item():
+        return False
+    view.masked_scatter_(mask.expand_as(view), value)
+    return True
+
 
 @register_to_tensor(func_name="__setitem__")
 def _setitem(self, index, value):
@@ -156,6 +201,8 @@ def _setitem(self, index, value):
             return None
         if index.dtype == mindspore.bool_ and isinstance(value, (bool, int, float)) and self.device.type == "npu":
             value = msadapter.tensor(value, dtype=self.dtype, device=self.device)
+    if _try_masked_assignment(self, index, value):
+        return None
     return _ori_tensor_setitem(self, _normalize_index(index), value)
 
 
@@ -194,6 +241,25 @@ def triu_(self, diagonal=0):
 @register_to_tensor
 def resize_(self, *sizes, memory_format=None):
     return self.copy_(self.resize(sizes))
+
+
+_ori_masked_scatter = Tensor.masked_scatter
+_ori_inplace_masked_scatter = getattr(Tensor, "masked_scatter_", None)
+
+
+@register_to_tensor
+def masked_scatter(self, mask, source):
+    """Scatter into a new tensor and retain both gradient paths on Ascend."""
+    # MaskedScatter's input gradient currently builds a CPU zero tensor.
+    # InplaceMaskedScatter uses a scalar fill, so both gradients stay on
+    # Ascend. Clone the broadcast input to preserve out-of-place semantics.
+    if (_ori_inplace_masked_scatter is not None and self.device.type == "npu"
+            and self.requires_grad and msadapter.is_grad_enabled()):
+        shape = msadapter.broadcast_shapes(self.shape, mask.shape)
+        result = self if shape == self.shape else self.expand(shape)
+        return _ori_inplace_masked_scatter(result.clone(), mask, source)
+    return _ori_masked_scatter(self, mask, source)
+
 
 @register_to_tensor
 def masked_scatter_(self, mask, tensor):
@@ -422,18 +488,18 @@ def copy_(self, src, non_blocking=False):
     return self if self.is_meta else result
 
 
-def _compare_on_input_device(method):
-    """Keep Python scalar operands on the operand device for legacy comparisons."""
+def _binary_on_input_device(method):
+    """Keep Python scalar operands on the operand device for legacy binary ops."""
     @wraps(method)
-    def compare(self, other):
+    def binary(self, other):
         if isinstance(other, (bool, int, float)) and self.device.type == "npu":
             other = npu_scalar(other, self)
         return method(self, other)
-    return compare
+    return binary
 
 
-for _comparison in ('__ge__', '__gt__', '__le__', '__lt__'):
-    register_to_tensor(func_name=_comparison)(_compare_on_input_device(getattr(Tensor, _comparison)))
+for _binary in ('__ge__', '__gt__', '__le__', '__lt__', '__floordiv__', '__mod__'):
+    register_to_tensor(func_name=_binary)(_binary_on_input_device(getattr(Tensor, _binary)))
 
 
 def _preserve_inplace_identity(method):
@@ -813,12 +879,15 @@ def new_full(self, size, fill_value, *, dtype=None, device=None, requires_grad=F
     """Create a tensor of the given shape filled with fill_value."""
     if requires_grad is not None and not isinstance(requires_grad, bool):
         raise TypeError(f"new_full(): argument 'requires_grad' must be bool, not {type(requires_grad).__name__}")
+    if device is None and not HAS_OP_PLUGIN and self.device.type == "cpu":
+        device = "cpu"
     if device is not None:
         dtype = self.dtype if dtype is None else dtype
-        with msadapter.device(device):
-            result = msadapter.full(size, fill_value, dtype=dtype, device=device)
-    elif not HAS_OP_PLUGIN and mindspore.get_context('device_target') == 'CPU':
-        result = mindspore.ops.full(size, fill_value, dtype=self.dtype if dtype is None else dtype)
+        with msadapter.device(device) as target:
+            if not HAS_OP_PLUGIN and target.type.lower() == "cpu":
+                result = mindspore.ops.full(size, normalize_scalar(fill_value), dtype=dtype)
+            else:
+                result = msadapter.full(size, fill_value, dtype=dtype, device=device)
     else:
         # Native NewFull inherits dtype without waiting for the source tensor in Python.
         # Suppress its autograd edge only when recording is enabled.
@@ -955,6 +1024,27 @@ def bitwise_not_(self):
 def clamp_(self, min=None, max=None, *, out=None):
     return self.copy_(clamp(self, min, max, out=out))
 
+
+@register_to_tensor
+def clamp_max(self, max):
+    """Return a tensor capped at the given upper bound."""
+    return clamp(self, max=max)
+
+
+@register_to_tensor
+def clamp_max_(self, max):
+    """Apply the upper bound in place and return the original tensor."""
+    self.clamp_(max=max)
+    return self
+
+
+@register_to_tensor
+def clamp_min_(self, min):
+    """Apply the lower bound in place and return the original tensor."""
+    self.clamp_(min=min)
+    return self
+
+
 @register_to_tensor
 def round_(self, *, decimals=0):
     return self.copy_(round(self, decimals=decimals))
@@ -1022,11 +1112,19 @@ def new_empty(self, *dims, size=_SIZE_NOT_GIVEN, dtype=None, device=None, requir
     return result
 
 @register_to_tensor
-def new_tensor(self, data):
+def new_tensor(self, data, *, dtype=None, device=None, requires_grad=False):
+    """Create an independent leaf, inheriting unspecified dtype and device."""
+    if not isinstance(requires_grad, bool):
+        raise TypeError("new_tensor(): requires_grad must be bool")
     if isinstance(data, mindspore.Tensor):
-        return data.to(device=self.device.type, dtype=self.dtype)
-    result = mindspore.Tensor(data, dtype=self.dtype)
-    return result.to(device=self.device.type)
+        data = data.detach().clone()
+    result = msadapter.tensor(data, dtype=self.dtype if dtype is None else dtype,
+                              device=self.device if device is None else device)
+    if requires_grad:
+        if not (result.is_floating_point() or result.is_complex()):
+            raise RuntimeError("Only Tensors of floating point and complex dtype can require gradients")
+        result.requires_grad_(True)
+    return result
 
 @register_to_tensor
 @property
@@ -1039,6 +1137,7 @@ def is_cuda(self):
     return super(Tensor, self).device != 'CPU'
 
 __TENSOR_PATCH_DICT__ = {
+    "sort": sort,
     "topk": topk,
     "__init__": tensor_init_wrapper(Tensor.__init__),
     "__delattr__": tensor_attr_del_wrapper(Tensor.__delattr__),

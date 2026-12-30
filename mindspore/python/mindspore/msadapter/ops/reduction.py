@@ -1,6 +1,7 @@
 """reduction op"""
 import math
 import numbers
+from collections import namedtuple
 import msadapter
 import mindspore
 from mindspore import ops
@@ -9,6 +10,14 @@ from mindspore.common._grad_function import _Function
 from ..configs import use_pyboost, DEVICE_TARGET, HAS_OP_PLUGIN
 
 from ._inner import call_ms_func
+
+_CummaxResult = namedtuple("_CummaxResult", ("values", "indices"))
+
+
+def cummax(input, dim):
+    """Return cumulative maxima and their indices along the requested dimension."""
+    values, indices = mindspore.mint.cummax(input, dim)
+    return _CummaxResult(values, indices.to(mindspore.int64))
 
 # argmax
 has_argmax = hasattr(mindspore.mint, 'argmax')
@@ -26,14 +35,20 @@ def argmin(input, dim=None, keepdim=False):
 
 # amax
 has_amax = hasattr(mindspore.mint, 'amax')
-def amax(input, dim, keepdim=False):
+def amax(input, dim=None, keepdim=False):
+    """Reduce maxima over the requested dimensions, defaulting to all dimensions."""
+    if dim is None:
+        dim = tuple(range(input.ndim))
     if use_pyboost() and has_amax:
         return mindspore.mint.amax(input, dim, keepdim)
     return ops.amax(input, dim, keepdim)
 
 # amin
 has_amin = hasattr(mindspore.mint, 'amin')
-def amin(input, dim, keepdim=False):
+def amin(input, dim=None, keepdim=False):
+    """Reduce minima over the requested dimensions, defaulting to all dimensions."""
+    if dim is None:
+        dim = tuple(range(input.ndim))
     if use_pyboost() and has_amin:
         return mindspore.mint.amin(input, dim, keepdim)
     return ops.amin(input, dim, keepdim)
@@ -264,5 +279,5 @@ def count_nonzero(input, dim=None):
 __all__ = [
     'all', 'amax', 'amin', 'aminmax', 'any', 'argmax', 'argmin', 'count_nonzero', 'logsumexp', 'max', 'mean',
     'median', 'min', 'nanmedian', 'nanquantile', 'nansum', 'norm', 'prod', 'quantile', 'std', 'std_mean', 'sum',
-    'unique', 'unique_consecutive', 'var', 'var_mean'
+    'unique', 'unique_consecutive', 'var', 'var_mean', 'cummax'
 ]
