@@ -10,7 +10,8 @@ from mindspore import Tensor, _c_expression
 from mindspore import default_generator, manual_seed
 from mindspore.runtime import (
     launch_blocking, dispatch_threads_num, set_cpu_affinity, set_kernel_launch_group,
-    set_kernel_launch_capture, Stream, communication_stream, set_cur_stream, current_stream,
+    set_kernel_launch_capture, Stream, communication_stream, set_cur_stream,
+    current_stream as _runtime_current_stream,
     default_stream, set_memory, empty_cache,
     memory_replay, reset_max_memory_reserved,
     Event, PluggableAllocator, MemPool, use_mem_pool,
@@ -175,6 +176,21 @@ def _get_device_target_and_id(device: Any, allow_cpu: bool = False) -> Tuple[str
             device.index = 0
 
     return ms_device_type, device.index
+
+def current_stream(device: Union[Device, str, int, None] = None):  # pylint: disable=redefined-outer-name
+    """Return the currently selected stream for the requested device.
+
+    MSAdapter tracks one current stream per process on the active Ascend device.
+    A device that resolves to a different index is rejected instead of silently
+    returning another card's stream.
+    """
+    if device is not None:
+        _, device_id = _get_device_target_and_id(device)
+        current_id = mindspore.context.get_context('device_id')
+        if device_id != current_id:
+            raise ValueError(
+                f"Requested device index {device_id} does not match the current device {current_id}.")
+    return _runtime_current_stream()
 
 if hasattr(_c_expression, 'AscendDeviceProperties'):
     _c_expression.AscendDeviceProperties.multi_processor_count = 1
