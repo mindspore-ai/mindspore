@@ -176,6 +176,10 @@ def _get_device_target_and_id(device: Any, allow_cpu: bool = False) -> Tuple[str
 
     return ms_device_type, device.index
 
+def is_current_stream_capturing():
+    """Return whether graph capture is enabled on the current Ascend stream."""
+    return bool(_c_expression.RuntimeConf.get_instance().get_enable_kernel_launch_capture())
+
 if hasattr(_c_expression, 'AscendDeviceProperties'):
     _c_expression.AscendDeviceProperties.multi_processor_count = 1
 
