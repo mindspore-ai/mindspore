@@ -1,3 +1,4 @@
+"""Torch-compatible profiler experimental configuration."""
 from mindspore.profiler import ProfilerLevel as msProfilerLevel
 from mindspore.profiler import AicoreMetrics
 
@@ -27,11 +28,14 @@ class ExportType:
 
 
 class _ExperimentalConfig:
+    """Experimental options accepted by the profiler compatibility layer."""
+
     def __init__(self,
                  profiler_level: int = ProfilerLevel.Level0,
                  aic_metrics: int = AiCMetrics.AiCoreNone,
                  l2_cache: bool = False,
                  msprof_tx: bool = False,
+                 mstx: bool = False,
                  data_simplification: bool = True,
                  record_op_args: bool = False,
                  op_attr: bool = False,
@@ -39,11 +43,12 @@ class _ExperimentalConfig:
                  export_type: str = ExportType.Text):
         self._profiler_level = profiler_level
         self._aic_metrics = aic_metrics
-        if self._profiler_level != None:
+        if self._profiler_level is not None:
             if self._profiler_level != ProfilerLevel.Level0 and self._aic_metrics == AiCMetrics.AiCoreNone:
                 self._aic_metrics = AiCMetrics.PipeUtilization
         self._l2_cache = l2_cache
-        self._msprof_tx = msprof_tx
+        self._msprof_tx = msprof_tx or mstx
+        self._mstx = mstx
         self._data_simplification = data_simplification
         self.record_op_args = record_op_args
         self._export_type = export_type
