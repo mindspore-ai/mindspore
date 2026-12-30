@@ -28,7 +28,7 @@ endif()
 function(set_nccl_arch NCCL_ARCH)
     # Detect gpu archs by cudaGetDeviceProperties.
     message("Detect gpu arch on this device.")
-    set(cu_file "${CMAKE_BINARY_DIR}/ccsrc/get_device_compute_capabilities.cu")
+    set(cu_file "${CMAKE_SOURCE_DIR}/build/mindspore/ccsrc/get_device_compute_capabilities.cu")
     file(WRITE ${cu_file} ""
         "#include <cuda_runtime.h>\n"
         "#include <cstdio>\n"
@@ -50,7 +50,7 @@ function(set_nccl_arch NCCL_ARCH)
     else()
         set(CUDA_LIB_PATH ${CUDA_PATH}/lib/x64/cudart.lib)
     endif()
-    try_run(RUN_RESULT_VAR COMPILE_RESULT_VAR "${CMAKE_BINARY_DIR}/ccsrc" "${cu_file}"
+    try_run(RUN_RESULT_VAR COMPILE_RESULT_VAR ${CMAKE_SOURCE_DIR}/build/mindspore/ccsrc/ ${cu_file}
             CMAKE_FLAGS "-DINCLUDE_DIRECTORIES=${CUDA_INCLUDE_DIRS}"
             LINK_LIBRARIES ${CUDA_LIB_PATH}
             RUN_OUTPUT_VARIABLE compute_cap)

@@ -19,8 +19,7 @@ set -e
 CURRPATH=$(cd "$(dirname $0)"; pwd)
 PROJECT_PATH="${CURRPATH}/.."
 SHP_BASENAME="test_bert_train"
-source "$PROJECT_PATH/scripts/build/abi.sh"
-set_ms_build_path "$PROJECT_PATH"
+BUILD_PATH="${PROJECT_PATH}/build"
 
 cd "${PROJECT_PATH}"; sh build.sh -t off -l none -r -T; cd -
 

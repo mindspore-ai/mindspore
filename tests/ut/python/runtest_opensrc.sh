@@ -15,13 +15,14 @@
 # ============================================================================
 
 CURRPATH=$(cd "$(dirname $0)"; pwd)
-PROJECT_PATH=$(cd "$CURRPATH/../../.." && pwd)
-if [[ -z "${BUILD_PATH:-}" ]]; then
-    source "$PROJECT_PATH/scripts/build/abi.sh" || exit 1
-    set_ms_build_path "$PROJECT_PATH" || exit 1
+PROJECT_PATH=${CURRPATH}/../..
+if [ $BUILD_PATH ];then
+    echo "BUILD_PATH = $BUILD_PATH"
+else
+    BUILD_PATH=${PROJECT_PATH}/build
+    echo "BUILD_PATH = $BUILD_PATH"
 fi
-echo "BUILD_PATH = $BUILD_PATH"
-cd "${BUILD_PATH}/mindspore/tests/ut" || exit 1
+cd ${BUILD_PATH}/mindspore/tests/ut
 
 export LD_LIBRARY_PATH=$LD_LIBRARY_PATH:${BUILD_PATH}/third_party/gtest/lib
 export PYTHONPATH=$PYTHONPATH:${PROJECT_PATH}:${PROJECT_PATH}/tests/ut/python_input:${PROJECT_PATH}/tests/python

@@ -124,8 +124,6 @@ def _test_add_rms_norm_fusion(
         ms.float32).asnumpy()
 
 
-# Compare the internal AddRmsNorm fusion with the ACLNN implementation.
-@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend910b', 'platform_ascend310p'],
           level_mark='level1', card_mark='onecard', mem_peak=292.0)
 @pytest.mark.parametrize("dtype", ["float16", "float32"])
@@ -145,7 +143,6 @@ def test_add_rms_norm_normal(dtype, is_dynamic):
     assert np.allclose(result_internal[1], result_aclnn[1], 0.001, 0.001)
 
 
-@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend910b', 'platform_ascend310p'],
           level_mark='level1', card_mark='onecard', mem_peak=276.0)
 def test_add_rms_norm_f16_with_cast():
@@ -162,7 +159,6 @@ def test_add_rms_norm_f16_with_cast():
     assert np.amax(np.abs(result_internal[1] - result_aclnn[1])) < 5e-3
 
 
-@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend910b', 'platform_ascend310p'],
           level_mark='level1', card_mark='onecard', mem_peak=276.0)
 def test_add_rms_norm_f16_quant_with_cast():
@@ -181,7 +177,6 @@ def test_add_rms_norm_f16_quant_with_cast():
     assert np.amax(np.abs(result_internal[1] - result_aclnn[1])) < 5e-3
 
 
-@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=152.0)
 @pytest.mark.parametrize("shape", [(1, 1024, 4096), (1, 1024, 11264)])
 def test_add_rms_norm_bf16_quant(shape):
@@ -199,7 +194,6 @@ def test_add_rms_norm_bf16_quant(shape):
     assert np.amax(np.abs(result_internal[1] - result_aclnn[1])) < 5e-3
 
 
-@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=116.0)
 @pytest.mark.parametrize("shape", [(1, 15, 7168)])
 @pytest.mark.parametrize("dtype", ["bfloat16", "float16"])
@@ -219,7 +213,6 @@ def test_add_rms_norm_quant_rms_norm_out(shape, dtype):
     assert np.allclose(result_internal[2], result_aclnn[2], 0.001, 0.001)
 
 
-@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard', mem_peak=116.0)
 @pytest.mark.parametrize("dtype", ["bfloat16", "float16"])
 @pytest.mark.parametrize("shape", [(1, 15, 7168), (1, 1, 20000)])

@@ -198,7 +198,6 @@ class AsdPagedAttentionTest(PagedAttentionTest):
             self.compare()
 
 
-@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=386.00)
 @pytest.mark.parametrize("ms_dtype", [ms.float16, ms.bfloat16])
 @pytest.mark.parametrize('is_dyn', [False, True])
@@ -275,7 +274,6 @@ def test_internel_asd_paged_attention(enable_asd_env_fixture, ms_dtype, is_dyn):
         assert err_ratio < 0.05
 
 
-@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=332.00)
 def test_asd_paged_attention_batch_16_seq_1024_emb_128(enable_asd_env_fixture):
     """
@@ -306,7 +304,6 @@ def test_asd_paged_attention_batch_16_seq_1024_emb_128(enable_asd_env_fixture):
     AsdPagedAttentionTest(i_test)
 
 
-@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=304.00)
 def test_asd_paged_attention_batch_100_seq_128_emb_128(enable_asd_env_fixture):
     """
@@ -337,7 +334,6 @@ def test_asd_paged_attention_batch_100_seq_128_emb_128(enable_asd_env_fixture):
     AsdPagedAttentionTest(i_test)
 
 
-@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=194.00)
 @pytest.mark.parametrize('is_amask', [True])
 def test_asd_paged_attention_bsh_lookahead(enable_asd_env_fixture, is_amask):
@@ -377,7 +373,6 @@ def test_asd_paged_attention_bsh_lookahead(enable_asd_env_fixture, is_amask):
     AsdPagedAttentionTest(i_test_dict)
 
 
-@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=170.00)
 def test_asd_paged_attention_th_lookahead(enable_asd_env_fixture):
     """
@@ -407,7 +402,6 @@ def test_asd_paged_attention_th_lookahead(enable_asd_env_fixture):
     AsdPagedAttentionTest(i_test)
 
 
-@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=196.00)
 def test_asd_paged_attention_fake_lookahead(enable_asd_env_fixture):
     """
@@ -448,7 +442,6 @@ def test_asd_paged_attention_fake_lookahead(enable_asd_env_fixture):
     AsdPagedAttentionTest(i_test_dict)
 
 
-@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=226.00)
 def test_paged_attention_asd_quant(enable_asd_env_fixture):
     """
@@ -479,7 +472,6 @@ def test_paged_attention_asd_quant(enable_asd_env_fixture):
     PagedAttentionTest(i_test)  # ??? why not AsdPagedAttentionTest
 
 
-@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=278.00)
 def test_paged_attention_asd_mla_combine_cache_norm(enable_asd_env_fixture):
     """
@@ -512,7 +504,6 @@ def test_paged_attention_asd_mla_combine_cache_norm(enable_asd_env_fixture):
     AsdPagedAttentionTest(i_test)
 
 
-@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=278.00)
 def test_paged_attention_asd_mla_combine_cache_norm2(enable_asd_env_fixture):
     """
@@ -545,7 +536,6 @@ def test_paged_attention_asd_mla_combine_cache_norm2(enable_asd_env_fixture):
     AsdPagedAttentionTest(i_test)
 
 
-@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=272.00)
 @pytest.mark.parametrize('sq', [1, 2])
 def test_paged_attention_asd_mla_fp16(enable_asd_env_fixture, sq):
@@ -580,7 +570,6 @@ def test_paged_attention_asd_mla_fp16(enable_asd_env_fixture, sq):
     AsdPagedAttentionTest(i_test)
 
 
-@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=272.01)
 @pytest.mark.parametrize('sq', [1, 2])
 def test_paged_attention_asd_mla_fp32(enable_asd_env_fixture, sq):
@@ -615,7 +604,6 @@ def test_paged_attention_asd_mla_fp32(enable_asd_env_fixture, sq):
     AsdPagedAttentionTest(i_test)
 
 
-@pytest.mark.requires_internal_kernels
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=278.00)
 def test_paged_attention_asd_mla_combine_cache_norm_dyn(enable_asd_env_fixture):
     """

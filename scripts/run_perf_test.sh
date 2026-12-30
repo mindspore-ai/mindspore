@@ -21,11 +21,12 @@ PROJECT_PATH="${CURRPATH}/.."
 PYTHONTEST_DIR="${PROJECT_PATH}/tests/perf_test"
 PERF_RESULT_DIR="${CURRPATH}/"
 PERF_SUFFIX=".perf"
-if [[ -z "${BUILD_PATH:-}" ]]; then
-    source "$PROJECT_PATH/scripts/build/abi.sh"
-    set_ms_build_path "$PROJECT_PATH"
+if [[ "${BUILD_PATH}" ]];then
+    echo "BUILD_PATH = ${BUILD_PATH}"
+else
+    BUILD_PATH="${PROJECT_PATH}/build"
+    echo "BUILD_PATH = ${BUILD_PATH}"
 fi
-echo "BUILD_PATH = ${BUILD_PATH}"
 
 cd "${PROJECT_PATH}"; sh build.sh -t off -l none -r -p on -j 20; cd -
 

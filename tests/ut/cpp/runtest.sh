@@ -20,22 +20,25 @@ BASEPATH=$(
   pwd
 )
 PROJECT_PATH=${BASEPATH}/../../..
-# build.sh also stages ABI 1 test binaries here for CI.
-BUILD_PATH=${BUILD_PATH:-$PROJECT_PATH/build}
-echo "BUILD_PATH = $BUILD_PATH"
-cd "${BUILD_PATH}/mindspore/tests/ut/cpp"
+if [ $BUILD_PATH ]; then
+  echo "BUILD_PATH = $BUILD_PATH"
+else
+  BUILD_PATH=${PROJECT_PATH}/build
+  echo "BUILD_PATH = $BUILD_PATH"
+fi
+cd ${BUILD_PATH}/mindspore/tests/ut/cpp
 
 export LD_LIBRARY_PATH=${BUILD_PATH}/mindspore/googletest/googlemock/gtest:${PROJECT_PATH}/mindspore/python/mindspore:${PROJECT_PATH}/mindspore/python/mindspore/lib:${LD_LIBRARY_PATH}
 export PYTHONPATH=${PROJECT_PATH}/tests/ut/cpp/python_input:$PYTHONPATH:${PROJECT_PATH}/mindspore/python:${PROJECT_PATH}/tests/ut/python:${PROJECT_PATH}
 export GLOG_v=2
 
 ## prepare data for dataset & mindrecord
-cp -fr "$PROJECT_PATH/tests/ut/data" .
+cp -fr $PROJECT_PATH/tests/ut/data ${PROJECT_PATH}/build/mindspore/tests/ut/cpp/
 ## prepare album dataset, uses absolute path so has to be generated
-python "$PWD/data/dataset/testAlbum/gen_json.py"
+python ${PROJECT_PATH}/build/mindspore/tests/ut/cpp/data/dataset/testAlbum/gen_json.py
 
 ## prepare data for graph kernel
-cp -fr "$PROJECT_PATH/tests/ut/cpp/backend/ms_backend/graph_fusion/opt/config" graph_kernel_config
+cp -fr $PROJECT_PATH/tests/ut/cpp/backend/ms_backend/graph_fusion/opt/config ${PROJECT_PATH}/build/mindspore/tests/ut/cpp/graph_kernel_config
 
 RET=0
 if [ $# -gt 0 ]; then
