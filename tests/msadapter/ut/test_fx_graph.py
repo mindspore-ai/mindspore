@@ -14,7 +14,9 @@
 # ============================================================================
 """Tests for FX graph nodes, graph rewriting, and graph module execution."""
 
+import gc
 import operator
+import weakref
 from types import SimpleNamespace
 
 import pytest
@@ -233,6 +235,106 @@ def test_dead_code_elimination_preserves_registered_side_effects():
     assert graph.eliminate_dead_code()
     assert dead_pure not in graph.nodes
     assert side_effect in graph.nodes
+    graph.lint()
+
+
+def test_side_effect_registry_releases_graph_closures():
+    """Only live graphs should retain registered local functions and their captures."""
+    registry = fx.node._side_effectful_functions  # pylint: disable=protected-access
+
+    class Payload:
+        pass
+
+    def make_callback():
+        payload = Payload()
+
+        def record():
+            return payload
+
+        return record
+
+    def build_graph():
+        graph = fx.Graph()
+        callback = make_callback()
+        assert fx.has_side_effect(callback) is callback
+        graph.call_function(callback, ())
+        graph.call_function(make_callback(), ())
+        graph.output(None)
+        return graph, weakref.ref(callback), weakref.ref(callback())
+
+    gc.collect()
+    initial_size = len(registry)
+    graphs = [build_graph() for _ in range(8)]
+    gc.collect()
+    references = []
+    for graph, callback_ref, payload_ref in graphs:
+        assert graph.eliminate_dead_code()
+        assert len(graph.nodes) == 2
+        assert graph.nodes[0].target is callback_ref()
+        assert graph.nodes[0].is_impure()
+        assert payload_ref() is not None
+        graph.lint()
+        references.append((weakref.ref(graph), callback_ref, payload_ref))
+
+    del graphs, graph
+    gc.collect()
+    assert all(graph_ref() is None for graph_ref, _, _ in references)
+    assert all(callback_ref() is None for _, callback_ref, _ in references)
+    assert all(payload_ref() is None for _, _, payload_ref in references)
+    assert len(registry) == initial_size
+
+
+def test_side_effect_registry_matches_callable_identity():
+    """Equal callables need independent registrations, including direct pipeline additions."""
+    class Callback:
+        def __call__(self):
+            return None
+
+        def __eq__(self, other):
+            return isinstance(other, Callback)
+
+        def __hash__(self):
+            return 0
+
+    registry = fx.node._side_effectful_functions  # pylint: disable=protected-access
+    graph = fx.Graph()
+    marked = graph.call_function(Callback(), ())
+    pure = graph.call_function(Callback(), ())
+    mutable = graph.call_function(Callback(), ())
+    mutable.target._schema = SimpleNamespace(is_mutable=True)  # pylint: disable=protected-access
+    graph.output(None)
+
+    registry.add(marked.target)
+    size = len(registry)
+    assert fx.has_side_effect(marked.target) is marked.target
+    assert len(registry) == size
+    assert graph.eliminate_dead_code()
+    assert pure not in graph.nodes
+    assert marked in graph.nodes
+    assert mutable in graph.nodes
+    graph.lint()
+
+
+def test_side_effect_registry_supports_non_weakref_callables():
+    """Keep non-weakrefable targets registered until explicitly discarded."""
+    class Callback:
+        __slots__ = ()
+
+        def __call__(self):
+            return None
+
+    registry = fx.node._side_effectful_functions  # pylint: disable=protected-access
+    graph = fx.Graph()
+    node = graph.call_function(fx.has_side_effect(Callback()), ())
+    graph.output(None)
+    try:
+        assert not graph.eliminate_dead_code()
+        assert node in graph.nodes
+    finally:
+        registry.discard(node.target)
+    registry.discard(node.target)
+    assert graph.eliminate_dead_code()
+    assert node not in graph.nodes
     graph.lint()
 
 

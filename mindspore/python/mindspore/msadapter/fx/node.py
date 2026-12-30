@@ -2,12 +2,44 @@
 
 from collections import OrderedDict
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from weakref import WeakValueDictionary
 
 # Node methods intentionally manage Graph-owned node ordering and naming.
 # pylint: disable=protected-access
 
 
-_side_effectful_functions = set()
+class _SideEffectRegistry:
+    """Track targets by identity without keeping graph-local functions alive."""
+
+    def __init__(self):
+        self._weak = WeakValueDictionary()
+        self._strong = {}
+
+    def add(self, target):
+        """Register a target, retaining only those that cannot be weakly referenced."""
+        try:
+            self._weak[id(target)] = target
+        except TypeError:
+            self._strong[id(target)] = target
+
+    def discard(self, target):
+        """Remove an explicit registration, including a strong fallback."""
+        self._weak.pop(id(target), None)
+        self._strong.pop(id(target), None)
+
+    def __contains__(self, target):
+        key = id(target)
+        return key in self._weak or key in self._strong
+
+    def __iter__(self):
+        yield from self._weak.values()
+        yield from self._strong.values()
+
+    def __len__(self):
+        return len(self._weak) + len(self._strong)
+
+
+_side_effectful_functions = _SideEffectRegistry()
 Target = Any
 
 
@@ -196,7 +228,7 @@ class Node:
             return True
         if self.op == "call_function":
             schema = getattr(self.target, "_schema", None)
-            return any(self.target is function for function in _side_effectful_functions) or bool(
+            return self.target in _side_effectful_functions or bool(
                 schema is not None and getattr(schema, "is_mutable", False)
             )
         return False
