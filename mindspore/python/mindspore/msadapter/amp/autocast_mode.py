@@ -152,7 +152,8 @@ def custom_bwd(bwd=None, *, device_type: str):
     """Create a helper decorator for backward methods of custom autograd functions.
 
     Autograd functions are subclasses of :class:`msadapter.autograd.Function`.
-    Ensures that ``backward`` executes with the same autocast state as ``forward``.
+    Use ``@custom_bwd(device_type="npu")`` with ``@custom_fwd(device_type="npu")``
+    to run ``backward`` with the same autocast state as ``forward``.
     See the :ref:`example page<amp-custom-examples>` for more detail.
 
     Args:
@@ -162,7 +163,7 @@ def custom_bwd(bwd=None, *, device_type: str):
     """
 
     if bwd is None:
-        return custom_bwd
+        return functools.partial(custom_bwd, device_type=device_type)
 
     @functools.wraps(bwd)
     def decorate_bwd(*args, **kwargs):

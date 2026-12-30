@@ -125,7 +125,7 @@ channels_last_3d = memory_format.channels_last_3d
 
 # Canonical package registration and Torch proxy activation must precede these exports.
 # pylint: disable=wrong-import-position,wrong-import-order
-from mindspore.runtime import Stream
+from mindspore.runtime import Event, Stream
 from mindspore.mint import _foreach_lerp as _mint_foreach_lerp, _foreach_lerp_ as _mint_foreach_lerp_
 from mindspore.ops.function import nn_func
 from mindspore.ops import auto_generate as gen
@@ -160,7 +160,6 @@ class Generator(msGenerator):
 
 
 dtype = Type
-Event = None
 _tensor_classes: set[type["msadapter.Tensor"]] = set()
 
 from msadapter.ops import *

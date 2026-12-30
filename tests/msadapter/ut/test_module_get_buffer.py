@@ -29,6 +29,31 @@ class TestModuleGetBuffer(unittest.TestCase):
         ms.set_device('CPU')
         ms.set_context(mode=ms.PYNATIVE_MODE)
 
+    def test_buffer_assignment_and_persistence(self):
+        """
+        Feature: Automatic registration of nn.Buffer attributes.
+        Description: Assign temporary and persistent buffers, then replace them with tensors and buffers.
+        Expectation: Only buffers are registered and only persistent ones enter the state dict.
+        """
+        module = msa.nn.Module()
+        module.plain = msa.tensor([1.])
+        positions = msa.nn.Buffer(module.plain, persistent=False)
+        module.positions = positions
+        module.scale = msa.nn.Buffer(msa.tensor([2.]))
+        self.assertEqual(set(dict(module.named_buffers())), {'positions', 'scale'})
+        self.assertIs(module.get_buffer('positions'), positions)
+        self.assertEqual(set(module.state_dict()), {'scale'})
+        self.assertFalse(list(module.parameters()))
+
+        replacement = msa.tensor([3.])
+        module.positions = replacement
+        self.assertIs(module.get_buffer('positions'), replacement)
+        self.assertNotIn('positions', module.state_dict())
+        module.positions = msa.nn.Buffer(module.positions)
+        module.scale = msa.nn.Buffer(module.scale, persistent=False)
+        self.assertEqual(set(module.state_dict()), {'positions'})
+        self.assertIs(module.state_dict(keep_vars=True)['positions'], module.positions)
+
     def test_root_nested_and_shared_buffers(self):
         """
         Feature: Registered buffer lookup by qualified name.
