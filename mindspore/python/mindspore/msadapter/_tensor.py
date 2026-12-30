@@ -336,6 +336,15 @@ def is_leaf(self):
     return self._is_leaf
 
 @register_to_tensor
+def is_inference(self):
+    """Return whether this tensor is an inference tensor.
+
+    MSAdapter's ``inference_mode`` only disables autograd and does not create
+    inference tensors, so every tensor keeps its version counter.
+    """
+    return False
+
+@register_to_tensor
 def requires_grad_(self, requires_grad=True):
     """Set whether gradients are required for this tensor."""
     if not hasattr(self, "requires_grad"):

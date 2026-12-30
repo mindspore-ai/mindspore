@@ -276,6 +276,10 @@ def relu_(data: msadapter.Tensor):
 def is_same_size(tensor1: Tensor, tensor2: Tensor) -> bool:
     return tensor1.size() == tensor2.size()
 
+def is_inference(input):  # pylint: disable=redefined-builtin
+    """Return whether ``input`` is an inference tensor."""
+    return input.is_inference()
+
 def use_deterministic_algorithms(deterministic: bool, warn_only: bool=False):
     mindspore.set_deterministic(deterministic)
 
