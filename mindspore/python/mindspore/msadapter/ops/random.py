@@ -13,6 +13,16 @@ from .._bind import get_default_dtype
 from ._inner import call_ms_func, standardize_device
 
 
+def _resolve_generator_device(device, generator):
+    """Infer the result device from an explicit generator when device is omitted."""
+    if device is not None or generator is None:
+        return device
+    generator_device = getattr(generator, "device", None)
+    if generator_device is None:
+        return None
+    return standardize_device(generator_device)
+
+
 # bernoulli
 has_bernoulli = hasattr(mindspore.mint, 'bernoulli')
 def bernoulli(input, *, generator=None, out=None):
@@ -99,6 +109,7 @@ def rand(*size, generator=None, out=None, dtype=None, layout=msadapter.strided, 
     elif isinstance(size[0], (tuple, list)):
         size = size[0]
     device = standardize_device(device)
+    device = _resolve_generator_device(device, generator)
     if dtype is None:
         dtype = get_default_dtype()
     if has_rand and (use_pyboost() or device is not None):
@@ -166,6 +177,7 @@ def randn(*size, generator=None, out=None, dtype=None, layout=msadapter.strided,
           requires_grad=False, pin_memory=False):
     """Create a tensor filled with random numbers from a standard normal distribution."""
     device = standardize_device(device)
+    device = _resolve_generator_device(device, generator)
     if dtype is None:
         dtype = get_default_dtype()
     if has_randn and (use_pyboost() or device is not None):
@@ -198,6 +210,7 @@ def randperm(n, *, generator=None, out=None, dtype=msadapter.int64, layout=msada
              device=None, requires_grad=False, pin_memory=False):
     """randperm"""
     device = standardize_device(device)
+    device = _resolve_generator_device(device, generator)
     if has_randperm and (use_pyboost() or device is not None):
         tensor = mindspore.mint.randperm(n, generator=generator, dtype=dtype, device=device)
     elif mindspore.get_current_device().device_target == 'CPU':
