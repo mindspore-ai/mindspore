@@ -41,7 +41,7 @@ from .ops import (transpose, mean, repeat_interleave, unsqueeze, pow, clamp,
                   sin, sqrt, square, sub, trunc, abs, exp, floor, gather,
                   matmul, mul, ne, absolute, amax, equal, nan_to_num, addcdiv,
                   addcmul, lerp, triu, as_strided, add as _add, unflatten as _unflatten,
-                  unfold as _unfold, topk)
+                  unfold as _unfold, topk, sort as _sort)
 from .ops.other import _diff_impl
 from .ops._promotion import normalize_scalar, npu_scalar
 from .ops._inner import get_item
@@ -122,6 +122,11 @@ def unflatten(self, dim, size):
 def unfold(self, dimension, size, step):
     """Return sliding windows with PyTorch Tensor.unfold argument semantics."""
     return _unfold(self, dimension, size, step)
+
+@register_to_tensor
+def sort(self, dim=-1, descending=False, stable=False):
+    """Sort elements along a dimension and return values and indices."""
+    return _sort(self, dim=dim, descending=descending, stable=stable)
 
 _ori_tensor_setitem = Tensor.__setitem__
 _ori_tensor_getitem = Tensor.__getitem__
