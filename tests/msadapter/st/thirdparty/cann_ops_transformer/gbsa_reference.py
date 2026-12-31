@@ -142,7 +142,12 @@ def backward_reference(dout, q, k, v, cu_q, cu_kv, idx, cnt, block_shape, scale,
         d_v_tokens = weights.T @ d_o_group
         offset = 0
         for begin, end in ranges:
-            dk[kv_begin + begin:kv_begin + end, kv_h, :] += (d_scores[:, offset:end - begin].T @ q_group) * scale
-            dv[kv_begin + begin:kv_begin + end, kv_h, :] += d_v_tokens[offset:end - begin]
-            offset += end - begin
+            # ``offset`` heads the gathered-row window of this block; the slice end must
+            # advance by the block width on top of it, or every block after the first
+            # reads a wrong (and often inverted) range.
+            width = end - begin
+            dk_slice = (d_scores[:, offset:offset + width].T @ q_group) * scale
+            dk[kv_begin + begin:kv_begin + end, kv_h, :] += dk_slice
+            dv[kv_begin + begin:kv_begin + end, kv_h, :] += d_v_tokens[offset:offset + width]
+            offset += width
     return dq, dk, dv

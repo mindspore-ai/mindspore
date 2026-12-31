@@ -51,25 +51,35 @@ def _mock_forward(native, q):
 
 
 @arg_mark(plat_marks=["cpu_linux"], level_mark="level0", card_mark="onecard")
-def test_gbsa_autograd_without_optionals():
+def test_gbsa_autograd_contract_compliant():
     """
-    Feature: Autograd for the sparse attention forward without optional tensors.
-    Description: Simulate the native (attention, lse) forward output and the three gradients.
-    Expectation: The forward call carries the frozen default attribute block, the backward call
-        replays the saved tensors in the native argument order, and q/k/v receive their gradients.
+    Feature: Autograd for a forward configuration that satisfies the native grad contract.
+    Description: Run the forward with pattern-0 batched indices, TND/TND dense layouts,
+        precision 0, residual_block_mode 1 and a requested non-empty FP32 LSE, consume only
+        the attention output, and replay the saved tensors into the native grad call.
+    Expectation: The backward call carries the frozen native argument order, the forward
+        attribute block reaches the grad verbatim, and q/k/v receive their gradients. Consuming
+        the attention output alone must not trip the LSE rejection even though the LSE output
+        is non-empty.
     """
     forward = import_module(FORWARD_MODULE)
-    q, k, v, idx, cnt = _inputs()
+    q, k, v = _inputs()[:3]
+    idx = torch.zeros((1, N, T_Q, J), dtype=torch.int32)
+    cnt = torch.ones((1, N, T_Q), dtype=torch.int32)
     grad_q, grad_k, grad_v = q * 2, k * 3, v * 5
     with patch.object(forward, "_extension") as extension:
         native = extension.return_value
-        _mock_forward(native, q)
+        native.generic_block_sparse_attention.return_value = (torch.zeros_like(q),
+                                                              torch.zeros((T_Q, N, 1), dtype=torch.float32))
         native.generic_block_sparse_attention_grad.return_value = (grad_q, grad_k, grad_v)
         q.requires_grad_(True)
         k.requires_grad_(True)
         v.requires_grad_(True)
-        attn, lse = forward.generic_block_sparse_attention(q, k, v, idx, cnt, BLOCK_SHAPE)
-        assert lse.asnumpy().size == 0
+        attn, lse = forward.generic_block_sparse_attention(
+            q, k, v, idx, cnt, BLOCK_SHAPE, layout_q="TND", layout_kv="TND",
+            layout_sparse_pattern=0, softmax_precision=0, residual_block_mode=1,
+            return_softmax_lse=True)
+        assert lse.asnumpy().size != 0
         attn.backward(torch.ones_like(attn))
         native.generic_block_sparse_attention.assert_called_once()
         fwd_args = native.generic_block_sparse_attention.call_args.args
@@ -77,54 +87,85 @@ def test_gbsa_autograd_without_optionals():
         assert fwd_args[3] is idx and fwd_args[4] is cnt
         assert fwd_args[5] == BLOCK_SHAPE
         assert all(fwd_args[slot] is None for slot in range(6, 17))
-        assert fwd_args[17] == "TND" and fwd_args[18] == "PA_BBND"
-        assert fwd_args[19] == 4 and fwd_args[20] == 0.0 and fwd_args[21] == 1 and fwd_args[22] == 0
-        assert fwd_args[23] == 0.0 and fwd_args[24] == 1 and fwd_args[25] == -1 and fwd_args[26] == -1
-        assert fwd_args[27] is False and fwd_args[28] == 0 and fwd_args[29] is False and fwd_args[30] is None
+        assert fwd_args[17] == "TND" and fwd_args[18] == "TND"
+        assert fwd_args[19] == 0 and fwd_args[20] == 0.0 and fwd_args[21] == 1 and fwd_args[22] == 0
+        assert fwd_args[23] == 0.0 and fwd_args[24] == 0 and fwd_args[25] == -1 and fwd_args[26] == -1
+        assert fwd_args[27] is True and fwd_args[28] == 1 and fwd_args[29] is False and fwd_args[30] is None
         native.generic_block_sparse_attention_grad.assert_called_once()
         grad_args = native.generic_block_sparse_attention_grad.call_args.args
         assert grad_args[0] is q and grad_args[1] is k and grad_args[2] is v
         np.testing.assert_array_equal(grad_args[3].asnumpy(), torch.ones_like(attn).asnumpy())
         # The engine re-wraps saved output tensors, so the replay check compares values, not identity.
         np.testing.assert_array_equal(grad_args[4].asnumpy(), attn.asnumpy())
-        assert grad_args[5].asnumpy().size == 0
+        assert grad_args[5].asnumpy().size != 0
         assert grad_args[6] is idx and grad_args[7] is cnt
         assert all(grad_args[slot] is None for slot in range(8, 14))
         assert grad_args[14] == BLOCK_SHAPE
-        assert grad_args[15] == "TND" and grad_args[16] == "PA_BBND" and grad_args[17] == 4
-        assert grad_args[18] == 0.0 and grad_args[19] == 1 and grad_args[20] == 1
-        assert grad_args[21] == -1 and grad_args[22] == -1 and grad_args[23] == 0 and grad_args[24] is False
+        assert grad_args[15] == "TND" and grad_args[16] == "TND" and grad_args[17] == 0
+        assert grad_args[18] == 0.0 and grad_args[19] == 1 and grad_args[20] == 0
+        assert grad_args[21] == -1 and grad_args[22] == -1 and grad_args[23] == 1 and grad_args[24] is False
         np.testing.assert_array_equal(q.grad.asnumpy(), grad_q.asnumpy())
         np.testing.assert_array_equal(k.grad.asnumpy(), grad_k.asnumpy())
         np.testing.assert_array_equal(v.grad.asnumpy(), grad_v.asnumpy())
 
 
 @arg_mark(plat_marks=["cpu_linux"], level_mark="level0", card_mark="onecard")
-def test_gbsa_autograd_replay_optionals():
+def test_gbsa_autograd_forward_configuration_diagnosed():
     """
-    Feature: Autograd with the optional tensors wired through the backward bridge.
-    Description: Pass metadata, attn_mask and the sequence-offset tensors at forward time and
-        replay them into the native backward call.
-    Expectation: The native backward receives the same optional tensors in their native slots.
+    Feature: The autograd rule diagnoses forward configurations the grad contract rejects.
+    Description: Run the forward with its documented defaults (pattern 4 indices, paged KV,
+        precision 1, residual_block_mode 0, empty LSE) and run backward on the attention
+        output.
+    Expectation: The backward raises a diagnostic RuntimeError listing every unmet grad-contract
+        requirement (sparse pattern, layouts, precision, residual mode, empty LSE) and the
+        native grad is never called.
     """
     forward = import_module(FORWARD_MODULE)
     q, k, v, idx, cnt = _inputs()
-    metadata, attn_mask = q * 1, k * 1
-    cu_q, cu_kv = _seq_tensor(), _seq_tensor()
     with patch.object(forward, "_extension") as extension:
         native = extension.return_value
         _mock_forward(native, q)
-        native.generic_block_sparse_attention_grad.return_value = (q * 2, k * 2, v * 2)
         q.requires_grad_(True)
-        attn, _ = forward.generic_block_sparse_attention(q, k, v, idx, cnt, BLOCK_SHAPE, metadata=metadata,
-                                                         attn_mask=attn_mask, cu_seqlens_q=cu_q,
-                                                         cu_seqlens_kv=cu_kv, layout_kv="TND")
-        attn.backward(torch.ones_like(attn))
-        grad_args = native.generic_block_sparse_attention_grad.call_args.args
-        assert grad_args[8] is metadata and grad_args[9] is attn_mask
-        assert grad_args[10] is cu_q and grad_args[11] is cu_kv
-        assert grad_args[12] is None and grad_args[13] is None
-        assert grad_args[16] == "TND"
+        attn, _ = forward.generic_block_sparse_attention(q, k, v, idx, cnt, BLOCK_SHAPE)
+        with pytest.raises(RuntimeError) as diagnose:
+            attn.backward(torch.ones_like(attn))
+        message = str(diagnose.value)
+        assert "layout_sparse_pattern=4" in message
+        assert "layout_q='TND'/layout_kv='PA_BBND'" in message
+        assert "softmax_precision=1" in message
+        assert "residual_block_mode=0" in message
+        assert "softmax_lse is empty" in message
+        native.generic_block_sparse_attention_grad.assert_not_called()
+
+
+@arg_mark(plat_marks=["cpu_linux"], level_mark="level0", card_mark="onecard")
+def test_gbsa_autograd_optionals_diagnosed():
+    """
+    Feature: Scheduler metadata and attention masks cannot reach the pattern-0 grad contract.
+    Description: Run an otherwise grad-contract-compliant forward with metadata and attn_mask
+        supplied, then run backward on the attention output.
+    Expectation: The backward raises a diagnostic RuntimeError naming both tensors as
+        disallowed by the pattern-0 grad contract, and the native grad is never called.
+    """
+    forward = import_module(FORWARD_MODULE)
+    q, k, v = _inputs()[:3]
+    idx = torch.zeros((1, N, T_Q, J), dtype=torch.int32)
+    cnt = torch.ones((1, N, T_Q), dtype=torch.int32)
+    with patch.object(forward, "_extension") as extension:
+        native = extension.return_value
+        native.generic_block_sparse_attention.return_value = (torch.zeros_like(q),
+                                                              torch.zeros((T_Q, N, 1), dtype=torch.float32))
+        q.requires_grad_(True)
+        attn, _ = forward.generic_block_sparse_attention(
+            q, k, v, idx, cnt, BLOCK_SHAPE, metadata=q * 1, attn_mask=k * 1, layout_q="TND",
+            layout_kv="TND", layout_sparse_pattern=0, softmax_precision=0, residual_block_mode=1,
+            return_softmax_lse=True)
+        with pytest.raises(RuntimeError) as diagnose:
+            attn.backward(torch.ones_like(attn))
+        message = str(diagnose.value)
+        assert "metadata must be None" in message
+        assert "attn_mask must be None" in message
+        native.generic_block_sparse_attention_grad.assert_not_called()
 
 
 @arg_mark(plat_marks=["cpu_linux"], level_mark="level0", card_mark="onecard")
@@ -274,6 +315,19 @@ def test_gbsa_metadata_entry():
         assert args[12] == "TND" and args[13] == "PA_BBND"
         assert args[14] == 4 and args[15] == 1 and args[16] == 0 and args[17] == 1
         assert args[18] == -1 and args[19] == -1 and args[20] == 0 and args[21] is False
+        # Explicit ``None`` keyword values must normalize to the same defaults as omitted ones
+        # (the upstream bridge treats the nullable schema entries identically).
+        metadata_none = forward.generic_block_sparse_attention_metadata(
+            idx, cnt, N, 1, D, BLOCK_SHAPE, cu_seqlens_q=cu_q, cu_seqlens_kv=cu_kv,
+            layout_q=None, layout_kv=None, layout_sparse_pattern=None, mask_mode=None,
+            quant_mode=None, softmax_precision=None, win_left=None, win_right=None,
+            residual_block_mode=None, is_consistent_topk=None)
+        assert tuple(metadata_none.shape) == (1024,)
+        args = native.generic_block_sparse_attention_metadata.call_args.args
+        assert args[12] == "TND" and args[13] == "PA_BBND"
+        assert args[14] == 4 and args[15] == 1 and args[16] == 0 and args[17] == 1
+        assert args[18] == -1 and args[19] == -1 and args[20] == 0 and args[21] is False
+        assert native.generic_block_sparse_attention_metadata.call_count == 2
 
 
 @arg_mark(plat_marks=["cpu_linux"], level_mark="level0", card_mark="onecard")

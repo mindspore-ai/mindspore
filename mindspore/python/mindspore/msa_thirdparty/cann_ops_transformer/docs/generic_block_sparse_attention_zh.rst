@@ -9,14 +9,19 @@ cann_ops_transformer.generic_block_sparse_attention
     同一 GQA 分组内的 query head 共享稀疏模式。
 
     .. note::
-        仅支持 Ascend PyNative 执行；输出附带一阶 autograd 规则（由
-        ``generic_block_sparse_attention_grad`` 支持），梯度关闭或输入全部冻结时仅执行正向内核；
-        不支持对返回的 ``softmax_lse`` 求梯度，亦不含图模式和高阶梯度。
+        仅支持 Ascend PyNative 执行；输出附带一阶 autograd 规则，但原生反向契约（pattern 0
+        批量稀疏索引、无调度元数据与注意力掩码、Q/KV 同为稠密 layout、precision 0、
+        ``residual_block_mode=1``、非空 FP32 ``softmax_lse``）无法由本正向内核接受的配置产生，
+        autograd 反向会对不满足契约的配置给出逐项诊断并拒绝执行，通过自动求导入口做训练
+        不可用；反向须以符合反向契约的输入直接调用 ``generic_block_sparse_attention_grad``
+        （见其文档）。不支持对返回的 ``softmax_lse`` 求梯度，亦不含图模式和高阶梯度。
         按上游产品支持表，Ascend 950PR/950DT 系列、Atlas A3 与 Atlas A2 系列支持本算子；
         量化路径（``quant_mode``）、layout 组合、``headDim`` 范围、``topK`` 上限与块大小范围等
         芯片相关约束由原生算子裁决，本接口不做重复校验。
-        ``layout_sparse_pattern`` 当前仅支持 ``4``；``TND`` 布局需传入 ``cu_seqlens_q``
-        （KV 为 ``TND`` 时还需 ``cu_seqlens_kv``）；KV 为分页布局时需传入 ``block_table``。
+        ``layout_sparse_pattern`` 当前仅支持 ``4``；``TND`` 布局需传入 int64 的
+        ``cu_seqlens_q``（KV 为 ``TND`` 时还需 ``cu_seqlens_kv``）；KV 为分页布局时需传入
+        ``block_table``；前向契约要求传入 ``generic_block_sparse_attention_metadata`` 生成的
+        ``metadata``。
         原生算子随 CANN 内置 ops-transformer 组件提供；仅有 Python 包装 wheel 不提供该内核。
         共享 MSAdapter 桥接库随 MindSpore 预编译，首次调用时加载，不执行 JIT。
 
@@ -36,7 +41,8 @@ cann_ops_transformer.generic_block_sparse_attention
 
     关键字参数：
         - **metadata** (Tensor，可选) - ``generic_block_sparse_attention_metadata`` 预生成的调度
-          元数据；缺省时原生算子每次调用内部自算调度。默认值：``None``。
+          元数据。前向契约要求传入生成的调度元数据，且注意力调用的任一实参变化后须重新规划。
+          默认值：``None``。
         - **attn_mask** (Tensor，可选) - 额外掩码；``mask_mode=3``（union）必须传入 int32/bool
           exact mask。默认值：``None``。
         - **q_dequant_scale** (Tensor，可选) - Q 反量化 scale，``quant_mode=4`` 必传。
@@ -46,9 +52,9 @@ cann_ops_transformer.generic_block_sparse_attention
         - **v_dequant_scale** (Tensor，可选) - V 反量化 scale，``quant_mode=4``、``quant_mode=8``
           必传。默认值：``None``。
         - **p_quant_scale** (Tensor，可选) - P 量化 scale。默认值：``None``。
-        - **cu_seqlens_q** (Tensor，可选) - int32 ``[B+1]`` 累计 query 长度，``TND`` 必传。
+        - **cu_seqlens_q** (Tensor，可选) - int64 ``[B+1]`` 累计 query 长度，``TND`` 必传。
           默认值：``None``。
-        - **cu_seqlens_kv** (Tensor，可选) - int32 ``[B+1]`` 累计 KV 长度，KV 为 ``TND`` 时必传。
+        - **cu_seqlens_kv** (Tensor，可选) - int64 ``[B+1]`` 累计 KV 长度，KV 为 ``TND`` 时必传。
           默认值：``None``。
         - **seqused_q** (Tensor，可选) - int32 ``[B]`` 实际 query 长度。默认值：``None``。
         - **seqused_kv** (Tensor，可选) - int32 ``[B]`` 实际 KV 长度。默认值：``None``。
@@ -91,7 +97,8 @@ cann_ops_transformer.generic_block_sparse_attention
           scale、``quant_mode=8`` K/V dtype 不一致或缺 K/V scale），或量化路径未指定
           ``attention_out_dtype``。
         - **RuntimeError** - 共享桥接库或已安装 CANN 原生算子不可用，或原生算子拒绝芯片相关约束
-          （layout 组合、``D`` 范围、量化矩阵等）。
+          （layout 组合、``D`` 范围、量化矩阵等）；autograd 反向在不满足原生反向契约时抛出
+          逐项诊断的 ``RuntimeError``。
 
     支持平台：
         ``Ascend``
@@ -101,18 +108,25 @@ cann_ops_transformer.generic_block_sparse_attention
     >>> import numpy as np
     >>> import mindspore as ms
     >>> import msadapter as torch
-    >>> from cann_ops_transformer import generic_block_sparse_attention
+    >>> from cann_ops_transformer import generic_block_sparse_attention, \
+    ...     generic_block_sparse_attention_metadata
     >>> ms.set_context(mode=ms.PYNATIVE_MODE)
     >>> ms.set_device("Ascend", 0)
-    >>> t_q, n, d, j = 32, 2, 64, 4
-    >>> cu = torch.tensor(np.array([0, t_q], dtype=np.int32))
-    >>> q = torch.randn((t_q, n, d), dtype=torch.float16)
-    >>> k = torch.randn((t_q, n, d), dtype=torch.float16)
-    >>> v = torch.randn((t_q, n, d), dtype=torch.float16)
-    >>> idx = torch.full((n, t_q, j), -1, dtype=torch.int32)
-    >>> cnt = torch.zeros((n, t_q), dtype=torch.int32)
-    >>> attn, lse = generic_block_sparse_attention(q, k, v, idx, cnt, [1, 16],
-    ...     cu_seqlens_q=cu, cu_seqlens_kv=cu, layout_kv="TND",
-    ...     softmax_scale=d ** -0.5, mask_mode=1)
+    >>> q_len, kv_len, n, d, page = 8, 64, 2, 128, 128
+    >>> cu_q = torch.tensor(np.array([0, q_len], dtype=np.int64))
+    >>> seq_kv = torch.tensor(np.array([kv_len], dtype=np.int32))
+    >>> q = torch.randn((q_len, n, d), dtype=torch.float16)
+    >>> pages = (kv_len + page - 1) // page
+    >>> k_page = torch.randn((pages, page, n, d), dtype=torch.float16)
+    >>> v_page = torch.randn((pages, page, n, d), dtype=torch.float16)
+    >>> table = torch.tensor(np.arange(pages, dtype=np.int32).reshape(1, pages))
+    >>> idx = torch.zeros((1, q_len, pages), dtype=torch.int32)
+    >>> cnt = torch.full((1, q_len), pages, dtype=torch.int32)
+    >>> metadata = generic_block_sparse_attention_metadata(
+    ...     idx, cnt, n, 1, d, [1, page], cu_seqlens_q=cu_q, seqused_kv=seq_kv,
+    ...     max_seqlen_q=q_len, max_seqlen_kv=kv_len, layout_kv="PA_BBND", mask_mode=1)
+    >>> attn, lse = generic_block_sparse_attention(q, k_page, v_page, idx, cnt, [1, page],
+    ...     metadata=metadata, cu_seqlens_q=cu_q, seqused_kv=seq_kv, block_table=table,
+    ...     layout_kv="PA_BBND", softmax_scale=d ** -0.5, mask_mode=1)
     >>> print(tuple(attn.shape))
-    (32, 2, 64)
+    (8, 2, 128)

@@ -46,7 +46,7 @@
   "test_source_boundary": {
     "upstream_atk_cases": [],
     "upstream_python_accuracy_suite": null,
-    "reason": "The upstream ST asset for the forward op is the ATK executor (tests/st/aclnnGenericBlockSparseAttention/executor_aclnnGenericBlockSparseAttention.py), which is coupled to the atk.tasks harness and torch_npu; it carries no host-side numeric assertion runnable without that environment, so it is recorded by path and sha256 instead of vendored. The torch-side python wrappers and their csrc bridges are recorded the same way.",
+    "reason": "The upstream ST asset for the forward op is the ATK executor (tests/st/aclnnGenericBlockSparseAttention/executor_aclnnGenericBlockSparseAttention.py), which is coupled to the atk.tasks harness and torch_npu; it carries no host-side numeric assertion runnable without that environment, so it is recorded by path and sha256 instead of vendored. The torch-side python wrappers and their csrc bridges are recorded the same way. Review clarification (2026-12-31): the paired acceptance matrix has no upstream ATK case set for this operator, so its groups are generated in-repo and named selfbuilt / selfbuilt_msplan (both engines replay one saved upstream planner schedule per selfbuilt case; in the msplan group the MS side generates metadata with the real MS planner while torch side replays the cache). The shared comparator is torch.allclose with rtol=atol=2e-2; every empty comparator output is annotated with empty_placeholder in the artifact summary.",
     "uncopied_upstream_references": {
       "files": {
         "generic_block_sparse_attention.py": "e7a4bff038a9c66f2c335f4f68e27598247e66f7ec87eee744ded2d5f7b6a9c8",
@@ -74,7 +74,9 @@
       "the grad rejects an empty (shape [0]) softmax_lse input and requires layoutQ == layoutKv, so the paged forward configuration (TND query + PA_BBND KV, the only KV layout this build accepts - dense TND KV is rejected with 'Unsupported layoutKv=TND on this platform') cannot feed the grad",
       "the grad only accepts layout_sparse_pattern=1 and residual_block_mode=0, and softmaxPrecision == 0, while the forward's planner only accepts pattern=4 on this build",
       "the metadata planner rejects maskType=0 on this SoC (causal only) and rejects TND KV and headDim != 128 / blockShapeY != 128 combinations that the vendored product table declares supported",
-      "the metadata planner's pattern=1 re-plan inside the grad is non-deterministic on this build (the same accepted call fails on a repeat), which blocks any automated grad case"
+      "the metadata planner's pattern=1 re-plan inside the grad is non-deterministic on this build (the same accepted call fails on a repeat), which blocks any automated grad case",
+      "the native grad rejects the documented pattern-0 form at the workspace stage (EZ1001: metadata is nullptr behind the 161001 workspace failure), so no metadata-free grad configuration exists on this build despite the vendored grad document marking metadata as optional",
+      "the A4C4 (quant_mode=4) packed-input path is rejected at the metadata workspace stage (161002) for all three storage views (dense TND KV, paged PA_BBND, paged offset view) with head_dim=192, consistent with the planner's measured headDim==128 restriction; the calls are accepted at call time and fail on sync"
     ],
     "tolerance_disclosure": "numpy.allclose(rtol=2e-2, atol=2e-2) on float64-cast outputs (float16 device tensors against the float64 reference). The upstream ATK executor declares its own per-quantType golden sections with kernel-aligned BM numerics; those are kept verbatim upstream and not rewritten here.",
     "contract_basis": "aclnnGenericBlockSparseAttention{,Metadata,Grad}.md (two-phase C prototypes, sparse pattern table for layout_sparse_pattern=4, per-product constraint sections) and the upstream torch wrapper's validation logic drive the MS-owned contract checks"
@@ -82,5 +84,14 @@
   "local_adjustments": {
     "files": [],
     "scope": "Vendored docs and the LICENSE are verbatim byte copies; no local edits."
+  },
+  "review_reverification_2026_12_31": {
+    "commit": "c367f44bb5b0d5b7ee15e2558d0b9834da485b06",
+    "device": "Ascend 950DT card 2 (shared 8-card host), CANN 9.3.0-beta.1, driver 25.1.rc3.2",
+    "scope": "full re-verification of the review-fix commit (13 files)",
+    "mock_ut": "9/9 passed (CPU mock, ms-verify venv; includes the new backward-contract gating cases)",
+    "st": "6 passed + 2 skipped of 8 (skip reasons carry the verbatim measured errors: pattern-0 grad 161001/EZ1001; A4C4 three views 161002)",
+    "paired": "8/8 cases bitwise equal with max_abs_error = 0 (selfbuilt 6 + selfbuilt_msplan 2)",
+    "environment": "installed-package overlay rebuilt from the fix tree (recompiled forward TU + relinked _ms_ops.so, NEEDED list identical), fully restored to the pre-overlay state afterwards (pristine _ms_ops.so sha e1bb09ccc8a95484 restored)"
   }
 }

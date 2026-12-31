@@ -6,11 +6,18 @@ query + ``PA_BBND`` paged KV with page size == ``block_shape[1]``, ``layout_spar
 int64 ``cu_seqlens_q`` and int32 ``seqused_kv``. The same recipe is the operator's own ST
 matrix, so paired coverage exercises exactly the configuration the PR documents as runnable.
 
-A real upstream ``generic_block_sparse_attention_metadata`` call creates one saved scheduling
-tensor per case on the reference side. Both frameworks replay its identical bytes, so any
-divergence can only come from the engines, never from separately synthesized plans. Attention
-outputs are compared at the operator's documented 2e-2 gate; bitwise agreement and the true
-max abs error are recorded per output.
+Two case groups, both generated here (there is no upstream ATK case set for this operator):
+
+- ``selfbuilt``: both frameworks replay one saved upstream planner schedule per case, so any
+  divergence can only come from the engines. The skip-block case selects only blocks 0 and 2
+  (head 0) or 1 and 3 (head 1) out of at least three visible blocks, with inflated values on
+  the skipped blocks, so a kernel that ignores the sparse selection cannot agree.
+- ``selfbuilt_msplan``: the torch side replays the upstream cache while the MS side plans
+  live with its own metadata entry on the same saved inputs; the native contract treats the
+  metadata as opaque, so only the final attention outputs are compared.
+
+Attention outputs are compared at the operator's documented 2e-2 gate; bitwise agreement and
+the true max abs error are recorded per output.
 """
 import importlib
 import inspect
@@ -21,12 +28,6 @@ import numpy as np
 
 from common.artifacts import digest, read_json, save_inputs, write_json
 from metadata_paired import bind_reference_package
-
-if os.environ.get("GBSA_PAIRED_DEBUG"):
-    import json as _json
-    _dump = os.environ.get("GBSA_ENV_DUMP", "/tmp/gbsa_env")
-    Path(f"{_dump}_{os.getpid()}.json").write_text(
-        _json.dumps(dict(os.environ), indent=2), encoding="utf-8")
 
 # The pytest parent's MindSpore session leaks MS_DEV_DISABLE_AUTO_H2D=1 into the
 # runner's child environment (msadapter imports set it after the C library has
@@ -52,43 +53,6 @@ def _bind_reference_package(backend):
         bind_reference_package(backend)
         _BOUND = True
 
-
-def _install_debug_wrappers():
-    """Debug-gated wrappers that surface full tracebacks for device moves."""
-    if not os.environ.get("GBSA_PAIRED_DEBUG"):
-        return
-    import msadapter as _torch
-    from mindspore.common.tensor import Tensor as _MSTensor
-
-    _orig_to = _MSTensor.to
-
-    def _dbg_to(self, *args, **kwargs):
-        try:
-            return _orig_to(self, *args, **kwargs)
-        except Exception:
-            import traceback
-            print(f"DBG Tensor.to({args!r}, {kwargs!r}) on device={getattr(self, 'device', '?')} FAILED:",
-                  flush=True)
-            traceback.print_exc()
-            raise
-
-    if getattr(_orig_to, "__name__", "") != "_dbg_to":
-        _MSTensor.to = _dbg_to
-
-    _orig_tensor = _torch.tensor
-
-    def _dbg_tensor(*args, **kwargs):
-        try:
-            return _orig_tensor(*args, **kwargs)
-        except Exception:
-            import traceback
-            print(f"DBG torch.tensor({args!r}, {kwargs!r}) FAILED:", flush=True)
-            traceback.print_exc()
-            raise
-
-    if getattr(_orig_tensor, "__name__", "") != "_dbg_tensor":
-        _torch.tensor = _dbg_tensor
-
 CASES = [
     {"id": "paged-causal-single", "q_lens": [24], "kv_lens": [48],
      "num_heads": 1, "num_kv_heads": 1, "seed": 7},
@@ -100,6 +64,17 @@ CASES = [
      "num_heads": 4, "num_kv_heads": 2, "seed": 17},
     {"id": "paged-causal-multi-page", "q_lens": [24, 40], "kv_lens": [160, 136],
      "num_heads": 2, "num_kv_heads": 1, "seed": 23},
+    {"id": "paged-causal-skip-blocks", "q_lens": [64, 64], "kv_lens": [512, 448],
+     "num_heads": 2, "num_kv_heads": 2, "seed": 29, "skip_blocks": True},
+]
+
+# Independent-planner evidence: the MS side plans with its own metadata entry instead of
+# replaying the upstream cache; the torch side keeps the shared upstream plan.
+MSPLAN_CASES = [
+    {"id": "paged-causal-msplan-single", "q_lens": [24], "kv_lens": [48],
+     "num_heads": 1, "num_kv_heads": 1, "seed": 31, "group": "selfbuilt_msplan"},
+    {"id": "paged-causal-msplan-two-batch", "q_lens": [24, 40], "kv_lens": [48, 56],
+     "num_heads": 2, "num_kv_heads": 1, "seed": 37, "group": "selfbuilt_msplan"},
 ]
 
 
@@ -108,14 +83,17 @@ def check_environment():
     return {"baseline": "installed cann_ops_transformer Python package and CANN component ACLNN"}
 
 
-def _paged_arrays(q_lens, kv_lens, num_heads, num_kv_heads, head_dim, block_y, seed=7):
+def _paged_arrays(q_lens, kv_lens, num_heads, num_kv_heads, head_dim, block_y, seed=7, skip_blocks=False):
     """Materialize one case's CPU arrays; shared by both engines byte-for-byte.
 
     Mirrors the operator ST's ``_paged_case`` builder: the KV cache holds
     ``ceilDiv(kv_len, block_y)`` pages of ``block_y`` slots per batch, zero-padded beyond
     the real length; token t of batch b lives at ``k_page[page_of(t), t % block_y, head, :]``
     with the page table mapping pages in order. The plan selects, per query token, every KV
-    block intersecting the causal window of the paged history.
+    block intersecting the causal window of the paged history. With ``skip_blocks`` every
+    row with at least three visible blocks keeps only blocks 0 and 2 (KV head 0) or 1 and 3
+    (KV head 1), and the value rows of the first four blocks are inflated twenty-fold, so a
+    kernel that ignores the sparse selection diverges from the reference unmistakably.
     """
     rng = np.random.default_rng(seed)
     total_q = sum(q_lens)
@@ -126,6 +104,12 @@ def _paged_arrays(q_lens, kv_lens, num_heads, num_kv_heads, head_dim, block_y, s
     cnt = np.zeros((num_kv_heads, total_q), dtype=np.int32)
     kv_dense = rng.standard_normal((sum(kv_lens), num_kv_heads, head_dim)).astype(np.float16)
     v_dense = rng.standard_normal((sum(kv_lens), num_kv_heads, head_dim)).astype(np.float16)
+    if skip_blocks:
+        for b, kv_len in enumerate(kv_lens):
+            kv_offset = sum(kv_lens[:b])
+            for block in range(min(4, (kv_len + block_y - 1) // block_y)):
+                first = block * block_y
+                v_dense[kv_offset + first:min(first + block_y, kv_len)] *= 20.0
     page_kv = np.zeros((num_blocks, block_y, num_kv_heads, head_dim), dtype=np.float16)
     page_v = np.zeros((num_blocks, block_y, num_kv_heads, head_dim), dtype=np.float16)
     page_cursor = 0
@@ -146,6 +130,17 @@ def _paged_arrays(q_lens, kv_lens, num_heads, num_kv_heads, head_dim, block_y, s
             for kv_h in range(num_kv_heads):
                 idx[kv_h, global_q, :blocks] = range(blocks)
                 cnt[kv_h, global_q] = blocks
+        if skip_blocks:
+            for t in range(q_len):
+                visible = history + t + 1
+                if (visible + block_y - 1) // block_y < 3:
+                    continue
+                global_q = q_begin + t
+                for kv_h in range(num_kv_heads):
+                    chosen = (0, 2) if kv_h % 2 == 0 else (1, 3)
+                    idx[kv_h, global_q, :len(chosen)] = chosen
+                    idx[kv_h, global_q, len(chosen):] = -1
+                    cnt[kv_h, global_q] = len(chosen)
         page_cursor += pages_per_batch[b]
         kv_cursor += kv_len
     cu = np.array([0] + list(np.cumsum(q_lens)), dtype=np.int64)
@@ -169,14 +164,15 @@ def prepare(output):
 
     write_json(output / "prepare-runtime.json", check_environment())
     manifest = []
-    for case in CASES:
+    for case in CASES + MSPLAN_CASES:
         arrays = _paged_arrays(case["q_lens"], case["kv_lens"], case["num_heads"],
-                               case["num_kv_heads"], HEAD_DIM, BLOCK_Y, case["seed"])
+                               case["num_kv_heads"], HEAD_DIM, BLOCK_Y, case["seed"],
+                               case.get("skip_blocks", False))
         tensors = {name: torch.from_numpy(np.array(array, copy=True))
                    for name, array in arrays.items()}
         directory = output / case["id"]
         directory.mkdir()
-        manifest.append({"id": case["id"], "group": "atk",
+        manifest.append({"id": case["id"], "group": case.get("group", "selfbuilt"),
                          "total_q": sum(case["q_lens"]),
                          "num_heads": case["num_heads"], "num_kv_heads": case["num_kv_heads"],
                          "block_shape": [1, BLOCK_Y], "softmax_scale": HEAD_DIM ** -0.5,
@@ -218,8 +214,21 @@ def build_forward_cache(output, upstream_module=""):
 
 
 def extend_inputs(directory, case, backend, torch, device):
-    """Replay the same hash-checked schedule plan on both backends."""
-    del backend
+    """Add the schedule plan: shared upstream replay, or live MS planning for msplan cases."""
+    if case.get("group") == "selfbuilt_msplan" and backend == "msadapter":
+        # Independent-planner evidence: plan on the MS side with its own metadata entry
+        # over the same saved inputs. The native contract treats the metadata as opaque,
+        # so the paired comparison judges the final attention outputs only.
+        from common.artifacts import load_inputs
+
+        from cann_ops_transformer import generic_block_sparse_attention_metadata
+
+        tensors = load_inputs(directory, case["payload"], backend, torch, device)
+        return {"metadata": generic_block_sparse_attention_metadata(
+            tensors["idx"], tensors["cnt"], case["num_heads"], case["num_kv_heads"], HEAD_DIM,
+            case["block_shape"], cu_seqlens_q=tensors["cu_seqlens_q"],
+            seqused_kv=tensors["seqused_kv"], max_seqlen_q=case["max_seqlen_q"],
+            max_seqlen_kv=case["max_seqlen_kv"], layout_kv="PA_BBND", mask_mode=1)}
     from common.artifacts import read_json
     records = read_json(directory.parent / "metadata-cache.json")["cases"]
     record = next(row for row in records if row["id"] == case["id"])
@@ -245,8 +254,6 @@ def api(backend, upstream_module):
         # its PrivateUse1 dispatch is the meaningful provenance record.
         return module.generic_block_sparse_attention, wrapper.__file__
     module = importlib.import_module("cann_ops_transformer.ops")
-    if backend == "msadapter":
-        _install_debug_wrappers()
     return module.generic_block_sparse_attention, inspect.getsourcefile(
         module.generic_block_sparse_attention)
 

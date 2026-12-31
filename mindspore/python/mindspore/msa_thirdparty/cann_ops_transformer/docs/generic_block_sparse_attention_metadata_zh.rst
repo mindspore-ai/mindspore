@@ -5,8 +5,8 @@ cann_ops_transformer.generic_block_sparse_attention_metadata
 
     通用块稀疏注意力调度元数据（GenericBlockSparseAttentionMetadata）规划算子：在设备侧预生成
     正向内核消费的 (core, batch, head, block) 工作区间调度表。通过
-    ``generic_block_sparse_attention`` 的 ``metadata`` 参数传入可省去每次调用的内部调度；传
-    ``None`` 时正向内核内部自算调度，仅增加一些调度开销。
+    ``generic_block_sparse_attention`` 的 ``metadata`` 参数传入。前向契约要求使用本算子生成的
+    调度元数据，且调度表依赖下列全部实参，注意力调用的任一实参变化后须重新规划。
 
     .. note::
         本算子在设备上执行，无 autograd 规则，亦无图模式。
@@ -26,8 +26,8 @@ cann_ops_transformer.generic_block_sparse_attention_metadata
         - **block_shape** (sequence[int]) - 稀疏块大小 ``[block_x, block_y]``。
 
     关键字参数：
-        - **cu_seqlens_q** (Tensor，可选) - int32 ``[B+1]`` 累计 query 长度。默认值：``None``。
-        - **cu_seqlens_kv** (Tensor，可选) - int32 ``[B+1]`` 累计 KV 长度。默认值：``None``。
+        - **cu_seqlens_q** (Tensor，可选) - int64 ``[B+1]`` 累计 query 长度。默认值：``None``。
+        - **cu_seqlens_kv** (Tensor，可选) - int64 ``[B+1]`` 累计 KV 长度。默认值：``None``。
         - **seqused_q** (Tensor，可选) - int32 ``[B]`` 实际 query 长度。默认值：``None``。
         - **seqused_kv** (Tensor，可选) - int32 ``[B]`` 实际 KV 长度。默认值：``None``。
         - **max_seqlen_q** (int，可选) - 最大 query 长度，未知传 ``-1``。默认值：``-1``。

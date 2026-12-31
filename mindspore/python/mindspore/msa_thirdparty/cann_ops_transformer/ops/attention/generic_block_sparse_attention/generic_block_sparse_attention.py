@@ -118,6 +118,45 @@ def _resolve_out_dtype_name(attention_out_dtype, quant_mode):
     return name
 
 
+# The native GenericBlockSparseAttentionGrad consumes the pattern-0 (QSA) form of the sparse
+# plan: batched four-dimensional indices, no scheduler metadata or attention mask, equal dense
+# Q/KV layouts, FP32 softmax scores, residual_block_mode=1 and a populated FP32 LSE. The
+# forward kernel's own accepted configuration (pattern 4 indices, paged KV, precision 1) can
+# not be replayed as-is, so the autograd rule gates on the grad contract and diagnoses every
+# unmet requirement instead of silently calling with incompatible tensors.
+_GRAD_DENSE_LAYOUTS = ("TND", "BSND", "BNSD")
+
+
+def _backward_contract_problems(metadata, attn_mask, layout_q, layout_kv, layout_sparse_pattern,
+                                mask_mode, softmax_precision, residual_block_mode, lse):
+    """List every way the saved forward configuration misses the native grad contract."""
+    problems = []
+    if int(layout_sparse_pattern) != 0:
+        problems.append(
+            f"layout_sparse_pattern={layout_sparse_pattern}: forward sparse indices cannot be replayed as the "
+            "grad contract's pattern 0 (or 1) batched indices; no pattern conversion is implemented, and "
+            "pattern 1 additionally needs the GradMetadata scheduler, which this bridge does not expose")
+    if metadata is not None:
+        problems.append("metadata must be None: the pattern-0 grad contract takes no scheduler metadata")
+    if attn_mask is not None:
+        problems.append("attn_mask must be None: the pattern-0 grad contract takes no attention mask")
+    if int(residual_block_mode) != 1:
+        problems.append(f"residual_block_mode={residual_block_mode}: the pattern-0 grad contract requires 1")
+    if int(mask_mode) not in (0, 1):
+        problems.append(f"mask_mode={mask_mode}: the grad contract supports 0 (non-causal) or 1 (causal) only")
+    if layout_q != layout_kv or layout_q not in _GRAD_DENSE_LAYOUTS:
+        problems.append(f"layout_q={layout_q!r}/layout_kv={layout_kv!r}: the grad contract requires the same "
+                        "dense layout (TND, BSND or BNSD) on both sides")
+    if int(softmax_precision) != 0:
+        problems.append(f"softmax_precision={softmax_precision}: the grad contract requires 0 (FP32 softmax)")
+    if lse is None or lse.numel() == 0:
+        problems.append("softmax_lse is empty: the grad contract rejects the empty placeholder; call the "
+                        "forward with return_softmax_lse=True and feed the real FP32 LSE")
+    elif lse.dtype != torch.float32:
+        problems.append(f"softmax_lse dtype is {lse.dtype}: the grad contract requires FLOAT32")
+    return problems
+
+
 # Reverse mode uses forward(ctx, ...) and backward. Overriding setup_context would change the calling convention.
 class _GenericBlockSparseAttention(torch.autograd.Function):  # pylint: disable=abstract-method
     """Connect the sparse attention forward to its first-order gradient operator."""
@@ -129,6 +168,9 @@ class _GenericBlockSparseAttention(torch.autograd.Function):  # pylint: disable=
                 mask_mode, quant_mode, dst_type_max, softmax_precision, win_left, win_right, return_softmax_lse,
                 residual_block_mode, is_consistent_topk, attention_out_dtype):
         """Run the forward kernel and save everything the gradient operator consumes."""
+        # Unconsumed outputs then reach backward as None instead of engine-filled zero
+        # tensors, so an unused non-empty softmax_lse no longer trips the LSE rejection.
+        ctx.set_materialize_grads(False)
         attn, lse = _extension().generic_block_sparse_attention(
             q, k, v, sparse_block_idx, sparse_block_count, block_shape, metadata, attn_mask, q_dequant_scale,
             k_dequant_scale, v_dequant_scale, p_quant_scale, cu_seqlens_q, cu_seqlens_kv, seqused_q, seqused_kv,
@@ -144,13 +186,23 @@ class _GenericBlockSparseAttention(torch.autograd.Function):  # pylint: disable=
     @staticmethod
     def backward(ctx, grad_attn, grad_lse):
         """Return a gradient for each forward argument, in the public argument order."""
-        # The adapter engine hands back a zero-shaped tensor (not None) for an unused output.
-        if grad_lse is not None and grad_lse.numel() > 0:
+        # Only a consumer of the softmax_lse output delivers a non-None grad_lse; consuming
+        # the attention output alone leaves it None (materialize_grads is disabled).
+        if grad_lse is not None:
             raise RuntimeError("generic_block_sparse_attention: gradients through softmax_lse are not supported")
+        if grad_attn is None:
+            return (None,) * 31
         q, k, v, sparse_block_idx, sparse_block_count, attn, lse = ctx.saved_tensors
         (block_shape, metadata, attn_mask, cu_seqlens_q, cu_seqlens_kv, seqused_q, seqused_kv, layout_q, layout_kv,
          layout_sparse_pattern, softmax_scale, mask_mode, softmax_precision, win_left, win_right,
          residual_block_mode, is_consistent_topk) = ctx._gbsa_backward
+        problems = _backward_contract_problems(metadata, attn_mask, layout_q, layout_kv, layout_sparse_pattern,
+                                               mask_mode, softmax_precision, residual_block_mode, lse)
+        if problems:
+            raise RuntimeError(
+                "generic_block_sparse_attention: the saved forward configuration does not satisfy the native "
+                "grad contract (pattern 0, same dense layouts, precision 0, residual_block_mode 1, populated "
+                "FP32 softmax_lse), so no gradient is available:\n  - " + "\n  - ".join(problems))
         dq, dk, dv = _extension().generic_block_sparse_attention_grad(
             q, k, v, grad_attn, attn, lse, sparse_block_idx, sparse_block_count, metadata, attn_mask, cu_seqlens_q,
             cu_seqlens_kv, seqused_q, seqused_kv, block_shape, layout_q, layout_kv, layout_sparse_pattern,
@@ -191,8 +243,9 @@ def generic_block_sparse_attention(q, k, v, sparse_block_idx, sparse_block_count
 
     Keyword Args:
         metadata (Tensor, optional): pre-computed scheduler metadata from
-            ``generic_block_sparse_attention_metadata``. When ``None`` the native
-            operator schedules internally per call. Default: ``None``.
+            ``generic_block_sparse_attention_metadata``. The forward contract requires the
+            generated metadata tensor, and it must be re-planned for every distinct
+            attention call. Default: ``None``.
         attn_mask (Tensor, optional): extra mask; ``mask_mode=3`` (union) requires an
             int32/bool exact mask. Default: ``None``.
         q_dequant_scale (Tensor, optional): Q dequant scale, required by
@@ -202,9 +255,9 @@ def generic_block_sparse_attention(q, k, v, sparse_block_idx, sparse_block_count
         v_dequant_scale (Tensor, optional): V dequant scale, required by
             ``quant_mode=4`` and ``quant_mode=8``. Default: ``None``.
         p_quant_scale (Tensor, optional): P quant scale. Default: ``None``.
-        cu_seqlens_q (Tensor, optional): int32 ``[B+1]`` packed query offsets; required
+        cu_seqlens_q (Tensor, optional): int64 ``[B+1]`` packed query offsets; required
             by ``TND``. Default: ``None``.
-        cu_seqlens_kv (Tensor, optional): int32 ``[B+1]`` packed key offsets; required
+        cu_seqlens_kv (Tensor, optional): int64 ``[B+1]`` packed key offsets; required
             by ``TND`` keys. Default: ``None``.
         seqused_q (Tensor, optional): int32 ``[B]`` real query lengths. Default: ``None``.
         seqused_kv (Tensor, optional): int32 ``[B]`` real key lengths. Default: ``None``.
@@ -253,13 +306,21 @@ def generic_block_sparse_attention(q, k, v, sparse_block_idx, sparse_block_count
             ``attention_out_dtype`` is missing on a quantized path.
         RuntimeError: If the shared bridge or the installed CANN operator is
             unavailable, or the native operator rejects chip-specific constraints
-            (layout combination, ``D`` range, quantization matrix, and so on).
+            (layout combination, ``D`` range, quantization matrix, and so on); the
+            autograd backward also raises a diagnostic RuntimeError listing every
+            unmet native grad-contract requirement.
 
     Note:
-        Ascend PyNative supports first-order gradients: the output carries an autograd
-        rule backed by ``generic_block_sparse_attention_grad``. With gradients disabled
-        or all inputs frozen, only the forward kernel runs. Gradients through the
-        returned ``softmax_lse`` are not supported.
+        Ascend PyNative execution only; no graph mode. The output carries a first-order
+        autograd rule, but the native grad contract (pattern 0 batched indices, no
+        scheduler metadata or attention mask, same dense layouts, precision 0,
+        residual_block_mode 1, populated FP32 softmax_lse) cannot be produced by the
+        configuration this forward kernel accepts, so the autograd backward diagnoses an
+        unsupported configuration instead of replaying incompatible forward tensors and
+        training through the auto-differentiated entry is not available. A backward pass
+        is run by calling ``generic_block_sparse_attention_grad`` directly with
+        grad-contract inputs (see its documentation). Gradients through the returned
+        ``softmax_lse`` are not supported in either path.
         Supported products: Ascend 950PR/950DT series, Atlas A3 and Atlas A2 series per
         the upstream product table. The quantized paths, layout combinations, head
         dimension ranges, top-k limits and block size ranges are chip-dependent; those
@@ -276,21 +337,28 @@ def generic_block_sparse_attention(q, k, v, sparse_block_idx, sparse_block_count
         >>> import numpy as np
         >>> import mindspore as ms
         >>> import msadapter as torch
-        >>> from cann_ops_transformer import generic_block_sparse_attention
+        >>> from cann_ops_transformer import generic_block_sparse_attention, \
+        ...     generic_block_sparse_attention_metadata
         >>> ms.set_context(mode=ms.PYNATIVE_MODE)
         >>> ms.set_device("Ascend", 0)
-        >>> t_q, t_kv, n, d, j = 32, 32, 2, 64, 4
-        >>> cu = torch.tensor(np.array([0, t_q], dtype=np.int32))
-        >>> q = torch.randn((t_q, n, d), dtype=torch.float16)
-        >>> k = torch.randn((t_kv, n, d), dtype=torch.float16)
-        >>> v = torch.randn((t_kv, n, d), dtype=torch.float16)
-        >>> idx = torch.full((n, t_q, j), -1, dtype=torch.int32)
-        >>> cnt = torch.zeros((n, t_q), dtype=torch.int32)
-        >>> attn, lse = generic_block_sparse_attention(q, k, v, idx, cnt, [1, 16],
-        ...     cu_seqlens_q=cu, cu_seqlens_kv=cu, layout_kv="TND",
-        ...     softmax_scale=d ** -0.5, mask_mode=1)
+        >>> q_len, kv_len, n, d, page = 8, 64, 2, 128, 128
+        >>> cu_q = torch.tensor(np.array([0, q_len], dtype=np.int64))
+        >>> seq_kv = torch.tensor(np.array([kv_len], dtype=np.int32))
+        >>> q = torch.randn((q_len, n, d), dtype=torch.float16)
+        >>> pages = (kv_len + page - 1) // page
+        >>> k_page = torch.randn((pages, page, n, d), dtype=torch.float16)
+        >>> v_page = torch.randn((pages, page, n, d), dtype=torch.float16)
+        >>> table = torch.tensor(np.arange(pages, dtype=np.int32).reshape(1, pages))
+        >>> idx = torch.zeros((1, q_len, pages), dtype=torch.int32)
+        >>> cnt = torch.full((1, q_len), pages, dtype=torch.int32)
+        >>> metadata = generic_block_sparse_attention_metadata(
+        ...     idx, cnt, n, 1, d, [1, page], cu_seqlens_q=cu_q, seqused_kv=seq_kv,
+        ...     max_seqlen_q=q_len, max_seqlen_kv=kv_len, layout_kv="PA_BBND", mask_mode=1)
+        >>> attn, lse = generic_block_sparse_attention(q, k_page, v_page, idx, cnt, [1, page],
+        ...     metadata=metadata, cu_seqlens_q=cu_q, seqused_kv=seq_kv, block_table=table,
+        ...     layout_kv="PA_BBND", softmax_scale=d ** -0.5, mask_mode=1)
         >>> print(tuple(attn.shape))
-        (32, 2, 64)
+        (8, 2, 128)
     """
     tensors = (_defined_tensor(q, "q"), _defined_tensor(k, "k"), _defined_tensor(v, "v"),
                _defined_tensor(sparse_block_idx, "sparse_block_idx"),
@@ -333,9 +401,10 @@ def generic_block_sparse_attention_metadata(sparse_block_idx, sparse_block_count
     r"""Pre-compute the generic block-sparse attention scheduler metadata on Ascend.
 
     The returned int32 tensor encodes the native (core, batch, head, block) work ranges the
-    forward kernel consumes. Passing it through ``generic_block_sparse_attention``'s
-    ``metadata`` argument saves the per-call internal schedule; when ``None`` is passed the
-    forward kernel schedules internally instead, at some host-side scheduling cost.
+    forward kernel consumes. Pass it through ``generic_block_sparse_attention``'s
+    ``metadata`` argument: the forward contract requires the generated metadata, and the
+    schedule depends on every listed argument, so re-plan it whenever any argument of the
+    attention call changes instead of reusing an unrelated schedule.
 
     Args:
         sparse_block_idx (Tensor): int32 selected KV-block indices, shaped
@@ -348,8 +417,8 @@ def generic_block_sparse_attention_metadata(sparse_block_idx, sparse_block_count
         block_shape (sequence[int]): sparse block size ``[block_x, block_y]``.
 
     Keyword Args:
-        cu_seqlens_q (Tensor, optional): int32 ``[B+1]`` packed query offsets. Default: ``None``.
-        cu_seqlens_kv (Tensor, optional): int32 ``[B+1]`` packed key offsets. Default: ``None``.
+        cu_seqlens_q (Tensor, optional): int64 ``[B+1]`` packed query offsets. Default: ``None``.
+        cu_seqlens_kv (Tensor, optional): int64 ``[B+1]`` packed key offsets. Default: ``None``.
         seqused_q (Tensor, optional): int32 ``[B]`` real query lengths. Default: ``None``.
         seqused_kv (Tensor, optional): int32 ``[B]`` real key lengths. Default: ``None``.
         max_seqlen_q (int, optional): largest query length, ``-1`` when unknown. Default: ``-1``.
@@ -389,12 +458,15 @@ def generic_block_sparse_attention_metadata(sparse_block_idx, sparse_block_count
                      (("cu_seqlens_q", cu_seqlens_q), ("cu_seqlens_kv", cu_seqlens_kv),
                       ("seqused_q", seqused_q), ("seqused_kv", seqused_kv)))
     block_shape = _check_block_shape(block_shape)
-    _check_layout(layout_q, "layout_q")
-    _check_layout(layout_kv, "layout_kv")
+    # Normalize the upstream-nullable keyword values to their documented defaults first and
+    # validate once, so an explicit ``None`` behaves exactly like an omitted argument (the
+    # upstream bridge accepts both; the layouts are nullable strings in its schema).
+    layout_q = "TND" if layout_q is None else _check_layout(layout_q, "layout_q")
+    layout_kv = "PA_BBND" if layout_kv is None else _check_layout(layout_kv, "layout_kv")
     return _extension().generic_block_sparse_attention_metadata(
         sparse_block_idx, sparse_block_count, *optional, -1 if max_seqlen_q is None else int(max_seqlen_q),
         -1 if max_seqlen_kv is None else int(max_seqlen_kv), int(num_heads_q), int(num_heads_kv), int(head_dim),
-        block_shape, _check_layout(layout_q, "layout_q"), _check_layout(layout_kv, "layout_kv"),
+        block_shape, layout_q, layout_kv,
         4 if layout_sparse_pattern is None else int(layout_sparse_pattern),
         int(MaskMode.CAUSAL) if mask_mode is None else int(mask_mode),
         int(QuantMode.NO_QUANT) if quant_mode is None else int(quant_mode),

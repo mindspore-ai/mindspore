@@ -59,39 +59,57 @@ def generic_block_sparse_attention_grad(q, k, v, dout, attn_out, softmax_lse, sp
     r"""Compute the first-order gradients of the generic block-sparse attention on Ascend.
 
     This is the raw backward stage of ``generic_block_sparse_attention``. The adapter
-    autograd rule of the forward operator calls it with the tensors saved at forward
-    time; calling it directly is only needed when replaying a backward pass manually.
+    autograd rule only reaches it when the saved forward configuration satisfies the
+    native grad contract; run a backward pass directly by calling this entry with
+    grad-contract inputs: batched pattern-0 sparse indices, no scheduler metadata or
+    attention mask, equal dense Q/KV layouts, precision 0, ``residual_block_mode=1`` and
+    a populated FP32 LSE.
 
     Args:
-        q (Tensor): Forward query, in the layout passed to the forward operator.
-        k (Tensor): Forward key.
-        v (Tensor): Forward value.
+        q (Tensor): Query of the attention being differentiated, float16 or bfloat16;
+            ``layout_q`` and ``layout_kv`` must be the same dense layout (``TND``,
+            ``BSND`` or ``BNSD``).
+        k (Tensor): Key, same layout family as ``q``.
+        v (Tensor): Value. Shape follows ``k``.
         dout (Tensor): Gradient of the attention output; shape follows ``q``.
         attn_out (Tensor): Forward attention output, required by the native backward
             for its internal reductions.
-        softmax_lse (Tensor): Forward log-sum-exp tensor (may be the empty tensor
-            produced with ``return_softmax_lse=False``).
-        sparse_block_idx (Tensor): int32 forward sparse indices.
-        sparse_block_count (Tensor): int32 forward sparse counts.
-        block_shape (sequence[int]): Forward sparse block size ``[block_x, block_y]``.
+        softmax_lse (Tensor): Forward log-sum-exp tensor; the grad contract requires a
+            populated FLOAT32 tensor (an empty placeholder is rejected).
+        sparse_block_idx (Tensor): int32 sparse indices in the grad contract's batched
+            form: ``layout_sparse_pattern=0`` takes
+            ``[B, num_kv_heads, max_q_block_count, max_kv_block_count]``.
+        sparse_block_count (Tensor): int32 selected-block counts, shaped
+            ``[B, num_kv_heads, max_q_block_count]`` for ``layout_sparse_pattern=0``.
+        block_shape (sequence[int]): sparse block size ``[block_x, block_y]``.
 
     Keyword Args:
-        metadata (Tensor, optional): forward scheduler metadata. Default: ``None``.
-        attn_mask (Tensor, optional): forward extra mask. Default: ``None``.
-        cu_seqlens_q (Tensor, optional): int32 ``[B+1]`` packed query offsets. Default: ``None``.
-        cu_seqlens_kv (Tensor, optional): int32 ``[B+1]`` packed key offsets. Default: ``None``.
+        metadata (Tensor, optional): scheduler metadata; the pattern-0 grad contract
+            requires ``None``. Default: ``None``.
+        attn_mask (Tensor, optional): extra mask; the pattern-0 grad contract requires
+            ``None``. Default: ``None``.
+        cu_seqlens_q (Tensor, optional): int64 ``[B+1]`` packed query offsets; required
+            by ``TND``. Default: ``None``.
+        cu_seqlens_kv (Tensor, optional): int64 ``[B+1]`` packed key offsets; required
+            by ``TND``. Default: ``None``.
         seqused_q (Tensor, optional): int32 ``[B]`` real query lengths. Default: ``None``.
         seqused_kv (Tensor, optional): int32 ``[B]`` real key lengths. Default: ``None``.
-        layout_q (str, optional): forward query layout. Default: ``"TND"``.
-        layout_kv (str, optional): forward key/value layout. Default: ``"TND"``.
-        layout_sparse_pattern (int, optional): forward sparse tensor layout selector.
-            Default: ``1``.
-        softmax_scale (float, optional): forward attention scale. Default: ``1.0``.
-        mask_mode (int, optional): forward mask mode. Default: ``1`` (causal).
-        softmax_precision (int, optional): forward softmax precision. Default: ``0``.
+        layout_q (str, optional): query layout. Default: ``"TND"``.
+        layout_kv (str, optional): key/value layout. Default: ``"TND"``.
+        layout_sparse_pattern (int, optional): sparse tensor layout selector of the
+            tensors passed in. The grad contract accepts ``0`` (QSA, batched indices,
+            with ``residual_block_mode=1``) or ``1`` (needs the GradMetadata scheduler,
+            which this bridge does not expose). Default: ``1``.
+        softmax_scale (float, optional): attention scale of the forward pass.
+            Default: ``1.0``.
+        mask_mode (int, optional): forward mask mode, ``0`` or ``1`` on the pattern-0
+            path. Default: ``1`` (causal).
+        softmax_precision (int, optional): forward softmax precision; the grad contract
+            requires ``0``. Default: ``0``.
         win_left (int, optional): forward window left size. Default: ``-1``.
         win_right (int, optional): forward window right size. Default: ``-1``.
-        residual_block_mode (int, optional): forward trailing-block mode. Default: ``0``.
+        residual_block_mode (int, optional): trailing-block mode; the pattern-0 grad
+            contract requires ``1``. Default: ``0``.
         is_consistent_topk (bool, optional): forward top-k consistency flag. Default: ``False``.
 
     Returns:
@@ -102,13 +120,19 @@ def generic_block_sparse_attention_grad(q, k, v, dout, attn_out, softmax_lse, sp
         TypeError: If a non-tensor is passed where a Tensor (or ``None``) is required.
         ValueError: If ``block_shape`` is malformed.
         RuntimeError: If the shared bridge or the installed CANN operator is
-            unavailable, or the native operator rejects chip-specific constraints.
+            unavailable, or the native operator rejects the inputs, including the
+            chip-specific and grad-contract gates.
 
     Note:
         Only Ascend PyNative raw backward execution is provided; this gradient stage
         has no autograd rule of its own and higher-order gradients are not covered.
-        All keyword arguments must repeat the values used at forward time; the native
-        operator validates the configuration itself.
+        The keyword arguments must describe the same configuration as the tensors passed
+        in; the native operator validates the grad contract itself.
+        This build's forward kernel cannot produce the configuration the grad contract
+        consumes (its forward-only pattern 4 indices, paged KV and precision 1 differ),
+        so the adapter's autograd rule diagnoses unsupported forward configurations
+        instead of calling this entry with incompatible tensors. Gradients through
+        ``softmax_lse`` are not supported.
         Supported products follow the forward operator: Ascend 950PR/950DT series,
         Atlas A3 and Atlas A2 series per the upstream product table.
         The operator ships with the CANN built-in ops-transformer component; a Python
@@ -122,26 +146,26 @@ def generic_block_sparse_attention_grad(q, k, v, dout, attn_out, softmax_lse, sp
         >>> import numpy as np
         >>> import mindspore as ms
         >>> import msadapter as torch
-        >>> from cann_ops_transformer import generic_block_sparse_attention, \
-        ...     generic_block_sparse_attention_grad
+        >>> from cann_ops_transformer import generic_block_sparse_attention_grad
         >>> ms.set_context(mode=ms.PYNATIVE_MODE)
         >>> ms.set_device("Ascend", 0)
-        >>> t_q, n, d, j = 32, 2, 64, 4
-        >>> cu = torch.tensor(np.array([0, t_q], dtype=np.int32))
+        >>> t_q, n, d, j = 32, 1, 64, 8
+        >>> cu = torch.tensor(np.array([0, t_q], dtype=np.int64))
         >>> q = torch.randn((t_q, n, d), dtype=torch.float16)
         >>> k = torch.randn((t_q, n, d), dtype=torch.float16)
         >>> v = torch.randn((t_q, n, d), dtype=torch.float16)
-        >>> idx = torch.full((n, t_q, j), -1, dtype=torch.int32)
-        >>> cnt = torch.zeros((n, t_q), dtype=torch.int32)
-        >>> attn, lse = generic_block_sparse_attention(q, k, v, idx, cnt, [1, 16],
-        ...     cu_seqlens_q=cu, cu_seqlens_kv=cu, layout_kv="TND",
-        ...     softmax_scale=d ** -0.5, mask_mode=1)
+        >>> dout = torch.randn((t_q, n, d), dtype=torch.float16)
+        >>> attn_out = torch.randn((t_q, n, d), dtype=torch.float16)
+        >>> lse = torch.randn((t_q, n, 1), dtype=torch.float32)
+        >>> idx = torch.zeros((1, n, t_q, j), dtype=torch.int32)
+        >>> cnt = torch.full((1, n, t_q), j, dtype=torch.int32)
         >>> dq, dk, dv = generic_block_sparse_attention_grad(
-        ...     q, k, v, torch.ones_like(attn), attn, lse, idx, cnt, [1, 16],
-        ...     cu_seqlens_q=cu, cu_seqlens_kv=cu, layout_kv="TND",
-        ...     softmax_scale=d ** -0.5, mask_mode=1)
+        ...     q, k, v, dout, attn_out, lse, idx, cnt, [1, 16],
+        ...     cu_seqlens_q=cu, layout_q="TND", layout_kv="TND",
+        ...     layout_sparse_pattern=0, softmax_scale=d ** -0.5, mask_mode=1,
+        ...     softmax_precision=0, residual_block_mode=1)
         >>> print(tuple(dq.shape), tuple(dk.shape), tuple(dv.shape))
-        (32, 2, 64) (32, 2, 64) (32, 2, 64)
+        (32, 1, 64) (32, 1, 64) (32, 1, 64)
     """
     required = (_defined_tensor(q, "q"), _defined_tensor(k, "k"), _defined_tensor(v, "v"),
                 _defined_tensor(dout, "dout"), _defined_tensor(attn_out, "attn_out"),

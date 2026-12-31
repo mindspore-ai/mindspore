@@ -49,6 +49,12 @@ constexpr size_t kRoleCount = 16;
 // addresses and this helper turns it into a genuine nullptr descriptor, which is how the ACLNN layer
 // expresses "not provided". Packed quantized storage (uint8) needs an explicit ACL interpretation:
 // when `packed` is set and the tensor is uint8, the descriptor carries the packed dtype instead.
+// For FP4 the descriptor must describe the LOGICAL E2M1 geometry, not the physical bytes: packed
+// storage keeps two elements per byte, so the last dimension doubles, every outer stride doubles
+// (one outer step crosses whole packed rows), the storage shape's last dimension doubles and the
+// byte offset becomes an element offset. The nibble packing leaves no room for a sub-byte stride,
+// so the last dimension must be contiguous. E8M0 scales keep one element per byte and need no
+// geometry conversion.
 std::shared_ptr<ascend::aclTensor> GbsaTensor(const ms::Tensor &tensor,
                                               const std::optional<aclDataType> &packed = std::nullopt) {
   if (!tensor.is_defined()) {
@@ -56,15 +62,35 @@ std::shared_ptr<ascend::aclTensor> GbsaTensor(const ms::Tensor &tensor,
   }
   static const auto create = reinterpret_cast<ascend::_aclCreateTensor>(ascend::GetOpApiFunc("aclCreateTensor"));
   MS_EXCEPTION_IF_NULL(create);
-  auto dtype = ascend::AclConverter::ConvertType(tensor.data_type());
+  const auto original = ascend::AclConverter::ConvertType(tensor.data_type());
+  auto dtype = original;
   if (packed.has_value() && dtype == ACL_UINT8) {
     dtype = *packed;
   }
-  const auto &shape = tensor.shape();
-  const auto strides = tensor.stride();
+  auto shape = tensor.shape();
+  auto strides = tensor.stride();
   const auto &storage = tensor.tensor()->storage_info();
-  const auto &storage_shape = storage ? storage->ori_shape : shape;
-  auto *descriptor = create(shape.data(), shape.size(), dtype, strides.data(), tensor.storage_offset(), ACL_FORMAT_ND,
+  auto storage_shape = storage ? storage->ori_shape : shape;
+  auto offset = static_cast<int64_t>(tensor.storage_offset());
+  if (dtype == ACL_FLOAT4_E2M1 && original == ACL_UINT8 && !shape.empty()) {
+    if (strides.back() != 1) {
+      MS_LOG(EXCEPTION) << "generic_block_sparse_attention: packed FP4 input requires a contiguous last dimension, "
+                           "got last-axis stride " << strides.back() << " bytes.";
+    }
+    if (shape.back() % 2 != 0) {
+      MS_LOG(EXCEPTION) << "generic_block_sparse_attention: packed FP4 last dimension must hold an even number of "
+                           "bytes, got " << shape.back() << ".";
+    }
+    shape.back() *= 2;
+    for (size_t dim = 0; dim + 1 < strides.size(); ++dim) {
+      strides[dim] *= 2;
+    }
+    if (!storage_shape.empty()) {
+      storage_shape.back() *= 2;
+    }
+    offset *= 2;
+  }
+  auto *descriptor = create(shape.data(), shape.size(), dtype, strides.data(), offset, ACL_FORMAT_ND,
                             storage_shape.data(), storage_shape.size(),
                             tensor.tensor()->device_address()->GetMutablePtr());
   MS_EXCEPTION_IF_NULL(descriptor);
@@ -181,7 +207,8 @@ class GbsaRunner final : public ms::pynative::PyboostRunner {
  private:
   // Packed-storage interpretation for the quantized paths, mirroring the upstream bridge: A4C4
   // (quant_mode=4) reads uint8 Q/K/V as FP4 and their scales as E8M0; quant_mode=8 reads uint8 K/V
-  // as FP4. Non-uint8 tensors keep their own dtype.
+  // as FP4. Non-uint8 tensors keep their own dtype. GbsaTensor converts FP4 descriptors to the
+  // logical element geometry; E8M0 scales stay byte-per-element.
   std::optional<aclDataType> PackedDtype(size_t role) const {
     if (quant_mode_ == kQuantFp4E2M1DynamicCx) {
       if (role == kRoleQ || role == kRoleK || role == kRoleV) {
