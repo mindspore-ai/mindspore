@@ -16,8 +16,9 @@
 from . import utils, functional, init
 from . import attention
 from .modules import *
-from .parameter import Parameter, UninitializedParameter
+from .parameter import Buffer, Parameter, UninitializedParameter
 from .modules import Module
 
-class DataParallel(Module):
-    pass
+
+class DataParallel(Module):  # pylint: disable=abstract-method
+    """Compatibility placeholder that inherits Module's unimplemented forward."""

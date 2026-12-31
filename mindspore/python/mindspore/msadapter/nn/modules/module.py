@@ -15,7 +15,7 @@ from mindspore.common.dtype import Float
 from mindspore.ops.operations import _inner_ops as inner
 
 from ...configs import on_orange_pi, set_pyboost, MS27
-from ..parameter import Parameter
+from ..parameter import Buffer, Parameter
 from ...utils import hooks
 from ...utils.hooks import RemovableHandle
 
@@ -954,7 +954,9 @@ class Module:
                 modules[name] = value
             else:
                 buffers = self.__dict__.get('_buffers')
-                if buffers is not None and name in buffers:
+                if isinstance(value, Buffer):
+                    self.register_buffer(name, value, persistent=value.persistent)
+                elif buffers is not None and name in buffers:
                     if value is not None and not isinstance(value, Tensor):
                         raise TypeError(f"cannot assign '{type(value)}' as buffer '{name}' "
                                         "(mindspore.Tensor or None expected)"

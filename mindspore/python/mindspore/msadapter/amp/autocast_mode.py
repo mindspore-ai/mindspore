@@ -1,22 +1,14 @@
 # mypy: allow-untyped-defs
-import collections
+"""Autocast context manager and decorators for custom autograd functions."""
+
 import functools
-import warnings
 from typing import Any, Optional
 
 import msadapter
 
 from mindspore._c_expression.amp import pop_amp_strategy, push_amp_strategy, AmpLevel
-from mindspore.common.dtype import TensorType as _dtype, float32
+from mindspore.common.dtype import TensorType as _dtype
 from mindspore.train.amp import AMP_AUTO_BLACK_LIST, AMP_AUTO_WHITE_LIST, AMP_PRIM_ARG_TABLE
-
-try:
-    import numpy as np
-
-    HAS_NUMPY = True
-except ModuleNotFoundError:
-    HAS_NUMPY = False
-    np = None  # type: ignore[assignment]
 
 __all__ = [
     "autocast_decorator",
@@ -49,6 +41,7 @@ def autocast_decorator(autocast_instance, func):
 
 
 class autocast:
+    """Apply device-specific autocast settings and restore them on exit."""
 
     def __init__(
         self,
@@ -93,6 +86,7 @@ class autocast:
     def __call__(self, func):
         return autocast_decorator(self, func)
 
+
 def custom_fwd(
     fwd=None,
     *,
@@ -126,21 +120,18 @@ def custom_fwd(
 
     @functools.wraps(fwd)
     def decorate_fwd(*args, **kwargs):
-        args[0]._dtype = msadapter.get_autocast_dtype(device_type)
-        if cast_inputs is None:
-            args[0]._fwd_used_autocast = msadapter.is_autocast_enabled(device_type)
+        # The paired decorators share the forward autocast state on the autograd context.
+        ctx = args[0]
+        ctx._dtype = msadapter.get_autocast_dtype(device_type)  # pylint: disable=protected-access
+        enabled = msadapter.is_autocast_enabled(device_type)
+        ctx._fwd_used_autocast = cast_inputs is None and enabled  # pylint: disable=protected-access
+        if cast_inputs is None or not enabled:
             return fwd(*args, **kwargs)
-        else:
-            autocast_context = msadapter.is_autocast_enabled(device_type)
-            args[0]._fwd_used_autocast = False
-            if autocast_context:
-                with autocast(device_type=device_type, enabled=False):
-                    return fwd(
-                        *_cast(args, device_type, cast_inputs),
-                        **_cast(kwargs, device_type, cast_inputs),
-                    )
-            else:
-                return fwd(*args, **kwargs)
+        with autocast(device_type=device_type, enabled=False):
+            return fwd(
+                *_cast(args, device_type, cast_inputs),
+                **_cast(kwargs, device_type, cast_inputs),
+            )
 
     return decorate_fwd
 
@@ -152,7 +143,8 @@ def custom_bwd(bwd=None, *, device_type: str):
     """Create a helper decorator for backward methods of custom autograd functions.
 
     Autograd functions are subclasses of :class:`msadapter.autograd.Function`.
-    Ensures that ``backward`` executes with the same autocast state as ``forward``.
+    Use ``@custom_bwd(device_type="npu")`` with ``@custom_fwd(device_type="npu")``
+    to run ``backward`` with the same autocast state as ``forward``.
     See the :ref:`example page<amp-custom-examples>` for more detail.
 
     Args:
@@ -162,14 +154,15 @@ def custom_bwd(bwd=None, *, device_type: str):
     """
 
     if bwd is None:
-        return custom_bwd
+        return functools.partial(custom_bwd, device_type=device_type)
 
     @functools.wraps(bwd)
     def decorate_bwd(*args, **kwargs):
+        ctx = args[0]
         with autocast(
             device_type=device_type,
-            enabled=args[0]._fwd_used_autocast,
-            dtype=args[0]._dtype,
+            enabled=ctx._fwd_used_autocast,  # pylint: disable=protected-access
+            dtype=ctx._dtype,  # pylint: disable=protected-access
         ):
             return bwd(*args, **kwargs)
 

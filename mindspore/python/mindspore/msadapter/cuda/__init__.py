@@ -117,7 +117,11 @@ device_map = {
 
 # Keep keyword names compatible with callers despite the same-named exports.
 def set_device(device):  # pylint: disable=redefined-outer-name
-    """Select the native device corresponding to an Adapter device descriptor."""
+    """Select a device by descriptor or Ascend index. Negative indices are a no-op."""
+    if isinstance(device, int):
+        if device >= 0:
+            mindspore.set_device("Ascend", device_id=device)
+        return
     if os.getenv("USE_RAY", 'False').strip().lower() == 'true':
         if hasattr(device, "index"):
             mindspore.set_device("Ascend", device_id = device.index)

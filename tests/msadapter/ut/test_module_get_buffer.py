@@ -54,7 +54,7 @@ class TestModuleGetBuffer(unittest.TestCase):
     def test_none_nonpersistent_and_native_buffers(self):
         """
         Feature: Buffer lookup is independent of state_dict filtering.
-        Description: Register None, persistent and non-persistent native MindSpore tensors.
+        Description: Register buffers explicitly and by assigning a non-persistent nn.Buffer.
         Expectation: Lookup preserves identity and does not change persistent state keys or registration.
         """
         root = msa.nn.Module()
@@ -64,6 +64,8 @@ class TestModuleGetBuffer(unittest.TestCase):
         root.register_buffer('unset', None)
         root.child.register_buffer('temporary', value, persistent=False)
         root.child.register_buffer('unset', None, persistent=False)
+        root.child.positions = msa.nn.Buffer(value, persistent=False)
+        self.assertIs(dict(root.named_buffers())['child.positions'], root.child.positions)
         state_before = root.state_dict(keep_vars=True)
         for name, expected in (('saved', value), ('unset', None), ('child.temporary', value), ('child.unset', None)):
             with self.subTest(name=name):
