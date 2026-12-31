@@ -784,6 +784,29 @@ DynamicMemBlockPtr DynamicMemPoolBestFit::FindMemBlock(const DeviceMemPtr &devic
   return nullptr;
 }
 
+bool DynamicMemPoolBestFit::SnapshotAllocations(const VisitAllocation &visit, const std::function<void()> &publish) {
+#ifdef __APPLE__
+  std::lock_guard<SpinLock> lock(spin_lock_);
+#else
+  std::lock_guard<std::mutex> lock(mutex_);
+#endif
+  for (const auto &pool : {persistent_mem_, common_mem_}) {
+    if (!pool) {
+      continue;
+    }
+    for (const auto &block : pool->mem_block_list_) {
+      for (const auto &[addr, buf] : block->block_all_mem_buf_map_) {
+        if (buf->status_ == DynamicMemBufStatus::kMemBufUsed ||
+            buf->status_ == DynamicMemBufStatus::kMemBufUsedByEvent) {
+          visit(addr, buf->size_, buf->stream_id_, pool == persistent_mem_, false);
+        }
+      }
+    }
+  }
+  publish();
+  return true;
+}
+
 void DynamicMemPoolBestFit::FreeTensorMem(const DeviceMemPtr &device_addr) {
   MS_EXCEPTION_IF_NULL(device_addr);
 #ifdef __APPLE__

@@ -16,6 +16,7 @@
 
 #ifndef MINDSPORE_CCSRC_INCLUDE_RUNTIME_MEMORY_MEM_POOL_MEM_TRACKER_H_
 #define MINDSPORE_CCSRC_INCLUDE_RUNTIME_MEMORY_MEM_POOL_MEM_TRACKER_H_
+#include <shared_mutex>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -34,6 +35,7 @@
 
 namespace mindspore {
 namespace device {
+class DynamicMemPool;
 namespace tracker {
 // keys
 const char kStreamId[] = "stream_id";
@@ -152,13 +154,8 @@ class BACKEND_EXPORT MemTracker {
   virtual bool IsEnabled() = 0;
   virtual ~MemTracker() = default;
 
-  virtual void SetEnableMemoryDebugInfo(bool enable_memory_debug_info) {
-    enable_memory_debug_info_ = enable_memory_debug_info;
-  }
-  bool enable_memory_debug_info() { return enable_memory_debug_info_; }
-
- protected:
-  bool enable_memory_debug_info_{false};
+  virtual void SetEnableMemoryDebugInfo(bool enable_memory_debug_info);
+  bool enable_memory_debug_info();
 };
 
 class BACKEND_EXPORT MemoryTrackerEnabled : public MemTracker {
@@ -210,6 +207,11 @@ class BACKEND_EXPORT MemoryTrackerEnabled : public MemTracker {
                                                                  size_t line_num);
   void DumpMemoryBlock(size_t rank_id);
   void DumpTaskFile(size_t rank_id);
+  std::string OutputPath(size_t rank, const std::string &name, const std::string &suffix) const;
+  void DumpLiveBlocks() const;
+  void Reset();
+  std::string directory_;
+  std::vector<MemBlockInfoPtr> live_at_start_;
   std::mutex mutex_;
   int64_t time_stamp_ = 0;
   int64_t nested_num_ = 0;
@@ -290,20 +292,34 @@ class BACKEND_EXPORT MemoryTrackerDisabled : public MemTracker {
   std::map<std::string, std::string> task_map_;
 };
 
-class BACKEND_EXPORT MemTrackerManager {
+class TrackerAccess {
  public:
-  static MemTracker &GetInstance() {
-    static bool enable_trace_mem = memory::mem_pool::IsEnableMemTrack();
-    if (enable_trace_mem) {
-      return MemoryTrackerEnabled::getInstance();
-    } else {
-      return MemoryTrackerDisabled::getInstance();
-    }
-  }
+  explicit TrackerAccess(MemTracker *tracker, std::shared_lock<std::shared_mutex> guard = {})
+      : tracker_(tracker), guard_(std::move(guard)) {}
+  MemTracker *operator->() const { return tracker_; }
+
+ private:
+  MemTracker *tracker_;
+  std::shared_lock<std::shared_mutex> guard_;
 };
 
-#define CALL_MEMORY_TRACKER_WITH_FILE(func, ...) MemTrackerManager::GetInstance().func(__VA_ARGS__, FILE_NAME, __LINE__)
-#define CALL_MEMORY_TRACKER(func, ...) MemTrackerManager::GetInstance().func(__VA_ARGS__)
+class BACKEND_EXPORT MemTrackerManager {
+ public:
+  static MemTracker &GetInstance();
+  static bool IsEnabled();
+  // Only MS_ALLOC_CONF tracking is fixed for the lifetime of the process.
+  static bool IsLegacyEnabled();
+  static bool IsMemoryDebugInfoEnabled();
+  static bool IsDynamic();
+  static uint64_t Generation();
+  static void Start(DynamicMemPool *pool, const std::string &directory);
+  static void Stop(bool dump);
+  // Hold the read lock for the whole event so Stop cannot reset the singleton mid-call.
+  static TrackerAccess Acquire();
+};
+
+#define CALL_MEMORY_TRACKER_WITH_FILE(func, ...) MemTrackerManager::Acquire()->func(__VA_ARGS__, FILE_NAME, __LINE__)
+#define CALL_MEMORY_TRACKER(func, ...) MemTrackerManager::Acquire()->func(__VA_ARGS__)
 }  // namespace tracker
 }  // namespace device
 }  // namespace mindspore

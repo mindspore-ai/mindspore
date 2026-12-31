@@ -240,6 +240,7 @@ class BACKEND_EXPORT DynamicMemPoolBestFit : virtual public DynamicMemPool {
   bool SyncAllEvents() override;
 
   std::string GetMemoryPoolType() const override { return "Other"; }
+  bool SnapshotAllocations(const VisitAllocation &visit, const std::function<void()> &publish) override;
 
   bool IsEnableTimeEvent() override { return enable_time_event_; }
 

@@ -111,6 +111,9 @@ class DefaultEnhancedAscendMemoryPool : public DefaultAscendMemoryPool {
   size_t ReleaseFreeBlocks() override { return instance_->ReleaseFreeBlocks(); }
 
   // Proxy wrapper for AbstractAscendMemoryPoolSupport
+  bool SnapshotAllocations(const VisitAllocation &visit, const std::function<void()> &publish) override {
+    return instance_->SnapshotAllocations(visit, publish);
+  }
   void ResetIdleMemBuf() const override { instance_->ResetIdleMemBuf(); }
 
   bool RecordEvent(int64_t task_id_on_stream, uint32_t user_stream_id,

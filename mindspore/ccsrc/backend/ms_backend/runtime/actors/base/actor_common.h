@@ -562,11 +562,8 @@ bool IsEmptySequenceTensor(tensor::Tensor *tensor);
 size_t FetchInputTensorIndex(const KernelWithIndex &front_node);
 
 inline bool NeedRunMemTracker() {
-  static bool is_enable_mem_tracker = device::tracker::MemTrackerManager::GetInstance().IsEnabled();
-  if (is_enable_mem_tracker) {
-    return true;
-  }
-  return device::tracker::MemTrackerManager::GetInstance().enable_memory_debug_info();
+  return device::tracker::MemTrackerManager::IsEnabled() ||
+         device::tracker::MemTrackerManager::IsMemoryDebugInfoEnabled();
 }
 
 // If node is not aclnn or is a Reshape, need convert input into contiguous.

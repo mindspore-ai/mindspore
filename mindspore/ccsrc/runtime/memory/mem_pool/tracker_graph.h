@@ -65,7 +65,8 @@ class TrackerGraph {
   void AddOperator(TaskInfoPtr task_info);
   void AddOperatorInput(TaskInfoPtr task_info, TrackerTensorPtr tensor);
   void AddOperatorOutput(TaskInfoPtr task_info, TrackerTensorPtr tensor);
-  void Dump(const std::string &graph_path);
+  void Dump(const std::string &graph_path, bool is_dynamic_tracking = false);
+  void Reset();
   bool NeedDump();
   // For some special tracker scenarios, need to cache the last task
   void CacheLastTask();

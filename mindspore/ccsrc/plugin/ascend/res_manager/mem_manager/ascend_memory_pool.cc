@@ -314,14 +314,15 @@ std::vector<DeviceMemPtr> DefaultEnhancedAscendMemoryPool::AllocContinuousTensor
     return continuous_addrs;
   }
 
+  // The underlying pool already records dynamic windows. Only legacy tracking needs these extra events.
+  const bool legacy_enabled = tracker::MemTrackerManager::IsLegacyEnabled();
+  // The allocator is selected using the size of the original block, before it is split.
+  const bool is_small =
+    legacy_enabled && UseSmallPool(std::accumulate(size_list.begin(), size_list.end(), static_cast<size_t>(0)), false);
   for (size_t i = 0; i < continuous_addrs.size(); i++) {
-    if (tracker::MemTrackerManager::GetInstance().IsEnabled()) {
-      // AllocContinuousTensorMem allocates a large continuous MemBuf first and then split them into small MemBufs
-      // so the total size of MemBuf determines small/large allocator it uses.
-      const size_t total_size = std::accumulate(size_list.begin(), size_list.end(), static_cast<size_t>(0));
+    if (legacy_enabled) {
       tracker::CALL_MEMORY_TRACKER(AllocMemBlock, continuous_addrs[i], size_list[i], GetMemoryPoolType(),
-                                   ActualPeakStatistics(), TotalUsedMemStatistics(), stream_id, false,
-                                   UseSmallPool(total_size, false));
+                                   ActualPeakStatistics(), TotalUsedMemStatistics(), stream_id, false, is_small);
     }
 
     if (instance_->IsEnableTimeEvent()) {
@@ -364,7 +365,7 @@ bool DefaultEnhancedAscendMemoryPool::DoFreeTensorMem(const DeviceMemPtr &device
     }
 
     // Adapt for mem tracker.
-    if (tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+    if (tracker::MemTrackerManager::IsLegacyEnabled()) {
       tracker::CALL_MEMORY_TRACKER(FreeMemBlock, enhanced_device_addr, TotalUsedMemStatistics(), TotalMemStatistics());
     }
 
@@ -385,8 +386,9 @@ void DefaultEnhancedAscendMemoryPool::FreePartTensorMems(const std::vector<Devic
                                                          const std::vector<DeviceMemPtr> &keep_addrs,
                                                          const std::vector<size_t> &keep_addr_sizes) {
   MS_VLOG(VL_RUNTIME_FRAMEWORK_MEMORY) << "Free part tensor mems.";
+  const bool legacy_enabled = tracker::MemTrackerManager::IsLegacyEnabled();
   LockGuard lock(instance_->lock());
-  if (tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+  if (legacy_enabled) {
     for (const auto &free_addr : free_addrs) {
       tracker::CALL_MEMORY_TRACKER(FreeMemBlock, free_addr, TotalUsedMemStatistics(), TotalMemStatistics());
     }
@@ -403,7 +405,7 @@ void DefaultEnhancedAscendMemoryPool::FreePartTensorMems(const std::vector<Devic
   }
 
   const auto keep_mem_bufs = instance_->DoFreePartTensorMems(free_addrs, keep_addrs, keep_addr_sizes);
-  if (tracker::MemTrackerManager::GetInstance().IsEnabled()) {
+  if (legacy_enabled) {
     for (const auto &mem_buf : keep_mem_bufs) {
       if (const auto &&it = addr_mem_buf_allocators_.find(mem_buf->addr_); it != addr_mem_buf_allocators_.end()) {
         const auto mem_buf_allocator = it->second.second;
@@ -749,7 +751,7 @@ bool AscendMemoryPool::UseEnhancedMemoryPool() {
   bool enable_debug_log = common::GetEnv("GLOG_v") == "0";
   bool enable_memory_vlog = IS_VLOG_ON(VL_RUNTIME_FRAMEWORK_MEMORY);
   return enable_debugger || enable_debug_log || enable_memory_vlog || common::IsCompileSimulation() ||
-         profiler::MstxImpl::GetInstance().IsMsleaksEnable() || memory::mem_pool::IsEnableMemTrack();
+         profiler::MstxImpl::GetInstance().IsMsleaksEnable() || tracker::MemTrackerManager::IsLegacyEnabled();
 }
 
 std::string AscendMemoryPool::ParseDebugConfig(std::string input, std::string config) {

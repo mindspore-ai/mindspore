@@ -1592,14 +1592,11 @@ void KernelActor::DispatchDebugActor(OpContext<KernelTensor> *const context) {
 
 bool KernelActor::LaunchKernelWithDebug(OpContext<KernelTensor> *const context, const bool skip_launch) {
   MS_VLOG(VL_RUNTIME_FRAMEWORK_KERNEL) << "Begin launch kernel: " << kernel_->fullname_with_scope();
-  static bool is_enable_mem_tracker = device::tracker::MemTrackerManager::GetInstance().IsEnabled();
-  if (is_enable_mem_tracker) {
+  if (device::tracker::MemTrackerManager::IsEnabled()) {
     AddNodeToGraphTracker(kernel_, GetAID().Name());
     TrackInputOutputMemory(input_launch_tensors_, output_launch_tensors_, GetAID().Name(), depend_shape_input_list_);
-  } else {
-    if (device::tracker::MemTrackerManager::GetInstance().enable_memory_debug_info()) {
-      AddNodeMemTrackerInfo(kernel_, GetAID().Name(), is_stream_recv_actor_);
-    }
+  } else if (device::tracker::MemTrackerManager::IsMemoryDebugInfoEnabled()) {
+    AddNodeMemTrackerInfo(kernel_, GetAID().Name(), is_stream_recv_actor_);
   }
   bool ret = true;
   if (!skip_launch) {
@@ -1631,17 +1628,14 @@ bool KernelActor::LaunchKernel(OpContext<KernelTensor> *const context, bool is_s
     auto &execute_order_tracker = ExecuteOrderTracker::GetInstance();
     execute_order_tracker.ProcessNode(kernel_);
   }
-  static bool is_enable_mem_tracker = device::tracker::MemTrackerManager::GetInstance().IsEnabled();
   if (skip_launch_shape_related_op_) {
     MS_VLOG(VL_RUNTIME_FRAMEWORK_KERNEL) << "Skip launch real make tuple kernel: " << kernel_->fullname_with_scope()
                                          << " input kernel tensor: " << input_kernel_tensors_;
-    if (is_enable_mem_tracker) {
+    if (device::tracker::MemTrackerManager::IsEnabled()) {
       AddNodeToGraphTracker(kernel_, GetAID().Name());
       TrackInputOutputMemory(input_launch_tensors_, output_launch_tensors_, GetAID().Name(), depend_shape_input_list_);
-    } else {
-      if (device::tracker::MemTrackerManager::GetInstance().enable_memory_debug_info()) {
-        AddNodeMemTrackerInfo(kernel_, GetAID().Name(), is_stream_recv_actor_);
-      }
+    } else if (device::tracker::MemTrackerManager::IsMemoryDebugInfoEnabled()) {
+      AddNodeMemTrackerInfo(kernel_, GetAID().Name(), is_stream_recv_actor_);
     }
     return true;
   }
@@ -1657,14 +1651,12 @@ bool KernelActor::LaunchKernel(OpContext<KernelTensor> *const context, bool is_s
     if (input_device_tensor->GetPtr() == output_device_tensor->GetPtr()) {
       MS_VLOG(VL_RUNTIME_FRAMEWORK_KERNEL) << "Skipped launch kernel: " << kernel_->fullname_with_scope();
       DispatchDebugActor(context);
-      if (is_enable_mem_tracker) {
+      if (device::tracker::MemTrackerManager::IsEnabled()) {
         AddNodeToGraphTracker(kernel_, GetAID().Name());
         TrackInputOutputMemory(input_launch_tensors_, output_launch_tensors_, GetAID().Name(),
                                depend_shape_input_list_);
-      } else {
-        if (device::tracker::MemTrackerManager::GetInstance().enable_memory_debug_info()) {
-          AddNodeMemTrackerInfo(kernel_, GetAID().Name(), is_stream_recv_actor_);
-        }
+      } else if (device::tracker::MemTrackerManager::IsMemoryDebugInfoEnabled()) {
+        AddNodeMemTrackerInfo(kernel_, GetAID().Name(), is_stream_recv_actor_);
       }
       return true;
     } else {
