@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+# coding: utf-8
+# Copyright (c) 2026 Huawei Technologies Co., Ltd. All rights reserved.
+# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+# CANN Open Software License Agreement Version 2.0 (the "License").
+# Please refer to the License for details. You may not use this file except in compliance with the License.
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+# INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+# See LICENSE in the root of the software repository for the full text of the License.
+
+import torch
+import torch_npu
+import omni_training_custom_ops
+from torch_npu.testing.testcase import TestCase, run_tests
+import pytest
+import os
+import numpy as np
+import torch.nn as nn
+import copy
+from typing import Dict, Any
+import pandas as pd
+from pathlib import Path
+import re
+
+torch_npu.npu.config.allow_internal_format = True
+
+
+EPS: float = 1e-7
+GOLDEN_CPU_DTYPE = torch.float64  # cpu golden升精度的位数
+
+# ===== 精度等级配置 =====
+DEFAULT_PRECISION_LEVEL = "L2"
+
+precision_levels_config = {
+    "L0": {"MARE": 10.0, "MERE": 2.0, "RMSE": 2.0},
+    "L1": {"MARE": 5.0, "MERE": 1.5, "RMSE": 1.5},
+    "L2": {"MARE": 2.0, "MERE": 1.2, "RMSE": 1.2},
+}
+
+
+# ===== 小值域配置 =====
+small_value_config = {
+    torch.float16: {"threshold": 2**-11, "error": 2**-16},
+    torch.bfloat16: {"threshold": 2**-8, "error": 2**-16},
+    torch.float32: {"threshold": 2**-14, "error": 2**-30},
+}
+
+
+def absolute_error(actual: torch.Tensor, golden: torch.Tensor) -> torch.Tensor:
+    """
+    AE = |actual - golden|
+    """
+    return torch.abs(actual - golden)
+
+
+def relative_error(actual: torch.Tensor, golden: torch.Tensor) -> torch.Tensor:
+    """
+    RE = |actual - golden| / (|golden| + eps)
+    """
+    return torch.abs(actual - golden) / (torch.abs(golden) + EPS)
+
+
+# 最大相对误差（MARE）
+def max_relative_error(actual: torch.Tensor, golden: torch.Tensor) -> float:
+    """
+    MARE = max(RE)
+    """
+    re: torch.Tensor = relative_error(actual, golden)
+    return re.max().item()
+
+
+# 平均相对误差（MERE）
+def mean_relative_error(actual: torch.Tensor, golden: torch.Tensor) -> float:
+    """
+    MERE = mean(RE)
+    """
+    re: torch.Tensor = relative_error(actual, golden)
+    return re.mean().item()
+
+
+# 均方根误差（RMSE）
+def root_mean_squared_error(actual: torch.Tensor, golden: torch.Tensor) -> float:
+    """
+    RMSE = sqrt(mean((actual - golden)^2))
+    """
+    diff: torch.Tensor = actual - golden
+    mse: torch.Tensor = torch.mean(diff * diff)
+    rmse: torch.Tensor = torch.sqrt(mse)
+    return rmse.item()
+
+
+# 统一误差统计（dict 返回）
+def calc_error_metrics(actual: torch.Tensor, golden: torch.Tensor) -> dict[str, float]:
+    """
+    返回所有误差指标
+    """
+    assert actual.shape == golden.shape
+    # assert golden.dtype == torch.float32
+    assert golden.dtype == GOLDEN_CPU_DTYPE
+
+    return {
+        "MARE": max_relative_error(actual, golden),
+        "MERE": mean_relative_error(actual, golden),
+        "RMSE": root_mean_squared_error(actual, golden),
+    }
+
+
+# 按 tensor 划分【正常域 / 小值域】
+def split_normal_and_small_domain(
+    actual: torch.Tensor,
+    golden: torch.Tensor,
+    dtype: torch.dtype,
+):
+    """
+    返回：
+      normal_actual, normal_golden,
+      small_actual, small_golden
+    """
+    threshold = small_value_config[dtype]["threshold"]
+
+    abs_golden = torch.abs(golden)
+    normal_mask = abs_golden >= threshold
+    small_mask = abs_golden < threshold
+
+    return (
+        actual[normal_mask],
+        golden[normal_mask],
+        actual[small_mask],
+        golden[small_mask],
+    )
+
+
+# 正常域精度检查
+def normal_domain_pass(
+    npu_normal: torch.Tensor,
+    gpu_normal: torch.Tensor,
+    golden: torch.Tensor,
+    precision_level: str = DEFAULT_PRECISION_LEVEL,
+) -> bool:
+    """
+    正常域必须达到指定精度等级(如 L2)
+    """
+    npu_metrics = calc_error_metrics(npu_normal, golden)
+    gpu_metrics = calc_error_metrics(gpu_normal, golden)
+
+    # k遍历 MARE, MERE, RMSE
+    ratio = {k: npu_metrics[k] / (gpu_metrics[k] + 1e-7) for k in npu_metrics}
+
+    limits = precision_levels_config[precision_level]
+
+    print("[NormalDomain] ratio:", ratio)
+    print("[NormalDomain] required level:", precision_level)
+
+    for k, limit in limits.items():
+        if ratio[k] > limit:
+            print(f"[NormalDomain] FAIL on {k}: {ratio[k]} > {limit}")
+            return False
+
+    print("[NormalDomain] PASS")
+    return True
+
+
+# 小值域精度检查（ErrorCount ratio）
+def small_domain_pass(
+    npu_actual: torch.Tensor,
+    gpu_actual: torch.Tensor,
+    golden: torch.Tensor,
+    dtype: torch.dtype,
+) -> bool:
+    cfg = small_value_config[dtype]
+    threshold = cfg["threshold"]
+    err = cfg["error"]
+
+    def error_count(actual):
+        mask = (torch.abs(golden) < threshold) & (torch.abs(actual - golden) > err)
+        return int(mask.sum().item())
+
+    npu_cnt = error_count(npu_actual)
+    gpu_cnt = error_count(gpu_actual)
+
+    ratio = npu_cnt / max(gpu_cnt, 1)
+
+    print(
+        f"[SmallDomain] NPU ErrorCount={npu_cnt}, "
+        f"GPU ErrorCount={gpu_cnt}, Ratio={ratio:.3f}"
+    )
+
+    return ratio <= 2.0
+
+
+# 最终统一接口
+def precision_check(
+    npu_out: torch.Tensor,
+    gpu_out: torch.Tensor,
+    golden: torch.Tensor,
+    dtype: torch.dtype,
+    precision_level: str = DEFAULT_PRECISION_LEVEL,
+) -> bool:
+    """
+    正常域 + 小值域 都通过，才算 PASS
+    """
+    (npu_normal, golden_normal, npu_small, golden_small) = (
+        split_normal_and_small_domain(npu_out, golden, dtype)
+    )
+
+    (gpu_normal, _, gpu_small, _) = split_normal_and_small_domain(
+        gpu_out, golden, dtype
+    )
+
+    # 1️⃣ 正常域
+    normal_ok = True
+    if golden_normal.numel() > 0:
+        normal_ok = normal_domain_pass(
+            npu_normal, gpu_normal, golden_normal, precision_level
+        )
+
+    # 2️⃣ 小值域
+    small_ok = True
+    if golden_small.numel() > 0:
+        small_ok = small_domain_pass(npu_small, gpu_small, golden_small, dtype)
+
+    print(f"[Final] normal_pass={normal_ok}, small_pass={small_ok}")
+
+    return normal_ok and small_ok
+
+
+def aggregate_hidden_torch(
+    input_hidden,
+    merge_conv,
+    mask,
+):
+    S, B, H = input_hidden.shape
+    sliding_window = merge_conv.weight.shape[2]  # merge_conv (1, H, 3)
+
+    # concat zeors before first token
+    conv_input = torch.cat(
+        [
+            torch.zeros(
+                (B, H, sliding_window - 1),
+                device=input_hidden.device,
+                dtype=input_hidden.dtype,
+            ),
+            input_hidden.permute(1, 2, 0),
+        ],  # input_hidden (S, B, H) -> (B, H, S)
+        dim=-1,
+    )  # conv_input (B, H, S+2)
+
+    conv_output = merge_conv(conv_input)
+
+    BSH_conv_output = conv_output.permute(0, 2, 1)  # BSH_conv_output (B, S, H)
+    if mask is not None:
+        BSH_conv_output[~mask] = 0
+
+    return BSH_conv_output.view(B, S, H).transpose(1, 0)
+
+
+class TestCustomAggregateHiddenGrad(TestCase):
+    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
+    @pytest.mark.resources(device="npu:*", npus_per_node=1)
+    def test_aggregate_hidden_grad_network_shape1(self):
+        B = 4
+        S = 4096
+        H = 768
+        sliding_window = 3
+        dType = torch.bfloat16
+        np.random.seed(54)
+
+        # cpu
+        x_cpu = torch.tensor(
+            np.random.uniform(0, 1, (S, B, H)), requires_grad=True, dtype=dType
+        )
+        merge_conv_cpu = (
+            torch.nn.Conv1d(H, H, sliding_window, groups=H, bias=False).to(dtype=dType)
+        )
+        torch.nn.init.normal_(merge_conv_cpu.weight, mean=1.0, std=0.01)
+
+        # npu
+        x_npu = x_cpu.to("npu")
+        x_npu.retain_grad()
+        # merge_conv_npu = merge_conv_cpu.to("npu") # in-place
+        merge_conv_npu = copy.deepcopy(merge_conv_cpu).to("npu")
+        # merge_conv_npu.weight = merge_conv_npu.weight.transpose(0, 2).squeeze(1)  # [H,1,3] to [3, H]
+        weight_npu = merge_conv_npu.weight.transpose(0, 2).squeeze(1).contiguous()  # [H,1,3] to [3, H]
+        weight_npu.retain_grad()
+
+        # gpu: Cube
+        x_gpu = x_cpu.to("npu")
+        x_gpu.retain_grad()
+        merge_conv_gpu = copy.deepcopy(merge_conv_cpu).to("npu")
+
+        # cpu 升精度 && 保持梯度
+        x_cpu = x_cpu.to(torch.float64)
+        x_cpu.retain_grad()
+        merge_conv_cpu = merge_conv_cpu.to(torch.float64)
+
+        mask = None
+
+        conv_out_cpu = aggregate_hidden_torch(x_cpu, merge_conv_cpu, mask)
+        conv_out_npu = torch.ops.custom.npu_aggregate_hidden(
+            x_npu, weight_npu, mask=mask
+        )
+        conv_out_gpu = aggregate_hidden_torch(x_gpu, merge_conv_gpu, mask)
+
+        # Fake the loss
+        grad_conv_out = torch.rand_like(conv_out_cpu)
+        loss_cpu = torch.sum(grad_conv_out * conv_out_cpu)
+        loss_npu = torch.sum(grad_conv_out.to(dType).npu() * conv_out_npu)
+        loss_gpu = torch.sum(grad_conv_out.to(dType).npu() * conv_out_gpu)
+
+        # Backward the loss
+        loss_cpu.backward()
+        loss_npu.backward()
+        loss_gpu.backward()
+
+        cpu_out = (
+            conv_out_cpu,
+            x_cpu.grad,
+            merge_conv_cpu.weight.grad.transpose(0, 2).squeeze(1),
+        )
+        npu_out = conv_out_npu, x_npu.grad, weight_npu.grad
+        gpu_out = (
+            conv_out_gpu,
+            x_gpu.grad,
+            merge_conv_gpu.weight.grad.transpose(0, 2).squeeze(1),
+        )
+
+        # 以精度2.1标准去做对比
+        output_res = precision_check(npu_out[0], gpu_out[0], cpu_out[0].npu(), dType)
+        grad_input_res = precision_check(
+            npu_out[1], gpu_out[1], cpu_out[1].npu(), dType
+        )
+        grad_weight_res = precision_check(
+            npu_out[2], gpu_out[2], cpu_out[2].npu(), dType
+        )
+
+        assert output_res==True, "output precision check failed"
+        assert grad_input_res==True, "grad_input precision check failed"
+        assert grad_weight_res==True, "grad_weight precision check failed"
