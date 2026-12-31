@@ -18,6 +18,7 @@ import inspect
 from mindspore import Tensor
 from mindspore import dtype as mstype
 from mindspore._c_expression import pyboost_detach as _detach
+from mindspore.ops.auto_generate.gen_ops_prim import NpuDynamicQuant as _NpuDynamicQuant
 from mindspore.ops.auto_generate.gen_ops_prim import NpuFusionAttention as _NpuFusionAttention
 from mindspore.ops.auto_generate.gen_ops_prim import NpuRmsNorm as _NpuRmsNorm
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSwiglu as _NpuSwiglu
@@ -35,7 +36,7 @@ from mindspore.ops.functional_overload import npu_grouped_matmul as _npu_grouped
 
 __all__ = [
     'npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu', 'npu_moe_token_unpermute', 'npu_grouped_matmul',
-    'npu_rotary_mul',
+    'npu_dynamic_quant', 'npu_rotary_mul',
     'npu_moe_token_permute', 'npu_sparse_flash_attention',
     'npu_sparse_lightning_indexer_grad_kl_loss'
 ]
@@ -884,3 +885,80 @@ def npu_sparse_lightning_indexer_grad_kl_loss(
         query, key, query_index, key_index, weights, sparse_indices, softmax_max,
         softmax_sum, scale_value, query_rope, key_rope, actual_seq_qlen,
         actual_seq_klen, layout, sparse_mode, pre_tokens, next_tokens, sinks)
+
+
+_npu_dynamic_quant = _NpuDynamicQuant()
+# ScalarType identifiers and the extended torch_npu dtype identifiers accepted by the upstream schema.
+_DYNAMIC_QUANT_TYPES = {
+    1: mstype.int8, 258: mstype.int8, 16: mstype.qint4x2, 23: mstype.float8_e5m2, 24: mstype.float8_e4m3fn,
+    290: mstype.hifloat8, 291: mstype.float8_e5m2, 292: mstype.float8_e4m3fn,
+}
+
+
+def npu_dynamic_quant(input, *, smooth_scales=None, group_index=None, dst_type=None, quant_mode="pertoken",
+                      dst_type_max=0.0):
+    r"""
+    Dynamically quantizes a tensor and returns the quantized values and their symmetric scales.
+
+    .. versionadded:: 3.0
+
+    Note:
+        This operator is for inference in Ascend PyNative mode. A2 supports per-token quantization to int8 or
+        packed int4. Ascend 950 also supports per-channel and per-tensor quantization and 8-bit floating-point
+        output. The available combinations depend on the device and CANN version.
+
+        Grouped quantization requires ``aclnnDynamicQuantV2``. The original CANN interface ignores
+        `group_index` and uses per-token scaling. If V2 is available but neither V3 nor V4 is available,
+        V2 receives neither `quant_mode` nor `dst_type_max`. Use ``"pertoken"`` and ``0.0`` on these older
+        interfaces. Other modes may request a scale shape incompatible with V2. A nonzero `dst_type_max`
+        requires V4.
+
+    Args:
+        input (Tensor): A float16 or bfloat16 tensor of rank at least two.
+
+    Keyword Args:
+        smooth_scales (Tensor, optional): Multipliers with the same dtype as `input`. For per-token quantization
+            use one value per column, or one such row per group. For per-channel quantization use one value per
+            row. Default: ``None``.
+        group_index (Tensor, optional): A 1-D int32 tensor of cumulative row counts for grouped per-token
+            quantization. Each entry selects one row of `smooth_scales`. Default: ``None``.
+        dst_type (Union[mindspore.dtype, int, Tensor], optional): The destination dtype or its upstream code.
+            Use int8 (1 or 258), qint4x2 (16), float8_e5m2 (23 or 291), float8_e4m3fn (24 or 292) or hifloat8 (290).
+            The code can also be a one-element tensor. Default: ``None``, which selects int8.
+        quant_mode (str, optional): Quantization granularity, one of ``"pertoken"``, ``"perchannel"`` or
+            ``"pertensor"``. Default: ``"pertoken"``.
+        dst_type_max (Union[float, Tensor], optional): Maximum magnitude for hifloat8 on Ascend 950, in [0, 32768].
+            A tensor must have one element. Default: ``0.0``, which uses the dtype limit.
+
+    Returns:
+        A tuple of two tensors.
+
+        - **y** (Tensor) - Quantized values with the shape of `input` and the requested dtype. For qint4x2,
+          the last dimension must be divisible by eight and is divided by eight to pack int32 words.
+          The storage dtype for hifloat8 is uint8.
+        - **scale** (Tensor) - Float32 scales. Per-token and per-channel quantization remove the last and
+          penultimate dimension of `input`, respectively. Per-tensor quantization returns shape :math:`(1,)`.
+
+    Raises:
+        RuntimeError: If the rank is less than two or the last dimension cannot be packed for qint4x2.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> from mindspore import mint
+        >>> x = mint.ones((2, 256), dtype=ms.float16)
+        >>> y, scale = mint.npu.npu_dynamic_quant(x)
+        >>> print(y.shape, scale.shape)
+        (2, 256) (2,)
+    """
+    if isinstance(dst_type, Tensor):
+        dst_type = int(dst_type)
+    if isinstance(dst_type_max, Tensor):
+        dst_type_max = float(dst_type_max)
+    if dst_type is None:
+        dst_type = mstype.int8
+    elif isinstance(dst_type, int):
+        dst_type = _DYNAMIC_QUANT_TYPES.get(dst_type, dst_type)
+    return _npu_dynamic_quant(input, smooth_scales, group_index, dst_type, quant_mode, dst_type_max)
