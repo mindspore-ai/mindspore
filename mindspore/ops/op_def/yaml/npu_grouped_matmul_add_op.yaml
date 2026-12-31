@@ -1,0 +1,40 @@
+# operator npu_grouped_matmul_add
+npu_grouped_matmul_add:
+  args:
+    y:
+      dtype: tensor
+    x:
+      dtype: tensor
+    weight:
+      dtype: tensor
+    group_list:
+      dtype: tensor
+    transpose_x:
+      dtype: bool
+      default: True
+    transpose_weight:
+      dtype: bool
+      default: False
+    group_type:
+      dtype: int
+      default: 2
+    group_list_type:
+      dtype: int
+      default: 0
+  args_signature:
+    rw_write: y
+  returns:
+    out:
+      dtype: tensor
+      inplace: y
+  labels:
+    side_effect_mem: True
+  class:
+    name: NpuGroupedMatmulAdd
+  function:
+    disable: True
+  dispatch:
+    enable: True
+    Ascend: NpuGroupedMatmulAddAscend
+    CPU: None
+    GPU: None
