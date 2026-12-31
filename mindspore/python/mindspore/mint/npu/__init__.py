@@ -31,10 +31,12 @@ from mindspore.ops.auto_generate.gen_ops_prim import NpuMoeTokenPermute as _NpuM
 from mindspore.ops.auto_generate.gen_ops_prim import NpuMoeTokenPermuteGrad as _NpuMoeTokenPermuteGrad
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSparseFlashAttention as _NpuSparseFlashAttention
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSparseLightningIndexerGradKlLoss as _NpuSparseLightningIndexerGradKlLoss
+from mindspore.ops.auto_generate.gen_ops_prim import NpuGroupedMatmulAdd as _NpuGroupedMatmulAdd
 from mindspore.ops.functional_overload import npu_grouped_matmul as _npu_grouped_matmul
 
 __all__ = [
     'npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu', 'npu_moe_token_unpermute', 'npu_grouped_matmul',
+    'npu_grouped_matmul_add_',
     'npu_rotary_mul',
     'npu_moe_token_permute', 'npu_sparse_flash_attention',
     'npu_sparse_lightning_indexer_grad_kl_loss'
@@ -53,6 +55,7 @@ _npu_moe_token_permute = _NpuMoeTokenPermute()
 _npu_moe_token_permute_grad = _NpuMoeTokenPermuteGrad()
 _npu_sparse_flash_attention = _NpuSparseFlashAttention()
 _npu_sparse_lightning_indexer_grad_kl_loss = _NpuSparseLightningIndexerGradKlLoss()
+_npu_grouped_matmul_add = _NpuGroupedMatmulAdd()
 
 # The default Philox generator is advanced by ten before a dropout mask is generated, both here and in torch_npu
 # (`philox_engine_inputs(10)`), so that both frameworks consume the same amount of random state per call.
@@ -884,3 +887,75 @@ def npu_sparse_lightning_indexer_grad_kl_loss(
         query, key, query_index, key_index, weights, sparse_indices, softmax_max,
         softmax_sum, scale_value, query_rope, key_rope, actual_seq_qlen,
         actual_seq_klen, layout, sparse_mode, pre_tokens, next_tokens, sinks)
+
+
+def npu_grouped_matmul_add_(self, x, weight, group_list, *, transpose_x=True, transpose_weight=False,
+                            group_type=2, group_list_type=0):
+    r"""
+    Computes grouped matrix multiplication and accumulates the result into `self` in place on Ascend.
+
+    For K-axis grouping, group ``i`` computes
+
+    .. math::
+
+        y_i^{out} = x_i^T @ weight_i + y_i^{in},
+
+    where ``x_i`` and ``weight_i`` are the slices along the first dimension of `x` and `weight`.
+    The slices have shape :math:`(k_i, M)` and :math:`(k_i, N)`. The shape of `self` is
+    :math:`(g, M, N)`, where ``g`` is the number of groups. As in torch_npu, the accumulation is
+    written back to `self` in place and the returned Tensor shares its storage with `self`.
+
+    .. versionadded:: 3.0
+
+    Note:
+        Supports Ascend A2 and Ascend 950 in PyNative mode. Automatic differentiation is not
+        provided. This is the in-place `torch_npu.npu_grouped_matmul_add_` counterpart.
+        Group sizes require Ascend 950 with the CANN ``aclnnGroupedMatmulAddV2`` interface.
+        Use cumulative group ends on Ascend A2 and with earlier interfaces.
+
+    Args:
+        self (Tensor): Accumulation matrix with shape :math:`(g, M, N)` and dtype float32.
+        x (Tensor): Input matrix with shape :math:`(K, M)` and dtype float16 or bfloat16.
+        weight (Tensor): Weight matrix with shape :math:`(K, N)` with the same dtype as `x`.
+        group_list (Tensor): One-dimensional int64 group metadata with at most 1024 elements.
+            When `group_list_type` is 0, the values are the cumulative ends of the groups. When
+            `group_list_type` is 1, the values are the sizes of the groups.
+
+    Keyword Args:
+        transpose_x (bool, optional): Whether `x` is transposed. Only ``True`` is supported.
+            Default: ``True``.
+        transpose_weight (bool, optional): Whether `weight` is transposed. Only ``False`` is
+            supported. Default: ``False``.
+        group_type (int, optional): Grouping type. Only ``2`` (K-axis grouping) is supported.
+            Default: ``2``.
+        group_list_type (int, optional): Interpretation of `group_list`. Valid values are ``0``
+            (cumulative ends) and ``1`` (group sizes). Passing ``None`` selects ``0``. Default: ``0``.
+
+    Returns:
+        Tensor, with the same shape and dtype as `self`, sharing storage with the updated `self`.
+
+    Raises:
+        TypeError: If `x` or `weight` is not float16/bfloat16, their dtypes differ, `self` is not
+            float32, or `group_list` is not int64.
+        ValueError: If a rank, shape, group count, or keyword argument value is not supported.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> import numpy as np
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE, device_target="Ascend")
+        >>> x = Tensor(np.ones((512, 256), dtype=np.float16))
+        >>> weight = Tensor(np.ones((512, 256), dtype=np.float16))
+        >>> self_t = Tensor(np.zeros((2, 256, 256), dtype=np.float32))
+        >>> group_list = Tensor(np.array([256, 512], dtype=np.int64))
+        >>> out = mint.npu.npu_grouped_matmul_add_(self_t, x, weight, group_list)
+        >>> print(out.shape, out.dtype)
+        (2, 256, 256) Float32
+    """
+    if group_list_type is None:
+        group_list_type = 0
+    return _npu_grouped_matmul_add(self, x, weight, group_list, transpose_x, transpose_weight, group_type,
+                                   group_list_type)
