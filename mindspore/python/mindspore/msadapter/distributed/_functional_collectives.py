@@ -64,13 +64,8 @@ from msadapter.distributed.distributed_c10d import (
     all_to_all_single as legacy_all_to_all_single,
     reduce_scatter_tensor as legacy_reducescatter,
 )
-# from msadapter.fx.experimental.proxy_tensor import get_proxy_mode
-
-
-# try:
-#     from msadapter.utils._cxx_pytree import tree_map_only
-# except ImportError:
-#     from msadapter.utils._pytree import tree_map_only  # type: ignore[no-redef]
+from msadapter.fx.experimental import proxy_tensor
+from msadapter.utils._pytree import tree_map_only
 
 
 if msadapter._running_with_deploy():
@@ -129,8 +124,8 @@ And under eager execution:
 all_reduce(...)
   |--> _expand_group(...)               - same as above, but less critical for eager
   |--> c10d_functional.all_reduce(...)  - dispatches to real kernel OR records op in trace
-  |--> _maybe_wrap_tensor(...)          - AsyncTensor wrapper applied to returned tensor,
-                                          which issues wait_tensor() at the time of first use
+  |--> _maybe_wrap_tensor(...)          - defer wait_tensor() until first use only when
+                                          subclass dispatch and tracing checks are available
 """
 
 
@@ -805,25 +800,22 @@ class _FromTorchTensor(msadapter.autograd.Function):
         return grad_output
 
 
-def _are_we_tracing() -> bool:
-    """Return whether Dynamo or proxy tracing requires an explicit wait."""
-    if is_torchdynamo_compiling():
-        return True
-    # If functionalization is turned on, we are almost definitely compiling/tracing.
-    # (In particular, AOTAutograd traces a model once with functionalization on
-    #  but proxy tracing turned of, so this is how we detect it).
-    if (
-        msadapter._C._get_dispatch_mode(msadapter._C._TorchDispatchModeKey.FUNCTIONAL)
-        is not None
-    ):
-        return True
-    return get_proxy_mode() is not None
+def _can_defer_wait() -> bool:
+    """Defer only when a first-use hook is available and tracing can be ruled out."""
+    if not callable(getattr(msadapter.Tensor, "_make_wrapper_subclass", None)) or is_torchdynamo_compiling():
+        return False
+    get_dispatch_mode = getattr(msadapter._C, "_get_dispatch_mode", None)
+    mode_key = getattr(msadapter._C, "_TorchDispatchModeKey", None)
+    functional = getattr(mode_key, "FUNCTIONAL", None)
+    get_proxy_mode = getattr(proxy_tensor, "get_proxy_mode", None)
+    if not callable(get_dispatch_mode) or functional is None or not callable(get_proxy_mode):
+        return False
+    # Functionalization can be active even when proxy tracing is off (e.g. AOTAutograd).
+    return get_dispatch_mode(functional) is None and get_proxy_mode() is None
 
 
 def _maybe_wrap_tensor(self) -> msadapter.Tensor:
-    # Without wrapper subclasses, there is no dispatch hook to wait on first use.
-    # Complete the registered work before returning a plain tensor to the caller.
-    if not hasattr(msadapter.Tensor, "_make_wrapper_subclass") or _are_we_tracing():
+    if not _can_defer_wait():
         return wait_tensor(self)
     res = AsyncCollectiveTensor(self)
     return cast(msadapter.Tensor, res)

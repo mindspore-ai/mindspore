@@ -17,15 +17,20 @@
 # pylint: disable=wrong-import-order
 
 import importlib
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
 from mindspore import msadapter
+from mindspore.mint import distributed as mint_dist
+from msadapter.distributed import distributed_c10d as c10d
 from msadapter.distributed.c10d.process_group import (
     get_work_registry_size,
     process_registry,
     register_work,
 )
+from msadapter.distributed.distributed_c10d import _get_pg_default_device
 from msadapter.ops import _c10d_functional as c10d_functional
 
 
@@ -167,6 +172,57 @@ def test_all_reduce_preserves_input_and_registers_async_work(dispatch_setup):
     assert work.wait_count == 1
     assert c10d_functional.wait_tensor(output) is output
     assert work.wait_count == 1
+
+
+@pytest.mark.parametrize("missing", [
+    "msadapter._C._get_dispatch_mode",
+    "msadapter._C._TorchDispatchModeKey.FUNCTIONAL",
+    "msadapter.fx.experimental.proxy_tensor.get_proxy_mode",
+])
+def test_eager_all_reduce_waits_without_dispatch(dispatch_setup, monkeypatch, missing):
+    """Wait exactly once if any tracing query needed for deferred waits is missing."""
+    funcol = importlib.import_module("msadapter.distributed._functional_collectives")
+    _, group, work = dispatch_setup
+    monkeypatch.setattr("msadapter._C._get_dispatch_mode", lambda key: None, raising=False)
+    monkeypatch.setattr("msadapter._C._TorchDispatchModeKey", SimpleNamespace(FUNCTIONAL=0), raising=False)
+    monkeypatch.setattr("msadapter.fx.experimental.proxy_tensor.get_proxy_mode", lambda: None, raising=False)
+    monkeypatch.delattr(missing)
+    with patch.object(msadapter.Tensor, "_make_wrapper_subclass", create=True) as wrap:
+        output = funcol.all_reduce(make_tensor((2,)), "sum", group.name)
+    wrap.assert_not_called()
+    assert work.wait_count == 1
+    assert funcol.wait_tensor(output) is output
+    assert work.wait_count == 1
+
+
+def test_all_to_all_returns_native_work_for_uneven_lists():
+    """Reject strided outputs before launch and return native work for uneven buffers."""
+    group = c10d.ProcessGroup(c10d.PrefixStore("experts/", c10d.Store()), rank=0, size=2)
+    inputs = [make_tensor((1,)), make_tensor((2,))]
+    outputs = [make_tensor((1,)), make_tensor((3,))]
+    with patch.object(mint_dist, "all_to_all") as exchange:
+        strided = make_tensor((2, 3)).transpose(0, 1)
+        with pytest.raises(ValueError, match=r"output_tensors\[1\].*contiguous"):
+            c10d.all_to_all([outputs[0], strided], inputs, group=group, async_op=True)
+        work = c10d.all_to_all(outputs, inputs, group=group, async_op=True)
+    exchange.assert_called_once_with(outputs, inputs, group="experts", async_op=True)
+    assert work is exchange.return_value
+    work.wait.assert_not_called()
+
+
+def test_hccl_reduction_uses_local_device(monkeypatch):
+    """Use the local NPU for the default HCCL group and explicit NCCL subgroups."""
+    store = c10d.Store()
+    default = c10d.ProcessGroup(c10d.PrefixStore("world/", store), rank=0, size=2)
+    world = SimpleNamespace(default_pg=default, pg_map={default: ("hccl", store)}, group_count=1,
+                            pg_names={}, pg_group_ranks={}, tags_to_pg={}, pg_to_tag={})
+    monkeypatch.setattr(c10d, "_world", world)
+    with patch.object(c10d, "create_group"), patch.object(c10d, "_register_process_group"), \
+            patch.object(msadapter.npu, "current_device", return_value=4):
+        subgroup = c10d.new_group(ranks=[0], backend="nccl")
+        assert c10d.get_backend(subgroup) == "hccl"
+        assert _get_pg_default_device() == msadapter.device("npu:4")
+        assert _get_pg_default_device(subgroup) == msadapter.device("npu:4")
 
 
 def test_broadcast_validates_source_and_returns_a_clone(dispatch_setup):

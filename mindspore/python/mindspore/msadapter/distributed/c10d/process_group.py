@@ -8,6 +8,7 @@ import msadapter
 from msadapter import Tensor
 from msadapter.autograd.grad_mode import no_grad
 from mindspore.communication.comm_func import reduce, _is_split_sizes_empty
+from mindspore.mint import distributed as mint_dist
 from mindspore.mint.distributed.distributed import _get_all_to_all_single_numel_list
 from mindspore.communication import get_group_size
 from .types import _reduce_op_to_native
@@ -242,6 +243,23 @@ class ProcessGroup:
         tensor = tensors[0]
         _, handle = dist_comm_isend_op(tensor, dstRank, self._name, tag)
         return handle
+
+    def alltoall(self, output_tensors: List[Tensor], input_tensors: List[Tensor], opts=None):
+        """Exchange variable-size tensors into contiguous outputs and return the native handle."""
+        del opts  # The public all_to_all call owns the wait policy.
+        if len(input_tensors) != self._size or len(output_tensors) != self._size:
+            raise ValueError(
+                f"For 'all_to_all', both tensor lists must match group size {self._size}, "
+                f"but got {len(input_tensors)} inputs and {len(output_tensors)} outputs."
+            )
+        # The native kernel checks output addresses only after launching the exchange.
+        for index, tensor in enumerate(output_tensors):
+            if not tensor.is_contiguous() and tensor.numel() != 0:
+                raise ValueError(f"For 'all_to_all', output_tensors[{index}] must be contiguous.")
+        with no_grad():
+            return mint_dist.all_to_all(
+                output_tensors, input_tensors, group=self._name, async_op=True
+            )
 
     def alltoall_base(self, output, input, output_split_sizes, input_split_sizes, opts):
         split_sizes_empty = _is_split_sizes_empty(output_split_sizes) and _is_split_sizes_empty(input_split_sizes)
