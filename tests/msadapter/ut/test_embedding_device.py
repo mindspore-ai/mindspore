@@ -47,3 +47,35 @@ def test_embedding_device_under_ascend_context(device, dtype, padding_idx):
         output = module(indices)
         assert output.device.type == device
         np.testing.assert_array_equal(output.asnumpy(), values[[1, 1]])
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard')
+def test_sparse_embedding_cpu_to_ascend():
+    """Return the activation gradient to CPU before constructing the sparse weight gradient."""
+    with ms.DeviceCtx("Ascend", int(os.environ.get("DEVICE_ID", "0"))):
+        layer = msa.nn.Embedding(16, 4, sparse=True, device="cpu")
+        before = layer.weight.detach().asnumpy().copy()
+        indices = msa.tensor([1, 1, 3], dtype=msa.int64, device="cpu")
+        layer(indices).to("npu").sum().backward()
+        grad = layer.weight.grad
+        assert grad.device.type == "cpu" and grad.is_sparse
+        msa.optim.SparseAdam(layer.parameters()).step()
+        changed = np.any(layer.weight.detach().asnumpy() != before, axis=1)
+        np.testing.assert_array_equal(np.flatnonzero(changed), [1, 3])
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level1', card_mark='onecard')
+def test_sparse_embedding_ascend_training():
+    """Reject unsupported sparse gradients before renorm, while allowing inference."""
+    with ms.DeviceCtx("Ascend", int(os.environ.get("DEVICE_ID", "0"))):
+        indices = msa.tensor([1, 1, 3], dtype=msa.int64, device="npu")
+        weight = msa.ones((4, 2), device="npu")
+        layer = msa.nn.Embedding.from_pretrained(weight, freeze=False, sparse=True, max_norm=0.5)
+        with pytest.raises(NotImplementedError, match="sparse=True"):
+            layer(indices)
+        np.testing.assert_array_equal(layer.weight.detach().asnumpy(), np.ones((4, 2)))
+        frozen = msa.nn.Embedding.from_pretrained(weight, sparse=True)
+        np.testing.assert_array_equal(frozen(indices).asnumpy(), np.ones((3, 2)))
+        with msa.no_grad():
+            output = msa.nn.functional.embedding(indices, layer.weight, sparse=True)
+        np.testing.assert_array_equal(output.asnumpy(), np.ones((3, 2)))

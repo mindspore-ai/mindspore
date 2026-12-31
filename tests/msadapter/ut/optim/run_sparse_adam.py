@@ -134,3 +134,85 @@ def test_host_row_bounds(torch):
     assert bool(less_scalar(rows.min(), 0))
     assert not bool(less_scalar(rows.max(), 0))
     np.testing.assert_array_equal(less_scalar(rows, 0).asnumpy(), [True, False, False])
+
+
+def test_sparse_embedding_steps(torch):
+    """Accumulate repeated rows and update only the rows selected in each step."""
+    layer = torch.nn.Embedding(16, 4, sparse=True, device="cpu")
+    weight = layer.weight
+    opt = torch.optim.SparseAdam([weight], lr=0.01, betas=(0.5, 0.75))
+    expected = weight.detach().asnumpy().copy()
+    mean = np.zeros_like(expected)
+    variance = np.zeros_like(expected)
+    for step, ids in enumerate(([1, 1, 3], [3, 5]), start=1):
+        opt.zero_grad()
+        layer(torch.tensor(ids)).sum().backward()
+        grad = weight.grad
+        assert grad.is_sparse and grad.device.type == "cpu" and grad.shape == weight.shape
+        rows, counts = np.unique(ids, return_counts=True)
+        values = np.repeat(counts[:, None], 4, axis=1)
+        np.testing.assert_array_equal(grad.coalesce().indices().asnumpy(), rows[None, :])
+        np.testing.assert_array_equal(grad.coalesce().values().asnumpy(), values)
+        opt.step()
+        mean[rows] = 0.5 * mean[rows] + 0.5 * values
+        variance[rows] = 0.75 * variance[rows] + 0.25 * values ** 2
+        scale = 0.01 * np.sqrt(1 - 0.75 ** step) / (1 - 0.5 ** step)
+        expected[rows] -= scale * mean[rows] / (np.sqrt(variance[rows]) + 1e-8)
+        assert opt.state[weight]["step"] == step
+        np.testing.assert_allclose(weight.detach().asnumpy(), expected, atol=1e-7)
+        np.testing.assert_array_equal(opt.state[weight]["exp_avg"].asnumpy(), mean)
+        np.testing.assert_array_equal(opt.state[weight]["exp_avg_sq"].asnumpy(), variance)
+
+
+def test_sparse_embedding_padding_and_accumulation(torch):
+    """Filter padding and keep row values aligned across two backward passes."""
+    weight = torch.nn.Parameter(torch.ones(4, 2))
+    ids = torch.tensor([[1, 3], [0, 1]], dtype=torch.int32)
+    for _ in range(2):
+        out = torch.nn.functional.embedding(ids, weight, padding_idx=-1, sparse=True)
+        out.backward(torch.arange(8, dtype=torch.float32).reshape(2, 2, 2))
+    grad = weight.grad.coalesce()
+    np.testing.assert_array_equal(grad.indices().asnumpy(), [[0, 1]])
+    np.testing.assert_array_equal(grad.values().asnumpy(), [[8, 10], [12, 16]])
+
+
+@pytest.mark.parametrize("ids", [[], [0, 0]])
+def test_empty_sparse_embedding(torch, ids):
+    """Empty lookups and padding-only lookups produce an empty row-sparse gradient."""
+    layer = torch.nn.Embedding(4, 2, padding_idx=0, sparse=True)
+    layer(torch.tensor(ids, dtype=torch.long)).sum().backward()
+    grad = layer.weight.grad
+    assert grad.is_sparse and grad.shape == layer.weight.shape
+    assert grad.coalesce().indices().shape == (1, 0)
+    assert grad.coalesce().values().shape == (0, 2)
+
+
+def test_embedding_gradient_modes(torch):
+    """Keep the default dense path and reject frequency scaling only on sparse backward."""
+    layer = torch.nn.Embedding(4, 2)
+    ids = torch.tensor([1, 1, 3])
+    layer(ids).sum().backward()
+    assert not layer.weight.grad.is_sparse
+    np.testing.assert_array_equal(layer.weight.grad.asnumpy(), [[0, 0], [2, 2], [0, 0], [1, 1]])
+    out = torch.nn.functional.embedding(ids, layer.weight, scale_grad_by_freq=True, sparse=True)
+    with pytest.raises(RuntimeError, match="scale_grad_by_freq"):
+        out.sum().backward()
+
+
+@pytest.mark.parametrize("max_norm", [None, 0.0, 1.0, 0])
+def test_sparse_embedding_max_norm(torch, max_norm):
+    """Renormalize selected rows in place without changing the sparse gradient."""
+    weight = torch.nn.Parameter(torch.tensor([[1., 1.], [3., 4.], [5., 6.], [0., 2.]]))
+    alias = weight.detach()
+    expected = alias.asnumpy().copy()
+    indices = torch.tensor([[1, 1], [3, 1]], dtype=torch.int32)
+    output = torch.nn.functional.embedding(indices, weight, max_norm=max_norm, sparse=True)
+    if max_norm is not None:
+        expected[[1, 3]] = np.array([[0.6, 0.8], [0., 1.]]) * max_norm
+    np.testing.assert_allclose(output.detach().asnumpy(), expected[indices.asnumpy()], atol=1e-6)
+    np.testing.assert_allclose(alias.asnumpy(), expected, atol=1e-6)
+    np.testing.assert_allclose(weight.detach().asnumpy(), expected, atol=1e-6)
+    output.sum().backward()
+    grad = weight.grad.coalesce()
+    np.testing.assert_array_equal(grad.indices().asnumpy(), [[1, 3]])
+    np.testing.assert_array_equal(grad.values().asnumpy(), [[3., 3.], [1., 1.]])
