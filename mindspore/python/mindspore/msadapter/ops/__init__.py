@@ -1,10 +1,11 @@
 """core ops like torch funcional api"""
 import importlib
 from msadapter.library import _REGISTRY, _call
+from msadapter._ops import OpOverload as _OpOverload
 from msadapter.ops import optim, array, blas, comparison, pointwise, creation, random, reduction, other, \
     tensor, spectral, _inner, comm_func, prim
 
-from mindspore.ops.auto_generate import sigmoid_grad_op
+from mindspore.ops.auto_generate import sigmoid_grad_op, view as _native_view
 from .array import *
 from .blas import *
 from .comparison import *
@@ -69,8 +70,30 @@ _ATEN_IMPLS = {
 }
 
 
+class _ViewOp(_OpOverload):
+    """Keep a stable overload for dispatch handlers that look up views by identity."""
+
+    __name__ = "view.default"
+
+    @staticmethod
+    def name():
+        """Return the qualified ATen operator name."""
+        return "aten::view"
+
+    @property
+    def default(self):
+        """Return the default view overload."""
+        return self
+
+
+def _aten_view(source, size):
+    """Run the native view op without routing Tensor.view through reshape."""
+    return _native_view(source, tuple(size))
+
+
 class _AtenNamespace:
     topk = _topk_op
+    view = _ViewOp("aten.view.default", _aten_view)
 
     def __getattr__(self, name):
         return _AtenOp(name, _ATEN_IMPLS.get(name))
