@@ -45,19 +45,13 @@ CommHandle::~CommHandle() {
                     << ", CommHandle=" << this
                     << ". Please ensure to call wait() on the CommHandle returned from async communication operations.";
   }
-  MS_LOG(DEBUG) << "DestroyEvent: event=" << event_ << ", op_name=" << op_name_ << ", wait_called=" << wait_called
-                << ", CommHandle=" << this;
-  // Don't access device_ctx_ here - it may be a dangling pointer during process exit after ClearResAtexit()
-  // has destroyed the DeviceContext. Call DestroyEvent directly on the event object instead.
-  try {
-    if (!event_->DestroyEvent()) {
-      MS_LOG(WARNING) << "DestroyEvent failed in CommHandle destructor, event=" << event_ << ", op_name=" << op_name_;
-    }
-  } catch (const std::exception &e) {
-    MS_LOG(WARNING) << "DestroyEvent exception in CommHandle destructor: " << e.what() << ", event=" << event_
-                    << ", op_name=" << op_name_;
-  }
-  MS_LOG(DEBUG) << "DestroyEvent done, event: " << event_;
+  MS_LOG(DEBUG) << "Release event reference: event=" << event_ << ", op_name=" << op_name_
+                << ", wait_called=" << wait_called << ", CommHandle=" << this;
+  // The same event is also registered into the cross-stream memory pool by
+  // DeviceAddressUtils::ProcessCrossStreamAddressWithEvent, and that pool queries it again in
+  // SyncAllEvents. Destroying the event here would leave a destroyed event in the pool list, so only
+  // drop this handle's reference and let the shared ownership destroy the runtime event once nobody
+  // (neither the handle nor the memory pool) refers to it any more.
   event_ = nullptr;
 }
 
