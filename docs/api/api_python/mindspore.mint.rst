@@ -781,6 +781,7 @@ NPU 自定义算子
     :nosignatures:
     :template: classtemplate.rst
 
+    mindspore.mint.npu.npu_dynamic_quant
     mindspore.mint.npu.npu_rms_norm
     mindspore.mint.npu.npu_swiglu
     mindspore.mint.npu.npu_fusion_attention
