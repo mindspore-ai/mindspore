@@ -21,6 +21,7 @@ pybind11_add_module(msa_thirdparty NO_EXTRAS
     cann_ops_transformer/mhc/mhc_pre_sinkhorn_backward.cpp
     cann_ops_transformer/mhc/mhc_post.cpp
     cann_ops_transformer/mhc/mhc_post_backward.cpp
+    omni_training_custom_ops/mhc_post_grad.cpp
 )
 target_include_directories(msa_thirdparty PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
@@ -37,7 +38,7 @@ target_include_directories(msa_thirdparty PRIVATE
 target_compile_definitions(msa_thirdparty PRIVATE CUSTOM_ASCEND_OP)
 target_link_libraries(msa_thirdparty PRIVATE
     mindspore_core mindspore_ms_backend mindspore_pynative mindspore_pyboost
-    mindspore_ops_ascend mindspore_ascend ${ACL}
+    mindspore_ops_ascend mindspore_ascend mindspore_extension_ascend_aclnn ${ACL}
 )
 # The installed module lives in mindspore/msa_thirdparty. Resolve
 # MindSpore libraries relative to it, without embedding build-machine paths.
