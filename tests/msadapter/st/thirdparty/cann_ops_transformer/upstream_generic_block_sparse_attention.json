@@ -1,0 +1,97 @@
+{
+  "repository": "https://gitcode.com/zlynn/ops-transformer.git",
+  "commit": "3f3d1a667ee50a41da31683012436c405c7eb9b7",
+  "repository_note": "ops-transformer working fork of the zlynn account, pristine checkout (no local modifications); the upstream project remote is not recorded in the fork's git remotes.",
+  "operator_directories": [
+    "attention/generic_block_sparse_attention",
+    "attention/generic_block_sparse_attention_metadata",
+    "attention/generic_block_sparse_attention_grad"
+  ],
+  "public_names": [
+    "cann_ops_transformer.generic_block_sparse_attention",
+    "cann_ops_transformer.generic_block_sparse_attention_metadata",
+    "cann_ops_transformer.generic_block_sparse_attention_grad"
+  ],
+  "device_ops": "GenericBlockSparseAttention / GenericBlockSparseAttentionMetadata / GenericBlockSparseAttentionGrad (CANN built-in ops-transformer component, not a vendor package)",
+  "aclnn": [
+    "aclnnGenericBlockSparseAttention",
+    "aclnnGenericBlockSparseAttentionMetadata",
+    "aclnnGenericBlockSparseAttentionGrad"
+  ],
+  "chip_support_upstream": {
+    "Ascend 950PR/950DT series": true,
+    "Atlas A3 series": true,
+    "Atlas A2 series": true,
+    "source": "product support table of the vendored aclnnGenericBlockSparseAttention.md"
+  },
+  "files": {
+    "LICENSE": "32a9fe9e42ffbeef62ad2a4cb6e0d9acba4bf95f84b78a1e16c05c5c4d34072e",
+    "aclnnGenericBlockSparseAttention.md": "bafd48e89aa0423810f52d2c33422f434d4c9266eb4fa6e4a0879b1752334c64",
+    "aclnnGenericBlockSparseAttention_en.md": "ca19aabd1f7f1bd8315bdeaeb1893b846a83f5ce752879d2de21fb9b9cebd668",
+    "aclnnGenericBlockSparseAttentionGrad.md": "dbc10658236359324fb1c5ab5e7f60d731350ef904952caddb713512a721f5fd",
+    "aclnnGenericBlockSparseAttentionGrad_en.md": "f8d8dc8a648bc3febb1e930deb7a02aaf87815c8b55b900507f24f23965216cd",
+    "aclnnGenericBlockSparseAttentionMetadata.md": "3a1def0ee3800869b27ce9e91dfa9f5d0127fa5ffef98f2bc9f041ad6656a784",
+    "aclnnGenericBlockSparseAttentionMetadata_en.md": "8b18413b1daee338f3f01aee1fabeee39c7d3a120fcfd2e482f83085fcc37cd9"
+  },
+  "source_paths": {
+    "LICENSE": "LICENSE",
+    "aclnnGenericBlockSparseAttention.md": "attention/generic_block_sparse_attention/docs/aclnnGenericBlockSparseAttention.md",
+    "aclnnGenericBlockSparseAttention_en.md": "attention/generic_block_sparse_attention/docs/aclnnGenericBlockSparseAttention_en.md",
+    "aclnnGenericBlockSparseAttentionGrad.md": "attention/generic_block_sparse_attention_grad/docs/aclnnGenericBlockSparseAttentionGrad.md",
+    "aclnnGenericBlockSparseAttentionGrad_en.md": "attention/generic_block_sparse_attention_grad/docs/aclnnGenericBlockSparseAttentionGrad_en.md",
+    "aclnnGenericBlockSparseAttentionMetadata.md": "attention/generic_block_sparse_attention_metadata/docs/aclnnGenericBlockSparseAttentionMetadata.md",
+    "aclnnGenericBlockSparseAttentionMetadata_en.md": "attention/generic_block_sparse_attention_metadata/docs/aclnnGenericBlockSparseAttentionMetadata_en.md"
+  },
+  "source_paths_note": "All source_paths values are ops-transformer repository-root relative; the LICENSE lives at the repository root.",
+  "test_source_boundary": {
+    "upstream_atk_cases": [],
+    "upstream_python_accuracy_suite": null,
+    "reason": "The upstream ST asset for the forward op is the ATK executor (tests/st/aclnnGenericBlockSparseAttention/executor_aclnnGenericBlockSparseAttention.py), which is coupled to the atk.tasks harness and torch_npu; it carries no host-side numeric assertion runnable without that environment, so it is recorded by path and sha256 instead of vendored. The torch-side python wrappers and their csrc bridges are recorded the same way. Review clarification (2026-12-31): the paired acceptance matrix has no upstream ATK case set for this operator, so its groups are generated in-repo and named selfbuilt / selfbuilt_msplan (both engines replay one saved upstream planner schedule per selfbuilt case; in the msplan group the MS side generates metadata with the real MS planner while torch side replays the cache). The shared comparator is torch.allclose with rtol=atol=2e-2; every empty comparator output is annotated with empty_placeholder in the artifact summary.",
+    "uncopied_upstream_references": {
+      "files": {
+        "generic_block_sparse_attention.py": "e7a4bff038a9c66f2c335f4f68e27598247e66f7ec87eee744ded2d5f7b6a9c8",
+        "generic_block_sparse_attention.cpp": "a40109d5edd042bda245ff1e75ae1875c1ed9965e5537f81a39f53346daf7823",
+        "executor_aclnnGenericBlockSparseAttention.py": "742cea5706a1f01274cb1b87ab7ed1bde7159b445c750be7646d96de33e112c2",
+        "generic_block_sparse_attention_grad.py": "30a5192a246cfccc0e316b41b0e233d6718bb2c6188c0db45075db1243ed50b4",
+        "generic_block_sparse_attention_grad.cpp": "e2be6b1c390b83d04bdc3520c401dd2df3b8391c9c68ffafacff6ab2605602d1",
+        "op_kernel_generic_block_sparse_attention.cpp": "429a501c48a897e369472cce710e2fa4524a4c16d332fb61c627cef007c63bf0"
+      },
+      "source_paths": {
+        "generic_block_sparse_attention.py": "attention/generic_block_sparse_attention/torch_extension/generic_block_sparse_attention.py",
+        "generic_block_sparse_attention.cpp": "attention/generic_block_sparse_attention/torch_extension/csrc/generic_block_sparse_attention.cpp",
+        "executor_aclnnGenericBlockSparseAttention.py": "attention/generic_block_sparse_attention/tests/st/aclnnGenericBlockSparseAttention/executor_aclnnGenericBlockSparseAttention.py",
+        "generic_block_sparse_attention_grad.py": "attention/generic_block_sparse_attention_grad/torch_extension/generic_block_sparse_attention_grad.py",
+        "generic_block_sparse_attention_grad.cpp": "attention/generic_block_sparse_attention_grad/torch_extension/csrc/generic_block_sparse_attention_grad.cpp",
+        "op_kernel_generic_block_sparse_attention.cpp": "attention/generic_block_sparse_attention/op_kernel/generic_block_sparse_attention.cpp"
+      }
+    }
+  },
+  "numeric_standard": {
+    "forward_and_metadata": "MS-owned documented-semantics reference (gbsa_reference.py, float64): per query token the selected KV blocks come from sparse_block_idx truncated by sparse_block_count, invalid entries are -1, the causal window ends at history + t + 1, query heads inside one GQA group share the pattern (layout_sparse_pattern=4, TND query, dense view of the paged KV cache, block_x=1) - derived from the vendored aclnn contract and the upstream ATK executor's non-quantized golden logic. On-device acceptance on Ascend 950DT (CANN 9.3.0-beta.1): the paged causal recipe (TND query + PA_BBND paged KV with page size == block_shape[1], planner metadata pre-computed with the same attributes, int64 cu_seqlens_q, int32 seqused_kv, mask_mode=1, pattern=4) matches the float64 reference within numpy.allclose(rtol=2e-2, atol=2e-2); measured max abs diff 2.1e-3 on the two-batch case and within tolerance on the GQA case. The planner schedule header carries the upstream MSAS magic (0x5341534D) and protocol version 8 on this build (the upstream ATK executor's decoder expects version 11; this bridge does not decode the schedule body).",
+    "grad": "The gradient TU/wrapper are exercised by the CPU mock UT (argument order, saved-tensor replay, validation). On-device, one mechanical end-to-end run succeeded on Ascend 950DT during this change (grad entry returning dq/dk/dv for a 32-token causal case with a pattern=1 re-encoded plan, real float32 LSE from the float64 reference, planner metadata, softmax_precision=0), but its numerics were not accepted against the reference and the run is not automatable on this build:",
+    "build_divergences_and_blocks": [
+      "the forward rejects returnSoftmaxlse=1 for socVer=4 (Ascend 950) although the vendored product table lists LSE output as supported for 950 non-quantized calls, so no LSE tensor can be produced by the forward on this build",
+      "the grad rejects an empty (shape [0]) softmax_lse input and requires layoutQ == layoutKv, so the paged forward configuration (TND query + PA_BBND KV, the only KV layout this build accepts - dense TND KV is rejected with 'Unsupported layoutKv=TND on this platform') cannot feed the grad",
+      "the grad only accepts layout_sparse_pattern=1 and residual_block_mode=0, and softmaxPrecision == 0, while the forward's planner only accepts pattern=4 on this build",
+      "the metadata planner rejects maskType=0 on this SoC (causal only) and rejects TND KV and headDim != 128 / blockShapeY != 128 combinations that the vendored product table declares supported",
+      "the metadata planner's pattern=1 re-plan inside the grad is non-deterministic on this build (the same accepted call fails on a repeat), which blocks any automated grad case",
+      "the native grad rejects the documented pattern-0 form at the workspace stage (EZ1001: metadata is nullptr behind the 161001 workspace failure), so no metadata-free grad configuration exists on this build despite the vendored grad document marking metadata as optional",
+      "the A4C4 (quant_mode=4) packed-input path is rejected at the metadata workspace stage (161002) for all three storage views (dense TND KV, paged PA_BBND, paged offset view) with head_dim=192, consistent with the planner's measured headDim==128 restriction; the calls are accepted at call time and fail on sync"
+    ],
+    "tolerance_disclosure": "numpy.allclose(rtol=2e-2, atol=2e-2) on float64-cast outputs (float16 device tensors against the float64 reference). The upstream ATK executor declares its own per-quantType golden sections with kernel-aligned BM numerics; those are kept verbatim upstream and not rewritten here.",
+    "contract_basis": "aclnnGenericBlockSparseAttention{,Metadata,Grad}.md (two-phase C prototypes, sparse pattern table for layout_sparse_pattern=4, per-product constraint sections) and the upstream torch wrapper's validation logic drive the MS-owned contract checks"
+  },
+  "local_adjustments": {
+    "files": [],
+    "scope": "Vendored docs and the LICENSE are verbatim byte copies; no local edits."
+  },
+  "review_reverification_2026_12_31": {
+    "commit": "c367f44bb5b0d5b7ee15e2558d0b9834da485b06",
+    "device": "Ascend 950DT card 2 (shared 8-card host), CANN 9.3.0-beta.1, driver 25.1.rc3.2",
+    "scope": "full re-verification of the review-fix commit (13 files)",
+    "mock_ut": "9/9 passed (CPU mock, ms-verify venv; includes the new backward-contract gating cases)",
+    "st": "6 passed + 2 skipped of 8 (skip reasons carry the verbatim measured errors: pattern-0 grad 161001/EZ1001; A4C4 three views 161002)",
+    "paired": "8/8 cases bitwise equal with max_abs_error = 0 (selfbuilt 6 + selfbuilt_msplan 2)",
+    "environment": "installed-package overlay rebuilt from the fix tree (recompiled forward TU + relinked _ms_ops.so, NEEDED list identical), fully restored to the pre-overlay state afterwards (pristine _ms_ops.so sha e1bb09ccc8a95484 restored)"
+  }
+}
