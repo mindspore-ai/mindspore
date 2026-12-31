@@ -21,6 +21,7 @@
 #include "fla_npu/bindings.h"
 #include "cann_ops_nn/bindings.h"
 #include "cann_ops_transformer/bindings.h"
+#include "omni_training_custom_ops/bindings.h"
 
 namespace {
 std::string GetNpuFormat(const ms::Tensor &input) {
@@ -68,4 +69,7 @@ PYBIND11_MODULE(_ms_ops, module) {
   mindspore::msa::cann_ops_transformer::RegisterMhcPreSinkhornBackward(cann_ops_transformer);
   mindspore::msa::cann_ops_transformer::RegisterMhcPost(cann_ops_transformer);
   mindspore::msa::cann_ops_transformer::RegisterMhcPostBackward(cann_ops_transformer);
+  auto omni = module.def_submodule("omni_training_custom_ops", "Omni training custom operators.");
+  mindspore::msa::omni_training_custom_ops::RegisterAggregateHidden(omni);
+  mindspore::msa::omni_training_custom_ops::RegisterAggregateHiddenGrad(omni);
 }
