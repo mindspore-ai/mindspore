@@ -1,5 +1,6 @@
 """other op"""
 import copy
+import numbers
 import msadapter
 import numpy as np
 import mindspore
@@ -775,15 +776,98 @@ def meshgrid(*tensors, indexing=None):
 
 # repeat_interleave
 has_repeat_interleave = hasattr(mindspore.mint, 'repeat_interleave')
-def repeat_interleave(*args, **kwargs):
-    if use_pyboost() and has_repeat_interleave:
-        return mindspore.mint.repeat_interleave(*args, **kwargs)
 
-    input, repeats, dim = args.get('input'), args.get('repeats'), args.get('dim')
-    if input.dtype == mindspore.bool_:
-        input = input.int()
-        return input.repeat(repeats, dim).bool()
-    return input.repeat(repeats, dim)
+
+def _repeat_interleave_validate(input_tensor, repeats, dim, output_size):
+    if not isinstance(input_tensor, mindspore.Tensor):
+        raise TypeError(
+            f"repeat_interleave(): argument 'input' must be Tensor, not {type(input_tensor).__name__}")
+    ndim = input_tensor.ndim
+    if dim is not None:
+        if isinstance(dim, bool) or not isinstance(dim, numbers.Integral):
+            raise TypeError(f"repeat_interleave(): argument 'dim' must be int or None, not {type(dim).__name__}")
+        dim = int(dim)
+        if ndim == 0:
+            raise IndexError(
+                f"Dimension out of range (expected to be in range of [-1, 0], but got {dim + 1})")
+        if dim < -ndim or dim >= ndim:
+            raise IndexError(
+                f"Dimension out of range (expected to be in range of [{-ndim}, {ndim - 1}], but got {dim})")
+        if dim < 0:
+            dim += ndim
+    count = input_tensor.numel() if dim is None else int(input_tensor.shape[dim])
+    if isinstance(repeats, mindspore.Tensor):
+        if repeats.dtype == mindspore.bool_:
+            raise NotImplementedError("\"repeat_interleave_cpu\" not implemented for 'Bool'")
+        if repeats.is_floating_point() or repeats.is_complex():
+            raise TypeError(
+                f"repeat_interleave(): argument 'repeats' must be int or integer Tensor, "
+                f"not {repeats.dtype}")
+        if repeats.ndim == 0:
+            repeat_scalar = int(repeats.item())
+            if repeat_scalar < 0:
+                raise RuntimeError("repeats can not be negative")
+            expected_size = count * repeat_scalar
+        elif repeats.ndim == 1:
+            repeat_values = [int(value) for value in repeats.reshape(-1).tolist()]
+            if min(repeat_values, default=0) < 0:
+                raise RuntimeError("repeats can not be negative")
+            if len(repeat_values) != count:
+                dim_label = 0 if dim is None else dim
+                raise RuntimeError(
+                    "repeats must have the same size as input along dim, but got "
+                    f"repeats.size(0) = {len(repeat_values)} and input.size({dim_label}) = {count}")
+            expected_size = sum(repeat_values)
+        else:
+            raise RuntimeError("repeats must be a 0-D or 1-D tensor")
+    elif isinstance(repeats, numbers.Integral):
+        repeat_scalar = int(repeats)
+        if repeat_scalar < 0:
+            raise RuntimeError("Repeats must be non-negative")
+        expected_size = count * repeat_scalar
+    else:
+        raise TypeError(
+            f"repeat_interleave(): argument 'repeats' must be int or Tensor, not {type(repeats).__name__}")
+    if output_size is not None:
+        if isinstance(output_size, bool) or not isinstance(output_size, numbers.Integral):
+            raise TypeError(
+                f"repeat_interleave(): argument 'output_size' must be int, not {type(output_size).__name__}")
+        if int(output_size) != expected_size:
+            raise RuntimeError(
+                f"repeat_interleave: Invalid output_size, expected {expected_size} but got {output_size}")
+    return dim, int(output_size) if output_size is not None else None
+
+
+def _repeat_interleave_fallback(input_tensor, repeats, dim, output_size):
+    del output_size
+    if dim is None:
+        input_tensor = input_tensor.reshape(-1)
+        dim = 0
+    dim_size = int(input_tensor.shape[dim])
+    if isinstance(repeats, mindspore.Tensor):
+        if repeats.ndim == 0:
+            repeat_values = [int(repeats.item())] * dim_size
+        else:
+            repeat_values = [int(value) for value in repeats.reshape(-1).tolist()]
+    else:
+        repeat_values = [int(repeats)] * dim_size
+    indices = []
+    for index, repeat in enumerate(repeat_values):
+        indices.extend([index] * repeat)
+    index_tensor = mindspore.Tensor(indices, dtype=mindspore.int64)
+    if hasattr(mindspore.mint, 'index_select'):
+        return mindspore.mint.index_select(input_tensor, dim, index_tensor)
+    return ops.index_select(input_tensor, dim, index_tensor)
+
+
+def repeat_interleave(input, repeats, dim=None, *, output_size=None):
+    """Repeat elements of a tensor, matching PyTorch's positional/keyword API."""
+    dim, checked_output_size = _repeat_interleave_validate(input, repeats, dim, output_size)
+    if has_repeat_interleave:
+        if checked_output_size is None:
+            return mindspore.mint.repeat_interleave(input, repeats, dim=dim)
+        return mindspore.mint.repeat_interleave(input, repeats, dim=dim, output_size=checked_output_size)
+    return _repeat_interleave_fallback(input, repeats, dim, checked_output_size)
 
 # roll
 DEVICE_TARGET = mindspore.get_context('device_target')
