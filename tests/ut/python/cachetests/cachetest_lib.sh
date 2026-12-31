@@ -22,8 +22,9 @@ CURRPATH=$(cd "$(dirname $0)" || exit; pwd)
 TESTPATH=$(cd "${CURRPATH}/../dataset" || exit; pwd)
 PROJECT_PATH=$(cd "${CURRPATH}/../../../../" || exit; pwd)
 
-if [ "x${BUILD_PATH}" == "x" ]; then
-   BUILD_PATH=${PROJECT_PATH}/build
+if [[ -z "${BUILD_PATH:-}" ]]; then
+   source "$PROJECT_PATH/scripts/build/abi.sh" || exit 1
+   set_ms_build_path "$PROJECT_PATH" || exit 1
 fi
 echo "Using test path: ${TESTPATH}"
 echo "Using build path: ${BUILD_PATH}"
@@ -39,7 +40,7 @@ session_id=0
 
 # sanity check on the dataset-cache
 
-if [ ! -f ${CACHE_ADMIN} ]; then
+if [ ! -f "${CACHE_ADMIN}" ]; then
    echo "Could not find dataset-cache binary. ${CACHE_ADMIN}"
    exit 1
 fi

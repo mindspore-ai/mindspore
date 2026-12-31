@@ -43,40 +43,46 @@ def test_repeated_packaging_keeps_source_tree_clean(tmp_path, config):
 
 
 @pytest.mark.skipif(sys.platform != "linux" or not shutil.which("cmake"), reason="Requires Linux and CMake")
-@pytest.mark.parametrize("precreate_output", [False, True])
-def test_abi1_archive_path(tmp_path, precreate_output):
+@pytest.mark.parametrize("legacy_symlink", [False, True])
+def test_abi1_archive_path(tmp_path, legacy_symlink):
     """
     Feature: Collect ABI 1 wheels through the standard output path.
-    Description: Package twice, then switch to ABI 0 and back in the same checkout.
-    Expectation: The archive sees the current ABI 1 wheel and checksum without overwriting an ABI 0 build.
+    Description: Package twice with a fresh checkout or a symlink from an earlier ABI 1 build.
+    Expectation: The wheel and checksum are written directly to the repository's output directory.
     """
     archive = tmp_path / "output"
     isolated = tmp_path / "build/abi1/output"
-    if precreate_output:
-        archive.mkdir()
-    stage = tmp_path / "package"
+    if legacy_symlink:
+        isolated.mkdir(parents=True)
+        (isolated / "old.whl").write_bytes(b"old")
+        archive.symlink_to(isolated.relative_to(tmp_path), target_is_directory=True)
+    stage = tmp_path / "build/abi1/package"
     (stage / "mindspore").mkdir(parents=True)
     (stage / "mindspore.egg-info").mkdir()
     (stage / "dist").mkdir()
     (tmp_path / "setup.py").touch()
 
-    def package(destination, contents):
+    # Let the top-level CMake logic select the output directory without building native targets.
+    config = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+    script = tmp_path / "package.cmake"
+    script.write_text(config[config.index("set(CPACK_MS_OUTPUT_DIR"):], encoding="utf-8")
+    (tmp_path / "cmake").mkdir()
+    shutil.copy2(ROOT / "cmake/package_script.cmake", tmp_path / "cmake/package.cmake")
+
+    def package(contents):
         (stage / "dist/mindspore-1.0-py3-none-any.whl").write_bytes(contents)
         subprocess.run(["cmake", "-DCMAKE_SYSTEM_NAME=Linux", "-DCMAKE_HOST_SYSTEM_PROCESSOR=x86_64",
                         f"-DCPACK_CMAKE_SOURCE_DIR={tmp_path}", f"-DCPACK_PACK_ROOT_DIR={stage}",
-                        f"-DCPACK_MS_OUTPUT_DIR={destination}", "-DCPACK_MS_PACKAGE_NAME=mindspore",
+                        f"-DBUILD_PATH={stage.parent}", "-DMS_CXX11_ABI=1", "-DCPACK_MS_PACKAGE_NAME=mindspore",
                         f"-DCPACK_PYTHON_EXE={sys.executable}", "-DCPACK_PYTHON_VERSION=3.10",
-                        "-P", str(ROOT / "cmake/package_script.cmake")], cwd=tmp_path, check=True, timeout=30)
+                        "-P", str(script)], cwd=tmp_path, check=True, timeout=30)
 
     name = "mindspore-1.0-cp310-cp310-linux_x86_64.whl"
     for contents in (b"first", b"second"):
-        package(isolated, contents)
-        assert (archive / name).samefile(isolated / name)
+        package(contents)
+        assert not archive.is_symlink()
         assert (archive / name).read_bytes() == contents
         assert (archive / (name + ".sha256")).read_text().split() == [hashlib.sha256(contents).hexdigest(), name]
 
-    package(archive, b"abi0")
-    assert (isolated / name).read_bytes() == b"second"
-    package(isolated, b"abi1")
-    assert (archive / name).read_bytes() == b"abi0"
-    assert (isolated / name).read_bytes() == b"abi1"
+    if legacy_symlink:
+        assert (isolated / "old.whl").read_bytes() == b"old"

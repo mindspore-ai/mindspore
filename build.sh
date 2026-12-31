@@ -17,8 +17,8 @@
 set -e
 BASEPATH=$(cd "$(dirname $0)"; pwd)
 export CUDA_PATH=""
-export BUILD_PATH="${BASEPATH}/build/"
 
+source ./scripts/build/abi.sh
 source ./scripts/build/usage.sh
 source ./scripts/build/default_options.sh
 source ./scripts/build/option_proc_debug.sh
@@ -62,23 +62,16 @@ make_clean()
 echo "---------------- MindSpore: build start ----------------"
 init_default_options
 process_options "$@"
-case "${ENABLE_GLIBCXX:-OFF}" in
-  ON|on|1)
-    ENABLE_GLIBCXX=ON
-    # Keep the default build tree, generated files and package staging area separate.
-    export BUILD_PATH="${BASEPATH}/build/abi1"
-    if [[ "$RUN_TESTCASES" == "on" ]]; then
-      ut_root="${BASEPATH}/build/mindspore"
-      if [[ -f "$ut_root/tests/ut/cpp/ut_INTERNAL_KERNEL_tests" ]] ||
-         grep -qsiE '^ENABLE_GLIBCXX:BOOL=(OFF|0)$' "$ut_root/CMakeCache.txt"; then
-        echo "ABI 1 unit tests require in-place libraries. Use a separate checkout from the ABI 0 build." >&2
-        exit 1
-      fi
-    fi
-    ;;
-  OFF|off|0) ENABLE_GLIBCXX=OFF ;;
-  *) echo "ENABLE_GLIBCXX must be ON, OFF, 1 or 0" >&2; exit 1 ;;
-esac
+set_ms_build_path "$BASEPATH"
+export BUILD_PATH
+if [[ "$ENABLE_GLIBCXX" == "ON" && "$RUN_TESTCASES" == "on" ]]; then
+  ut_root="${BASEPATH}/build/mindspore"
+  if [[ -f "$ut_root/tests/ut/cpp/ut_INTERNAL_KERNEL_tests" ]] ||
+     grep -qsiE '^ENABLE_GLIBCXX:BOOL=(OFF|0)$' "$ut_root/CMakeCache.txt"; then
+    echo "ABI 1 unit tests require in-place libraries. Use a separate checkout from the ABI 0 build." >&2
+    exit 1
+  fi
+fi
 parse_device
 
 mkdir -pv "${BUILD_PATH}/package/mindspore/lib"
@@ -90,9 +83,14 @@ build_mindspore
 if [[ "X$ENABLE_MAKE_CLEAN" = "Xon" ]]; then
   make_clean
 fi
+source_package="${BASEPATH}/mindspore/python/mindspore"
 if [[ "$ENABLE_GLIBCXX" == "ON" && "$(uname -s)" == "Linux" && "$RUN_TESTCASES" != "on" ]]; then
     # Do not mix host libraries with an existing ABI 0 in-place installation.
-    echo "ABI 1 package output: ${BUILD_PATH}/output (skipping in-place deployment)"
+    echo "ABI 1 package output: ${BASEPATH}/output (skipping in-place deployment)"
+    if compgen -G "$source_package/*.so" > /dev/null || compgen -G "$source_package/lib/*.so*" > /dev/null; then
+        echo "[WARNING] Existing libraries in $source_package were not updated and may use a different ABI." >&2
+        echo "Remove ${BASEPATH}/mindspore/python from PYTHONPATH before testing the wheel in ${BASEPATH}/output." >&2
+    fi
 elif [[ "X$ENABLE_ACL" == "Xon" ]] && [[ "X$ENABLE_D" == "Xoff" ]]; then
     echo "acl mode, skipping deploy phase"
     rm -rf ${BASEPATH}/output/_CPack_Packages/
@@ -106,7 +104,7 @@ else
         cp -f "${BUILD_PATH}"/mindspore/tests/ut/cpp/ut_*_tests "$ut_root/tests/ut/cpp/"
         cp -rf "${BUILD_PATH}/mindspore/googletest" "$ut_root/"
     fi
-    cp -rf ${BUILD_PATH}/package/mindspore/lib ${BASEPATH}/mindspore/python/mindspore
-    cp -rf ${BUILD_PATH}/package/mindspore/*.so ${BASEPATH}/mindspore/python/mindspore
+    cp -rf "${BUILD_PATH}/package/mindspore/lib" "$source_package"
+    cp -rf "${BUILD_PATH}/package/mindspore/"*.so "$source_package"
 fi
 echo "---------------- MindSpore: build end   ----------------"

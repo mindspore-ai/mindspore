@@ -2,18 +2,10 @@
 # Build MindSpore, build or download torch_npu, then merge the native wheels.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-build_dir="$root/build"
+source "$root/scripts/build/abi.sh"
+set_ms_build_path "$root"
+build_dir="$BUILD_PATH"
 ms_output="$root/output"
-# Match the native build's staging and output paths, including when an old
-# default wheel is still present in output/.
-case "${ENABLE_GLIBCXX:-OFF}" in
-    ON|on|1)
-        if [[ "$(uname -s)" == Linux ]]; then
-            build_dir="$build_dir/abi1"
-            ms_output="$build_dir/output"
-        fi
-        ;;
-esac
 python_command=${MS_PYTHON_EXECUTABLE:-python}
 torch_npu_args=()
 ms_args=()
