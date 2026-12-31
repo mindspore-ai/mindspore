@@ -39,8 +39,8 @@ void MoeTokenUnpermuteGradAscend::GetWorkSpaceInfo(const std::vector<KernelTenso
   restore_shape_val = restore_shape_opt.has_value() ? restore_shape_opt.value() : restore_default;
 
   auto in_shape = inputs[kIndex0]->GetShapeVector();
-  if (in_shape[kIndex0] == 0 || in_shape[kIndex1] == 0) {
-    is_empty = true;
+  is_empty = in_shape[kIndex0] == 0 || in_shape[kIndex1] == 0;
+  if (is_empty) {
     MS_LOG(DEBUG) << "For [MoeTokenUnpermuteGradAscend], input is empty.";
   } else {
     GetWorkspaceForResize(inputs[kIndex0], inputs[kIndex1], inputs[kIndex2], inputs[kIndex3], padded_mode,
