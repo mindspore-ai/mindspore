@@ -331,22 +331,8 @@ void CheckInplace(const OpGradInfoPtr &op_grad_info, const tensor::TensorPtr &ou
   if (view_meta && view_meta->creation_type() != CreationType::kDefault) {
     ProcessNoDefaultViewRebase(view_meta, true);
   }
-  if (view_meta != nullptr) {
-    const auto &base_tensor = view_meta->view_info().base();
-    auto auto_grad_meta_data = impl::GetAutogradMetaImpl(base_tensor);
-    if (auto_grad_meta_data) {
-      auto grad_node = auto_grad_meta_data->UnsafeGetGradNodeImpl();
-      if (grad_node != nullptr && isa<LeafNode>(grad_node)) {
-        MS_LOG(EXCEPTION) << "A view of leaf tensor that requires grad is being used in an inplace operator, "
-                          << op_grad_info->op_prim->name() << ", which is forbidden!";
-      }
-    }
-  }
-  auto meta_data = impl::GetAutogradMetaImpl(output_tensor);
-  if (meta_data && meta_data->UnsafeGetGradNodeImpl() && isa<LeafNode>(meta_data->UnsafeGetGradNodeImpl())) {
-    MS_LOG(EXCEPTION) << "A leaf tensor that requires grad is being used in an inplace operator, "
-                      << op_grad_info->op_prim->name() << ", which is forbidden!";
-  }
+  const auto op_name = op_grad_info->op_prim == nullptr ? std::string() : op_grad_info->op_prim->name();
+  PyNativeAlgo::Common::CheckInplaceLeaf(output_tensor, true, op_name);
 }
 
 void UpdateVersion(const OpGradInfoPtr &op_grad_info, const ValuePtrList &flatten_outputs) {

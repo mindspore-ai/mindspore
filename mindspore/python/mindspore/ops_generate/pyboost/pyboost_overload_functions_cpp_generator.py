@@ -197,7 +197,9 @@ class PyboostOverloadFunctionsGenerator(BaseGenerator):
             )
             op_args = func_proto.op_proto.op_args
             max_size = len(op_args)
-            ut_body = self.TENSOR_FUNC_UT_BODY.replace(py_method=func_proto.py_method)
+            ut_body = self.TENSOR_FUNC_UT_BODY.replace(py_method=func_proto.py_method,
+                                                       py_method_entry=func_proto.py_method,
+                                                       py_method_extra_args="")
             func_call_body = self.PYBOOST_MINT_CLASS_DEF.replace(
                 class_name=class_name,
                 func_name=func_name,

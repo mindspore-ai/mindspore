@@ -33,6 +33,8 @@ class TensorPyCppGenerator(BaseGenerator):
         self.TENSOR_PY_CC_TEMPLATE = template.TENSOR_PY_CC_TEMPLATE
         self.TENSOR_PY_H_TEMPLATE = template.TENSOR_PY_H_TEMPLATE
         self.cpy_wrapper_template = Template("  DEFINE_TENSOR_METHOD_CPYWRAPPER(${pascal_api_name}) \\")
+        self.inplace_cpy_wrapper_template = Template(
+            "  DEFINE_TENSOR_METHOD_CPYWRAPPER_INPLACE(${pascal_api_name}) \\")
         self.tensor_api_def_template = Template(
             '{"${snake_api_name}"'
             ', (PyCFunction)TensorMethod${pascal_api_name}_CPyWrapper, METH_VARARGS | METH_KEYWORDS},'
@@ -52,10 +54,15 @@ class TensorPyCppGenerator(BaseGenerator):
         """
         wrapper_defs = []
         tensor_api_defs = []
-        for api_name, _ in tensor_method_protos.items():
+        for api_name, func_protos in tensor_method_protos.items():
             pascal_api_name = pyboost_utils.format_func_api_name(api_name)
             snake_api_name = api_name
-            wrapper_defs.append(self.cpy_wrapper_template.replace(pascal_api_name=pascal_api_name))
+            is_inplace = any(proto.op_proto.op_inplace for proto in func_protos)
+            if is_inplace:
+                wrapper_template = self.inplace_cpy_wrapper_template
+            else:
+                wrapper_template = self.cpy_wrapper_template
+            wrapper_defs.append(wrapper_template.replace(pascal_api_name=pascal_api_name))
             tensor_api_defs.append(
                 self.tensor_api_def_template.replace(
                     snake_api_name=snake_api_name,

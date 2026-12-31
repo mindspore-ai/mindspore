@@ -79,7 +79,7 @@ def test_control_flow_while_in_for_break_in_for():
 class CtrlWhileInForBreakOne(Cell):
     def __init__(self, tensor):
         super().__init__()
-        self.param = Parameter(tensor, name="p")
+        self.param = Parameter(tensor, name="p", requires_grad=False)
 
     def construct(self, x):
         for _ in range(3):
@@ -152,7 +152,7 @@ class CtrlWhileBreakInForX(Cell):
         self.add = P.Add()
 
     def construct(self, x):
-        out = x
+        out = x.copy()
         for i in range(3):
             x -= i
             while x > 1:
@@ -189,7 +189,7 @@ class CtrlWhileBreakInFor(Cell):
 
     def construct(self, x):
         out = x
-        tmp = x
+        tmp = x.copy()
         for _ in range(5):
             out = self.add(out, x)
             while x > 1:
@@ -197,7 +197,7 @@ class CtrlWhileBreakInFor(Cell):
                 out = self.add(out, x)
                 if x > 2:
                     break
-            x = tmp
+            x = tmp.copy()
         return out
 
 
@@ -223,7 +223,7 @@ class CtrlWhileBreakInForP(Cell):
     def __init__(self, t):
         super().__init__()
         self.add = P.Add()
-        self.param = Parameter(t, name="p")
+        self.param = Parameter(t, name="p", requires_grad=False)
 
     def construct(self, x):
         for _ in range(3):

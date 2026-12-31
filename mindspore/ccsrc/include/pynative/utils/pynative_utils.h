@@ -52,6 +52,8 @@ struct Common {
   static std::pair<tensor::TensorPtr, tensor::TensorPtr> ConvertInplaceCopyInputs(const ValuePtr &input,
                                                                                   const ValuePtr &src,
                                                                                   bool requires_grad);
+  static void CheckInplaceLeaf(const tensor::TensorPtr &input, bool grad_enabled, const std::string &op_name);
+  static void CheckInplaceLeaf(const ValueTuplePtr &inputs, bool grad_enabled, const std::string &op_name);
   PYNATIVE_EXPORT static tensor::TensorPtr ConvertStubNodeToTensor(const ValuePtr &v, bool need_contiguous,
                                                                    bool requires_grad, bool is_inplace = false);
   PYNATIVE_EXPORT static std::optional<tensor::TensorPtr> ConvertStubNodeToTensor(const std::optional<ValuePtr> &v,

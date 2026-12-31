@@ -169,6 +169,7 @@ class PyboostFunctionsImplGenerator(BaseGenerator):
         parser_body_str = self._generate_parser_func(op_proto)
         op_args_str = [op_arg.arg_name for op_arg in op_proto.op_args]
         convert_stub_str = self._get_convert_stub_str(op_proto)
+        inplace_leaf_check_str = self._get_inplace_leaf_check_str(op_proto)
         call_args_str = self._get_call_args_str(op_proto)
         cast_args_str = self._get_cast_to_value_str(op_proto)
         op_input_args_str = self._get_input_args_str(op_proto)
@@ -196,6 +197,7 @@ class PyboostFunctionsImplGenerator(BaseGenerator):
                                              implicit_cast=implicit_cast_str,
                                              op_args=op_args_str,
                                              convert_stub=convert_stub_str,
+                                             inplace_leaf_check=inplace_leaf_check_str,
                                              call_args=call_args_str,
                                              cast_args=cast_args_str,
                                              output_num=output_num_str,
@@ -297,6 +299,36 @@ class PyboostFunctionsImplGenerator(BaseGenerator):
                                                                             need_contiguous=need_contiguous,
                                                                             is_inplace=is_inplace)
         return convert_stub_str
+
+    def _get_inplace_leaf_check_str(self, op_proto: OpProto):
+        """Generate pre-kernel leaf checks for in-place targets."""
+        if not op_proto.op_inplace:
+            return ''
+        arg_by_name = {op_arg.arg_name: op_arg for op_arg in op_proto.op_args}
+        check_str = ''
+        checked_targets = set()
+        for return_obj in op_proto.op_returns:
+            if not return_obj.inplace or return_obj.inplace in checked_targets:
+                continue
+            checked_targets.add(return_obj.inplace)
+            target = arg_by_name.get(return_obj.inplace)
+            if target is None:
+                continue
+            is_optional = is_optional_param(target)
+            if pyboost_utils.is_tensor(target):
+                target_name = target.arg_name + ('_optional' if is_optional else '_tensor')
+            elif pyboost_utils.is_tensor_list(target):
+                target_name = target.arg_name + ('_optional' if is_optional else '_tensor_list')
+            else:
+                continue
+            target_expr = f'*{target_name}' if is_optional else target_name
+            check_call = (f'PyNativeAlgo::Common::CheckInplaceLeaf({target_expr}, '
+                          f'pynative::GradState::Get().enable_grad(), "{op_proto.op_class.name}");\n')
+            if is_optional:
+                check_str += f'if ({target_name}.has_value()) {{\n  {check_call}}}\n'
+            else:
+                check_str += check_call
+        return check_str
 
     def _get_call_args_str(self, op_proto: OpProto):
         """

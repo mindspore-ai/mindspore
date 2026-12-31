@@ -1,6 +1,6 @@
 add_:
   - op_yaml: inplace_add_ext_op.yaml
-    py_method: tensor_add_ext # callback to python function "def tensor_add_ext"
+    py_method: tensor_inplace_add_ext # callback to the in-place Python fallback
     kwonlyargs: alpha
     Ascend: pyboost
     CPU: py_method
@@ -8,7 +8,7 @@ add_:
     interface: tensor
 
   - op_yaml: inplace_adds_ext_op.yaml
-    py_method: tensor_add_ext # callback to python function "def tensor_add_ext"
+    py_method: tensor_inplace_add_ext # callback to the in-place Python fallback
     kwonlyargs: alpha
     Ascend: pyboost
     CPU: py_method

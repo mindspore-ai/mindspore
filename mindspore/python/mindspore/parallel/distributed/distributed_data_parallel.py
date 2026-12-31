@@ -26,7 +26,7 @@ from mindspore import Tensor, mint
 from mindspore.common import dtype as mstype
 from mindspore.mint.distributed import get_world_size
 from mindspore.communication import GlobalComm
-from mindspore.graph.api import _pynative_executor
+from mindspore.graph.api import _pynative_executor, _no_grad
 from mindspore.mint.distributed import broadcast, get_global_rank
 from mindspore.parallel.distributed.flatten_grad_buffer import FlattenGradBuffer
 from mindspore._c_expression import Reducer, _find_unused_parameters
@@ -376,9 +376,10 @@ class DistributedDataParallel(nn.Cell):
                 handle, coalesced, params = rate_limiter.pop(0)
                 handle.wait()
                 ptr = 0
-                for param in params:
-                    param.view(-1).copy_(coalesced[ptr:ptr + param.numel()])
-                    ptr += param.numel()
+                with _no_grad():
+                    for param in params:
+                        param.view(-1).copy_(coalesced[ptr:ptr + param.numel()])
+                        ptr += param.numel()
 
         rate_limiter = []
         for params in buckets:

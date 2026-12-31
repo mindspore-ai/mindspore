@@ -1,5 +1,6 @@
 static auto ${func_name}OpExec(${input_args}, const PyboostOpRunInfoPtr &op_run_info) {
   ${convert_stub}
+  ${inplace_leaf_check}
   ${implicit_cast}
   return kernel::pyboost::${operator_name}(${cast_args});
 }

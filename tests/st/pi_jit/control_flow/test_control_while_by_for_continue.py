@@ -10,7 +10,7 @@ from tests.mark_utils import arg_mark
 class CtrlWhileForContinueOne(Cell):
     def __init__(self, t):
         super().__init__()
-        self.param = Parameter(Tensor(t, dtype.float32), name="p")
+        self.param = Parameter(Tensor(t, dtype.float32), name="p", requires_grad=False)
 
     def construct(self, x):
         while x < 5:
@@ -108,7 +108,7 @@ class CtrlWhileContinueFor(Cell):
         self.add = P.Add()
 
     def construct(self, x):
-        out = x
+        out = x.copy()
         while x > 1:
             x -= 1
             out = self.add(out, x)
@@ -138,7 +138,7 @@ class CtrlWhileContinueForP(Cell):
     def __init__(self, t):
         super().__init__()
         self.add = P.Add()
-        self.param = Parameter(t, name="p")
+        self.param = Parameter(t, name="p", requires_grad=False)
 
     def construct(self, x):
         while x < 5:
@@ -173,7 +173,7 @@ class CtrlWhileContinueForN(Cell):
         self.add = P.Add()
 
     def construct(self, x):
-        out = x
+        out = x.copy()
         while x < 5:
             x += 1
             if x > 1:

@@ -1,5 +1,9 @@
 """Regression coverage for parameter initialization and output buffers."""
 
+# These cases intentionally inspect private storage helpers, and the pytest
+# fixture name is also used as a test argument name.
+# pylint: disable=protected-access,redefined-outer-name
+
 import importlib
 
 import numpy as np
@@ -99,6 +103,7 @@ def test_initialize_copies_existing_tensor():
 
 @pytest.fixture(params=("where", "cumsum", "exp", "exp_compat"))
 def out_operation(request, monkeypatch):
+    """Build one out= operation and its expected result."""
     if request.param == "where":
         return (
             lambda x, out: msa.where(
@@ -190,3 +195,19 @@ def test_exp_accepts_input_as_output(monkeypatch, compat):
     result = msa.exp(value, out=value)
     assert result is value
     np.testing.assert_allclose(value.asnumpy(), [2.7182818, 7.3890561], rtol=1e-5)
+
+
+def test_matmul_out_returns_original_buffer():
+    """
+    Feature: shared Tensor out= helper.
+    Description: Call matmul with an empty output buffer through the shared out helper.
+    Expectation: The buffer is resized, filled and returned by identity.
+    """
+    value = msa.tensor([[1.0, 2.0], [3.0, 4.0]])
+    out = msa.empty((0, 0))
+
+    result = msa.matmul(value, value, out=out)
+
+    assert result is out
+    assert tuple(out.shape) == (2, 2)
+    np.testing.assert_array_equal(out.asnumpy(), [[7.0, 10.0], [15.0, 22.0]])

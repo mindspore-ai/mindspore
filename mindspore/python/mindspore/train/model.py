@@ -46,7 +46,7 @@ from mindspore.log import vlog_print
 from mindspore import nn
 from mindspore.context import ParallelMode
 from mindspore.train.dataset_helper import DatasetHelper, connect_network_with_dataset
-from mindspore.graph.api import _pynative_executor, ARG_SPECIFIED, TOTAL_ARG_LEN
+from mindspore.graph.api import _pynative_executor, _no_grad, ARG_SPECIFIED, TOTAL_ARG_LEN
 from mindspore.dataset.core.config import _get_debug_mode
 from mindspore.dataset.engine.datasets import _set_training_dataset, _reset_training_dataset
 from mindspore.train import amp
@@ -203,7 +203,8 @@ def _handle_training_result_error(model, tft_obj):
             for param in train_network.trainable_params():
                 if param.name in new_param_dict:
                     logger.info(f"Copy param {param.name}")
-                    param.copy_(new_param_dict[param.name])
+                    with _no_grad():
+                        param.copy_(new_param_dict[param.name])
                 else:
                     logger.warning(f"Not found param {param.name} in snapshot")
         else:

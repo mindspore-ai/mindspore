@@ -45,6 +45,7 @@
 #include "include/frontend/jit/trace/trace_recorder_interface.h"
 #include "pybind_api/pynative/tensor/storage/storage_py.h"
 #include "mindspore/ccsrc/pynative/backward/backward_node_py.h"
+#include "pynative/backward/grad_utils.h"
 #include "include/pynative/forward/pyboost/converter.h"
 #include "include/pynative/forward/pyboost/fallback.h"
 #include "include/utils/pynative/dispatch/ms_dispatch.h"
@@ -622,6 +623,29 @@ extern PyObject *TensorPython_get_is_leaf(PyObject *self, void *) {
   HANDLE_MS_EXCEPTION_END
 }
 
+extern PyObject *TensorPython_get_is_view_of_leaf(PyObject *self, void *) {
+  HANDLE_MS_EXCEPTION
+  PyType<TensorPy> *obj = reinterpret_cast<PyType<TensorPy> *>(self);
+  if (obj->value.has_side_effect()) {
+    runtime::Pipeline::Get().WaitFrontend();
+  }
+  auto tensor = obj->value.GetTensor();
+  bool is_view_of_leaf = false;
+  auto view_meta = pynative::autograd::impl::GetViewAutogradMetaImpl(tensor);
+  if (view_meta != nullptr) {
+    const auto &base_tensor = view_meta->view_info().base();
+    if (base_tensor != nullptr && pynative::AutoGradUtil::NeedGrad(base_tensor)) {
+      auto auto_grad_meta_data = pynative::autograd::impl::GetAutogradMetaImpl(base_tensor);
+      if (auto_grad_meta_data != nullptr) {
+        auto grad_node = auto_grad_meta_data->UnsafeGetGradNodeImpl();
+        is_view_of_leaf = grad_node != nullptr && grad_node->IsLeaf();
+      }
+    }
+  }
+  return PyBool_FromLong(is_view_of_leaf);
+  HANDLE_MS_EXCEPTION_END
+}
+
 extern int TensorPython_set_requires_grad(PyObject *self, PyObject *value, void *) {
   HANDLE_MS_EXCEPTION
   PyType<TensorPy> *obj = reinterpret_cast<PyType<TensorPy> *>(self);
@@ -865,6 +889,8 @@ static PyGetSetDef PyTensorPython_getseters[] = {
   {"_requires_grad", (getter)TensorPython_get_requires_grad, (setter)TensorPython_set_requires_grad,
    "Get the requires_grad.", nullptr},
   {"_is_leaf", (getter)TensorPython_get_is_leaf, nullptr, "Get is leaf.", nullptr},
+  {"_is_view_of_leaf", (getter)TensorPython_get_is_view_of_leaf, nullptr, "Get whether the tensor is a view of a leaf.",
+   nullptr},
   {"_retains_grad", (getter)TensorPython_retains_grad, nullptr, "Get the retains_grad.", NULL},
   {"_grad_node", (getter)TensorPython_grad_node, nullptr, "Get the backward node.", NULL},
   {"_version", (getter)TensorPython_get_version, nullptr, "Get tensor's version.", NULL},

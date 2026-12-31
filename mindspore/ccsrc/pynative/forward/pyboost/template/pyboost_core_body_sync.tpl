@@ -10,7 +10,8 @@ PyObject* ${func_name}Op(const PrimitivePtr &prim, const std::vector<ops::OP_DTY
   }
   // stub tensor to tensor.
   ${convert_stub}
-  
+  ${inplace_leaf_check}
+
   kernel::pyboost::OpRunStatus::Get().set_run_info(
       kernel::pyboost::OpStatus(op_run_info->async_status.disable_mix_precision,
                                 op_run_info->device_target));

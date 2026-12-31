@@ -1007,11 +1007,11 @@ def test_list_comprehension_with_variable_input_3():
         a += 10
         return [a + i for i in range(3)]
 
-    x = Tensor([1, 2, 3])
-    o1 = fn(x)
+    # ``a += 10`` mutates its input, so each execution needs a fresh tensor.
+    o1 = fn(Tensor([1, 2, 3]))
 
     fn = pi_jit_with_config(fn, jit_config=jit_cfg)
-    o2 = fn(x)
+    o2 = fn(Tensor([1, 2, 3]))
 
     assert_equal(o1, o2)
     assert_no_graph_break(fn)
@@ -1330,11 +1330,11 @@ def test_graph_break_before_list_comprehension_2():
         return [x + y for y in data]
 
     seq = [Tensor([1, 2, 3]), Tensor([2, 3, 4])]
-    x = Tensor([3, 4, 5])
-    o1 = fn(seq, x)
+    # ``x *= 2`` is an in-place operation, so each execution needs its own input.
+    o1 = fn(seq, Tensor([3, 4, 5]))
 
     fn = pi_jit_with_config(fn, jit_config=jit_cfg)
-    o2 = fn(seq, x)
+    o2 = fn(seq, Tensor([3, 4, 5]))
 
     assert_equal(o1, o2)
     assert_has_graph_break(fn, break_count=1)
@@ -1414,11 +1414,12 @@ def test_graph_break_after_list_comprehension_2():
         return x * lst[-1]
 
     seq = [Tensor([1, 2, 3]), Tensor([2, 3, 4])]
-    a = Tensor([3, 4, 5])
-    o1 = fn(seq, a)
+    # ``x *= 2`` is an in-place operation. Use independent inputs so the
+    # eager call does not change the input of the compiled call below.
+    o1 = fn(seq, Tensor([3, 4, 5]))
 
     fn = pi_jit_with_config(fn, jit_config=jit_cfg)
-    o2 = fn(seq, a)
+    o2 = fn(seq, Tensor([3, 4, 5]))
 
     assert_equal(o1, o2)
     assert_has_graph_break(fn, break_count=1)
@@ -1495,11 +1496,10 @@ def test_graph_break_in_list_comprehension_2():
         return [x + y for y in data if ops.all(x > y)]  # if-condition causes graph break
 
     seq = [Tensor([1, 2, 3]), Tensor([-2, 0, 1])]
-    a = Tensor([3, 4, 5])
-    o1 = fn(seq, a)
+    o1 = fn(seq, Tensor([3, 4, 5]))
 
     fn = pi_jit_with_config(fn, jit_config=jit_cfg)
-    o2 = fn(seq, a)
+    o2 = fn(seq, Tensor([3, 4, 5]))
 
     assert_equal(o1, o2)
     assert_has_graph_break(fn, break_count=1)
@@ -1523,11 +1523,11 @@ def test_graph_break_in_list_comprehension_3():
         return [compute(x, y) for y in data]
 
     seq = [Tensor([1, 2, 3]), Tensor([-2, 0, 1])]
-    a = Tensor([3, 4, 5])
-    o1 = fn(seq, a)
+    # ``x *= 2`` mutates its input, so each execution needs a fresh tensor.
+    o1 = fn(seq, Tensor([3, 4, 5]))
 
     fn = pi_jit_with_config(fn, jit_config=jit_cfg)
-    o2 = fn(seq, a)
+    o2 = fn(seq, Tensor([3, 4, 5]))
 
     assert_equal(o1, o2)
     assert_has_graph_break(fn, break_count=1)

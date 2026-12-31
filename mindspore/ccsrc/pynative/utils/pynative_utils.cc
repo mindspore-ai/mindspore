@@ -400,6 +400,47 @@ tensor::TensorPtr Common::StubNodeToTensor(const ValuePtr &v) {
   MS_LOG(EXCEPTION) << "It should be stub tensor, but got " << v->ToString();
 }
 
+void Common::CheckInplaceLeaf(const tensor::TensorPtr &input, bool grad_enabled, const std::string &op_name) {
+  if (!grad_enabled || input == nullptr) {
+    return;
+  }
+  auto view_meta = autograd::impl::GetViewAutogradMetaImpl(input);
+  if (view_meta != nullptr) {
+    const auto &base_tensor = view_meta->view_info().base();
+    if (base_tensor != nullptr && AutoGradUtil::NeedGrad(base_tensor)) {
+      auto base_meta = autograd::impl::GetAutogradMetaImpl(base_tensor);
+      if (base_meta != nullptr) {
+        auto grad_node = base_meta->UnsafeGetGradNodeImpl();
+        if (grad_node != nullptr && grad_node->IsLeaf()) {
+          MS_LOG(EXCEPTION) << "A view of leaf tensor that requires grad is being used in an inplace operator, "
+                            << op_name << ", which is forbidden!";
+        }
+      }
+    }
+  }
+  if (AutoGradUtil::NeedGrad(input)) {
+    auto meta_data = autograd::impl::GetAutogradMetaImpl(input);
+    if (meta_data != nullptr) {
+      auto grad_node = meta_data->UnsafeGetGradNodeImpl();
+      if (grad_node != nullptr && grad_node->IsLeaf()) {
+        MS_LOG(EXCEPTION) << "A leaf tensor that requires grad is being used in an inplace operator, " << op_name
+                          << ", which is forbidden!";
+      }
+    }
+  }
+}
+
+void Common::CheckInplaceLeaf(const ValueTuplePtr &inputs, bool grad_enabled, const std::string &op_name) {
+  if (!grad_enabled || inputs == nullptr) {
+    return;
+  }
+  for (const auto &input : inputs->value()) {
+    if (input != nullptr && input->isa<tensor::Tensor>()) {
+      CheckInplaceLeaf(input->cast<tensor::TensorPtr>(), grad_enabled, op_name);
+    }
+  }
+}
+
 std::pair<tensor::TensorPtr, tensor::TensorPtr> Common::ConvertInplaceCopyInputs(const ValuePtr &input,
                                                                                  const ValuePtr &src,
                                                                                  bool requires_grad) {
