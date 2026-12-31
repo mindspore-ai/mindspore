@@ -334,8 +334,6 @@ class FuncBuilder : public BpropBuilder {
   NodePtr DropoutGradExt(const NodePtr &input, const NodePtr &mask, const NodePtr &p) override;
   NodePtr InnerNonZero(const NodePtr &input) override;
   NodePtr AllFinite(const NodePtr &tensors) override;
-  NodePtr ReshapeAndCache(const NodePtr &key, const NodePtr &value, const NodePtr &key_cache,
-                          const NodePtr &value_cache, const NodePtr &slot_mapping) override;
   NodePtr InplaceClampScalar(const NodePtr &input, const NodePtr &min, const NodePtr &max) override;
   NodePtr NewOnes(const NodePtr &input, const NodePtr &size, const NodePtr &dtype) override;
   NodePtr Dot(const NodePtr &input, const NodePtr &other) override;
@@ -699,12 +697,6 @@ class FuncBuilder : public BpropBuilder {
   NodePtr InplaceHardtanh(const NodePtr &input, const NodePtr &min_val, const NodePtr &max_val) override;
   NodePtr IndexFillScalar(const NodePtr &input, const NodePtr &dim, const NodePtr &index,
                           const NodePtr &value) override;
-  NodePtr PagedAttention(const NodePtr &query, const NodePtr &key_cache, const NodePtr &value_cache,
-                         const NodePtr &block_tables, const NodePtr &context_lens, const NodePtr &antiquant_scale,
-                         const NodePtr &antiquant_offset, const NodePtr &attn_mask, const NodePtr &q_seq_lens,
-                         const NodePtr &alibi_mask, const NodePtr &head_num, const NodePtr &scale_value,
-                         const NodePtr &kv_head_num, const NodePtr &kv_cache_quant_mode, const NodePtr &mask_mode,
-                         const NodePtr &mla_v_dim) override;
   NodePtr PowTensorScalar(const NodePtr &input, const NodePtr &exponent) override;
   NodePtr NonZeroExt(const NodePtr &input) override;
   NodePtr SoftMarginLossGrad(const NodePtr &predict, const NodePtr &label, const NodePtr &dout,
@@ -796,11 +788,6 @@ class FuncBuilder : public BpropBuilder {
   NodePtr UpsampleBilinear2DGrad(const NodePtr &dy, const NodePtr &input_size, const NodePtr &output_size,
                                  const NodePtr &scales, const NodePtr &align_corners) override;
   NodePtr Floor(const NodePtr &input) override;
-  NodePtr Mla(const NodePtr &query, const NodePtr &q_rope, const NodePtr &kv_cache, const NodePtr &k_rope,
-              const NodePtr &block_tables, const NodePtr &attn_mask, const NodePtr &deq_scale_qk,
-              const NodePtr &deq_scale_pv, const NodePtr &q_seq_lens, const NodePtr &context_lens,
-              const NodePtr &head_num, const NodePtr &scale_value, const NodePtr &kv_head_num, const NodePtr &mask_mode,
-              const NodePtr &is_ring) override;
   NodePtr MaskedSelect(const NodePtr &input, const NodePtr &mask) override;
   NodePtr NarrowView(const NodePtr &input, const NodePtr &dim, const NodePtr &start, const NodePtr &length) override;
   NodePtr Sinh(const NodePtr &input) override;

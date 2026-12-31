@@ -50,7 +50,6 @@
 #include "kernel/ascend/hccl/hccl_kernel_metadata.h"
 #include "kernel/ascend/hccl/hccl_kernel_build.h"
 #include "kernel/ascend/simu/kernel_mod_impl/simu_kernel_build.h"
-#include "kernel/ascend/internal/internal_kernel_build.h"
 #include "kernel/ascend/custom/kernel_mod_impl/custom_kernel_build.h"
 #include "runtime/hardware_abstract/kernel_base/graph_fusion/graph_kernel/kernel_packet/kernel_packet_infer_functor.h"
 #include "include/runtime/hardware_abstract/kernel_base/graph_fusion/framework_utils.h"
@@ -116,8 +115,6 @@ std::string GetKernelTypeStr(const KernelType &kernel_type) {
     type = "hccl_kernel";
   } else if (kernel_type == KernelType::OPAPI_KERNEL) {
     type = "opapi_kernel";
-  } else if (kernel_type == KernelType::INTERNAL_KERNEL) {
-    type = "internal_kernel";
   } else if (kernel_type == KernelType::AKG_KERNEL) {
     type = "akg_kernel";
   } else if (kernel_type == KernelType::RT_KERNEL) {
@@ -158,8 +155,6 @@ bool GenerateKernelMod(const std::vector<CNodePtr> &kernels) {
       kernel_mod_ptr = GenerateAkgKernelMod(kernel);
     } else if (kernel_type == KernelType::RT_KERNEL) {
       kernel_mod_ptr = kernel::RtOpBuild(kernel);
-    } else if (kernel_type == KernelType::INTERNAL_KERNEL) {
-      kernel_mod_ptr = kernel::InternalKernelBuild(kernel);
     } else if (kernel_type == KernelType::ATB_KERNEL) {
       kernel_mod_ptr = kernel::AtbKernelBuild(kernel);
     } else if (kernel_type == KernelType::CUSTOM_KERNEL) {
@@ -199,7 +194,7 @@ void ExecKernelModResize(const KernelGraphPtr &kernel_graph) {
       std::vector<KernelTensor *> input_kernel_tensors = AnfAlgo::GetOrCreateAllInputKernelTensors(kernel);
       std::vector<KernelTensor *> output_kernel_tensors = AnfAlgo::GetOrCreateAllOutputKernelTensors(kernel);
       if (kernel_mod->Resize(input_kernel_tensors, output_kernel_tensors) == kernel::KRET_RESIZE_FAILED) {
-        MS_LOG(EXCEPTION) << "#dmsg#Kernel resize failed:#dmsg#internal kernel op[" << cnode->fullname_with_scope()
+        MS_LOG(EXCEPTION) << "#dmsg#Kernel resize failed:#dmsg#kernel op[" << cnode->fullname_with_scope()
                           << "] Resize failed.";
       }
     }
@@ -312,8 +307,8 @@ void SelectKernel(const KernelGraphPtr &kernel_graph, std::set<KernelGraphPtr> *
 }
 
 inline void PrintOpSelectedNum(const std::vector<size_t> &op_selected_num) {
-  MS_LOG(INFO) << "Number of INTERNAL_KERNEL, OPAPI_KERNEL, ACL_KERNEL, ATB_KERNEL, HCCL_KERNEL, HOST_KERNEL:";
-  MS_VLOG(VL_FLOW) << "Number of INTERNAL_KERNEL, OPAPI_KERNEL, ACL_KERNEL, ATB_KERNEL, HCCL_KERNEL, HOST_KERNEL:";
+  MS_LOG(INFO) << "Number of OPAPI_KERNEL, ACL_KERNEL, ATB_KERNEL, HCCL_KERNEL, HOST_KERNEL, CUSTOM_KERNEL:";
+  MS_VLOG(VL_FLOW) << "Number of OPAPI_KERNEL, ACL_KERNEL, ATB_KERNEL, HCCL_KERNEL, HOST_KERNEL, CUSTOM_KERNEL:";
   std::stringstream ss;
   for (const auto num : op_selected_num) {
     ss << num << " ";

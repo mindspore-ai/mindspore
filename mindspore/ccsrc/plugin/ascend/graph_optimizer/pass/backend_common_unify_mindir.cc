@@ -58,36 +58,16 @@
 #include "plugin/ascend/graph_optimizer/pass/ir_fusion/matmul_assignadd_fusion.h"
 #include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/add_layer_norm_fusion.h"
 #include "plugin/ascend/graph_optimizer/pass/ir_fusion/add_rms_norm_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/rms_norm_quant_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/add_rms_norm_quant_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/add_cast_rms_norm_cast_quant_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/add_cast_rms_norm_cast_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/transpose_batch_matmul_transpose_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/transpose_ext_matmul_ext_transpose_fusion.h"
 #include "backend/common/pass/other/avg_pool_grad_for_ge.h"
 #include "backend/common/pass/ir_fusion/mc2_fusion.h"
 #include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/shape_reshape_fusion.h"
 #include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/split_concat_fusion.h"
 #include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/matmul_allreduce_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/inference_matmul_split_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/inference_swiglu_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/inference_swiglu_fusion_v2.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/swiglu_dynamic_quant_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/swiglu_reshape_dynamic_quant_fusion.h"
 #include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/inference_qbmm_add_fusion.h"
 #include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/inference_qbmm_allreduce_add_fusion.h"
 #include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/matmul_allreduce_add_rmsnorm_fusion.h"
 #include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/qbmm_allreduce_convert_bias.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/inference_qbmm_elemwise_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/matmul_sigmoid_add_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/matmul_sigmoid_cast_add_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/matmul_elemwise_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/remove_fa_tensor_to_tuple_ops.h"
 #include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/moe_init_routing_dyn_quantv2_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/matmul_split_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/addext_cast_rms_norm_cast_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/matmul_addext_split_fusion.h"
-#include "plugin/ascend/graph_optimizer/pass/ir_fusion_infer/matmul_add_split_fusion.h"
 #include "backend/common/pass/ir_fusion/batchmatmul_reducescatter_alltoall_fusion.h"
 #include "backend/common/pass/ir_fusion/alltoall_allgather_batch_matmul_fusion.h"
 
@@ -176,33 +156,11 @@ PassManagerPtr GetBackendFusionGroupPassManager() {
   pm->AddFusionPass(std::make_shared<opt::AddLayernormV3Fusion>(), infer_boost);
   pm->AddFusionPass(std::make_shared<opt::AddLayernormExtFusion>(), infer_boost);
   pm->AddFusionPass(std::make_shared<opt::QbmmAddFusion>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::InferenceSwiGLUFusion>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::InferenceSwiGLUFusionV2>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::InferenceMatmulSplitFusion>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::AddRmsNormDynamicQuantFusion>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::SwiGLUDynamicQuantFusion>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::SwiGLUReshapeDynamicQuantFusion>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::AddRmsNormQuantFusion>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::AddCastRmsNormCastQuantFusion>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::RmsNormAddQuantFusion>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::RmsNormQuantFusion>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::AddCastRmsNormCastFusion>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::AddExtCastRmsNormCastFusion>(), infer_boost);
   pm->AddFusionPass(std::make_shared<opt::ShapeReshapeFusion>(), infer_boost);
   pm->AddFusionPass(std::make_shared<opt::SplitConcatFusion>());
-  pm->AddFusionPass(std::make_shared<opt::InferenceQbmmElemwiseFusion>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::MatMulSigmoidAddFusion>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::MatMulSigmoidCastAddFusion>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::MatmulElemFusion>(), infer_boost);
   pm->AddFusionPass(std::make_shared<opt::QbmmAllReduceConvertBias>(), infer_boost);
   pm->AddFusionPass(std::make_shared<opt::QbmmAllReduceAddFusion>());
-  pm->AddFusionPass(std::make_shared<opt::RemoveFATensorToTupleOps>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::TransposeBatchMatmulTranspose>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::TransposeExtMatmulExtTranspose>(), infer_boost);
   pm->AddFusionPass(std::make_shared<opt::MoeInitRoutingDynQuantV2Fusion>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::MatmulSplitFusion>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::MatmulAddExtSplitFusion>(), infer_boost);
-  pm->AddFusionPass(std::make_shared<opt::MatmulAddSplitFusion>(), infer_boost);
 #endif  // ENABLE_INTERNAL_KERNELS
 
   pm->AddFusionPass(std::make_shared<opt::AddRmsNormFusion>());

@@ -1,6 +1,8 @@
 include(${OPS_DIR}/cmake/merge_ops.cmake)
 
 file(GLOB_RECURSE PYBOOST_SRC_LIST "*.cc")
+# Exclude internal adapters, including stale sources from an incremental build.
+list(FILTER PYBOOST_SRC_LIST EXCLUDE REGEX "/internal/")
 
 # merge customize pyboost kernel files
 file(GLOB_RECURSE PYBOOST_MERGE_SRC_LIST ${CMAKE_CURRENT_SOURCE_DIR}/customize/*.cc)

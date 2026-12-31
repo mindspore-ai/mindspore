@@ -61,13 +61,12 @@ const AnfNodePtr AddRmsNormFusion::Process(const FuncGraphPtr &graph, const AnfN
       return nullptr;
     }
 #endif  // ENABLE_INTERNAL_KERNELS
-  } else {
-    // aclnnAddRmsNorm can not support different input types
-    auto x_dtype = common::AnfAlgo::GetPrevNodeOutputInferDataType(node, 0);
-    auto gamma_dtype = common::AnfAlgo::GetPrevNodeOutputInferDataType(node, 1);
-    if (x_dtype != gamma_dtype) {
-      return nullptr;
-    }
+  }
+  // The ACLNN implementation requires matching types in inference mode too.
+  auto x_dtype = common::AnfAlgo::GetPrevNodeOutputInferDataType(node, 0);
+  auto gamma_dtype = common::AnfAlgo::GetPrevNodeOutputInferDataType(node, 1);
+  if (x_dtype != gamma_dtype) {
+    return nullptr;
   }
 
   auto x1 = utils::cast<AnfNodePtr>((*equiv)[x1_]);

@@ -26,7 +26,7 @@ from mindspore.dataset import GeneratorDataset
 import mindspore.runtime as rt
 
 workspace = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-sys.path.insert(0, os.path.join(workspace, "mindformers"))
+sys.path.insert(0, os.getenv("MF_PATH", os.path.join(workspace, "mindformers")))
 from mindformers.models.llama.llama_config import LlamaConfig
 from mindformers.models.llama.llama import LlamaForCausalLM
 from mindformers import Trainer, TrainingArguments

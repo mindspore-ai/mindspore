@@ -30,7 +30,6 @@
 #include "kernel/ascend/atb/kernel_mod_impl/atb_kernel_build.h"
 #include "mindspore/ops/kernel/host/host_kernel_build.h"
 #include "plugin/ascend/kernel_executor/host/host_kernel_metadata.h"
-#include "kernel/ascend/internal/internal_kernel_build.h"
 #include "kernel/ascend/custom/kernel_mod_impl/custom_kernel_build.h"
 #include "kernel/ascend/custom/kernel_mod_impl/custom_kernel_factory.h"
 #include "plugin/ascend/res_manager/hal_manager/ascend_hal_manager.h"
@@ -67,8 +66,8 @@ namespace ascend {
 namespace {
 constexpr uint32_t kFirstItem = 0;
 constexpr size_t kOpTypeNumber = static_cast<size_t>(SelectedKernelType::NUM_KERNLE_TYPE);
-constexpr const char *kOpSelectedType[] = {"internal kernel", "aclnn kernel", "aclop kernel", "atb kernel",
-                                           "hccl kernel",     "host kernel",  "custom kernel"};
+constexpr const char *kOpSelectedType[] = {"aclnn kernel", "aclop kernel", "atb kernel",
+                                           "hccl kernel",  "host kernel",  "custom kernel"};
 
 /**
  * If you want extend format, make sure it has a data trans function at host in class
@@ -489,20 +488,6 @@ TypeId GetInputDeviceType(const AnfNodePtr &kernel_node, size_t input_idx) {
   return type;
 }
 
-inline bool NeedTransDataWhenInferBoost(const CNodePtr &kernel, const KernelType &kernel_type) {
-  auto context_ptr = MsContext::GetInstance();
-  MS_EXCEPTION_IF_NULL(context_ptr);
-  if (ascend_soc::SocSupportsAscendFeature(ascend_soc::kAscendFeatureKbkTransData310pInternalKernel)) {
-    return kernel_type == KernelType::INTERNAL_KERNEL ||
-           IsOneOfPrimitiveCNode(
-             kernel, {prim::kPrimReshapeExt, prim::kPrimReshape, prim::kPrimGroupedMatmul, prim::kPrimGroupedMatmulV4});
-  } else if (context_ptr->AscendSocSupportsFeature(ascend_soc::kAscendFeatureKbkTransData910bNonCustom)) {
-    return kernel_type != KernelType::CUSTOM_KERNEL;
-  }
-
-  return false;
-}
-
 namespace {
 auto CreateProcessTupleOutputLambda(size_t *output_num, kernel::KernelObjectType *output_object_type,
                                     std::vector<std::string> *output_formats,
@@ -534,9 +519,6 @@ std::tuple<bool, size_t> GetFormatInfoByKernelType(const CNodePtr &kernel, const
                                                    std::vector<std::string> *input_reshape_types,
                                                    std::vector<std::string> *output_reshape_types,
                                                    kernel::KernelObjectType *output_object_type) {
-  auto context_ptr = MsContext::GetInstance();
-  MS_EXCEPTION_IF_NULL(context_ptr);
-
   bool is_acl = false;
   size_t cur_output_number = output_num;
 
@@ -552,17 +534,6 @@ std::tuple<bool, size_t> GetFormatInfoByKernelType(const CNodePtr &kernel, const
     auto adapter_output_num = info->GetNumStaticOutputsOfMsOpProto();
     is_acl = true;
     cur_output_number = adapter_output_num;
-  } else if (context_ptr->IsEnableInferBoost() && NeedTransDataWhenInferBoost(kernel, kernel_type)) {
-    input_formats->clear();
-    output_formats->clear();
-    input_reshape_types->clear();
-    output_reshape_types->clear();
-    input_formats->assign(input_num, kOpFormat_DEFAULT);
-    output_formats->assign(output_num, kOpFormat_DEFAULT);
-    input_reshape_types->assign(input_num, "");
-    output_reshape_types->assign(output_num, "");
-
-    kernel::GetValidKernelBuildInfoWithInternalFormat(kernel, input_formats, output_formats);
   } else if (kernel_type == KernelType::CUSTOM_KERNEL) {
     input_formats->clear();
     output_formats->clear();
@@ -755,12 +726,6 @@ std::tuple<bool, std::string, ExceptionType, bool> SelectKernelInfoWithMsg(const
   if (kernel::IsEnableCustomNode(node)) {
     GenerateKernelBuildInfo(node, KernelType::CUSTOM_KERNEL);
     CollectOpSelectedType(op_name, SelectedKernelType::CUSTOM_KERNEL, op_selected_num, &op_selected_type);
-    return result;
-  }
-
-  if (kernel::IsEnableInternalNode(node)) {
-    GenerateKernelBuildInfo(node, KernelType::INTERNAL_KERNEL);
-    CollectOpSelectedType(op_name, SelectedKernelType::INTERNAL_KERNEL, op_selected_num, &op_selected_type);
     return result;
   }
 

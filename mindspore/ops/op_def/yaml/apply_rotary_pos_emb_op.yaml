@@ -26,4 +26,5 @@ apply_rotary_pos_emb:
         name: apply_rotary_pos_emb_
     dispatch:
         enable: True
-        InternalOpAscend: AutoGen
+        # The ACLNN homonym is in-place and takes a layout instead of position_ids and cos_format.
+        Ascend: None

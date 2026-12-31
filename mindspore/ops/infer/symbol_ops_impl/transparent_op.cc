@@ -77,7 +77,6 @@ REG_SYMBOL_OP_BUILDER("NanToNum").SetShapeDepend({DependOn::kShape}).SetShapeFun
 REG_SYMBOL_OP_BUILDER("Neg").SetShapeDepend({DependOn::kShape}).SetShapeFunc(TransparentInput);
 REG_SYMBOL_OP_BUILDER("Ones").SetShapeDepend({DependOn::kValue}).SetShapeFunc(TransValueToShape);
 REG_SYMBOL_OP_BUILDER("OnesLike").SetShapeDepend({DependOn::kShape}).SetShapeFunc(TransparentInput);
-REG_SYMBOL_OP_BUILDER("PagedAttention").SetShapeDepend({DependOn::kShape}).SetShapeFunc(TransparentInput);
 REG_SYMBOL_OP_BUILDER("Reciprocal").SetShapeDepend({DependOn::kShape}).SetShapeFunc(TransparentInput);
 REG_SYMBOL_OP_BUILDER("ReflectionPad1DGrad")
   .SetShapeDepend({DependOn::kNone, DependOn::kShape})
@@ -103,7 +102,6 @@ REG_SYMBOL_OP_BUILDER("ReplicationPad2DGrad")
 REG_SYMBOL_OP_BUILDER("ReplicationPad3DGrad")
   .SetShapeDepend({DependOn::kNone, DependOn::kShape})
   .SetShapeFunc(TransparentInput);
-REG_SYMBOL_OP_BUILDER("ReshapeAndCache").SetShapeDepend({DependOn::kShape}).SetShapeFunc(TransparentInput);
 REG_SYMBOL_OP_BUILDER("Reshard").SetShapeDepend({DependOn::kShape}).SetShapeFunc(TransparentInput);
 REG_SYMBOL_OP_BUILDER("RotaryPositionEmbedding").SetShapeDepend({DependOn::kShape}).SetShapeFunc(TransparentInput);
 REG_SYMBOL_OP_BUILDER("Round").SetShapeDepend({DependOn::kShape}).SetShapeFunc(TransparentInput);

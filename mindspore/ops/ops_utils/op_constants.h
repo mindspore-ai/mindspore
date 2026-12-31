@@ -81,7 +81,6 @@ constexpr size_t kInputNum4 = 4;
 constexpr size_t kInputNum5 = 5;
 
 // attr key name
-constexpr auto kAttrInternalSepcialFormat = "internal_special_format";
 constexpr auto kAttrSegment = "segment";
 constexpr auto kAttrAlignCorners = "align_corners";
 constexpr auto kAttrHalfPixelCenters = "half_pixel_centers";

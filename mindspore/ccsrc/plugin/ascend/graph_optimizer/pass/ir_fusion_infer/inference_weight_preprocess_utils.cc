@@ -30,15 +30,6 @@
 namespace mindspore {
 namespace opt {
 namespace {
-template <typename SRC_T, typename DST_T>
-void ConvertDataType(void *dst_data, void *ori_data, int64_t len, bool need_rank_offset, uint32_t global_rank_id) {
-  auto rank_offset = need_rank_offset ? global_rank_id * len : 0;
-  SRC_T *ori_data_t = reinterpret_cast<SRC_T *>(ori_data) + rank_offset;
-  DST_T *dst_data_t = reinterpret_cast<DST_T *>(dst_data);
-  for (int i = 0; i < len; i++) {
-    dst_data_t[i] = static_cast<DST_T>(ori_data_t[i]);
-  }
-}
 float int32_to_float(std::int32_t int_value) {
   union {
     std::int32_t i;
@@ -68,44 +59,6 @@ std::shared_ptr<ValueNode> CreateValueNode(const tensor::TensorPtr &assist_tenso
   return assist_const;
 }
 
-std::shared_ptr<ValueNode> ConvertWeightsToNewType(const AnfNodePtr &weight_node) {
-  auto w_param = GetParamFromLoad(weight_node->cast<CNodePtr>(), true);
-  MS_EXCEPTION_IF_NULL(w_param);
-  auto origin_shape = w_param->shape();
-  auto shape = common::AnfAlgo::GetOutputInferShape(weight_node, kIndex0);
-  if (shape.size() != 1 || origin_shape.size() != 1) {
-    MS_LOG(EXCEPTION) << "shape.size():" << shape.size() << " origin_shape.size():" << origin_shape.size()
-                      << " not all == 1.";
-  }
-  bool need_rank_offset = false;
-  if (origin_shape[0] != shape[0]) {
-    need_rank_offset = true;
-  }
-  auto w_param_cpu = w_param->cpu();
-  auto ori_data = w_param_cpu->data_c();
-  auto w_type_id = static_cast<TypeId>(w_param->data_type_c());
-  auto global_rank_id = distributed::collective::CollectiveManager::instance()->global_rank_id();
-  tensor::TensorPtr assist_tensor;
-  TensorTypePtr tensor_type;
-  if (w_type_id == kNumberTypeInt8) {
-    assist_tensor = tensor::from_spec(kNumberTypeInt32, shape, device::DeviceType::kCPU);
-    tensor_type = std::make_shared<TensorType>(kInt32);
-    ConvertDataType<int8_t, int32_t>(assist_tensor->data_c(), ori_data, shape[0], need_rank_offset, global_rank_id);
-  } else if (w_type_id == kNumberTypeFloat16) {
-    assist_tensor = tensor::from_spec(kNumberTypeFloat32, shape, device::DeviceType::kCPU);
-    tensor_type = std::make_shared<TensorType>(kFloat32);
-    ConvertDataType<float16, float>(assist_tensor->data_c(), ori_data, shape[0], need_rank_offset, global_rank_id);
-  } else if (w_type_id == kNumberTypeBFloat16) {
-    assist_tensor = tensor::from_spec(kNumberTypeFloat32, shape, device::DeviceType::kCPU);
-    tensor_type = std::make_shared<TensorType>(kFloat32);
-    ConvertDataType<bfloat16, float>(assist_tensor->data_c(), ori_data, shape[0], need_rank_offset, global_rank_id);
-  } else {
-    MS_LOG(EXCEPTION) << "type_id " << TypeIdToString(w_type_id) << " is unexpected, only support int8 or float16.";
-  }
-
-  return CreateValueNode(assist_tensor, tensor_type);
-}
-
 tensor::TensorPtr GetParamFromLoad(const CNodePtr &load, const bool unused) {
   if (IsPrimitiveCNode(load, prim::kPrimLoad)) {
     auto anf_node = common::AnfAlgo::GetInputNode(load, kIndex0);
@@ -128,101 +81,6 @@ tensor::TensorPtr GetParamFromLoad(const CNodePtr &load, const bool unused) {
     }
   }
   return nullptr;
-}
-
-bool CheckFusionValid(const CNodePtr &matmul, int64_t *k, const int trans_a_pos, const int trans_b_pos,
-                      const std::vector<TypeId> &valid_dtypes) {
-  auto inputs = matmul->inputs();
-  auto trans_a_node = GetValueNode(inputs[trans_a_pos]);
-  auto trans_b_node = GetValueNode(inputs[trans_b_pos]);
-  MS_EXCEPTION_IF_NULL(trans_a_node);
-  MS_EXCEPTION_IF_NULL(trans_b_node);
-  bool trans_a = GetValue<bool>(trans_a_node);
-  bool trans_b = GetValue<bool>(trans_b_node);
-  if (trans_a) {
-    return false;
-  }
-  if (!trans_b) {
-    return false;
-  }
-  auto weight_node = inputs[kIndex2]->cast<CNodePtr>();
-  auto w_param = GetParamFromLoad(weight_node, false);
-  if (!w_param) {
-    return false;
-  }
-  auto w_type_id = static_cast<TypeId>(w_param->data_type_c());
-  if (std::find(valid_dtypes.begin(), valid_dtypes.end(), w_type_id) == valid_dtypes.end()) {
-    return false;
-  }
-  std::vector<int64_t> origin_shape = w_param->shape();
-  auto parallel_shape = common::AnfAlgo::GetOutputInferShape(weight_node, kIndex0);
-  // when param is not parallel tiled, it is not safe to use and concat, skip this pass
-  if (parallel_shape.size() != origin_shape.size()) {
-    return false;
-  }
-  for (int i = 0; i < static_cast<int>(parallel_shape.size()); i++) {
-    if (parallel_shape[i] != origin_shape[i]) {
-      return false;
-    }
-  }
-  const int shape_num_two = 2;
-  if (origin_shape.size() != shape_num_two) {
-    return false;
-  }
-  if (*k == -1) {
-    *k = origin_shape[1];
-  } else if (*k != origin_shape[1]) {
-    return false;
-  }
-  return true;
-}
-
-template <typename T>
-void ConcatWeightsToNewTensor(void *data_ptr, const std::vector<void *> &data_c_list, const int64_t &k_len,
-                              const std::vector<int64_t> &n_len_list, const bool &need_rank_offset,
-                              const uint32_t &global_rank_id) {
-  const auto data_size = sizeof(T);
-  int64_t offset = 0;
-  for (int idx = 0; idx < static_cast<int>(data_c_list.size()); idx++) {
-    auto count = k_len * n_len_list[idx];
-    auto rank_offset = need_rank_offset ? global_rank_id * count : 0;
-    auto byte_size = count * data_size;
-    auto copy_ret = memcpy_s(reinterpret_cast<T *>(data_ptr) + offset, byte_size,
-                             reinterpret_cast<T *>(data_c_list[idx]) + rank_offset, byte_size);
-    if (copy_ret != EOK) {
-      MS_LOG(EXCEPTION) << "Failed to copy weihgts for Concat";
-    }
-    offset += count;
-  }
-}
-
-std::shared_ptr<ValueNode> CreateWeightTensor(TypeId type_id, const std::vector<int64_t> &weight_shape,
-                                              const std::vector<void *> &data_c_list,
-                                              const std::vector<int64_t> &n_len_list, const int64_t &k_len,
-                                              const std::shared_ptr<Type> &w_dtype, const bool &need_rank_offset,
-                                              const uint32_t &global_rank_id) {
-  tensor::TensorPtr assist_tensor = tensor::from_spec(type_id, weight_shape, device::DeviceType::kCPU);
-  auto data_ptr = assist_tensor->data_c();
-  if (type_id == TypeId::kNumberTypeBFloat16) {
-    ConcatWeightsToNewTensor<bfloat16>(data_ptr, data_c_list, k_len, n_len_list, need_rank_offset, global_rank_id);
-  } else if (type_id == TypeId::kNumberTypeFloat16) {
-    ConcatWeightsToNewTensor<float16>(data_ptr, data_c_list, k_len, n_len_list, need_rank_offset, global_rank_id);
-  } else if (type_id == TypeId::kNumberTypeInt8) {
-    ConcatWeightsToNewTensor<int8_t>(data_ptr, data_c_list, k_len, n_len_list, need_rank_offset, global_rank_id);
-  }
-
-  TensorTypePtr tensor_type = std::make_shared<TensorType>(w_dtype);
-  return CreateValueNode(assist_tensor, tensor_type);
-}
-
-void SortWeightNodeList(AnfNodePtrList *node_list) {
-  std::sort(node_list->begin(), node_list->end(), [](const AnfNodePtr &a, const AnfNodePtr &b) {
-    auto para_a =
-      common::AnfAlgo::GetInputNode(a->cast<CNodePtr>()->inputs()[2]->cast<CNodePtr>(), kIndex0)->cast<ParameterPtr>();
-    auto para_b =
-      common::AnfAlgo::GetInputNode(b->cast<CNodePtr>()->inputs()[2]->cast<CNodePtr>(), kIndex0)->cast<ParameterPtr>();
-    return para_a->name() < para_b->name();
-  });
 }
 
 std::shared_ptr<ValueNode> ConvertBiasToInt32(const AnfNodePtr &bias_node, const AnfNodePtr &scale_node,

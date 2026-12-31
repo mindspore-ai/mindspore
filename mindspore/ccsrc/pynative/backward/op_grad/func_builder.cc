@@ -1565,11 +1565,6 @@ NodePtr FuncBuilder::InnerNonZero(const NodePtr &input) { return NativeFunc::Inn
 
 NodePtr FuncBuilder::AllFinite(const NodePtr &tensors) { return NativeFunc::AllFinite(tensors); }
 
-NodePtr FuncBuilder::ReshapeAndCache(const NodePtr &key, const NodePtr &value, const NodePtr &key_cache,
-                                     const NodePtr &value_cache, const NodePtr &slot_mapping) {
-  return NativeFunc::ReshapeAndCache(key, value, key_cache, value_cache, slot_mapping);
-}
-
 NodePtr FuncBuilder::InplaceClampScalar(const NodePtr &input, const NodePtr &min, const NodePtr &max) {
   return NativeFunc::InplaceClampScalar(input, min, max);
 }
@@ -2542,18 +2537,6 @@ NodePtr FuncBuilder::IndexFillScalar(const NodePtr &input, const NodePtr &dim, c
   return NativeFunc::IndexFillScalar(input, dim, index, value);
 }
 
-NodePtr FuncBuilder::PagedAttention(const NodePtr &query, const NodePtr &key_cache, const NodePtr &value_cache,
-                                    const NodePtr &block_tables, const NodePtr &context_lens,
-                                    const NodePtr &antiquant_scale, const NodePtr &antiquant_offset,
-                                    const NodePtr &attn_mask, const NodePtr &q_seq_lens, const NodePtr &alibi_mask,
-                                    const NodePtr &head_num, const NodePtr &scale_value, const NodePtr &kv_head_num,
-                                    const NodePtr &kv_cache_quant_mode, const NodePtr &mask_mode,
-                                    const NodePtr &mla_v_dim) {
-  return NativeFunc::PagedAttention(query, key_cache, value_cache, block_tables, context_lens, antiquant_scale,
-                                    antiquant_offset, attn_mask, q_seq_lens, alibi_mask, head_num, scale_value,
-                                    kv_head_num, kv_cache_quant_mode, mask_mode, mla_v_dim);
-}
-
 NodePtr FuncBuilder::PowTensorScalar(const NodePtr &input, const NodePtr &exponent) {
   return NativeFunc::PowTensorScalar(input, exponent);
 }
@@ -2797,15 +2780,6 @@ NodePtr FuncBuilder::UpsampleBilinear2DGrad(const NodePtr &dy, const NodePtr &in
 }
 
 NodePtr FuncBuilder::Floor(const NodePtr &input) { return NativeFunc::Floor(input); }
-
-NodePtr FuncBuilder::Mla(const NodePtr &query, const NodePtr &q_rope, const NodePtr &kv_cache, const NodePtr &k_rope,
-                         const NodePtr &block_tables, const NodePtr &attn_mask, const NodePtr &deq_scale_qk,
-                         const NodePtr &deq_scale_pv, const NodePtr &q_seq_lens, const NodePtr &context_lens,
-                         const NodePtr &head_num, const NodePtr &scale_value, const NodePtr &kv_head_num,
-                         const NodePtr &mask_mode, const NodePtr &is_ring) {
-  return NativeFunc::Mla(query, q_rope, kv_cache, k_rope, block_tables, attn_mask, deq_scale_qk, deq_scale_pv,
-                         q_seq_lens, context_lens, head_num, scale_value, kv_head_num, mask_mode, is_ring);
-}
 
 NodePtr FuncBuilder::MaskedSelect(const NodePtr &input, const NodePtr &mask) {
   return NativeFunc::MaskedSelect(input, mask);

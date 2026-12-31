@@ -209,7 +209,6 @@ class TestInferSelfAttention:
     @pytest.mark.level0
     def test_two_cards_configurations(self, model_args, data_keys, expect_error, tensor_parallel, tmp_path):
         """Test two cards with various configurations."""
-        os.environ['MS_INTERNAL_DISABLE_CUSTOM_KERNEL_LIST'] = 'PagedAttention'
         self.run_test(
             worker_num=tensor_parallel, local_worker_num=tensor_parallel,
             model_args=model_args, expect_error=expect_error,

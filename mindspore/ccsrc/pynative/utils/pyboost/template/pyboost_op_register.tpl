@@ -39,25 +39,6 @@ std::shared_ptr<T> OpFactory<T>::Create(device::DeviceType device, uint32_t stre
   return op;
 }
 
-// for internal op
-template <typename T>
-InternalOpFactory<T> &InternalOpFactory<T>::Get() {
-  static InternalOpFactory<T> instance;
-  return instance;
-}
-
-template <typename T>
-std::shared_ptr<T> InternalOpFactory<T>::Create(device::DeviceType device, uint32_t stream_id) {
-  auto iter = op_creator_.find(device);
-  if (iter == op_creator_.end()) {
-    MS_LOG(EXCEPTION) << "Not found internal op " << T::op_name() << " on device " << device::GetDeviceNameByType(device);
-  }
-  auto op = iter->second();
-  op->set_stream_id(stream_id);
-  CurrentDeviceContext::set(op->device_context());
-  return op;
-}
-
 ${op_factory_templates}
 }  // namespace pyboost
 }  // namespace kernel

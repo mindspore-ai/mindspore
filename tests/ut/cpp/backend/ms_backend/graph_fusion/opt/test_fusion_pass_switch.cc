@@ -90,11 +90,18 @@ TEST_P(TestPassSwitch, add_layer_norm_fusion) {
   RunFusionPass(c.GetGraph(), std::make_shared<opt::AddLayernormFusion>());
 
   opt::CheckPattern checker;
-  checker.src_pattern_.AddVar("input_0").AddVar("input_1").AddVar("gamma").AddVar("beta").AddVar("eps").AddCNode(
-    "add_layer_norm", {std::make_shared<Primitive>("AddLayerNorm"), "input_0", "input_1", "gamma", "beta", "eps"});
+  checker.src_pattern_.AddVar("input_0")
+    .AddVar("input_1")
+    .AddVar("gamma")
+    .AddVar("beta")
+    .AddVar("eps")
+    .AddVar("additional_output")
+    .AddCNode("add_layer_norm", {std::make_shared<Primitive>("AddLayerNormV2"), "input_0", "input_1", "gamma", "beta",
+                                 "eps", "additional_output"});
 
   EXPECT_EQ(checker.build_pattern_map(c.GetGraph()->output()), !GetParam().switch_off);
 }
+
 #endif
 
 INSTANTIATE_TEST_CASE_P(TestPassSwitchCases, TestPassSwitch,

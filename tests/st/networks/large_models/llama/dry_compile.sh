@@ -15,6 +15,7 @@
 # ============================================================================
 set -e
 BASE_PATH=$(cd "$(dirname $0)"; pwd)
+source "$BASE_PATH/../../prepare_mindformers.sh"
 PARALLEL_MODE=$1
 TEST_MODE=$2
 export MS_SIMULATION_LEVEL=1

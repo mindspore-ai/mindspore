@@ -128,9 +128,6 @@ class FunctionsGenerator(BaseGenerator):
         self.create_aclnn_op_template = Template(
             'auto op = CREATE_PYBOOST_OP(${class_name}, device_target);'
         )
-        self.create_internal_op_template = Template(
-            'auto op = CREATE_PYBOOST_SELECTED_OP(${class_name}, device_target);'
-        )
 
     def generate(self, work_path, op_protos):
         """
@@ -254,8 +251,6 @@ class FunctionsGenerator(BaseGenerator):
                                                                  unpack_call_args=unpack_call_args_str)
             return comm_body
         create_op_str = self.create_aclnn_op_template.replace(class_name=op_proto.op_class.name)
-        if getattr(op_proto.op_dispatch, 'internal_op_ascend') != 'None':
-            create_op_str = self.create_internal_op_template.replace(class_name=op_proto.op_class.name)
         has_device_arg = any(
             op_arg.arg_name == "device" and op_arg.arg_handler == "str_to_enum" for op_arg in op_proto.op_args
         )

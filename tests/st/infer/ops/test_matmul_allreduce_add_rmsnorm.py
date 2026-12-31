@@ -53,7 +53,6 @@ def test_matmul_allreduce_addrmsnorm_forward_fusion():
     Description: Test in kbk mode
     Expectation: Run success
     """
-    os.environ["MS_ENABLE_INTERNAL_KERNELS"] = "on"
     os.environ["MS_ENABLE_LCCL"] = "off"
     os.environ["HCCL_DETERMINISTIC"] = "true"
 

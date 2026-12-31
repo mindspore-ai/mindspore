@@ -113,8 +113,7 @@ from .nn_ops import (LSTM, SGD, Adam, AdamWeightDecay, FusedSparseAdam, FusedSpa
                      Dilation2D, DataFormatVecPermute, DeformableOffsets, Dense, FractionalAvgPool,
                      FractionalMaxPool, FractionalMaxPool3DWithFixedKsize, FractionalMaxPoolWithFixedKsize,
                      GridSampler2D, TripletMarginLoss, UpsampleNearest3D, UpsampleTrilinear3D, PadV3, ChannelShuffle,
-                     GLU, MaxUnpool3D, Pdist, RmsNorm, PagedAttention, PagedAttentionMask, ReshapeAndCache,
-                     ApplyRotaryPosEmb, GroupTopk)
+                     GLU, MaxUnpool3D, Pdist, RmsNorm, ApplyRotaryPosEmb)
 from .other_ops import (Assign, BoundingBoxDecode, BoundingBoxEncode,
                         ConfusionMatrix, UpdateState, Load, StopGradient, Reusing,
                         Partial, Depend, MoveTo, Push, Pull, PyExecute, PyFunc, _DynamicLossScale,
@@ -636,11 +635,7 @@ __all__ = [
     "MaskedScatter",
     "Ormqr",
     "RandpermV2",
-    "PagedAttention",
-    "PagedAttentionMask",
-    "ReshapeAndCache",
     "ApplyRotaryPosEmb",
-    "GroupTopk",
     "RmsNorm",
     "Reshard",
 ]

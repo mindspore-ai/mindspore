@@ -15,6 +15,7 @@
 # ============================================================================
 set -e
 BASE_PATH=$(cd "$(dirname $0)"; pwd)
+source "$BASE_PATH/../prepare_mindformers.sh"
 TEST_MODE=$1
 export GLOG_v=1
 export ENABLE_LAZY_INLINE_NO_PIPELINE=1

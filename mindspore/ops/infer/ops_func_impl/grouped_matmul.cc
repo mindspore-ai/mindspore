@@ -25,8 +25,6 @@
 #include "utils/check_convert_utils.h"
 #include "abstract/ops/primitive_infer_map.h"
 #include "mindapi/helper.h"
-#include "utils/ms_context.h"
-#include "utils/ascend_soc_traits.h"
 
 namespace mindspore {
 namespace ops {
@@ -76,10 +74,6 @@ int64_t GroupedMatmulFuncImpl::FetchGroupListSize(const PrimitivePtr &primitive,
 }
 
 TypeIdList GroupedMatmulFuncImpl::InferType(const PrimitivePtr &primitive, const InferInfoPtrList &input_infos) const {
-  if (EnableInternal(primitive->name())) {
-    return {kNumberTypeFloat16};
-  }
-
   const auto &x_tensors = input_infos[idxes_.x]->GetSequenceElements();
   TypeIdList output_types;
   std::transform(x_tensors.begin(), x_tensors.end(), std::back_inserter(output_types),
@@ -96,32 +90,10 @@ int32_t GroupedMatmulFuncImpl::PrivateCheckValidation(const PrimitivePtr &primit
   const auto input_num = SizeToLong(input_infos.size());
   auto transpose_a = GetTransposeValue(input_infos, input_num + idxes_.transpose_a_offset);
   auto transpose_b = GetTransposeValue(input_infos, input_num + idxes_.transpose_b_offset);
-  if (EnableInternal(primitive->name())) {
-    if (MS_UNLIKELY(transpose_a || !transpose_b)) {
-      MS_EXCEPTION(ValueError) << "For internal_op'" << primitive->name()
-                               << "', transpose_a should be False, transpose_b should be True, but got " << transpose_a
-                               << " and " << transpose_b;
-    }
-
-    if (MS_UNLIKELY(group_type != 0)) {
-      MS_EXCEPTION(ValueError) << "For internal_op'" << primitive->name() << "', group_type should be 0, but got "
-                               << group_type;
-    }
-
-    const auto &group_list_info = input_infos[FetchGroupListIndex(primitive, input_infos)];
-    if (MS_UNLIKELY(group_list_info->IsNone() ||
-                    (!group_list_info->IsSequence() && group_list_info->GetType() != kNumberTypeInt32))) {
-      MS_EXCEPTION(ValueError)
-        << "For internal_op'" << primitive->name()
-        << "', when group_type is not -1, group_list should be 1-D Tensor with int32 elements, but got "
-        << group_list_info->DebugInfo();
-    }
-  } else {
-    if (MS_UNLIKELY(transpose_a || transpose_b)) {
-      MS_EXCEPTION(ValueError) << "For '" << primitive->name()
-                               << "', transpose_a and transpose_b should both be false, but got " << transpose_a
-                               << " and " << transpose_b;
-    }
+  if (MS_UNLIKELY(transpose_a || transpose_b)) {
+    MS_EXCEPTION(ValueError) << "For '" << primitive->name()
+                             << "', transpose_a and transpose_b should both be false, but got " << transpose_a
+                             << " and " << transpose_b;
   }
 
   return OP_CHECK_SUCCESS;
@@ -131,23 +103,6 @@ bool GroupedMatmulFuncImpl::GetTransposeValue(const InferInfoPtrList &input_info
   auto transpose_opt = input_infos[transpose_index]->GetScalarValue<bool>();
   MS_ASSERT(transpose_opt.has_value());
   return transpose_opt.value();
-}
-
-bool GroupedMatmulFuncImpl::EnableInternal(const std::string &op_name) const {
-  auto ms_context = MsContext::GetInstance();
-  MS_EXCEPTION_IF_NULL(ms_context);
-  bool enable_infer_boost_310p =
-    ms_context->IsEnableInferBoost() &&
-    ms_context->AscendSocSupportsFeature(ascend_soc::kAscendFeatureInferBoostGroupedMatmulInternalKernel310p);
-  if (enable_infer_boost_310p) {
-    std::string disable_op_env = common::GetEnv("MS_DISABLE_INTERNAL_KERNELS_LIST");
-    std::set<std::string> disable_op_list;
-    common::SplitString(disable_op_env, ',', &disable_op_list);
-    bool disable_internal_op =
-      (std::find(disable_op_list.begin(), disable_op_list.end(), op_name) != disable_op_list.end());
-    return !disable_internal_op;
-  }
-  return false;
 }
 }  // namespace ops
 }  // namespace mindspore

@@ -36,23 +36,9 @@ class TensorType;
 using TensorTypePtr = std::shared_ptr<TensorType>;
 namespace opt {
 
-constexpr auto n_lens_str = "n_lens";
-constexpr auto is_fixed_weight_str = "is_fixed_weight";
-
 tensor::TensorPtr GetParamFromLoad(const CNodePtr &load, const bool unused);
 
-bool CheckFusionValid(const CNodePtr &matmul, int64_t *k, const int trans_a_pos, const int trans_b_pos,
-                      const std::vector<TypeId> &valid_dtypes);
 std::shared_ptr<ValueNode> CreateValueNode(const tensor::TensorPtr &assist_tensor, const TensorTypePtr &tensor_type);
-std::shared_ptr<ValueNode> CreateWeightTensor(TypeId type_id, const std::vector<int64_t> &weight_shape,
-                                              const std::vector<void *> &data_c_list,
-                                              const std::vector<int64_t> &n_len_list, const int64_t &k_len,
-                                              const std::shared_ptr<Type> &w_dtype, const bool &need_rank_offset,
-                                              const uint32_t &global_rank_id);
-
-void SortWeightNodeList(AnfNodePtrList *node_list);
-
-std::shared_ptr<ValueNode> ConvertWeightsToNewType(const AnfNodePtr &weight_node);
 
 std::shared_ptr<ValueNode> ConvertBiasToInt32(const AnfNodePtr &bias_node, const AnfNodePtr &scale_node,
                                               const bool &with_allreduce, const TypeId &dtype);
