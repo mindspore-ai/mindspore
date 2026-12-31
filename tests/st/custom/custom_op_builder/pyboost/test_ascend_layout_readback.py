@@ -70,6 +70,8 @@ def test_fractal_nz_readback(layout_reader, shape, tile):
     result = layout_reader.describe_storage(raw, shape, True, False)
     assert result.data_ptr() == raw.data_ptr()
     np.testing.assert_array_equal(result.asnumpy(), expected)
+    np.testing.assert_array_equal(result.transpose(-1, -2).asnumpy(), expected.swapaxes(-1, -2))
+    np.testing.assert_array_equal(result[:1].asnumpy(), expected[:1])
     np.testing.assert_array_equal(raw.asnumpy(), physical)
 
 
@@ -84,3 +86,38 @@ def test_fractal_nz_invalid_storage(layout_reader):
     result = layout_reader.describe_storage(raw, (16, 32), True, False)
     with pytest.raises(RuntimeError, match="Invalid FRACTAL_NZ storage"):
         result.asnumpy()
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=4.00)
+@pytest.mark.parametrize("tile", [8, 16])
+def test_fractal_nz_views(layout_reader, tile):
+    """
+    Feature: Logical views over an NZ allocation.
+    Description: Read producer-restored views and views created from a packed matrix in PyNative.
+    Expectation: Slices, transposes and their composition return exact logical values without altering storage.
+    """
+    expected = (np.arange(32 * 64) % 239).astype(np.float16).reshape(32, 64)
+    physical = expected.reshape(2, 16, 64 // tile, tile).transpose(2, 0, 1, 3).copy()
+    raw = ms.Tensor(physical).move_to("Ascend")
+    matrix = layout_reader.describe_storage(raw, expected.shape, True, False)
+    offset = layout_reader.describe_view(matrix, (30, 64), (64, 1), 64)
+    transpose = layout_reader.describe_view(matrix, (64, 32), (1, 64), 0)
+    for result, reference in ((offset, expected[1:31]), (transpose, expected.T), (matrix[:16], expected[:16]),
+                              (matrix.transpose(1, 0), expected.T), (matrix[1:31].transpose(1, 0), expected[1:31].T)):
+        assert result.untyped_storage().nbytes() == raw.untyped_storage().nbytes()
+        np.testing.assert_array_equal(result.asnumpy(), reference)
+    np.testing.assert_array_equal(raw.asnumpy(), physical)
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard', mem_peak=4.00)
+def test_fractal_nz_view_bounds(layout_reader):
+    """
+    Feature: Validate explicit NZ view metadata.
+    Description: A full-sized view with nonzero offset would cross the last logical row.
+    Expectation: Reject the descriptor before accessing a view element.
+    """
+    raw = ms.Tensor(np.zeros((4, 2, 16, 16), np.float16)).move_to("Ascend")
+    matrix = layout_reader.describe_storage(raw, (32, 64), True, False)
+    invalid = layout_reader.describe_view(matrix, (32, 64), (64, 1), 1)
+    with pytest.raises(RuntimeError, match="Invalid FRACTAL_NZ storage"):
+        invalid.asnumpy()

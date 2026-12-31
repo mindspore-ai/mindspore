@@ -333,8 +333,17 @@ tensor::TensorPtr PyBoostUtils::CreateOutputTensor(const DeviceContext *device_c
                                      runtime::ProfilerRecorder::kNoName, false);
   auto output_tensor = tensor::from_spec(output_type, storage_info->shape, device::DeviceType::kNone);
   output_tensor->set_need_pipeline_sync(true);
-  output_tensor->set_contiguous_callback(
-    [](const tensor::TensorPtr &self_tensor) -> DeviceAddressPtr { return MakeContiguousDeviceAddress(self_tensor); });
+  // A view of packed NZ storage still addresses the original tiles. Applying
+  // the ordinary contiguous callback here would index them as dense elements.
+  const auto &base = input->storage_info();
+  if (input->format() == Format::FRACTAL_NZ && output_type == input->data_type() && base != nullptr &&
+      base->ori_shape.size() != base->ori_strides.size()) {
+    output_tensor->set_format(Format::FRACTAL_NZ);
+  } else {
+    output_tensor->set_contiguous_callback([](const tensor::TensorPtr &self_tensor) -> DeviceAddressPtr {
+      return MakeContiguousDeviceAddress(self_tensor);
+    });
+  }
 
   auto input_device_address = input->device_address();
   MS_EXCEPTION_IF_NULL(input_device_address);

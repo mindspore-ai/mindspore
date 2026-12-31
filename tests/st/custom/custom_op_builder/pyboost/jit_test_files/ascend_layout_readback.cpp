@@ -46,6 +46,23 @@ py::object DescribeStorage(const py::handle &buffer, const ShapeVector &logical,
   }
   return mindspore::tensor::PackTensorToPyObject(tensor);
 }
+
+// A producer can convert an entire matrix and restore a slice or transpose
+// over that allocation before returning its result.
+py::object DescribeView(const py::handle &matrix, const ShapeVector &shape, const ShapeVector &strides, size_t offset) {
+  const auto base = mindspore::tensor::ConvertToTensor(matrix);
+  if (!base || base->format() != Format::FRACTAL_NZ || !base->storage_info()) {
+    throw py::value_error("Expected an NZ matrix.");
+  }
+  auto view = std::make_shared<mindspore::tensor::Tensor>(base->data_type(), shape, base->device_address());
+  view->set_format(Format::FRACTAL_NZ);
+  view->set_storage_info(std::make_shared<mindspore::TensorStorageInfo>(
+    shape, strides, offset, base->storage_info()->ori_shape, base->stride(), strides == base->stride()));
+  return mindspore::tensor::PackTensorToPyObject(view);
+}
 }  // namespace
 
-PYBIND11_MODULE(MS_EXTENSION_NAME, m) { m.def("describe_storage", &DescribeStorage); }
+PYBIND11_MODULE(MS_EXTENSION_NAME, m) {
+  m.def("describe_storage", &DescribeStorage);
+  m.def("describe_view", &DescribeView);
+}
