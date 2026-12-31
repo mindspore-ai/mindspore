@@ -1797,7 +1797,7 @@ bool SuperKernelActor::IsHighPerfModeAtExec() {
   std::vector<bool> conditions = {
     mindspore::runtime::RuntimeConf::GetInstance()->launch_blocking(),
     device::tracker::MemTrackerManager::IsDynamic(),
-    device::tracker::MemTrackerManager::IsMemoryDebugInfoEnabled(),
+    device::tracker::MemTrackerManager::GetInstance().enable_memory_debug_info(),
     mindspore::runtime::ProfilerAnalyzer::GetInstance().profiler_enable(),
     std::any_of(prof_instances_.begin(), prof_instances_.end(),
                 [](const auto &p) { return p->GetEnableFlag() || p->GetOpTimeFlag(); }),

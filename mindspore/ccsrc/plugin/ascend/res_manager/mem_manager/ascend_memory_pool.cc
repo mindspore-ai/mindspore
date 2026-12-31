@@ -280,7 +280,7 @@ DeviceMemPtr DefaultEnhancedAscendMemoryPool::AllocTensorMem(size_t size, bool f
                     << ", from persistent mem: " << from_persistent_mem << ", need recycle: " << need_recycle << ".";
   }
 
-  if (tracker::MemTrackerManager::IsEnabled()) {
+  if (tracker::MemTrackerManager::GetInstance().IsEnabled()) {
     tracker::CALL_MEMORY_TRACKER(AllocMemBlock, device_addr, mem_buf->size_, GetMemoryPoolType(),
                                  ActualPeakStatistics(), TotalUsedMemStatistics(), stream_id, from_persistent_mem,
                                  UseSmallPool(mem_buf->size_, from_persistent_mem));

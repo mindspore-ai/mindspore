@@ -188,9 +188,11 @@ void TrackerGraph::RaceCheck() {
   MS_LOG(WARNING) << "End race check";
 }
 
-void TrackerGraph::Dump(const std::string &graph_path, bool window) {
+void TrackerGraph::Dump(const std::string &graph_path, bool is_dynamic_tracking) {
   std::lock_guard<std::mutex> lock(mutex_);
-  if (!window) {
+  // A dynamic trace can start between RecordEvent and WaitEvent. RaceCheck requires the
+  // full cross-stream event history, which the initial memory snapshot cannot provide.
+  if (!is_dynamic_tracking) {
     RaceCheck();
   }
 
@@ -215,9 +217,18 @@ void TrackerGraph::Dump(const std::string &graph_path, bool window) {
     }
   }
   graph_file.close();
-  if (window && !graph_file) {
+  if (is_dynamic_tracking && !graph_file) {
     MS_LOG(EXCEPTION) << "Cannot write tracker graph " << graph_path;
   }
+}
+
+void TrackerGraph::Reset() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  begin_race_check_ = false;
+  cache_.reset();
+  tensors_ = std::vector<TrackerTensorPtr>();
+  operators_ = std::vector<TrackerOperatorPtr>();
+  task_operator_map_ = decltype(task_operator_map_){};
 }
 
 bool TrackerGraph::NeedDump() {

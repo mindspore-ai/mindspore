@@ -25,6 +25,7 @@ class TestMemoryTrackerWindow(unittest.TestCase):
     def setUpClass(cls):
         ms.set_device("Ascend", int(os.getenv("DEVICE_ID", "0")))
         ms.set_context(mode=ms.PYNATIVE_MODE)
+        cls.simple_tracker = "simple_tracker:true" in os.getenv("MS_ALLOC_CONF", "").lower()
 
     def setUp(self):
         stack = contextlib.ExitStack()
@@ -60,8 +61,27 @@ class TestMemoryTrackerWindow(unittest.TestCase):
             producers = [r["node_name"].lower() for r in rows(directory, "memory_block.csv")]
             self.assertTrue(any(included in name for name in producers), producers)
             self.assertTrue(rows(directory, "live_at_start.csv"))
+            if not self.simple_tracker:
+                graph = (directory / "tracker_graph.ir").read_text(encoding="utf-8").lower()
+                self.assertIn(f" = {included}(", graph)
+                self.assertNotIn(f" = {excluded}(", graph)
         live = {r["device_addr"] for r in rows(second, "live_at_start.csv")}
         self.assertTrue(any(r["device_addr"] in live for r in rows(first, "memory_block.csv")))
+
+    def test_wait_for_event_recorded_before_start(self):
+        """A trace can contain a cross-stream wait without the corresponding record."""
+        stream = ms.runtime.Stream()
+        event = ms.runtime.Event()
+        x = ms.ops.ones((16,), ms.float32)
+        event.record()
+        ms.runtime.start_memory_tracker(self.tmp_dir)
+        with ms.runtime.StreamCtx(stream):
+            event.wait()
+            ms.ops.exp(x)
+        report = Path(ms.runtime.stop_memory_tracker())
+        names = [row["node_name"] for row in rows(report, "task.csv")]
+        self.assertIn("WaitEvent", names)
+        self.assertNotIn("RecordEvent", names)
 
     def test_window_python_stacks(self):
         """Warm up async dispatch, then capture real Python frames in successive windows."""
@@ -147,6 +167,26 @@ class TestMemoryTrackerWindow(unittest.TestCase):
         self.assertIn("exp", names)
         self.assertFalse(any("mul" in n or "reducesum" in n for n in names), names)
         self.assertEqual(list(Path(self.tmp_dir).rglob("session_*")), [directory])
+
+    def test_restart_after_dump_failure(self):
+        """A failed native dump must release both task and graph data before the next start."""
+        x = ms.ops.ones((16,), ms.float32)
+        ms.runtime.start_memory_tracker(self.tmp_dir)
+        ms.ops.cos(x)
+        staging = next(Path(self.tmp_dir).rglob(".session_*"))
+        # Force the native writer to fail after it has written the graph and memory blocks.
+        (staging / "task.csv").mkdir()
+        with self.assertRaisesRegex(RuntimeError, r"task\.csv"):
+            ms.runtime.stop_memory_tracker()
+        self.assertFalse(ms.runtime.is_memory_tracker_enabled())
+        self.assertTrue(rows(staging, "memory_block.csv"))
+
+        ms.runtime.start_memory_tracker(self.tmp_dir)
+        report = Path(ms.runtime.stop_memory_tracker())
+        self.assertFalse(rows(report, "task.csv"))
+        self.assertFalse(rows(report, "memory_block.csv"))
+        if not self.simple_tracker:
+            self.assertEqual((report / "tracker_graph.ir").read_bytes(), b"")
 
     def test_failed_stop_cleanup(self):
         """Propagate a native failure, release the switch lock and drop empty staging directories."""

@@ -47,8 +47,9 @@ constexpr size_t kLogPersentage = 100;
 // Share one debug flag across tracker sessions and backend libraries.
 std::atomic<bool> memory_debug_info_enabled{false};
 std::atomic<uint64_t> generation{0};
+// Serialize Start and Stop while the generation is zero during snapshot or cleanup.
+std::mutex transition_mutex;
 std::shared_mutex session_lock;
-std::shared_ptr<MemTracker> session;
 
 uint64_t CurrentGeneration() { return generation.load(std::memory_order_acquire); }
 
@@ -64,11 +65,11 @@ void MemTracker::SetEnableMemoryDebugInfo(bool enable_memory_debug_info) {
 
 bool MemTracker::enable_memory_debug_info() { return MemTrackerManager::IsMemoryDebugInfoEnabled(); }
 
-MemoryTrackerEnabled::MemoryTrackerEnabled(const std::string &directory)
-    : directory_(directory), graph_(std::make_shared<graph::TrackerGraph>()) {
-  if (!directory.empty()) {
-    time_stamp_ = 1;  // Zero denotes allocations that predate the window.
+MemTracker &MemTrackerManager::GetInstance() {
+  if (IsEnabled()) {
+    return MemoryTrackerEnabled::getInstance();
   }
+  return MemoryTrackerDisabled::getInstance();
 }
 
 uint64_t MemTrackerManager::Generation() { return CurrentGeneration(); }
@@ -85,7 +86,7 @@ TrackerAccess MemTrackerManager::Acquire() {
   if (MS_UNLIKELY(id != 0)) {
     std::shared_lock lock(session_lock);
     if (id == CurrentGeneration()) {
-      return TrackerAccess(session.get(), std::move(lock));
+      return TrackerAccess(&MemoryTrackerEnabled::getInstance(), std::move(lock));
     }
   }
   return TrackerAccess(&MemoryTrackerDisabled::getInstance());
@@ -93,8 +94,16 @@ TrackerAccess MemTrackerManager::Acquire() {
 
 void MemTrackerManager::Start(DynamicMemPool *pool, const std::string &directory) {
   MS_EXCEPTION_IF_NULL(pool);
-  auto tracker = std::shared_ptr<MemoryTrackerEnabled>(new MemoryTrackerEnabled(directory),
-                                                       [](MemoryTrackerEnabled *ptr) { delete ptr; });
+  std::lock_guard transition(transition_mutex);
+  if (IsEnabled()) {
+    MS_LOG(EXCEPTION) << "MemoryTracker is already active.";
+  }
+  if (directory.empty()) {
+    MS_LOG(EXCEPTION) << "Dynamic MemoryTracker requires an output directory.";
+  }
+  // Build the snapshot locally so a failed start leaves the singleton untouched.
+  std::map<DeviceMemPtr, MemBlockInfoPtr> blocks;
+  std::vector<MemBlockInfoPtr> live_at_start;
   const auto pool_name = pool->GetMemoryPoolType();
   auto visit = [&](const void *addr, size_t size, uint32_t stream, bool persistent, bool small) {
     auto block = std::make_shared<MemBlockInfo>();
@@ -105,16 +114,17 @@ void MemTrackerManager::Start(DynamicMemPool *pool, const std::string &directory
     block->is_persistent = persistent;
     block->is_small = small;
     block->start_time_stamp = 0;
-    tracker->device_mem_block_map.emplace(addr, block);
-    tracker->live_at_start_.push_back(block);
+    blocks.emplace(addr, block);
+    live_at_start.push_back(block);
   };
   auto publish = [&]() {
-    std::unique_lock lock(session_lock);
-    if (IsEnabled()) {
-      MS_LOG(EXCEPTION) << "MemoryTracker is already active.";
-    }
+    auto &tracker = MemoryTrackerEnabled::getInstance();
+    std::lock_guard lock(tracker.mutex_);
+    tracker.directory_ = directory;
+    tracker.time_stamp_ = 1;  // Zero denotes allocations that predate Start.
+    tracker.device_mem_block_map = std::move(blocks);
+    tracker.live_at_start_ = std::move(live_at_start);
     static uint64_t next_id = 0;
-    session = tracker;
     generation.store(++next_id, std::memory_order_release);
   };
   if (!pool->SnapshotAllocations(visit, publish)) {
@@ -123,15 +133,44 @@ void MemTrackerManager::Start(DynamicMemPool *pool, const std::string &directory
 }
 
 void MemTrackerManager::Stop(bool dump) {
-  std::shared_ptr<MemTracker> closed;
-  generation.store(0, std::memory_order_release);
-  {
-    std::unique_lock lock(session_lock);
-    closed.swap(session);
+  std::lock_guard transition(transition_mutex);
+  // Stop accepting new events before waiting for in-flight calls to release their read locks.
+  if (generation.exchange(0, std::memory_order_acq_rel) == 0) {
+    return;
   }
-  if (closed && dump) {
-    closed->Dump(SIZE_MAX);
+  std::unique_lock lock(session_lock);
+  auto &tracker = MemoryTrackerEnabled::getInstance();
+  try {
+    if (dump) {
+      tracker.Dump(SIZE_MAX);
+    }
+  } catch (...) {
+    tracker.Reset();
+    throw;
   }
+  tracker.Reset();
+}
+
+void MemoryTrackerEnabled::Reset() {
+  std::lock_guard lock(mutex_);
+  graph::TrackerGraph::getInstance().Reset();
+  directory_.clear();
+  time_stamp_ = 0;
+  nested_num_ = 0;
+  last_profiling_pos_ = 0;
+  has_dump = false;
+  is_init_enable_hccl_ = false;
+  enable_hccl_ = false;
+  cache.reset();
+  // Release the potentially large backing storage even if tracking is never started again.
+  live_at_start_ = std::vector<MemBlockInfoPtr>();
+  task_list_ = std::vector<TaskInfoPtr>();
+  mem_info_list_ = std::vector<MemInfoPtr>();
+  mem_block_list_ = std::vector<MemBlockInfoPtr>();
+  task_map_.clear();
+  kernel_tensor_mem_map.clear();
+  device_address_mem_map.clear();
+  device_mem_block_map.clear();
 }
 
 void MemoryTrackerEnabled::AddTask(const std::string &task_name, const std::string &node_name,
@@ -162,7 +201,7 @@ void MemoryTrackerEnabled::AddTask(const std::string &task_name, const std::stri
   if (to_graph) {
     time_stamp_++;
     task_list_.push_back(task_info);
-    graph_->AddOperator(task_info);
+    graph::TrackerGraph::getInstance().AddOperator(task_info);
   }
 }
 void MemoryTrackerEnabled::AddTask(const std::string &task_name, const std::string &node_name,
@@ -191,7 +230,7 @@ void MemoryTrackerEnabled::CacheLastTask() {
   }
   cache = task_list_.back();
   task_list_.pop_back();
-  graph_->CacheLastTask();
+  graph::TrackerGraph::getInstance().CacheLastTask();
 }
 
 void MemoryTrackerEnabled::EmptyCache() {
@@ -201,7 +240,7 @@ void MemoryTrackerEnabled::EmptyCache() {
   }
   task_list_.push_back(cache);
   cache = nullptr;
-  graph_->EmptyCache();
+  graph::TrackerGraph::getInstance().EmptyCache();
 }
 
 void MemoryTrackerEnabled::AddNestedTask(const std::string &task_name, const std::string &node_name,
@@ -246,8 +285,8 @@ void MemoryTrackerEnabled::MarkTensorAsInput(const std::string &task_name, const
     return;
   }
   auto mem_block = mem_block_iter->second;
-  auto input_tensor = graph_->AddTensor(mem_block, device_ptr, dtype, shape, tensor_info);
-  graph_->AddOperatorInput(task_info, input_tensor);
+  auto input_tensor = graph::TrackerGraph::getInstance().AddTensor(mem_block, device_ptr, dtype, shape, tensor_info);
+  graph::TrackerGraph::getInstance().AddOperatorInput(task_info, input_tensor);
 }
 
 void MemoryTrackerEnabled::MarkTensorAsOutput(const std::string &task_name, const std::string &device_name,
@@ -282,8 +321,8 @@ void MemoryTrackerEnabled::MarkTensorAsOutput(const std::string &task_name, cons
       info->producer_task = task_info;
     }
   }
-  auto output_tensor = graph_->AddTensor(mem_block, device_ptr, dtype, shape, tensor_info);
-  graph_->AddOperatorOutput(task_info, output_tensor);
+  auto output_tensor = graph::TrackerGraph::getInstance().AddTensor(mem_block, device_ptr, dtype, shape, tensor_info);
+  graph::TrackerGraph::getInstance().AddOperatorOutput(task_info, output_tensor);
 }
 
 MemInfoPtr MemoryTrackerEnabled::NewMemInfo(const std::string &task_name, MemType type, size_t size,
@@ -623,7 +662,7 @@ void MemoryTrackerEnabled::Dump(size_t rank_id) {
   }
 
   // Check if need dump
-  if (directory_.empty() && task_list_.empty() && !graph_->NeedDump()) {
+  if (directory_.empty() && task_list_.empty() && !graph::TrackerGraph::getInstance().NeedDump()) {
     MS_LOG(WARNING) << "MemoryTracker skip Dump, since no data has been collected";
     return;
   }
@@ -653,12 +692,14 @@ void MemoryTrackerEnabled::Dump(size_t rank_id) {
   }
   MS_LOG(WARNING) << "MemoryTracker Dump start, task num: " << task_list_.size()
                   << ", mem block num: " << mem_block_list_.size() << ", user task num: " << user_task_num;
-  graph_->Dump(graph_path, !directory_.empty());
+  // Stop has already disabled recording by the time a dynamic trace is exported.
+  const bool is_dynamic_tracking = !directory_.empty();
+  graph::TrackerGraph::getInstance().Dump(graph_path, is_dynamic_tracking);
 
   MS_LOG(INFO) << "MemoryTracker Dump start";
   DumpMemoryBlock(rank_id);
   DumpTaskFile(rank_id);
-  if (!directory_.empty()) {
+  if (is_dynamic_tracking) {
     DumpLiveBlocks();
   }
   has_dump = true;

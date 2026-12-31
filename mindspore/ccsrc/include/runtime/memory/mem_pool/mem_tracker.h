@@ -37,9 +37,6 @@ namespace mindspore {
 namespace device {
 class DynamicMemPool;
 namespace tracker {
-namespace graph {
-class TrackerGraph;
-}
 // keys
 const char kStreamId[] = "stream_id";
 const char kEvent[] = "event";
@@ -201,7 +198,7 @@ class BACKEND_EXPORT MemoryTrackerEnabled : public MemTracker {
   MemoryTrackerEnabled &operator=(const MemoryTrackerEnabled &) = delete;
 
  private:
-  explicit MemoryTrackerEnabled(const std::string &directory = "");
+  MemoryTrackerEnabled() = default;
   ~MemoryTrackerEnabled() override = default;
 
   MemInfoPtr NewMemInfo(const std::string &task_name, MemType type, size_t size, const void *kernel_tensor,
@@ -212,8 +209,8 @@ class BACKEND_EXPORT MemoryTrackerEnabled : public MemTracker {
   void DumpTaskFile(size_t rank_id);
   std::string OutputPath(size_t rank, const std::string &name, const std::string &suffix) const;
   void DumpLiveBlocks() const;
-  const std::string directory_;
-  std::shared_ptr<graph::TrackerGraph> graph_;
+  void Reset();
+  std::string directory_;
   std::vector<MemBlockInfoPtr> live_at_start_;
   std::mutex mutex_;
   int64_t time_stamp_ = 0;
@@ -308,6 +305,7 @@ class TrackerAccess {
 
 class BACKEND_EXPORT MemTrackerManager {
  public:
+  static MemTracker &GetInstance();
   static bool IsEnabled();
   // Only MS_ALLOC_CONF tracking is fixed for the lifetime of the process.
   static bool IsLegacyEnabled();
@@ -316,7 +314,7 @@ class BACKEND_EXPORT MemTrackerManager {
   static uint64_t Generation();
   static void Start(DynamicMemPool *pool, const std::string &directory);
   static void Stop(bool dump);
-  // Keep the selected recorder alive for the entire event, including a concurrent abort.
+  // Hold the read lock for the whole event so Stop cannot reset the singleton mid-call.
   static TrackerAccess Acquire();
 };
 
