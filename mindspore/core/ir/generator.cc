@@ -68,8 +68,28 @@ GeneratorPtr CreateGenerator(const std::string &device, int32_t device_id) {
   return std::make_shared<Generator>(std::move(impl));
 }
 
+GeneratorPtr GetExistingDefaultGenerator(const std::string &device, int32_t device_id) {
+  CheckDevice(device, device_id);
+  auto &registry = Registry();
+  std::lock_guard<std::mutex> lock(registry.mutex);
+  auto it = registry.defaults.find({device, device_id});
+  return it == registry.defaults.end() ? nullptr : it->second;
+}
+
+void ReplaceDefaultGenerator(const std::string &device, int32_t device_id, const GeneratorPtr &generator) {
+  CheckDevice(device, device_id);
+  MS_EXCEPTION_IF_NULL(generator);
+  auto &registry = Registry();
+  std::lock_guard<std::mutex> lock(registry.mutex);
+  registry.defaults[{device, device_id}] = generator;
+}
+
 GeneratorPtr GetDefaultGenerator(const std::string &device, int32_t device_id) {
   CheckDevice(device, device_id);
+  if (device == "CPU") {
+    // The op plugin can be loaded after the CPU default generator was created.
+    RefreshCpuGeneratorDefault();
+  }
   // Construct outside the registry lock: backend initialization may call other
   // registry APIs. Only the published per-device instance owns default state.
   auto backend = GetBackend(device);

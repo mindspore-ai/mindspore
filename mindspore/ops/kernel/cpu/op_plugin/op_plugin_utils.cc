@@ -60,6 +60,16 @@ OpPluginKernelParam CreateOpPluginParam(std::vector<KernelTensor *> inputs, cons
 
   // Process inputs
   for (const auto &input : inputs) {
+    if (input->dtype_id() == TypeId::kObjectTypeGenerator) {
+      // A Generator has no tensor data. The plugin reads it through
+      // KernelInputInfo::GetGeneratorInput; keep an empty tensor slot so the
+      // remaining parameter indexes stay aligned.
+      param.params.push_back(nullptr);
+      param.shapes.push_back(nullptr);
+      param.ndims.push_back(0);
+      param.dtypes.push_back(nullptr);
+      continue;
+    }
     param.params.push_back(input->device_ptr());
     const auto &in_shape = input->GetShapeVector();
     param.shapes.push_back(const_cast<int64_t *>(in_shape.data()));
@@ -146,25 +156,8 @@ int LaunchOpPluginKernel(const std::string &op_name, size_t nparam, void **param
 }
 
 int LaunchOpPluginKernel(const std::string &op_name, OpPluginKernelParam *param) {
-  constexpr size_t kNormalInputCount = 4;
-  if (param->kernel_info.GetInputSize() != kNormalInputCount || op_name != "InplaceNormal") {
-    return LaunchOpPluginKernel(op_name, param->params.size(), param->params.data(), param->ndims.data(),
-                                param->shapes.data(), param->dtypes.data(), &param->kernel_info, param->stream);
-  }
-  constexpr size_t kGeneratorIndex = 3;
-  const auto handle = param->kernel_info.GetCPUGenerator(kGeneratorIndex);
-  int status = -1;
-  random::WithCPUGeneratorState(handle, [&](uint64_t seed, std::vector<uint8_t> *engine) {
-    CPUGeneratorState state{seed, engine};
-    // Keep the borrowed state out of the caller's parameter storage.
-    auto params = param->params;
-    auto dtypes = param->dtypes;
-    params.at(kGeneratorIndex) = &state;
-    dtypes.at(kGeneratorIndex) = kCPUGeneratorType;
-    status = LaunchOpPluginKernel(op_name, params.size(), params.data(), param->ndims.data(), param->shapes.data(),
-                                  dtypes.data(), &param->kernel_info, param->stream);
-  });
-  return status;
+  return LaunchOpPluginKernel(op_name, param->params.size(), param->params.data(), param->ndims.data(),
+                              param->shapes.data(), param->dtypes.data(), &param->kernel_info, param->stream);
 }
 
 namespace {

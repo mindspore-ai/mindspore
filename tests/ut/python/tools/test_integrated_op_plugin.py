@@ -176,6 +176,7 @@ class Input : public KernelInputInfo {
   const char *GetStrInputData(size_t idx, size_t *length) override {
     input = GetStrInput(idx); *length = input.size(); return input.data();
   }
+  void *GetGeneratorInput(size_t) override { return nullptr; }
   std::string input;
   std::unique_ptr<OpPluginOutputShapeInfo> output;
 };

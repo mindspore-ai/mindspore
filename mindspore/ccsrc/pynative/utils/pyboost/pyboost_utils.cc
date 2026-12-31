@@ -572,6 +572,38 @@ void PyBoostUtils::GetKernelTensor(const DeviceContext *device_context, size_t s
                                    const abstract::AbstractBasePtr &input_abs, size_t index,
                                    std::vector<kernel::KernelTensor *> *kernel_tensor_list,
                                    std::vector<kernel::KernelTensorPtr> *kernel_tensor_ptr_list,
+                                   const std::optional<random::GeneratorPtr> &generator) {
+  MS_EXCEPTION_IF_NULL(device_context);
+  MS_EXCEPTION_IF_NULL(kernel_tensor_list);
+  MS_EXCEPTION_IF_NULL(kernel_tensor_ptr_list);
+  auto resolved = generator;
+  if ((!resolved.has_value() || resolved.value() == nullptr) &&
+      device_context->GetDeviceType() == device::DeviceType::kCPU) {
+    // A CPU random operator without an explicit Generator consumes the CPU default Generator.
+    resolved = random::GetDefaultGenerator("CPU", 0);
+  }
+  if (!resolved.has_value() || resolved.value() == nullptr) {
+    const auto &kernel_tensor =
+      AnfAlgo::CreateKernelTensor(std::make_shared<abstract::TensorShape>(ShapeVector()), kTypeNone, kNone, nullptr, 0,
+                                  kOpFormat_DEFAULT, kTypeNone->type_id(), ShapeVector(),
+                                  device::GetDeviceNameByType(device_context->device_context_key().device_type_),
+                                  device_context->device_context_key().device_id_);
+    kernel_tensor->set_stream_id(stream_id);
+    (void)kernel_tensor_list->emplace_back(kernel_tensor.get());
+    (void)kernel_tensor_ptr_list->emplace_back(kernel_tensor);
+    return;
+  }
+  auto kernel_tensor =
+    runtime::DeviceAddressUtils::CreateInputKernelTensor(device_context, stream_id, input_abs, index, resolved.value());
+  MS_EXCEPTION_IF_NULL(kernel_tensor);
+  (void)kernel_tensor_ptr_list->emplace_back(kernel_tensor);
+  (void)kernel_tensor_list->emplace_back(kernel_tensor.get());
+}
+
+void PyBoostUtils::GetKernelTensor(const DeviceContext *device_context, size_t stream_id,
+                                   const abstract::AbstractBasePtr &input_abs, size_t index,
+                                   std::vector<kernel::KernelTensor *> *kernel_tensor_list,
+                                   std::vector<kernel::KernelTensorPtr> *kernel_tensor_ptr_list,
                                    const std::vector<tensor::TensorPtr> &tensors) {
   for (const auto &tensor : tensors) {
     // input_abs is not used in GetKernelTensor when value is TensorPtr.

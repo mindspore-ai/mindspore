@@ -1,47 +1,39 @@
 # mypy: allow-untyped-defs
+"""PyTorch-compatible CPU default generator entry points."""
 import contextlib
 import warnings
 from typing import Generator
 
 import msadapter
-from mindspore import default_generator, set_seed
+import mindspore
+from mindspore.common.generator import _default_generator_for, jit_class
+
+
+@jit_class
+class _DefaultGenerator(msadapter.Generator):
+    """A view of the CPU default generator, like ``torch.default_generator``."""
+
+    def __init__(self):  # pylint: disable=super-init-not-called
+        pass
+
+    @property
+    def _handle(self):
+        return _default_generator_for("CPU")._handle  # pylint: disable=protected-access
+
+
+default_generator = _DefaultGenerator()
+
 
 def get_rng_state():
-    """
-    Get the state of the default generator.
-
-    Returns:
-        Tensor, generator state.
-
-    Supported Platforms:
-        ``Ascend`` ``GPU`` ``CPU``
-
-    Examples:
-        >>> import numpy as np
-        >>> from mindspore import get_rng_state
-        >>> state = get_rng_state()
-    """
-    return default_generator.get_state()
+    """Get the state of the CPU default generator, like ``torch.get_rng_state``."""
+    return mindspore.get_cpu_rng_state()
 
 
 def set_rng_state(state):  # pylint: disable=redefined-outer-name
-    """
-    Set the state of the default generator.
+    """Set the state of the CPU default generator, like ``torch.set_rng_state``."""
+    mindspore.set_cpu_rng_state(state)
 
-    Args:
-        state (Tensor): the target state
-
-    Supported Platforms:
-        ``Ascend`` ``GPU`` ``CPU``
-
-    Examples:
-        >>> from mindspore import set_rng_state, get_rng_state
-        >>> state = get_rng_state()
-        >>> set_rng_state(state)
-    """
-    default_generator.set_state(state)
-
-def manual_seed(seed):
+def manual_seed(seed):  # pylint: disable=redefined-outer-name
     r"""Sets the seed for generating random numbers on all devices. Returns a
     `msadapter.Generator` object.
 
@@ -52,17 +44,17 @@ def manual_seed(seed):
             `0xffff_ffff_ffff_ffff + seed`.
     """
     seed = int(seed)
-    # set_seed(seed)
-    return default_generator.manual_seed(seed)
+    mindspore.manual_seed(seed)
+    return default_generator
 
 
 def seed() -> int:
     r"""Sets the seed for generating random numbers to a non-deterministic
     random number on all devices. Returns a 64 bit number used to seed the RNG.
     """
-    seed = default_generator.seed()
-
-    return seed
+    cpu_seed = default_generator.seed()
+    mindspore.manual_seed(cpu_seed)
+    return cpu_seed
 
 
 def initial_seed() -> int:
@@ -71,7 +63,7 @@ def initial_seed() -> int:
 
     .. note:: The returned seed is for the default generator on CPU only.
     """
-    return default_generator.initial_seed()
+    return _default_generator_for("CPU").initial_seed()
 
 
 _fork_rng_warned_already = False

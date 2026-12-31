@@ -261,6 +261,12 @@ c10::optional<bool> KernelInputUtils::GetOptionalBoolInput(size_t idx) {
   return input_info_.GetBoolInput(idx);
 }
 
+at::Generator *KernelInputUtils::GetGeneratorInput(size_t idx) {
+  void *handle = input_info_.GetGeneratorInput(idx);
+  TORCH_CHECK(handle != nullptr, "Expected a CPU Generator for input ", idx);
+  return static_cast<at::Generator *>(handle);
+}
+
 int64_t KernelInputUtils::GetIntInput(size_t idx) { return input_info_.GetIntInput(idx); }
 
 c10::optional<int64_t> KernelInputUtils::GetOptionalIntInput(size_t idx) {

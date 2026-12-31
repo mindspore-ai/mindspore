@@ -26,14 +26,6 @@
 
 namespace mindspore::kernel {
 namespace op_plugin {
-// Borrowed for the duration of a synchronous plugin call. The engine bytes
-// belong to the CPU generator and are not a tensor or an operator output.
-struct CPUGeneratorState {
-  uint64_t seed;
-  std::vector<uint8_t> *engine;
-};
-inline constexpr char kCPUGeneratorType[] = "cpu_generator";
-
 struct OpPluginTensorStorageInfo {
   std::vector<int64_t> strides;
   size_t storage_offset;
@@ -90,6 +82,10 @@ class KernelInputInfo {
   // ABI-neutral string access for plugins built with a different libstdc++ string ABI.
   // Appended to preserve the virtual slots used by existing external plugins.
   virtual const char *GetStrInputData(size_t idx, size_t *length) = 0;
+
+  // Opaque plugin CPU generator handle for a generator-typed input (nullptr when
+  // the input is not a CPU generator). Appended to preserve existing virtual slots.
+  virtual void *GetGeneratorInput(size_t idx) = 0;
 
   std::vector<size_t> workspace_;
 };

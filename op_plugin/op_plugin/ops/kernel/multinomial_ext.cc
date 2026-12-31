@@ -17,7 +17,6 @@
 #include <vector>
 
 #include "utils/op_utils.h"
-#include "utils/random_utils.h"
 
 namespace op_plugin {
 namespace aten_op {
@@ -33,11 +32,9 @@ extern "C" int MultinomialExt(int nparam, void **params, int *ndims, int64_t **s
 
   auto num_samples = input_utils.GetIntInput(1);
   auto replacement = input_utils.GetBoolInput(2);
-  constexpr size_t seed_idx = 3;
-  constexpr size_t offset_idx = 4;
-  auto generator = MakeCPUGenerator(tensors[seed_idx], tensors[offset_idx]);
+  auto *generator = input_utils.GetGeneratorInput(3);
 
-  at::multinomial_out(at_output, at_input, num_samples, replacement, generator);
+  at::multinomial_out(at_output, at_input, num_samples, replacement, *generator);
 
   return 0;
 }

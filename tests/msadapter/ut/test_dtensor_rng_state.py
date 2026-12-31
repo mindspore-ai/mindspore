@@ -100,8 +100,12 @@ def test_rng_state_current_device_fork():
         np.testing.assert_array_equal(msa.npu.get_rng_state().asnumpy(), expected)
         with pytest.raises(ValueError, match="cuda or npu"):
             msa.npu.get_rng_state("cpu")
-        with pytest.raises(RuntimeError, match="current device"):
-            msa.npu.set_rng_state(saved, index + 1)
+        other = index + 1
+        other_state = msa.npu.get_rng_state(other)
+        msa.npu.set_rng_state(saved, other)
+        np.testing.assert_array_equal(msa.npu.get_rng_state(other).asnumpy(), expected)
+        np.testing.assert_array_equal(msa.npu.get_rng_state().asnumpy(), expected)
+        msa.npu.set_rng_state(other_state, other)
 
 
 @pytest.mark.parametrize("name", ["normal_", "uniform_", "kaiming_uniform_", "kaiming_normal_",

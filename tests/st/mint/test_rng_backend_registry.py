@@ -207,8 +207,12 @@ def test_defaults_lazily_inherit_seed_without_sharing_devices():
     ascend = _get_default_generator('Ascend', 0)
     assert cpu is not ascend
     assert cpu.initial_seed() == ascend.initial_seed() == 123
+    cpu_state = cpu.get_state().asnumpy().copy()
+    # The CPU backend holds the libtorch MT19937 state when ms_op_plugin is loaded
+    # and the legacy seed/offset state otherwise.
+    assert cpu_state.dtype == np.uint8 and cpu_state.size in (16, 5056)
     mint.rand((128,)).asnumpy()
-    assert np.frombuffer(cpu.get_state().asnumpy().tobytes(), np.uint64)[1] == 0
+    np.testing.assert_array_equal(cpu.get_state().asnumpy(), cpu_state)
     ms.manual_seed(456)
     assert cpu is _get_default_generator('CPU', 0)
     assert cpu.initial_seed() == ascend.initial_seed() == 456

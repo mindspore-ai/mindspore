@@ -1208,6 +1208,26 @@ KernelTensorPtr DeviceAddressUtils::CreateInputKernelTensor(const DeviceContext 
   return kernel_tensor;
 }
 
+KernelTensorPtr DeviceAddressUtils::CreateInputKernelTensor(const DeviceContext *device_context, size_t stream_id,
+                                                            const abstract::AbstractBasePtr &abs, size_t index,
+                                                            const random::GeneratorPtr &generator) {
+  MS_EXCEPTION_IF_NULL(device_context);
+  MS_EXCEPTION_IF_NULL(generator);
+  // A Generator is a host resource, not device memory. Keep the handle as the
+  // KernelTensor value and skip the device pointer; the graph path in
+  // CreateKernelTensorForScalarAndString uses the same representation.
+  auto type = std::make_shared<random::GeneratorType>();
+  auto kernel_tensor = AnfAlgo::CreateKernelTensor(
+    abstract::kNoShape, type, generator, nullptr, 0, kOpFormat_DEFAULT, kObjectTypeGenerator, ShapeVector(),
+    device::GetDeviceNameByType(device_context->device_context_key().device_type_),
+    device_context->device_context_key().device_id_);
+  kernel_tensor->set_stream_id(stream_id);
+  kernel_tensor->UpdateFlag(device::kDeviceAddressFlagIgnoreDevicePtr);
+  MS_LOG(DEBUG) << "Create input Generator device address for " << index
+                << "th input, kernel tensor: " << kernel_tensor->ToString();
+  return kernel_tensor;
+}
+
 void DeviceAddressUtils::CreateOutputTensorAddress(const DeviceContext *device_context, size_t stream_id,
                                                    const std::vector<tensor::TensorPtr> &outputs) {
   MS_EXCEPTION_IF_NULL(device_context);

@@ -152,6 +152,8 @@ class KernelInputUtils {
   std::vector<std::vector<double>> GetFloat2DVecInput(size_t idx);
   at::Scalar GetScalarInput(size_t idx);
   c10::optional<at::Scalar> GetOptionalScalarInput(size_t idx);
+  // Returns the plugin-owned CPU Generator bound to the generator input at idx.
+  at::Generator *GetGeneratorInput(size_t idx);
   at::ScalarType GetScalarTypeInput(size_t idx);
   c10::optional<at::ScalarType> GetOptionalScalarTypeInput(size_t idx);
 

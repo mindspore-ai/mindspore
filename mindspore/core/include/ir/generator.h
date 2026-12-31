@@ -17,12 +17,12 @@
 #ifndef MINDSPORE_CORE_IR_GENERATOR_H_
 #define MINDSPORE_CORE_IR_GENERATOR_H_
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
-#include <vector>
 #include "ir/tensor.h"
 #include "ir/dtype.h"
 
@@ -80,10 +80,43 @@ MS_CORE_API void RegisterGeneratorBackend(const std::string &device, GeneratorFa
                                           LegacyGeneratorStep legacy_step = nullptr);
 MS_CORE_API GeneratorPtr CreateGenerator(const std::string &device, int32_t device_id);
 MS_CORE_API std::pair<uint64_t, uint64_t> StepLegacyGenerator(const GeneratorPtr &generator, uint64_t increment);
-// The plugin owns the engine format. Serialize each draw and its state update on the generator.
-using CPUGeneratorDraw = std::function<void(uint64_t, std::vector<uint8_t> *)>;
-MS_CORE_API void WithCPUGeneratorState(const GeneratorPtr &generator, const CPUGeneratorDraw &draw);
 MS_CORE_API void ManualSeedAllGenerators(uint64_t seed);
 MS_CORE_API GeneratorPtr GetDefaultGenerator(const std::string &device, int32_t device_id);
+// Returns the already created default generator of a device, or nullptr when it was
+// never requested. ReplaceDefaultGenerator swaps that published instance.
+MS_CORE_API GeneratorPtr GetExistingDefaultGenerator(const std::string &device, int32_t device_id);
+MS_CORE_API void ReplaceDefaultGenerator(const std::string &device, int32_t device_id, const GeneratorPtr &generator);
+// Replaces the cached CPU default generator with the op plugin implementation once the
+// plugin is loaded. A default created before the plugin holds the legacy seed state.
+MS_CORE_API void RefreshCpuGeneratorDefault();
+
+// Bridge to an external CPU generator implementation, installed by the ops layer
+// that can load the op plugin beside MindSpore. The core library must not link
+// libtorch, so the CPU backend borrows the plugin's at::CPUGeneratorImpl through
+// these function pointers. Handles are opaque to the core.
+struct CpuGeneratorBridge {
+  int32_t abi_version = 0;
+  void *(*create)() = nullptr;
+  void (*destroy)(void *) = nullptr;
+  int (*state_size)(void *) = nullptr;
+  int (*get_state)(void *, uint8_t *, int) = nullptr;
+  int (*set_state)(void *, const uint8_t *, int) = nullptr;
+  int (*manual_seed)(void *, uint64_t) = nullptr;
+  int (*initial_seed)(void *, uint64_t *) = nullptr;
+  void *(*clone)(void *) = nullptr;
+  int (*next_uint64)(void *, uint64_t *) = nullptr;
+  const char *(*last_error)() = nullptr;
+};
+MS_CORE_API void RegisterCpuGeneratorBridgeInstaller(std::function<void()> installer);
+MS_CORE_API void InstallCpuGeneratorBridge(const CpuGeneratorBridge &bridge);
+MS_CORE_API const CpuGeneratorBridge *GetCpuGeneratorBridge();
+// Returns the plugin handle owned by a CPU Generator, or nullptr for other generators.
+MS_CORE_API void *GetCpuGeneratorHandle(const GeneratorPtr &generator);
+
+// The historical seed/offset Generator state. GPU keeps it, and CPU installs without
+// the op plugin CPU generator fall back to it so the public RNG state API keeps working.
+MS_CORE_API std::shared_ptr<GeneratorImpl> CreateLegacySeedGeneratorImpl(const std::string &device, int32_t index);
+MS_CORE_API std::pair<uint64_t, uint64_t> StepLegacySeedGeneratorImpl(const std::shared_ptr<GeneratorImpl> &impl,
+                                                                      uint64_t increment);
 }  // namespace mindspore::random
 #endif

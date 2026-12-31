@@ -18,7 +18,6 @@
 #include <iostream>
 
 #include "utils/op_utils.h"
-#include "utils/random_utils.h"
 
 namespace op_plugin {
 namespace aten_op {
@@ -29,10 +28,8 @@ extern "C" int RandpermExt(int nparam, void **params, int *ndims, int64_t **shap
   KernelInputUtils input_utils(input_info);
   auto n = input_utils.GetIntInput(0);
   auto at_output = tensors[nparam - 1];
-  constexpr size_t seed_idx = 1;
-  constexpr size_t offset_idx = 2;
-  auto generator = MakeCPUGenerator(tensors[seed_idx], tensors[offset_idx]);
-  (void)at::randperm_out(at_output, n, generator);
+  auto *generator = input_utils.GetGeneratorInput(1);
+  (void)at::randperm_out(at_output, n, *generator);
   return 0;
 }
 }  // namespace aten_op

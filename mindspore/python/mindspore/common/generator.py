@@ -254,4 +254,91 @@ def set_rng_state(state):  # pylint: disable=redefined-outer-name
     default_generator.set_state(state)
 
 
-__all__ = ["Generator", "default_generator", "seed", "manual_seed", "initial_seed", "set_rng_state", "get_rng_state"]
+def _default_generator_for(device=None):
+    """Return a Generator bound to the registered default instance of `device`."""
+    name, index = _generator_device(device)
+    view = object.__new__(Generator)
+    view._handle = _get_default_generator(name, index)  # pylint: disable=protected-access
+    return view
+
+
+def get_cpu_rng_state():
+    """
+    Get the state of the CPU default generator.
+
+    Returns:
+        Tensor, the CPU generator state.
+
+    Supported Platforms:
+        ``Ascend`` ``GPU`` ``CPU``
+
+    Examples:
+        >>> from mindspore import get_cpu_rng_state
+        >>> state = get_cpu_rng_state()
+    """
+    return _default_generator_for("CPU").get_state()
+
+
+def set_cpu_rng_state(state):
+    """
+    Set the state of the CPU default generator.
+
+    Args:
+        state (Tensor): The target state of the CPU default generator.
+
+    Supported Platforms:
+        ``Ascend`` ``GPU`` ``CPU``
+
+    Examples:
+        >>> from mindspore import set_cpu_rng_state, get_cpu_rng_state
+        >>> state = get_cpu_rng_state()
+        >>> set_cpu_rng_state(state)
+    """
+    _default_generator_for("CPU").set_state(state)
+
+
+def get_device_rng_state(device=None):
+    """
+    Get the state of the default generator bound to `device`.
+
+    Args:
+        device (str, optional): Device such as ``"Ascend:0"`` or ``"CPU"``.
+            Default ``None`` uses the current device.
+
+    Returns:
+        Tensor, the generator state of that device.
+
+    Supported Platforms:
+        ``Ascend`` ``GPU`` ``CPU``
+
+    Examples:
+        >>> from mindspore import get_device_rng_state
+        >>> state = get_device_rng_state("Ascend:0")
+    """
+    return _default_generator_for(device).get_state()
+
+
+def set_device_rng_state(state, device=None):
+    """
+    Set the state of the default generator bound to `device`.
+
+    Args:
+        state (Tensor): The target state of that device's default generator.
+        device (str, optional): Device such as ``"Ascend:0"`` or ``"CPU"``.
+            Default ``None`` uses the current device.
+
+    Supported Platforms:
+        ``Ascend`` ``GPU`` ``CPU``
+
+    Examples:
+        >>> from mindspore import set_device_rng_state, get_device_rng_state
+        >>> state = get_device_rng_state("Ascend:0")
+        >>> set_device_rng_state(state, "Ascend:0")
+    """
+    _default_generator_for(device).set_state(state)
+
+
+__all__ = [
+    "Generator", "default_generator", "seed", "manual_seed", "initial_seed", "set_rng_state", "get_rng_state",
+    "get_cpu_rng_state", "set_cpu_rng_state", "get_device_rng_state", "set_device_rng_state",
+]

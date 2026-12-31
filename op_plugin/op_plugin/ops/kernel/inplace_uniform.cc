@@ -18,13 +18,12 @@
 #include <iostream>
 
 #include "utils/op_utils.h"
-#include "utils/random_utils.h"
 
 namespace op_plugin {
 namespace aten_op {
 extern "C" int InplaceUniform(int nparam, void **params, int *ndims, int64_t **shapes, const char **dtypes,
                               void *stream, void *extra) {
-  // Parameter list: [input, from_ (scalar), to (scalar), seed, offset, output]
+  // Parameter list: [input, from_ (scalar), to (scalar), generator, output]
   auto tensors = ConvertToATenTensors(nparam, params, ndims, shapes, dtypes, extra, c10::kCPU);
   auto self = tensors[0];
 
@@ -33,18 +32,17 @@ extern "C" int InplaceUniform(int nparam, void **params, int *ndims, int64_t **s
 
   constexpr size_t from_idx = 1;
   constexpr size_t to_idx = 2;
-  constexpr size_t seed_idx = 3;
-  constexpr size_t offset_idx = 4;
+  constexpr size_t generator_idx = 3;
 
   c10::Scalar from_scalar = input_utils.GetScalarInput(from_idx);
   c10::Scalar to_scalar = input_utils.GetScalarInput(to_idx);
 
-  auto gen = MakeCPUGenerator(tensors[seed_idx], tensors[offset_idx]);
+  auto *gen = input_utils.GetGeneratorInput(generator_idx);
 
   double from_value = from_scalar.toDouble();
   double to_value = to_scalar.toDouble();
 
-  (void)self.uniform_(from_value, to_value, gen);
+  (void)self.uniform_(from_value, to_value, *gen);
   return 0;
 }
 }  // namespace aten_op
