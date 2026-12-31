@@ -1041,11 +1041,41 @@ def new_empty(self, *dims, size=_SIZE_NOT_GIVEN, dtype=None, device=None, requir
     return result
 
 @register_to_tensor
-def new_tensor(self, data):
+def new_tensor(self, data, *, dtype=None, device=None, requires_grad=False):
+    if not isinstance(requires_grad, bool):
+        raise TypeError(
+            f"new_tensor(): argument 'requires_grad' must be bool, not {type(requires_grad).__name__}")
+    from .ops.tensor import create_tensor_on_device, _tensor_source_device
+
+    target_dtype = self.dtype if dtype is None else dtype
+    target_device = self.device if device is None else device
     if isinstance(data, mindspore.Tensor):
-        return data.to(device=self.device.type, dtype=self.dtype)
-    result = mindspore.Tensor(data, dtype=self.dtype)
-    return result.to(device=self.device.type)
+        from ._device import _device_target_and_index
+        target_name = _device_target_and_index(target_device)[0]
+        if _tensor_source_device(data) == "meta" and target_name != "meta":
+            raise NotImplementedError("Cannot copy out of meta tensor; no data!")
+        warnings.warn(
+            "To copy construct from a tensor, it is recommended to use sourceTensor.detach().clone() "
+            "or sourceTensor.detach().clone(memory_format=torch.preserve_format). These will also "
+            "copy out any kwargs for creating a new tensor if they are present. See "
+            "https://github.com/pytorch/pytorch/issues/102634 for more details.",
+            UserWarning,
+            stacklevel=2,
+        )
+        data = data.detach()
+    else:
+        if data is None:
+            raise TypeError("must be real number, not NoneType")
+        if isinstance(data, (str, bytes)):
+            raise TypeError(f"new(): invalid data type '{type(data).__name__}'")
+        if isinstance(data, range):
+            data = list(data)
+    result = create_tensor_on_device(data, target_dtype, target_device)
+    if requires_grad:
+        if not result.is_floating_point() and not result.is_complex():
+            raise RuntimeError("Only Tensors of floating point and complex dtype can require gradients")
+        result.requires_grad_(True)
+    return result
 
 @register_to_tensor
 @property
