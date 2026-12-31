@@ -62,7 +62,10 @@ void RegPyNativeModule(py::module *m) {
       if (tensors_len != versions_len) {
         MS_LOG(EXCEPTION) << "tensors size(" << tensors_len << ") != versions size(" << versions_len << ")";
       }
+      // Async in-place ops may bump version counters on the bprop stage, so wait for
+      // both stages before restoring counters to avoid a pending bump overwriting them.
       runtime::Pipeline::Get().WaitFrontend();
+      runtime::Pipeline::Get().WaitBpropStage();
       for (size_t i = 0; i < tensors_len; ++i) {
         MS_EXCEPTION_IF_NULL(tensors[i]);
         tensors[i]->SetVersionValue(static_cast<uint32_t>(versions[i]));

@@ -195,3 +195,21 @@ def test_all():
     test_preserve_version_counter_nested()
     test_preserve_version_counter_exception()
     test_preserve_version_counter_data_unchanged()
+
+@arg_mark(plat_marks=['platform_ascend', 'cpu_linux'], level_mark='level0', card_mark='onecard', mem_peak=0.01)
+@pytest.mark.parametrize("target_kind", ["tensor", "view"])
+def test_preserve_version_counter_async_inplace(target_kind):
+    """
+    Feature: _unsafe_preserve_version_counter
+    Description: Restore version counters after async inplace copy_ on a tensor or view.
+    Expectation: Pending bprop-stage version bumps cannot overwrite the restored version.
+    """
+    for _ in range(100):
+        base = Tensor(np.ones((4, 4), dtype=np.float32))
+        src = Tensor(np.zeros((4, 4), dtype=np.float32))
+        target = base.view(16) if target_kind == "view" else base
+        initial_version = target._version  # pylint:disable=protected-access
+        with _unsafe_preserve_version_counter(target):
+            base.copy_(src)
+        assert target._version == initial_version  # pylint:disable=protected-access
+        assert base._version == initial_version  # pylint:disable=protected-access
