@@ -19,6 +19,7 @@ from mindspore import Tensor
 from mindspore import dtype as mstype
 from mindspore._c_expression import pyboost_detach as _detach
 from mindspore.ops.auto_generate.gen_ops_prim import NpuFusionAttention as _NpuFusionAttention
+from mindspore.ops.auto_generate.gen_ops_prim import NpuQuantMatmul as _NpuQuantMatmul
 from mindspore.ops.auto_generate.gen_ops_prim import NpuRmsNorm as _NpuRmsNorm
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSwiglu as _NpuSwiglu
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSwigluBackward as _NpuSwigluBackward
@@ -35,7 +36,7 @@ from mindspore.ops.functional_overload import npu_grouped_matmul as _npu_grouped
 
 __all__ = [
     'npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu', 'npu_moe_token_unpermute', 'npu_grouped_matmul',
-    'npu_rotary_mul',
+    'npu_quant_matmul', 'npu_rotary_mul',
     'npu_moe_token_permute', 'npu_sparse_flash_attention',
     'npu_sparse_lightning_indexer_grad_kl_loss'
 ]
@@ -884,3 +885,90 @@ def npu_sparse_lightning_indexer_grad_kl_loss(
         query, key, query_index, key_index, weights, sparse_indices, softmax_max,
         softmax_sum, scale_value, query_rope, key_rope, actual_seq_qlen,
         actual_seq_klen, layout, sparse_mode, pre_tokens, next_tokens, sinks)
+
+
+_npu_quant_matmul = _NpuQuantMatmul()
+# Map upstream ScalarType numbers to the extended dtype identifiers used for low-bit data.
+_QUANT_MATMUL_CODES = {
+    0: 260, 1: 258, 3: 259, 4: 265, 5: 257, 6: 256, 15: 283, 23: 291, 24: 292, 44: 293, 45: 296,
+}
+_QUANT_MATMUL_TYPES = {
+    256: mstype.float32, 257: mstype.float16, 258: mstype.int8, 259: mstype.int32,
+    260: mstype.uint8, 265: mstype.int64, 283: mstype.bfloat16, 290: mstype.hifloat8,
+    291: mstype.float8_e5m2, 292: mstype.float8_e4m3fn, 293: mstype.float8_e8m0fnu,
+}
+_QUANT_MATMUL_TYPE_IDS = {value: key for key, value in _QUANT_MATMUL_TYPES.items()}
+
+
+def _quant_matmul_dtype(value):
+    """Normalize a public dtype argument without touching tensor storage."""
+    if isinstance(value, Tensor):
+        value = int(value)
+    if isinstance(value, int):
+        return _QUANT_MATMUL_CODES.get(value, value)
+    return _QUANT_MATMUL_TYPE_IDS.get(value, value)
+
+
+def npu_quant_matmul(x1, x2, scale, *, offset=None, pertoken_scale=None, bias=None, output_dtype=None,
+                     x1_dtype=None, x2_dtype=None, pertoken_scale_dtype=None, scale_dtype=None, group_sizes=None,
+                     y_scale=None):
+    r"""
+    Multiplies quantized matrices and applies the specified scales, offsets and bias.
+
+    .. versionadded:: 3.0
+
+    Note:
+        This operator is intended for inference in Ascend PyNative mode. Supported combinations of input
+        formats, scale types and output types depend on the device and CANN version. Ascend 950 also supports
+        FP8 and MX quantization. Use uint8 storage and dtype code 296 for packed FP4 E2M1 values.
+        For FP8 E4M3FN times FP4 E2M1 with weights packed along N, use a native float8_e4m3fn
+        tensor for `x1` and uint8 storage for `x2`. A byte tensor with `x1_dtype=292` is unsupported here.
+        Eight signed int4 values are stored in an int32 word.
+
+    Args:
+        x1 (Tensor): Left input with logical shape :math:`(*, M, K)`. The leading dimensions are batch dimensions.
+        x2 (Tensor): Right input with logical shape :math:`(*, K, N)`. Supports dense and FRACTAL_NZ weights.
+        scale (Tensor): Scale for the right input. A floating-point scale or a precomputed int64 quantization
+            parameter can be used for int8 inputs.
+
+    Keyword Args:
+        offset (Tensor, optional): Quantization offset. This is the output offset for integer A8W4. Default: ``None``.
+        pertoken_scale (Tensor, optional): Scale for the left input, for example one float per row. Default: ``None``.
+        bias (Tensor, optional): Bias along the output columns. Default: ``None``.
+        output_dtype (Union[mindspore.dtype, int], optional): Output dtype or its code. Default: ``None`` (int8).
+        x1_dtype (Union[mindspore.dtype, int], optional): Logical dtype of `x1`. Default: ``None``.
+        x2_dtype (Union[mindspore.dtype, int], optional): Logical dtype of `x2`. Default: ``None``.
+        pertoken_scale_dtype (Union[mindspore.dtype, int], optional): Logical dtype of `pertoken_scale`.
+            Use float8_e8m0fnu or 293 for MX scale bytes. Default: ``None``.
+        scale_dtype (Union[mindspore.dtype, int], optional): Logical dtype of `scale`. Default: ``None``.
+        group_sizes (Union[tuple[int], list[int]], optional): Group sizes for M, N and K, each in [0, 65535].
+            An empty sequence selects the default grouping. Default: ``None``.
+        y_scale (Tensor, optional): Additional output scale for supported mixed-precision modes. Default: ``None``.
+
+    Returns:
+        Tensor with logical shape :math:`(*, M, N)` after batch broadcasting and unpacking. Typical output types
+        are int8, float16, bfloat16 and int32. The output does not alias the inputs.
+
+    Raises:
+        RuntimeError: If the batch dimensions conflict or a nonempty `group_sizes` has an invalid length or value.
+        RuntimeError: If the storage dtypes do not match the FP8 and N-packed FP4 input requirements.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> from mindspore import mint
+        >>> x1 = mint.ones((32, 128), dtype=ms.int8)
+        >>> x2 = mint.ones((128, 64), dtype=ms.int8)
+        >>> scale = ms.Tensor([0.25], ms.float32)
+        >>> y = mint.npu.npu_quant_matmul(x1, x2, scale, output_dtype=ms.float16)
+        >>> print(y.shape)
+        (32, 64)
+    """
+    result_type = _quant_matmul_dtype(output_dtype)
+    return _npu_quant_matmul(x1, x2, scale, offset, pertoken_scale, bias,
+                            _QUANT_MATMUL_TYPES.get(result_type, result_type),
+                            _quant_matmul_dtype(x1_dtype), _quant_matmul_dtype(x2_dtype),
+                            _quant_matmul_dtype(pertoken_scale_dtype), _quant_matmul_dtype(scale_dtype),
+                            group_sizes, y_scale)
