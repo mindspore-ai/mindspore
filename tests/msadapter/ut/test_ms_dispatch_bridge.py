@@ -26,9 +26,9 @@ from msadapter.ops import array as array_ops  # pylint: disable=wrong-import-ord
 from msadapter.nn.functional import _can_use_npu_fusion_attention  # pylint: disable=protected-access,wrong-import-order
 from msadapter._ms_dispatch_bridge import (  # pylint: disable=wrong-import-order
     _TorchOpProxy,
+    _ms_fallback_bridge,
     get_torch_op_name,
 )
-from tests.mark_utils import arg_mark
 
 # The helpers and assertions intentionally reach into dispatcher internals.
 # pylint: disable=protected-access
@@ -487,6 +487,51 @@ def test_plain_subclass_passes_through_bridge():
 
     assert not isinstance(output, _PlainSubclass)
     np.testing.assert_allclose(output.asnumpy(), [4.0, 6.0])
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend910b"], level_mark="level0", card_mark="onecard")
+@pytest.mark.parametrize("subclass", [_TorchFunctionTensor, _TorchDispatchTensor])
+def test_npu_swiglu_fallback(subclass):
+    """Exercise the positional NpuSwiglu callback without requiring an Ascend kernel."""
+    def op(local, dim, /):
+        assert dim == -1
+        return local
+
+    op.name = "NpuSwiglu"
+    value = subclass(msa.tensor([[1., 2.]]))
+    subclass.calls.clear()
+    result = _ms_fallback_bridge(subclass, op, (value, -1))
+    assert len(subclass.calls) == 1
+    assert subclass.calls[0][0].__name__ == "npu_swiglu"
+    assert isinstance(result, subclass)
+    assert result._local_tensor is value._local_tensor
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend910b"], level_mark="level0", card_mark="onecard")
+def test_npu_swiglu_proxy_keyword_order():
+    """Forward x and dim overrides in order and preserve an omitted original dimension."""
+    proxy = _TorchOpProxy(lambda *args: args, "npu_swiglu", 2, original_args=("input", 0), fallback_mode=True)
+    assert proxy(dim=-1, x="local") == ("local", -1)
+    assert proxy(x="local") == ("local", 0)
+    with pytest.raises(TypeError, match="multiple values"):
+        proxy("local", x="other")
+
+
+@arg_mark(plat_marks=["platform_ascend910b"], level_mark="level0", card_mark="onecard")
+@pytest.mark.parametrize("subclass", [_TorchFunctionTensor, _TorchDispatchTensor])
+def test_npu_swiglu_keeps_subclass(subclass):
+    """Run the real NPU operator and compare the wrapped output with a dense reference."""
+    values = np.array([[-1., 2., 3., -4.], [0.5, -0.25, 2., 1.]], dtype=np.float32)
+    value = subclass(msa.tensor(values, device="npu"))
+    subclass.calls.clear()
+    result = mint.npu.npu_swiglu(value)
+    mindspore.runtime.synchronize()
+    assert len(subclass.calls) == 1
+    assert subclass.calls[0][0].__name__ == "npu_swiglu"
+    assert isinstance(result, subclass)
+    gate, up = np.split(values, 2, axis=-1)
+    expected = gate / (1 + np.exp(-gate)) * up
+    np.testing.assert_allclose(result._local_tensor.asnumpy(), expected, rtol=2e-5, atol=2e-5)
 
 
 @arg_mark(plat_marks=["cpu_linux", "platform_ascend910b"], level_mark="level0", card_mark="onecard")
