@@ -1,4 +1,6 @@
 # mypy: allow-untyped-decorators
+"""Batched collective operations for fully sharded data parallelism."""
+
 from typing import cast, List, NamedTuple, Optional, Tuple, Union
 
 import msadapter
@@ -17,6 +19,7 @@ from ._fsdp_param import FSDPParam, ShardedState
 
 
 class AllGatherResult(NamedTuple):
+    """Metadata and synchronization handles for a batched all-gather."""
     all_gather_output: msadapter.Tensor
     all_gather_event: Optional[msadapter.Event]
     all_gather_work: Optional[dist.distributed_c10d.Work]
@@ -56,6 +59,7 @@ def all_gather_copy_in_meta(
     dtype: msadapter.dtype,
     device: msadapter.device,
 ) -> Tuple[msadapter.Tensor, msadapter.Tensor]:
+    """Describe the rank-local input and full output on the meta device."""
     all_gather_output = msadapter.empty(
         (all_gather_input_numel * world_size,), dtype=dtype, device="meta"
     )
@@ -67,6 +71,7 @@ def all_gather_copy_in_meta(
 
 @msadapter.library.impl(lib, "all_gather_copy_in", "CUDA")
 @msadapter.library.impl(lib, "all_gather_copy_in", "CPU")
+@msadapter.library.impl(lib, "all_gather_copy_in", "PrivateUse1")
 def all_gather_copy_in_cuda(
     all_gather_inputs: List[msadapter.Tensor],
     inp_split_sizes: List[int],
@@ -76,6 +81,7 @@ def all_gather_copy_in_cuda(
     dtype: msadapter.dtype,
     device: msadapter.device,
 ) -> Tuple[msadapter.Tensor, msadapter.Tensor]:
+    """Pack this rank's tensors into its portion of the all-gather buffer."""
     all_gather_output = msadapter.empty(
         (all_gather_input_numel * world_size,), dtype=dtype, device=device
     )
@@ -84,24 +90,27 @@ def all_gather_copy_in_cuda(
     )
     foreach_copy_dsts = msadapter.split(all_gather_input, inp_split_sizes)
     with msadapter.no_grad():
-        msadapter._foreach_copy_(foreach_copy_dsts, all_gather_inputs)
+        msadapter._foreach_copy_(foreach_copy_dsts, all_gather_inputs)  # pylint: disable=protected-access
     return all_gather_input, all_gather_output
 
 
 lib.define(
-    "split_with_sizes_copy(Tensor all_gather_output, SymInt[] all_gather_input_split_sizes, int dim=0, *, Tensor(a!)[] out) -> ()"
+    "split_with_sizes_copy(Tensor all_gather_output, SymInt[] all_gather_input_split_sizes, "
+    "int dim=0, *, Tensor(a!)[] out) -> ()"
 )
 
 
 @msadapter.library.impl(lib, "split_with_sizes_copy", "Meta")
 @msadapter.library.impl(lib, "split_with_sizes_copy", "CUDA")
 @msadapter.library.impl(lib, "split_with_sizes_copy", "CPU")
+@msadapter.library.impl(lib, "split_with_sizes_copy", "PrivateUse1")
 def split_with_sizes_copy(
     all_gather_output: msadapter.Tensor,
     all_gather_input_split_sizes: List[int],
     dim: int,
     out: List[msadapter.Tensor],
 ) -> None:
+    """Split the gathered buffer and copy its slices into the output tensors."""
     msadapter.split_with_sizes_copy(
         all_gather_output, all_gather_input_split_sizes, dim=dim, out=out
     )
@@ -115,13 +124,15 @@ lib.define(
 @msadapter.library.impl(lib, "chunk_cat", "Meta")
 @msadapter.library.impl(lib, "chunk_cat", "CUDA")
 @msadapter.library.impl(lib, "chunk_cat", "CPU")
+@msadapter.library.impl(lib, "chunk_cat", "PrivateUse1")
 def chunk_cat(
     tensors: List[msadapter.Tensor],
     dim: int,
     num_chunks: int,
     out: msadapter.Tensor,
 ) -> None:
-    msadapter._chunk_cat(tensors, dim, num_chunks, out=out)
+    """Concatenate chunks into the supplied output buffer."""
+    msadapter._chunk_cat(tensors, dim, num_chunks, out=out)  # pylint: disable=protected-access
 
 
 @msadapter.no_grad()
@@ -133,6 +144,7 @@ def foreach_all_gather(
     all_gather_stream: msadapter.Stream,
     device: msadapter.device,
 ) -> Optional[AllGatherResult]:
+    """Launch a batched all-gather for the given FSDP parameters."""
     world_size, rank = group.size(), group.rank()
     device_handle = _get_device_handle(device.type)
     with device_handle.stream(all_gather_copy_in_stream):
@@ -183,6 +195,7 @@ def foreach_all_gather(
 def _get_param_all_gather_inputs(
     fsdp_params: List[FSDPParam],
 ) -> List[List[msadapter.Tensor]]:
+    """Prepare per-parameter inputs, batching copies for eligible shards."""
     if compiled_autograd_enabled():
         return [fsdp_param.all_gather_inputs for fsdp_param in fsdp_params]
 
@@ -193,6 +206,7 @@ def _get_param_all_gather_inputs(
         return (
             fsdp_param.param_dtype is not None
             and not fsdp_param.offload_to_cpu
+            # pylint: disable-next=protected-access
             and not hasattr(fsdp_param._sharded_local_tensor, "fsdp_pre_all_gather")
         )
 
@@ -207,8 +221,9 @@ def _get_param_all_gather_inputs(
         if use_foreach_copy(fsdp_param):
             foreach_copy_indices.append(i)
             all_gather_input = (
-                fsdp_param._sharded_param_data
+                fsdp_param._sharded_param_data  # pylint: disable=protected-access
                 if fsdp_param.sharded_state == ShardedState.SHARDED
+                # pylint: disable-next=protected-access
                 else cast(msadapter.Tensor, fsdp_param._sharded_post_forward_param_data)
             )
             foreach_copy_inputs.append(all_gather_input)
@@ -224,7 +239,7 @@ def _get_param_all_gather_inputs(
             (sum(foreach_copy_input_numels),), device=device, dtype=param_dtype
         )
         splits = msadapter.split(flat_foreach_copy_input, foreach_copy_input_numels)
-        msadapter._foreach_copy_(splits, foreach_copy_inputs)
+        msadapter._foreach_copy_(splits, foreach_copy_inputs)  # pylint: disable=protected-access
         for i, split in zip(foreach_copy_indices, splits):
             param_all_gather_inputs[i] = [split]
 
@@ -237,6 +252,7 @@ def foreach_all_gather_copy_out(
     fsdp_params: List[FSDPParam],
     group: dist.ProcessGroup,
 ) -> None:
+    """Wait for the all-gather and unpack its output into parameter buffers."""
     (
         all_gather_output,
         all_gather_event,
@@ -245,7 +261,7 @@ def foreach_all_gather_copy_out(
         param_all_gather_input_numels,
         all_gather_input_split_sizes,
     ) = all_gather_result
-    _dtype, device = all_gather_output.dtype, all_gather_output.device
+    device = all_gather_output.device
     device_handle = _get_device_handle(device.type)
     if all_gather_event is not None:  # sync op
         device_handle.current_stream().wait_event(all_gather_event)
@@ -299,7 +315,7 @@ def foreach_all_gather_copy_out(
                 fsdp_param.padded_sharded_param_size
                 if fsdp_param.sharded_state == ShardedState.SHARDED
                 else cast(
-                    msadapter.Tensor, fsdp_param._sharded_post_forward_param_data
+                    msadapter.Tensor, fsdp_param._sharded_post_forward_param_data  # pylint: disable=protected-access
                 ).size()
             )
             pre_param_size = list(padded_sharded_size)
@@ -311,8 +327,8 @@ def foreach_all_gather_copy_out(
             post_param_size[shard_dim] *= world_size
             cat_out = target_all_gather_output.view(post_param_size)
             msadapter.cat(chunks, dim=shard_dim, out=cat_out)
-            msadapter._C._autograd._unsafe_set_version_counter(
-                target_all_gather_output, target_all_gather_output._version - 1
+            msadapter._C._autograd._unsafe_set_version_counter(  # pylint: disable=protected-access
+                target_all_gather_output, target_all_gather_output._version - 1  # pylint: disable=protected-access
             )
 
 
@@ -499,6 +515,7 @@ def foreach_reduce_scatter_copy_in(
 def _get_all_gather_input_metadatas(
     param_all_gather_inputs: List[List[msadapter.Tensor]],
 ) -> Tuple[List[List[msadapter.dtype]], List[List[int]], msadapter.dtype]:
+    """Collect input dtypes and element counts and choose a communication dtype."""
     param_all_gather_input_dtypes: List[List[msadapter.dtype]] = []
     param_all_gather_input_numels: List[List[int]] = []
     all_gather_dtype = param_all_gather_inputs[0][0].dtype
@@ -524,6 +541,7 @@ def _get_gradient_divide_factors(
     all_reduce_group: Optional[dist.ProcessGroup],
     reduce_dtype: msadapter.dtype,
 ) -> Union[Tuple[None, None], Tuple[float, float]]:
+    """Choose gradient scaling factors that limit low-precision overflow."""
     # For fp32/bf16, we do not need to worry about overflow/underflow, so we
     # use NCCL's built-in division to avoid separate div kernels
     if reduce_dtype in (msadapter.float32, msadapter.bfloat16):
