@@ -16,7 +16,7 @@
 from . import utils, functional, init
 from . import attention
 from .modules import *
-from .parameter import Parameter, UninitializedParameter
+from .parameter import Buffer, Parameter, UninitializedBuffer, UninitializedParameter
 from .modules import Module
 
 class DataParallel(Module):
