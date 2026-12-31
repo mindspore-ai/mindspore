@@ -1,11 +1,16 @@
 """pointwise op"""
+# Torch-compatible operators intentionally keep PyTorch parameter names.
+# pylint: disable=redefined-builtin
+import warnings
+
 import msadapter
 import mindspore
 from mindspore import ops, mint
 from mindspore.common._grad_function import _Function
-from ..configs import use_pyboost, use_mint_pynative
+from mindspore.common.type_promotion import can_cast
+from ..configs import use_pyboost, use_mint_pynative, HAS_OP_PLUGIN
 from ._inner import call_ms_func, _copy_out
-from ._promotion import normalize_scalar, promote_tensors
+from ._promotion import normalize_scalar, npu_scalar, promote_tensors
 
 # abs
 has_abs = hasattr(mindspore.mint, 'abs')
@@ -186,6 +191,112 @@ def clamp(input, min=None, max=None, *, out=None):
         return call_ms_func(mindspore.mint.clamp, input, min, max, out=out)
     return call_ms_func(ops.clamp, input, min, max, out=out)
 
+
+def _clamp_broadcast_tensors(input_tensor, bound_tensor):
+    """Broadcast clamp operands and raise PyTorch-aligned size-mismatch errors."""
+    from .other import broadcast_tensors
+    try:
+        return broadcast_tensors(input_tensor, bound_tensor)
+    except ValueError as exc:
+        lhs, rhs = list(input_tensor.shape), list(bound_tensor.shape)
+        rank = max(len(lhs), len(rhs))
+        padded_lhs = [1] * (rank - len(lhs)) + lhs
+        padded_rhs = [1] * (rank - len(rhs)) + rhs
+        for axis, (dim_lhs, dim_rhs) in enumerate(zip(padded_lhs, padded_rhs)):
+            if dim_lhs != dim_rhs and dim_lhs != 1 and dim_rhs != 1:
+                axis_from_end = rank - 1 - axis
+                raise RuntimeError(
+                    f"The size of tensor a ({dim_lhs}) must match the size of tensor b ({dim_rhs}) "
+                    f"at non-singleton dimension {axis_from_end}") from exc
+        raise RuntimeError(str(exc)) from exc
+
+
+def _clamp_prepare_bound(input, bound):
+    """Normalize a clamp bound and broadcast Tensor input/bound like PyTorch."""
+    if not isinstance(input, mindspore.Tensor):
+        raise TypeError(f"clamp_max(): argument 'input' must be Tensor, not {type(input).__name__}")
+    if bound is None:
+        raise TypeError("clamp_max(): argument 'max' must be Number or Tensor, not None")
+    bound = normalize_scalar(bound)
+    if isinstance(bound, mindspore.Tensor):
+        input, bound = _clamp_broadcast_tensors(input, bound)
+    return input, bound
+
+
+def _clamp_check_out(input, out, name):
+    """Validate clamp out argument autograd/type rules like PyTorch."""
+    if out is None:
+        return
+    if not isinstance(out, mindspore.Tensor):
+        raise TypeError(f"{name}(): argument 'out' must be Tensor, not {type(out).__name__}")
+    if msadapter.is_grad_enabled() and (
+            getattr(input, "requires_grad", False) or getattr(out, "requires_grad", False)):
+        raise RuntimeError(
+            f"{name}(): functions with out=... arguments don't support automatic differentiation, "
+            "but one of the arguments requires grad.")
+
+
+def clamp_max(input, max, *, out=None):
+    """Clamp all elements of input above by max, matching ``torch.clamp_max``."""
+    _clamp_check_out(input, out, "clamp_max")
+    input, bound = _clamp_prepare_bound(input, max)
+    result = clamp(input, None, bound)
+    if out is not None:
+        out.copy_(result)
+        return out
+    return result
+
+
+def clamp_min(input, min, *, out=None):
+    """Clamp all elements of input below by min, matching ``torch.clamp_min``."""
+    _clamp_check_out(input, out, "clamp_min")
+    if not isinstance(input, mindspore.Tensor):
+        raise TypeError(f"clamp_min(): argument 'input' must be Tensor, not {type(input).__name__}")
+    if min is None:
+        raise TypeError("clamp_min(): argument 'min' must be Number or Tensor, not None")
+    min = normalize_scalar(min)
+    if isinstance(min, mindspore.Tensor):
+        input, min = _clamp_broadcast_tensors(input, min)
+    result = clamp(input, min, None)
+    if out is not None:
+        out.copy_(result)
+        return out
+    return result
+
+
+def _clamp_inplace(input, bound, inplace_name, min_mode=False):
+    """Clamp in place with PyTorch dtype/shape/leaf rules and identity."""
+    if not isinstance(input, mindspore.Tensor):
+        raise TypeError(f"{inplace_name}(): argument 'input' must be Tensor, not {type(input).__name__}")
+    if msadapter.is_grad_enabled() and getattr(input, "requires_grad", False):
+        base = getattr(input, "_base", None)
+        while base is not None:
+            if getattr(base, "is_leaf", False) and getattr(base, "requires_grad", False):
+                raise RuntimeError(
+                    "a view of a leaf Variable that requires grad is being used in an in-place operation.")
+            base = getattr(base, "_base", None)
+        if getattr(input, "is_leaf", False):
+            raise RuntimeError("a leaf Variable that requires grad is being used in an in-place operation.")
+    result = clamp_min(input, bound) if min_mode else clamp_max(input, bound)
+    if tuple(result.shape) != tuple(input.shape):
+        raise RuntimeError(
+            f"output with shape {list(input.shape)} doesn't match the broadcast shape {list(result.shape)}")
+    if result.dtype != input.dtype:
+        raise RuntimeError(
+            f"result type {result.dtype} can't be cast to the desired output type {input.dtype}")
+    input.copy_(result)
+    return input
+
+
+def clamp_max_(input, max):
+    """Clamp input above by max in place and return input."""
+    return _clamp_inplace(input, max, "clamp_max_")
+
+
+def clamp_min_(input, min):
+    """Clamp input below by min in place and return input."""
+    return _clamp_inplace(input, min, "clamp_min_", min_mode=True)
+
 # clip
 has_clip = hasattr(mindspore.mint, 'clip')
 def clip(input, min=None, max=None):
@@ -328,8 +439,158 @@ def floor(input, *, out=None):
     return call_ms_func(ops.floor, input, out=out)
 
 # floor_divide
-def floor_divide(input, other):
+has_floor_divide = hasattr(mindspore.mint, 'floor_divide')
+
+
+def _copy_floor_divide_out(out, result):
+    """Validate and copy a floor-divide result into a Torch out tensor."""
+    if not can_cast(result.dtype, out.dtype):
+        raise RuntimeError(
+            f"result type {result.dtype} can't be cast to the desired output type {out.dtype}")
+    if tuple(out.shape) != tuple(result.shape):
+        if getattr(out, "requires_grad", False):
+            raise RuntimeError("cannot resize variables that require grad")
+        if out.numel():
+            warnings.warn(
+                f"An output with one or more elements was resized since it had shape {list(out.shape)}, "
+                f"which does not match the required output shape {list(result.shape)}. This behavior "
+                "is deprecated, and in a future PyTorch release outputs will not be resized unless "
+                "they have zero elements.", UserWarning, stacklevel=3)
+        out.data = out.new_empty(result.shape)
+    out.copy_(result)
+    return out
+
+
+def _floor_divide_dtype_label(dtype):
+    """Return a PyTorch-style dtype label for floor-divide errors."""
+    names = {
+        mindspore.bool_: "Bool",
+        mindspore.complex64: "ComplexFloat",
+        mindspore.complex128: "ComplexDouble",
+    }
+    for name in ("uint16", "uint32", "uint64"):
+        value = getattr(mindspore, name, None)
+        if value is not None:
+            names[value] = name[0].upper() + name[1:]
+    return names.get(dtype, str(dtype))
+
+
+def _floor_divide_backend_label(input, other):
+    """Return the PyTorch backend name used in NotImplementedError text."""
+    for value in (input, other):
+        if isinstance(value, mindspore.Tensor):
+            dev = value.device.type
+            if dev == "npu":
+                return "npu"
+            if dev == "cuda":
+                return "cuda"
+            if dev == "meta":
+                return "meta"
+    return "cpu"
+
+
+def _floor_divide_check_operands(input, other):
+    """Reject unsupported dtypes and integer zero divisors like PyTorch."""
+    is_complex = (
+        isinstance(input, complex) or isinstance(other, complex) or
+        (isinstance(input, mindspore.Tensor) and
+         input.dtype in (mindspore.complex64, mindspore.complex128)) or
+        (isinstance(other, mindspore.Tensor) and
+         other.dtype in (mindspore.complex64, mindspore.complex128)))
+    if is_complex:
+        dtype = mindspore.complex128 if (
+            (isinstance(input, mindspore.Tensor) and input.dtype == mindspore.complex128) or
+            (isinstance(other, mindspore.Tensor) and other.dtype == mindspore.complex128)) \
+            else mindspore.complex64
+        raise NotImplementedError(
+            f'"div_floor_{_floor_divide_backend_label(input, other)}" not implemented for '
+            f"'{_floor_divide_dtype_label(dtype)}'")
+    for value in (input, other):
+        if isinstance(value, mindspore.Tensor):
+            for name in ("uint16", "uint32", "uint64"):
+                dtype = getattr(mindspore, name, None)
+                if dtype is not None and value.dtype == dtype:
+                    raise NotImplementedError(
+                        f'"div_floor_{_floor_divide_backend_label(input, other)}" not implemented for '
+                        f"'{_floor_divide_dtype_label(dtype)}'")
+    def is_bool(value):
+        return isinstance(value, bool) or (
+            isinstance(value, mindspore.Tensor) and value.dtype == mindspore.bool_)
+
+    if is_bool(input) and is_bool(other):
+        raise NotImplementedError(
+            f'"div_floor_{_floor_divide_backend_label(input, other)}" not implemented for \'Bool\'')
+
+    def is_floatish(value):
+        return isinstance(value, float) or (
+            isinstance(value, mindspore.Tensor) and
+            (value.is_floating_point() or value.dtype in (mindspore.complex64, mindspore.complex128)))
+
+    if is_floatish(input) or is_floatish(other):
+        return
+    if not isinstance(other, mindspore.Tensor):
+        if isinstance(other, (int, bool)) and other == 0:
+            raise RuntimeError("ZeroDivisionError")
+        return
+    if getattr(other, "device", None) is not None and other.device.type != "meta" \
+            and other.numel() > 0:
+        if bool((other == 0).any().item()):
+            raise RuntimeError("ZeroDivisionError")
+
+
+def _floor_divide_compute(input, other):
+    """Compute floor division with scalar normalization and backend selection."""
+    input = normalize_scalar(input)
+    other = normalize_scalar(other)
+    _floor_divide_check_operands(input, other)
+    if isinstance(input, mindspore.Tensor) and isinstance(other, mindspore.Tensor):
+        input, other = promote_tensors(input, other)
+    elif isinstance(other, mindspore.Tensor) and not isinstance(input, mindspore.Tensor) \
+            and other.device.type == "npu":
+        # Materialize scalar-first operands on the device to avoid CPU/Ascend
+        # mixed-device dispatch in scalar-to-tensor argument conversion.
+        input = npu_scalar(input, other)
+    meta_input = (isinstance(input, mindspore.Tensor) and input.device.type == "meta") or \
+        (isinstance(other, mindspore.Tensor) and other.device.type == "meta")
+    if has_floor_divide and (use_pyboost() or (use_mint_pynative() and HAS_OP_PLUGIN) or meta_input):
+        return mindspore.mint.floor_divide(input, other)
     return ops.floor_divide(input, other)
+
+
+def floor_divide(input, other, *, out=None):
+    """Divide input by other rounding toward negative infinity, like ``torch.floor_divide``."""
+    if out is not None and not isinstance(out, mindspore.Tensor):
+        raise TypeError(f"floor_divide(): argument 'out' must be Tensor, not {type(out).__name__}")
+    if out is not None and msadapter.is_grad_enabled() and getattr(out, "requires_grad", False):
+        raise RuntimeError(
+            "aten::floor_divide(): functions with out=... arguments don't support automatic "
+            "differentiation, but one of the arguments requires grad.")
+    result = _floor_divide_compute(input, other)
+    if out is None:
+        return result
+    return _copy_floor_divide_out(out, result)
+
+
+def floor_divide_inplace(dest, other):
+    """Implement Tensor.__ifloordiv__ / floor_divide_ with Torch in-place rules."""
+    if msadapter.is_grad_enabled() and getattr(dest, "requires_grad", False):
+        base = getattr(dest, "_base", None)
+        while base is not None:
+            if getattr(base, "is_leaf", False) and getattr(base, "requires_grad", False):
+                raise RuntimeError(
+                    "a view of a leaf Variable that requires grad is being used in an in-place operation.")
+            base = getattr(base, "_base", None)
+        if getattr(dest, "is_leaf", False):
+            raise RuntimeError("a leaf Variable that requires grad is being used in an in-place operation.")
+    result = _floor_divide_compute(dest, other)
+    if not can_cast(result.dtype, dest.dtype):
+        raise RuntimeError(
+            f"result type {result.dtype} can't be cast to the desired output type {dest.dtype}")
+    if tuple(result.shape) != tuple(dest.shape):
+        raise RuntimeError(
+            f"output with shape {list(dest.shape)} doesn't match the broadcast shape {list(result.shape)}")
+    dest.copy_(result)
+    return dest
 
 # fmod
 has_fmod = hasattr(mindspore.mint, 'fmod')
@@ -739,7 +1000,7 @@ def relu(input):
 
 __all__ = ['abs', 'absolute', 'acos', 'acosh', 'add', 'addcdiv', 'addcmul', 'angle', 'arccosh', 'arcsin', 'arcsinh',
            'arctan', 'arctan2', 'arctanh', 'arrcos', 'asin', 'asinh', 'atan', 'atan2', 'atanh', 'bitwise_and',
-           'bitwise_left_shift', 'bitwise_or', 'bitwise_right_shift', 'bitwise_xor', 'ceil', 'clamp', 'clip', 'cos',
+           'bitwise_left_shift', 'bitwise_or', 'bitwise_right_shift', 'bitwise_xor', 'ceil', 'clamp', 'clamp_max', 'clamp_max_', 'clamp_min', 'clamp_min_', 'clip', 'cos',
            'cosh', 'deg2rad', 'digamma', 'div', 'divide', 'erf', 'erfc', 'erfinv', 'exp', 'exp2', 'expm1',
            'float_power', 'floor', 'floor_divide', 'fmod', 'frac', 'hypot', 'igamma', 'igammac', 'imag', 'lerp',
            'lgamma', 'log', 'log1p', 'log2', 'logical_and', 'logical_not', 'logical_or', 'logical_xor', 'logit',
