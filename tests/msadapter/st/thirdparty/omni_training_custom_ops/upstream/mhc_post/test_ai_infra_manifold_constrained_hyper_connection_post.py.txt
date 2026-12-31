@@ -1,0 +1,457 @@
+#!/usr/bin/env python3
+# coding: utf-8
+# Copyright (c) 2026 Huawei Technologies Co., Ltd. All rights reserved.
+# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+# CANN Open Software License Agreement Version 2.0 (the "License").
+# Please refer to the License for details. You may not use this file except in compliance with the License.
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+# INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+# See LICENSE in the root of the software repository for the full text of the License.
+
+import torch
+import torch_npu
+import omni_training_custom_ops
+import numpy as np
+import random
+import itertools
+
+from torch_npu.testing.testcase import TestCase, run_tests
+import pytest
+
+torch_npu.npu.config.allow_internal_format = True
+
+# golden函数
+def generate_tensor_with_distribution(shape, dtype, dist_type, seed=None):
+    """
+    根据指定分布类型生成张量
+
+    Args:
+        shape: 张量形状
+        dtype: 数据类型
+        dist_type: 分布类型 ('uniform', 'normal', 'outlier')
+        seed: 随机种子 (可选)
+
+    Returns:
+        生成的张量
+    """
+    if seed is not None:
+        torch.manual_seed(seed)
+
+    if dist_type == 'uniform':
+        # 均匀分布 [-5, 5]
+        tensor = torch.rand(shape) * 10 - 5  # [0,1) -> [-5, 5)
+    elif dist_type == 'normal':
+        # 正态分布 able μ∈[-100, 100], σ∈[1, 25]
+        mu = torch.rand(1).item() * 200 - 100  # [-100, 100]
+        sigma = torch.rand(1).item() * 24 + 1   # [1, 25]
+        tensor = torch.randn(shape) * sigma + mu
+    elif dist_type == 'outlier':
+        # 离群点分布：基于正态分布，随机0.1%的值乘以1000
+        tensor = torch.randn(shape)
+        # 生成离群点mask (0.1% 的元素)
+        outlier_mask = torch.rand(shape) < 0.001
+        tensor[outlier_mask] *= 1000
+    else:
+        # 默认标准正态分布
+        tensor = torch.randn(shape)
+
+    return tensor.to(dtype)
+
+
+def get_small_value_thresh(dtype_in):
+    """
+    小值域判定:
+    - small_value_mask: |golden| <= small_domain_threshold
+
+    Args:
+        dtype_in: 输入数据类型
+
+    Returns:
+        small_value_thresh: 小值域阈值
+    """
+    if dtype_in == torch.float16:
+        return 2**-11  # ~4.88e-4
+    elif dtype_in == torch.bfloat16:
+        return 2**-8   # ~3.91e-3
+    else:  # float32
+        return 2**-14  # ~6.10e-5
+
+
+def get_error_thd(dtype_in):
+    """
+    用于 ratio 计算: ratio = npu_metric / max(bench_metric, error_thd)
+
+    Args:
+        dtype_in: 输入数据类型
+
+    Returns:
+        error_thd: 误差阈值
+    """
+    if dtype_in == torch.float16:
+        return 2**-11
+    elif dtype_in == torch.bfloat16:
+        return 2**-8
+    else:  # float32
+        return 2**-14
+
+
+def real_ratio(x, y, error_thd, default_value=1.0):
+    """
+    Args:
+        x: 分子 (NPU metric)
+        y: 分母 (Bench metric)
+        error_thd: 误差阈值
+        default_value: 当 y=0 且 x!=0 时的默认返回值
+
+    Returns:
+        ratio: x / max(y, error_thd)
+    """
+    if y == 0:
+        if x == 0:
+            return 1.0
+        else:
+            return default_value
+    else:
+        return float(x / max(y, error_thd))
+
+
+def calc_metrics_with_mask(actual, golden, small_value_thresh):
+    """
+    - partition_value_range: 将数据分为小值域和非小值域
+    - _stat_max_re_info, _stat_avg_re_info, _stat_rmse_info: 仅对非小值域计算
+
+    Args:
+        actual: 实际值 (golden dtype)
+        golden: 真值 (golden dtype)
+        small_value_thresh: 小值域阈值
+
+    Returns:
+        mare: Max Absolute Relative Error (仅非小值域)
+        mere: Mean Absolute Relative Error (仅非小值域)
+        rmse: Root Mean Squared Error (仅非小值域)
+    """
+    # 值域分区: 小值域 vs 非小值域
+    mask = torch.abs(golden) > small_value_thresh
+
+    # 非小值域数据
+    actual_large = actual[mask]
+    golden_large = golden[mask]
+
+    # 计算 inf/nan mask
+    inf_nan_mask = ~torch.isfinite(actual_large) | ~torch.isfinite(golden_large)
+
+    if inf_nan_mask.all() or golden_large.numel() == 0:
+        # 全是 inf/nan 或没有非小值域数据
+        return 0.0, 0.0, 0.0
+
+    # compute_relative_error: diff / (|golden| + 1e-7)
+    abs_diff = torch.abs(actual_large - golden_large)
+    re = abs_diff / (torch.abs(golden_large) + 1e-7)
+
+    # 排除 inf/nan 后计算 MARE/MERE
+    valid_re = re[~inf_nan_mask]
+    if valid_re.numel() == 0:
+        mare = 0.0
+        mere = 0.0
+    else:
+        mare = valid_re.max().item()
+        mere = valid_re.mean().item()
+
+    # compute_root_mean_squared_error: sqrt(sum((a-g)^2) / numel)
+    diff = actual_large[~inf_nan_mask] - golden_large[~inf_nan_mask]
+    if diff.numel() == 0:
+        rmse = 0.0
+    else:
+        rmse = torch.sqrt(torch.sum(diff * diff) / diff.numel()).item()
+
+    return mare, mere, rmse
+
+
+def golden_impl_high_precision(x, h_res, h_out, h_post):
+    """
+    高精度 Golden 实现 - 使用 fp64，在 CPU 上计算
+
+    用于生成真值，作为双标杆验证的基准。
+    精度提升规则: 所有输入统一用 fp64 计算
+
+    Args:
+        x: Input tensor (any dtype)
+        h_res: Combination weights
+        h_out: Output tensor
+        h_post: Post-processing weights
+
+    Returns:
+        output (fp64 精度)
+    """
+    high_dtype = torch.float64
+
+    # 转换到 fp64 (在 CPU 上)
+    x_hp = x.to(high_dtype)
+    h_out_hp = h_out.to(high_dtype)
+    h_res_hp = h_res.to(high_dtype)
+    h_post_hp = h_post.to(high_dtype)
+
+    # 公式说明:
+    # Forward: Y[i] = h_post[i] * h_out + h_res[i,:].T @ x
+    #          即: Y = h_post.unsqueeze(-1) * h_out.unsqueeze(-2) + h_res.T @ x
+    output_hp = h_post_hp.unsqueeze(-1) * h_out_hp.unsqueeze(-2) + torch.matmul(h_res_hp.transpose(-1, -2), x_hp)
+
+    return output_hp
+
+def hc_post_forward(h_out, x, h_post, h_res):
+    """
+    Forward pass of hc_post operation.
+
+    Forward: Y[i] = h_post[i] * h_out + h_res[i,:] @ x
+
+    Args:
+        h_out: [B, S, D] or [T, D] - broadcast to each head
+        x: [B, S, n, D] or [T, n, D] - residual input
+        h_post: [B, S, n] or [T, n] - post weights
+        h_res: [B, S, n, n] or [T, n, n] - combination weights
+
+    Returns:
+        y: [B, S, n, D] or [T, n, D]
+    """
+    # h_post.unsqueeze(-1) * h_out.unsqueeze(-2): [B,S,n,1] * [B,S,1,D] -> [B,S,n,D]
+    y = h_post.unsqueeze(-1) * h_out.unsqueeze(-2) + torch.sum(h_res.unsqueeze(-1) * x.unsqueeze(-2), dim=-3)
+    return y
+
+
+def npu_small_ops_golden_impl(x_npu, h_res_npu, h_out_npu, h_post_npu):
+    """
+    NPU 小算子拼接实现 (Bench)
+
+    支持 BSND (4D) 和 TND (3D) 两种格式:
+    - BSND: x (B, S, n, D), h_res (B, S, n, n), h_out (B, S, D), h_post (B, S, n)
+    - TND:  x (T, n, D),    h_res (T, n, n),    h_out (T, D),    h_post (T, n)
+
+    公式说明:
+    =========
+    Forward: Y[i] = h_post[i] * h_out + h_res[i,:].T @ x
+             即: Y = h_post.unsqueeze(-1) * h_out.unsqueeze(-2) + h_res.T @ x
+
+    Args:
+        x_npu: Input tensor, shape (B, S, n, D) or (T, n, D)
+        h_res_npu: Combination weights, shape (B, S, n, n) or (T, n, n), float32
+        h_out_npu: Output tensor, shape (B, S, D) or (T, D)
+        h_post_npu: Post weights, shape (B, S, n) or (T, n), float32
+
+    Returns:
+        output (on NPU)
+    """
+    dtype = x_npu.dtype
+
+    # Convert to f32 for computation
+    h_out_f32 = h_out_npu.float()
+    x_f32 = x_npu.float()
+    h_post_f32 = h_post_npu.float()
+    h_res_f32 = h_res_npu.float()
+
+    # Forward pass (works for both BSND and TND due to broadcasting)
+    y = hc_post_forward(h_out_f32, x_f32, h_post_f32, h_res_f32)
+
+    # Convert back to original dtype
+    output = y.to(dtype)
+
+    return output
+
+
+def compare_with_dual_benchmark(name, npu_val, bench_val, golden_val, input_dtype, verbose=True):
+    """
+    双标杆精度验证
+
+    Args:
+        name: 输出名称
+        npu_val: NPU 算子输出 (CPU tensor)
+        bench_val: Bench 值 (CPU 小算子输出)
+        golden_val: Golden 真值 (高精度计算)
+        input_dtype: 输入数据类型 (用于确定阈值)
+        verbose: 是否打印详细信息
+
+    Returns:
+        passed: 是否通过
+        metrics: 详细指标字典 (用于失败分析)
+    """
+    # 提升一档精度作为 golden_dtype
+    golden_dtype = torch.float64
+
+    # 统一对齐到 golden_dtype 进行 diff 计算
+    npu_val_for_diff = npu_val.to(golden_dtype)
+    bench_val_for_diff = bench_val.to(golden_dtype)
+    golden_val_for_diff = golden_val.to(golden_dtype)
+
+    # 获取小值域阈值
+    small_value_thresh = get_small_value_thresh(input_dtype)
+
+    # 计算 MARE, MERE, RMSE (排除小值域)
+    npu_mare, npu_mere, npu_rmse = calc_metrics_with_mask(npu_val_for_diff, golden_val_for_diff, small_value_thresh)
+    bench_mare, bench_mere, bench_rmse = calc_metrics_with_mask(bench_val_for_diff, golden_val_for_diff, small_value_thresh)
+
+    # 计算 Ratio (x / max(y, error_thd))
+    error_thd = get_error_thd(input_dtype)
+    ratio_mare = real_ratio(npu_mare, bench_mare, error_thd)
+    ratio_mere = real_ratio(npu_mere, bench_mere, error_thd)
+    ratio_rmse = real_ratio(npu_rmse, bench_rmse, error_thd)
+
+    # 判定阈值 (L2 精度等级)
+    pass_mare = ratio_mare <= 2.0   # L2: max_re_ratio = 2.0
+    pass_mere = ratio_mere <= 1.2   # L2: avg_re_ratio = 1.2
+    pass_rmse = ratio_rmse <= 1.2   # L2: root_mean_squared_ratio = 1.2
+
+    # 判定结果
+    passed = pass_mare and pass_mere and pass_rmse
+    status = "PASS" if passed else "FAIL"
+
+    # 失败时打印详细 Tensor 信息
+    if not passed and verbose:
+        # 计算绝对误差
+        npu_diff = (npu_val_for_diff - golden_val_for_diff).abs()
+        bench_diff = (bench_val_for_diff - golden_val_for_diff).abs()
+
+        # 计算相对误差 (MARE 的来源)
+        golden_abs = golden_val_for_diff.abs() + 1e-7
+        npu_re = npu_diff / golden_abs
+        bench_re = bench_diff / golden_abs
+
+        # 1. MARE - 最大相对误差位置
+        npu_max_re_idx = npu_re.argmax().item()
+        bench_max_re_idx = bench_re.argmax().item()
+        npu_max_re_pos = np.unravel_index(npu_max_re_idx, npu_val.shape)
+        bench_max_re_pos = np.unravel_index(bench_max_re_idx, bench_val.shape)
+
+    # 返回详细指标用于失败分析
+    metrics = {
+        "npu_mare": npu_mare, "npu_mere": npu_mere, "npu_rmse": npu_rmse,
+        "bench_mare": bench_mare, "bench_mere": bench_mere, "bench_rmse": bench_rmse,
+        "ratio_mare": ratio_mare, "ratio_mere": ratio_mere, "ratio_rmse": ratio_rmse,
+        "pass_mare": pass_mare, "pass_mere": pass_mere, "pass_rmse": pass_rmse
+    }
+
+    return passed, metrics
+
+
+def as_strided(tensor, pad_factor=2):
+    dim = len(tensor.shape)
+    for i in range(0, dim):
+        tensor = tensor.repeat_interleave(pad_factor, dim=i)
+    slice_indices = tuple([slice(None, None, pad_factor)] * dim)
+    tensor = tensor[slice_indices]
+    return tensor
+
+
+class TestCustomMHCPost(TestCase):
+    @pytest.mark.resources(device="npu:*", npus_per_node=1)
+    def test_mhc_post_netshape(self):
+        netShape = [[1, 1024, 4, 5120], [1, 2048, 4, 2560], [1, 4096, 4, 2560]]
+        npu_strided_lst = [True, False]
+        for shape, npu_strided in itertools.product(netShape, npu_strided_lst):
+            B = shape[0]
+            S = shape[1]
+            n = shape[2]
+            D = shape[3]
+            dtype = torch.float16
+            dist_type = "normal"
+            seed = 12345
+            x_cpu = generate_tensor_with_distribution((B, S, n, D), dtype, dist_type, seed)
+            h_res_cpu = generate_tensor_with_distribution((B, S, n, n), torch.float32, dist_type, seed)
+            h_out_cpu = generate_tensor_with_distribution((B, S, D), dtype, dist_type, seed)
+            h_post_cpu = generate_tensor_with_distribution((B, S, n), torch.float32, dist_type, seed)
+
+            # Golden implementation
+            output_golden = golden_impl_high_precision(x_cpu, h_res_cpu, h_out_cpu, h_post_cpu)
+            # Transfer to NPU
+            x_npu = x_cpu.npu()
+            h_res_npu = h_res_cpu.npu()
+            h_out_npu = h_out_cpu.npu()
+            h_post_npu = h_post_cpu.npu()
+            if npu_strided:
+                x_npu = as_strided(x_npu)
+                h_res_npu = as_strided(h_res_npu)
+                h_out_npu = as_strided(h_out_npu)
+                h_post_npu = as_strided(h_post_npu)
+
+            # Bench implementation
+            output_bench = npu_small_ops_golden_impl(x_npu, h_res_npu, h_out_npu, h_post_npu)
+            output_bench_cpu = output_bench.cpu()
+
+            # Custom kernel
+            output_npu = torch.ops.custom.npu_ai_infra_manifold_constrained_hyper_connection_post(
+                x_npu, h_res_npu, h_out_npu, h_post_npu
+            )
+
+            output_npu_cpu = output_npu.cpu()
+
+            # compare
+            passed, metrics = compare_with_dual_benchmark(
+                    "output", output_npu_cpu.float(), output_bench_cpu.float(), output_golden, dtype)
+
+            print(metrics)
+            assert passed == True
+
+    # ===================== aclgraph静态kernel编译模式测试 =====================
+
+    @pytest.mark.resources(device="npu:*", npus_per_node=1, cann_min_ver="9.1.0")
+    def test_mhc_post_aclgraph_static_kernel_fp16(self):
+        """FP16 aclgraph静态kernel编译模式: (1, 1024, 4, 5120)"""
+        B, S, n, D = 1, 1024, 4, 5120
+        dtype = torch.float16
+        dist_type = "normal"
+        seed = 12345
+
+        # 构造输入
+        x_cpu = generate_tensor_with_distribution((B, S, n, D), dtype, dist_type, seed)
+        h_res_cpu = generate_tensor_with_distribution((B, S, n, n), torch.float32, dist_type, seed)
+        h_out_cpu = generate_tensor_with_distribution((B, S, D), dtype, dist_type, seed)
+        h_post_cpu = generate_tensor_with_distribution((B, S, n), torch.float32, dist_type, seed)
+
+        # Golden (FP64 CPU)
+        output_golden = golden_impl_high_precision(x_cpu, h_res_cpu, h_out_cpu, h_post_cpu)
+
+        # NPU数据
+        x_npu = x_cpu.npu()
+        h_res_npu = h_res_cpu.npu()
+        h_out_npu = h_out_cpu.npu()
+        h_post_npu = h_post_cpu.npu()
+
+        # Bench (NPU小算子拼接)
+        output_bench = npu_small_ops_golden_impl(x_npu, h_res_npu, h_out_npu, h_post_npu)
+        output_bench_cpu = output_bench.cpu()
+
+        # 定义静态kernel Model（必须加@torch.inference_mode()）
+        class MHCPostStaticModel(torch.nn.Module):
+            @torch.inference_mode()
+            def forward(self, x, h_res, h_out, h_post):
+                return torch.ops.custom.npu_ai_infra_manifold_constrained_hyper_connection_post(
+                    x, h_res, h_out, h_post
+                )
+
+        # 初始化模型并编译（使用npugraph_ex + static_kernel_compile）
+        model = MHCPostStaticModel().to("npu")
+        model_compiled = torch.compile(
+            model,
+            fullgraph=True,
+            backend="npugraph_ex",
+            dynamic=False,
+            options={"force_eager": True, "static_kernel_compile": True}
+        )
+
+        # 模型预执行一次，完成静态kernel编译
+        model_compiled(x_npu, h_res_npu, h_out_npu, h_post_npu)
+
+        # 录制ACLGraph
+        g = torch_npu.npu.NPUGraph()
+        with torch.npu.graph(g):
+            output_npu = model_compiled(x_npu, h_res_npu, h_out_npu, h_post_npu)
+
+        # 重放ACLGraph
+        g.replay()
+        torch.npu.synchronize()
+
+        # 精度校验
+        output_npu_cpu = output_npu.cpu()
+        passed, metrics = compare_with_dual_benchmark(
+            "output_static_kernel", output_npu_cpu.float(), output_bench_cpu.float(), output_golden, dtype)
+
+        print(metrics)
+        assert passed == True
