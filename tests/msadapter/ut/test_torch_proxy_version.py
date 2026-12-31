@@ -64,6 +64,13 @@ def test_torch_proxy_compatibility_version_meets_transformers_minimum():
 
 
 @arg_mark(plat_marks=["cpu_linux", "platform_ascend"], level_mark="level0", card_mark="onecard")
+def test_torch_proxy_reports_runtime_cxx11_abi():
+    """Expose the C++11 ABI of the MindSpore runtime that backs the Torch proxy."""
+    assert torch.compiled_with_cxx11_abi() == mindspore.compiled_with_cxx11_abi()
+    assert isinstance(torch.compiled_with_cxx11_abi(), bool)
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend"], level_mark="level0", card_mark="onecard")
 def test_torch_proxy_setup_is_idempotent():
     """Repeated setup keeps one top-priority finder and does not rewrap metadata hooks."""
     distribution_hook = importlib.metadata.distribution

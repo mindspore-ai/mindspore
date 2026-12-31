@@ -328,7 +328,11 @@ def floor(input, *, out=None):
     return call_ms_func(ops.floor, input, out=out)
 
 # floor_divide
+has_floor_divide = hasattr(mindspore.mint, 'floor_divide')
 def floor_divide(input, other):
+    other = normalize_scalar(other)
+    if (use_pyboost() or use_mint_pynative()) and has_floor_divide:
+        return call_ms_func(mindspore.mint.floor_divide, input, other)
     return ops.floor_divide(input, other)
 
 # fmod

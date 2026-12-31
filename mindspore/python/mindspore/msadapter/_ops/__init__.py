@@ -27,6 +27,12 @@ class OpOverload:
     def __init__(self, qualified_name=None, op=None):
         self._qualified_name = qualified_name
         self._op = op
+        name = qualified_name or ""
+        if "::" in name:
+            self.__name__ = name.split("::", 1)[1]
+        else:
+            parts = name.split(".")
+            self.__name__ = ".".join(parts[1:]) if len(parts) > 1 else name
 
     def __call__(self, *args, **kwargs):
         if self._op is not None:

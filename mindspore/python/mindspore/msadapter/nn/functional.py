@@ -198,8 +198,28 @@ def drop_and_mask(keep_prob, seed=None):
     return out, mask
 
 dense_ = ops.Dense()
+
+
+def _autocast_cast_operand(tensor):
+    """Cast one linear operand to the autocast dtype of its device, as torch does."""
+    if tensor is None:
+        return None
+    device_type = getattr(getattr(tensor, "device", None), "type", None)
+    if device_type not in msadapter.AUTO_CAST_ENABLED or not msadapter.is_autocast_enabled(device_type):
+        return tensor
+    dtype = msadapter.get_autocast_dtype(device_type)
+    if tensor.dtype in (dtype, msadapter.float64) or not tensor.is_floating_point():
+        return tensor
+    return tensor.to(dtype)
+
+
 def linear(input, weight, bias=None):
     """Apply a linear transformation with optional bias."""
+    if any(msadapter.AUTO_CAST_ENABLED.values()):
+        # Autocast applies to eligible operands only. Double precision is preserved.
+        input = _autocast_cast_operand(input)
+        weight = _autocast_cast_operand(weight)
+        bias = _autocast_cast_operand(bias)
     if use_pyboost():
         return mindspore.mint.nn.functional.linear(input, weight, bias)
     return dense_(input, weight, bias)

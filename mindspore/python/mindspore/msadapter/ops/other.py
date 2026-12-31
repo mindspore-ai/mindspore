@@ -129,8 +129,9 @@ def cdist(x1, x2, p=2.0, compute_mode='use_mm_for_euclid_dist_if_necessary'):
 
 # clone
 has_clone = hasattr(mindspore.mint, 'clone')
-def clone(input):
-    return msadapter._tensor._clone_with_dispatch(input, clone, _clone_input)  # pylint: disable=protected-access
+def clone(input, *, memory_format=None):
+    result = msadapter._tensor._clone_with_dispatch(input, clone, _clone_input)  # pylint: disable=protected-access
+    return msadapter._tensor._apply_memory_format(result, memory_format)  # pylint: disable=protected-access
 
 
 def _clone_input(input):

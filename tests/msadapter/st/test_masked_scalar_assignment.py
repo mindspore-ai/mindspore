@@ -57,3 +57,31 @@ def test_masked_assignment_empty_index_and_tensor_value():
     mask = torch.tensor([True, False, False], dtype=torch.bool, device="npu")
     target[mask] = torch.tensor(4.0, dtype=target.dtype, device=target.device)
     np.testing.assert_array_equal(target.asnumpy(), [4, 1, 1])
+
+
+@pytest.mark.env_onecard
+@arg_mark(plat_marks=['platform_ascend'], level_mark='level0', card_mark='onecard', mem_peak=0.1)
+def test_scalar_assignment_with_slice_index():
+    """
+    Feature: Assign a Python scalar through an NPU slice.
+    Description: Write True into a column slice of an NPU boolean tensor.
+    Expectation: Only the selected column changes, matching the host reference.
+    """
+    starts = torch.zeros((2, 4), dtype=torch.bool, device="npu")
+    starts[:, 0] = True
+    expected = np.zeros((2, 4), dtype=bool)
+    expected[:, 0] = True
+    np.testing.assert_array_equal(starts.asnumpy(), expected)
+
+
+@pytest.mark.env_onecard
+@arg_mark(plat_marks=['platform_ascend'], level_mark='level0', card_mark='onecard', mem_peak=0.1)
+def test_scalar_assignment_with_integer_index():
+    """
+    Feature: Assign a Python scalar through an NPU integer index.
+    Description: Write a Python number into a single element of an NPU tensor.
+    Expectation: The selected element changes and the destination dtype is preserved.
+    """
+    target = torch.zeros((3,), dtype=torch.float32, device="npu")
+    target[1] = -2
+    np.testing.assert_array_equal(target.asnumpy(), np.array([0.0, -2.0, 0.0], dtype=np.float32))

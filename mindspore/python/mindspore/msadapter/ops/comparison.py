@@ -176,10 +176,28 @@ def not_equal(input, other):
 
 # sort
 has_sort = hasattr(mindspore.mint, 'sort')
-def sort(input, *, dim=-1, descending=False, stable=False):
+
+
+class _SortResult(tuple):
+    """Expose named fields without copying the backend tensors."""
+
+    __slots__ = ()
+
+    @property
+    def values(self):
+        """The sorted values, also available at index zero."""
+        return self[0]
+
+    @property
+    def indices(self):
+        """The indices of the sorted values, also available at index one."""
+        return self[1]
+
+
+def sort(input, dim=-1, descending=False, stable=False):
     if use_pyboost() and has_sort:
-        return mindspore.mint.sort(input, dim=dim, descending=descending, stable=stable)
-    return ops.sort(input, dim, descending)
+        return _SortResult(mindspore.mint.sort(input, dim=dim, descending=descending, stable=stable))
+    return _SortResult(ops.sort(input, dim, descending))
 
 # topk
 has_topk = hasattr(mindspore.mint, 'topk')
@@ -213,7 +231,11 @@ class _TopkOp(OpOverload):
     """Use a single overload identity for policy lookup and redispatch."""
 
     # Both outputs are fresh tensors, so SAC can detach them without view aliasing.
-    _schema = SimpleNamespace(returns=(SimpleNamespace(alias_info=None), SimpleNamespace(alias_info=None)))
+    _schema = SimpleNamespace(
+        returns=(SimpleNamespace(alias_info=None), SimpleNamespace(alias_info=None)),
+        is_mutable=False,
+        arguments=(),
+    )
 
     @property
     def default(self):
