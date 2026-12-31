@@ -47,6 +47,7 @@
 #include "pynative/utils/predict_out_type_map.h"
 #include "include/pynative/utils/pyboost/auto_generate/contiguous.h"
 #include "include/runtime/pipeline/pipeline.h"
+#include "include/runtime/utils/dispatch/dispatch_env.h"
 #include "include/utils/pynative/abstract_converter.h"
 #include "include/utils/operator/primitive_utils.h"
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
@@ -109,6 +110,52 @@ void AddDynInputsSizesAttr(const FrontendOpRunInfoPtr &op_run_info) {
   }
   op_run_info->op_grad_info->op_prim->set_attr(kAttrDynInputSizes,
                                                MakeValue(op_run_info->base_op_run_info.dyn_input_sizes));
+}
+
+bool NeedContiguousForImplicitCopy(const tensor::TensorPtr &tensor, device::DeviceType target_device) {
+  if (EnableDispatchWithCheck() || tensor->device_type() == device::DeviceType::kMeta ||
+      target_device == device::DeviceType::kMeta) {
+    return false;
+  }
+  // LazyCopy copies from the storage base, even for operators that accept strided inputs.
+  const auto &storage_info = tensor->storage_info();
+  return tensor->NeedContiguous() || SizeOf(storage_info->shape) != SizeOf(storage_info->ori_shape) ||
+         tensor->DataNBytes() != tensor->device_address()->GetSize();
+}
+
+bool NeedContiguousOnSameDevice(const tensor::TensorPtr &tensor, bool op_requires_contiguous, bool is_inplace) {
+  const auto input_device = tensor->device_type();
+  if (!op_requires_contiguous || input_device == device::DeviceType::kAscend) {
+    return false;
+  }
+  static const bool op_plugin_loaded = ops::GetOpPluginHandle() != nullptr;
+  if (op_plugin_loaded && input_device == device::DeviceType::kCPU) {
+    return false;
+  }
+  if (is_inplace) {
+    // Keep writes on the original storage whenever the layout allows it.
+    return tensor->NeedContiguous();
+  }
+  return true;
+}
+
+bool NeedContiguousForInput(const tensor::TensorPtr &tensor, bool op_requires_contiguous, bool is_inplace) {
+  const auto &storage_info = tensor->storage_info();
+  if (storage_info == nullptr) {
+    return false;
+  }
+  const auto target_device = kernel::pyboost::OpRunStatus::Get().device_target();
+  const bool need_contiguous = tensor->device_type() == target_device
+                                 ? NeedContiguousOnSameDevice(tensor, op_requires_contiguous, is_inplace)
+                                 : NeedContiguousForImplicitCopy(tensor, target_device);
+  if (need_contiguous && is_inplace) {
+    MS_LOG(WARNING) << "An in-place operator is using a contiguous copy with separate storage. "
+                    << "Writes may not update the original tensor, and the kernel may miss internal memory overlap "
+                    << "in the original view. "
+                    << "Storage offset: " << storage_info->storage_offset
+                    << ", is_contiguous: " << storage_info->is_contiguous;
+  }
+  return need_contiguous;
 }
 
 tensor::TensorPtr GetContiguousTensor(const tensor::TensorPtr &input_tensor, device::DeviceType device_target,
@@ -397,28 +444,10 @@ tensor::TensorPtr Common::ConvertStubNodeToTensor(const ValuePtr &v, bool need_c
                                                   bool is_inplace) {
   const auto &tensor = StubNodeToTensor(v);
   MS_EXCEPTION_IF_NULL(tensor);
-  if (!need_contiguous || tensor->storage_info() == nullptr) {
+  if (!NeedContiguousForInput(tensor, need_contiguous, is_inplace)) {
     return tensor;
   }
-  auto device_address = tensor->device_address();
-  MS_EXCEPTION_IF_NULL(device_address);
-  const auto &device_target = device_address->GetDeviceType();
-  static bool op_plugin_loaded = ops::GetOpPluginHandle() != nullptr;
-  if (device_target == device::DeviceType::kAscend || (op_plugin_loaded && device_target == device::DeviceType::kCPU)) {
-    return tensor;
-  }
-  if (is_inplace) {
-    const auto &storage_info = tensor->storage_info();
-    if (storage_info->storage_offset == 0 && storage_info->is_contiguous) {
-      return tensor;
-    } else {
-      MS_LOG(WARNING) << "Tensor on CPU with storage_offset " << storage_info->storage_offset
-                      << " and is_contiguous: " << storage_info->is_contiguous
-                      << " cannot use CPU inplace copy normally";
-    }
-  }
-
-  return GetContiguousTensor(tensor, device_target, requires_grad);
+  return GetContiguousTensor(tensor, tensor->device_type(), requires_grad);
 }
 
 std::optional<tensor::TensorPtr> Common::ConvertStubNodeToTensor(const std::optional<ValuePtr> &v, bool need_contiguous,
