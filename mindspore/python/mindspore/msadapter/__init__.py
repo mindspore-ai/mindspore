@@ -160,7 +160,7 @@ class Generator(msGenerator):
 
 
 dtype = Type
-Event = None
+from msadapter.event import Event
 _tensor_classes: set[type["msadapter.Tensor"]] = set()
 
 from msadapter.ops import *
