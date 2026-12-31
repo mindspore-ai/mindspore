@@ -6,6 +6,9 @@ while anything that truly needs shape-only execution fails loudly instead of run
 kernels under a fake-mode promise.
 """
 
+from contextlib import contextmanager
+
+
 _NOT_IMPLEMENTED_MESSAGE = (
     "MSAdapter has no fake-tensor subsystem: FakeTensor/FakeTensorMode exist only for "
     "torch._subclasses import parity. Code that needs fake execution must run on PyTorch."
@@ -31,4 +34,14 @@ def is_fake(x: object) -> bool:
     return isinstance(x, FakeTensor)
 
 
-__all__ = ["FakeTensor", "FakeTensorMode", "is_fake"]
+@contextmanager
+def unset_fake_temporarily():
+    """Disable the active fake-tensor mode for the lifetime of the context.
+
+    MSAdapter has no fake-tensor mode, so there is nothing to suspend. Yield
+    ``None`` like PyTorch does when no fake mode is active and restore no state.
+    """
+    yield None
+
+
+__all__ = ["FakeTensor", "FakeTensorMode", "is_fake", "unset_fake_temporarily"]

@@ -22,7 +22,7 @@ import pytest
 # pylint: disable=wrong-import-order
 from mindspore import msadapter
 from tests.mark_utils import arg_mark
-from torch.fx.traceback import preserve_node_meta
+from torch.fx.traceback import current_meta, get_current_meta, preserve_node_meta
 # pylint: enable=wrong-import-order
 
 
@@ -48,3 +48,17 @@ def test_fx_traceback_disabled_context_is_a_noop():
     with preserve_node_meta(enable=False):
         executed = True
     assert executed
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend"], level_mark="level0", card_mark="onecard")
+def test_get_current_meta_returns_shared_metadata_mapping():
+    """Expose the writable metadata mapping through the Torch import path."""
+    from msadapter.fx import traceback as msa_traceback
+
+    assert get_current_meta is msa_traceback.get_current_meta
+    assert get_current_meta() is current_meta is msa_traceback.current_meta
+    get_current_meta()["parallel_region"] = {"region": True}
+    try:
+        assert current_meta["parallel_region"] == {"region": True}
+    finally:
+        current_meta.pop("parallel_region", None)

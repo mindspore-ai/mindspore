@@ -34,4 +34,14 @@ def preserve_node_meta(enable=True):
 
 current_meta = {}
 
-__all__ = ["current_meta", "preserve_node_meta"]
+
+def get_current_meta():
+    """Return the metadata mapping shared by Torch FX tracing helpers.
+
+    MSAdapter does not trace FX graphs, but eager users such as HyperParallel's
+    ``parallel_region`` still annotate and restore entries in this dictionary.
+    """
+    return current_meta
+
+
+__all__ = ["current_meta", "get_current_meta", "preserve_node_meta"]

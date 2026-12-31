@@ -165,6 +165,7 @@ _tensor_classes: set[type["msadapter.Tensor"]] = set()
 
 from msadapter.ops import *
 from msadapter.ops.tensor import create_tensor_on_device
+from msadapter.ops._assert_async import _assert_async
 from msadapter._C.typed_tensor import *
 from msadapter._C import is_grad_enabled, read_vitals, set_vital, vitals_enabled
 from msadapter.storage import UntypedStorage

@@ -1,5 +1,7 @@
 """Context-local dispatch modes for supported Adapter operations."""
 
+from contextlib import contextmanager
+
 from msadapter import Tensor
 from msadapter._ops import _mode_stack
 
@@ -21,12 +23,32 @@ def is_in_torch_dispatch_mode(include_infra_modes=True) -> bool:
     return bool(modes) if include_infra_modes else any(not mode.is_infra_mode() for mode in modes)
 
 
+def _get_current_dispatch_mode_stack():
+    """Return active dispatch modes ordered from outermost to innermost."""
+    return list(_mode_stack.get())
+
+
+@contextmanager
+def _disable_current_modes():
+    """Temporarily clear active dispatch modes and restore them on exit.
+
+    Yield the suspended modes in the order PyTorch's helper pops them from the
+    stack (innermost first), matching ``torch.utils._python_dispatch``.
+    """
+    old_modes = _mode_stack.get()
+    _mode_stack.set(())
+    try:
+        yield list(reversed(old_modes))
+    finally:
+        _mode_stack.set(old_modes)
+
+
 class TorchDispatchMode:
     """Intercept supported operations in the current execution context."""
 
     supports_higher_order_operators = False
 
-    def __init__(self, _dispatch_key=None):
+    def __init__(self, _dispatch_key=None):  # pylint: disable=invalid-name
         if _dispatch_key is not None:
             self._dispatch_key = _dispatch_key
 

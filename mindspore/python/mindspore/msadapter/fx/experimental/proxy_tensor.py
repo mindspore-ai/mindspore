@@ -63,4 +63,16 @@ def make_fx(
 
 
 # pylint: enable=invalid-name
-__all__ = ["make_fx"]
+
+
+def get_proxy_mode() -> None:
+    """Return the active proxy-tensor mode, or ``None`` when no proxy mode is active.
+
+    MSAdapter does not implement proxy-tensor tracing, so a proxy mode can never
+    be active. Callers that use this query to skip symbolic-tracing work without
+    entering ``make_fx`` behave the same as PyTorch in eager mode.
+    """
+    return None
+
+
+__all__ = ["get_proxy_mode", "make_fx"]
