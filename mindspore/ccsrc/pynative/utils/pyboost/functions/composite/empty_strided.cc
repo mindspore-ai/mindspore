@@ -19,6 +19,7 @@
 #include <limits>
 #include <memory>
 #include <vector>
+#include "include/pynative/utils/pyboost/npu_storage_format.h"
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
 #include "include/pynative/utils/pyboost/functions/composite/composite_utils.h"
 #include "include/pynative/utils/runtime/op_runner.h"
@@ -91,6 +92,11 @@ tensor::TensorPtr empty_strided(const ValueTuplePtr &size, const ValueTuplePtr &
   }
   std::vector<tensor::TensorPtr> outputs;
   PyBoostUtils::CreateOutputTensor(device_ctx, storage[0], storage_info, &outputs);
+  // TorchNPU starts with the logical layout. Only a span exceeding numel needs a flat allocation.
+  // Keep the physical capacity in ori_shape for stride and bounds calculations.
+  if (device_type == device::DeviceType::kAscend && LongToSize(storage_shape[0]) <= outputs[0]->DataSize()) {
+    tensor::SetNpuStorageFormat(outputs[0], tensor::NpuStorageFormatForRank(output_shape.size()));
+  }
   PyBoostUtils::DispatchRun(std::make_shared<runtime::PyBoostDeviceTask>(
     [storage, device_ctx]() { PyBoostUtils::MallocOpOutputs(device_ctx, storage); }));
   return outputs[0];

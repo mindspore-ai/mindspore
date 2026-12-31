@@ -124,6 +124,17 @@ std::vector<KernelTensorPtr> CreateGraphOutputKernelTensor(const OpCompilerInfoP
   return output_kernel_tensor_list;
 }
 
+void BindOutputStorage(const tensor::TensorPtr &tensor, const KernelTensorPtr &output,
+                       const device::DeviceAddressPtr &address) {
+  // Explicit kernel layouts take precedence over rank inference on fresh storage only.
+  const auto format = output->format();
+  if (format != Format::DEFAULT_FORMAT && address->GetDeviceType() == device::DeviceType::kAscend) {
+    address->InitStorageFormat(format);
+  }
+  tensor->set_device_address(address);
+  tensor->set_format(format);
+  tensor->set_storage_info(output->tensor_storage_info());
+}
 }  // namespace
 
 void OpBackend::Run(const BackendOpRunInfoPtr &op_run_info, device::DeviceType device_type, uint32_t device_id,
@@ -415,9 +426,7 @@ tensor::TensorPtr PostRunOp::CreateOutputTensor(const AnfNodePtr &output_node, s
     tensor::from_spec(kernel_tensor->dtype_id(), kernel_tensor->GetShapeVector(), device::DeviceType::kNone);
 
   // Put device tensor into host tensor.
-  tensor->set_device_address(device_tensor);
-  tensor->set_format(kernel_tensor->format());
-  tensor->set_storage_info(kernel_tensor->tensor_storage_info());
+  BindOutputStorage(tensor, kernel_tensor, device_tensor);
   tensor->set_sync_status(kNeedSyncDeviceToHost);
   return tensor;
 }
@@ -572,9 +581,7 @@ tensor::TensorPtr PostRunOp::CreateOutputTensorDynamicImpl(const OpCompilerInfoP
   // Put device tensor into host tensor.
   address->SetNodeIndex(output_node, output_index);
   address->set_padding_type(op_compiler_info->graph_outputs_padding_type_[idx_in_graph_outputs]);
-  tensor->set_device_address(address);
-  tensor->set_format(kernel_tensor->format());
-  tensor->set_storage_info(kernel_tensor->tensor_storage_info());
+  BindOutputStorage(tensor, kernel_tensor, address);
   return tensor;
 }
 
