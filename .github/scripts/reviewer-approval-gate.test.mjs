@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
-  CHECK_CONTEXT, GitHubClient, POLICY_PATH, evaluate_reviews, is_enforced_branch,
+  CHECK_CONTEXT, GitHubClient, POLICY_PATH, evaluate_reviews, event_scope, is_enforced_branch,
   permits_auto_merge, policy_blob_sha, reconcile, validate_policy,
 } from './reviewer-approval-gate.mjs';
 import { PASS_LABELS, STATUS_CONTEXT, TTL_MS } from './ci-label-expiry.mjs';
@@ -64,7 +64,10 @@ class FakeGitHub {
   }
 
   list_pulls() { return this.pulls; }
+  pulls_for_commit(sha) { return this.pulls.filter(item => item.head.sha === sha); }
   get_reviews() { return this.reviews; }
+  get_pull(number) { return this.pulls.find(item => item.number === number); }
+  open_heads(sha) { return this.pulls.filter(item => item.state === 'open' && item.head.sha === sha); }
   get_label_events() { return this.label_events; }
   latest_status() { return this.saved_status; }
   publish(sha, state, description) {
@@ -87,6 +90,14 @@ class FakeGitHub {
 function run_live(client, policy = POLICY, options = {}) {
   return reconcile(client, policy, { write: true, policy_sha: 'policy-sha', now: () => NOW, ...options });
 }
+
+test('event routing scopes PR events and workflow completions to their targets', () => {
+  assert.deepEqual(event_scope('pull_request_target', { pull_request: { number: 42 } }), { only_pr: 42 });
+  assert.deepEqual(event_scope('workflow_run', { workflow_run: { head_sha: 'a'.repeat(40) } }), { only_sha: 'a'.repeat(40) });
+  assert.deepEqual(event_scope('schedule', {}), {});
+  assert.throws(() => event_scope('pull_request_target', {}));
+  assert.throws(() => event_scope('workflow_run', { workflow_run: {} }));
+});
 
 test('two requested reviewers may approve while a third is still requested', () => {
   const result = evaluate_reviews(pull({ requested_reviewers: [{ login: 'bob' }] }),
@@ -251,6 +262,18 @@ test('dry-run has no writes, even when every reviewer has approved', () => {
   assert.deepEqual(client.merges, []);
 });
 
+test('write reconciliation for one PR only lists its shared-head group', () => {
+  const client = new FakeGitHub([pull(), pull({ number: 2 }), pull({ number: 3, head: { sha: 'unrelated-sha' } })]);
+  let fullScans = 0;
+  const list = client.list_pulls.bind(client);
+  client.list_pulls = () => { fullScans++; return list(); };
+  const result = run_live(client, POLICY, { only_pr: 1 });
+  assert.equal(result.errors, 0);
+  assert.deepEqual(result.reports.map(item => item.number), [1, 2]);
+  assert.equal(fullScans, 0);
+  assert.deepEqual(client.merges, [1, 2]);
+});
+
 test('live reconciliation publishes to the PR head, then enables auto-merge', () => {
   const client = new FakeGitHub();
   assert.equal(run_live(client).errors, 0);
@@ -330,9 +353,17 @@ test('review dismissal between reads prevents a successful result', () => {
 
 test('another PR appearing with the same head invalidates the snapshot', () => {
   const client = new FakeGitHub();
-  let calls = 0;
-  client.list_pulls = () => ++calls === 1 ? [pull()] : [pull(), pull({ number: 2 })];
-  assert.equal(run_live(client).errors, 1);
+  client.pulls_for_commit = () => [pull()];
+  client.open_heads = () => [pull(), pull({ number: 2 })];
+  assert.equal(run_live(client, POLICY, { only_pr: 1 }).errors, 1);
+  assert.deepEqual(client.merges, []);
+});
+
+test('missing associated PRs in the REST response cannot publish success', () => {
+  const client = new FakeGitHub([pull(), pull({ number: 2 })]);
+  client.pulls_for_commit = () => [pull()];
+  assert.equal(run_live(client, POLICY, { only_pr: 1 }).errors, 1);
+  assert.equal(client.statuses.at(-1).state, 'error');
   assert.deepEqual(client.merges, []);
 });
 
@@ -344,26 +375,55 @@ test('missing enforced rules or a disabled repository setting prevent auto-merge
   }
 });
 
-test('write runs cannot update only one PR sharing a commit', () => {
-  assert.throws(() => reconcile(new FakeGitHub(), POLICY, { write: true, only_pr: 1 }));
+test('workflow head with a blocked sibling skips the full index and unrelated reviews', () => {
+  const client = new FakeGitHub([pull(), pull({ number: 2, draft: true }), pull({ number: 3, head: { sha: 'other' } })]);
+  client.list_pulls = client.open_heads = () => assert.fail('Unexpected scan');
+  const calls = [];
+  client.get_reviews = number => { calls.push(number); return client.reviews; };
+  assert.equal(run_live(client, POLICY, { only_sha: 'head-sha' }).errors, 0);
+  assert.deepEqual(calls, [1, 2]);
+  assert.equal(client.statuses.at(-1).state, 'pending');
+  assert.deepEqual(client.merges, []);
+});
+
+test('a truncated GraphQL index cannot verify membership', () => {
+  const pullRequests = { totalCount: 2, nodes: [{ number: 1, headRefOid: 'head-sha' }],
+    pageInfo: { hasNextPage: true, endCursor: 'next' } };
+  const client = new GitHubClient('example/repo', () => JSON.stringify([{ data: { repository: { pullRequests } } }]));
+  assert.throws(() => client.open_heads('head-sha'), /Incomplete PR index/);
+});
+
+test('targeted write enables auto-merge for a verified single PR', () => {
+  const client = new FakeGitHub();
+  assert.equal(run_live(client, POLICY, { only_pr: 1 }).errors, 0);
+  assert.deepEqual(client.merges, [1]);
 });
 
 test('GitHub API adapter fetches every page and passes JSON without a shell', () => {
   const calls = [];
   const client = new GitHubClient('example/repo', (command, args, options) => {
     calls.push({ command, args, options });
-    return args.includes('--paginate') ? JSON.stringify([[review('alice')], [review('bob')]]) : '{}';
+    if (args.includes('--paginate')) {
+      if (args.includes('--slurp') && args[args.indexOf('api') + 1] === 'graphql') return JSON.stringify([{ data: { repository: { pullRequests: { totalCount: 1, nodes: [{ number: 1, headRefOid: 'head-sha' }], pageInfo: { hasNextPage: false, endCursor: null } } } } }]);
+      return JSON.stringify([[review('alice')], [review('bob')]]);
+    }
+    if (args.some(arg => arg.includes('/pulls/1'))) return JSON.stringify(pull());
+    return '{}';
   });
   assert.equal(client.get_reviews(1).length, 2);
+  assert.equal(client.get_pull(1).number, 1);
+  assert.equal(client.pulls_for_commit('head-sha').length, 2);
+  assert.deepEqual(client.open_heads('head-sha').map(value => value.number), [1]);
   assert.ok(calls[0].args.includes('--paginate'));
   assert.ok(calls[0].args.includes('--slurp'));
   client.publish('head-sha', 'pending', 'Waiting');
-  assert.equal(JSON.parse(calls[1].options.input).context, CHECK_CONTEXT);
-  assert.ok(calls[1].args.includes('--input'));
-  assert.equal(calls[1].options.shell, undefined);
+  const publishCall = calls.find(call => call.args.some(arg => arg.includes('/statuses/head-sha')));
+  assert.equal(JSON.parse(publishCall.options.input).context, CHECK_CONTEXT);
+  assert.ok(publishCall.args.includes('--input'));
+  assert.equal(publishCall.options.shell, undefined);
   assert.equal(client.get_label_events(1).length, 2);
-  assert.ok(calls[2].args.includes('repos/example/repo/issues/1/events?per_page=100'));
-  assert.ok(calls[2].args.includes('--paginate'));
+  const eventsCall = calls.find(call => call.args.some(arg => arg.includes('/issues/1/events?per_page=100')));
+  assert.ok(eventsCall.args.includes('--paginate'));
 });
 
 test('fresh CI is checked before publishing approval success and again before enabling auto-merge', () => {

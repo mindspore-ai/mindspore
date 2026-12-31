@@ -2,7 +2,7 @@ name: Expire CI pass labels
 
 on:
   schedule:
-    - cron: '2-57/5 * * * *'
+    - cron: '2 * * * *'
   workflow_run:
     workflows: [Label Gate Check]
     types: [completed]

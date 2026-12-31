@@ -134,6 +134,43 @@ export class GitHubClient {
     return this.api('pulls?state=open&per_page=100', { paginate: true });
   }
 
+  get_pull(number) {
+    return this.api(`pulls/${number}`);
+  }
+
+  pulls_for_commit(sha) {
+    return this.api(`commits/${encodeURIComponent(sha)}/pulls?per_page=100`, { paginate: true });
+  }
+
+  // Commit associations may silently omit open siblings. Before success,
+  // independently verify membership with just PR numbers and head OIDs.
+  open_heads(sha) {
+    const [owner, name] = this.repository.split('/');
+    const query = `query($owner:String!, $name:String!, $endCursor:String) {
+      repository(owner:$owner,name:$name) {
+        pullRequests(states:[OPEN],first:100,after:$endCursor) {
+          totalCount nodes { number headRefOid } pageInfo { hasNextPage endCursor }
+        }
+      }
+    }`;
+    const pages = JSON.parse(this.run('gh', ['api', 'graphql', '--hostname', 'github.com',
+      '--paginate', '--slurp', '-f', 'query=' + query, '-f', 'owner=' + owner, '-f', 'name=' + name],
+    { encoding: 'utf8', timeout: 60000, maxBuffer: 32 * 1024 * 1024 }));
+    const heads = new Map();
+    const count = pages[0].data.repository.pullRequests.totalCount;
+    for (const [index, page] of pages.entries()) {
+      const connection = page.data.repository.pullRequests;
+      if (page.errors?.length || connection.totalCount !== count ||
+          connection.pageInfo.hasNextPage !== (index < pages.length - 1)) throw new Error('Incomplete PR index');
+      for (const { number, headRefOid } of connection.nodes) {
+        if (!Number.isSafeInteger(number) || !headRefOid) throw new Error('Invalid PR index');
+        heads.set(number, headRefOid);
+      }
+    }
+    if (heads.size !== count) throw new Error('PR index changed during pagination');
+    return [...heads].filter(([, oid]) => oid === sha).map(([number]) => this.get_pull(number));
+  }
+
   get_reviews(number) {
     return this.api(`pulls/${number}/reviews?per_page=100`, { paginate: true });
   }
@@ -194,32 +231,62 @@ function ci_expiration(client, pull, now) {
   return Math.max(0, ...labels.map(label => Date.parse(label.added_at) + TTL_MS));
 }
 
+export function event_scope(name, event) {
+  if (name === 'pull_request_target') {
+    const number = event.pull_request?.number;
+    if (!Number.isSafeInteger(number) || number <= 0) throw new Error('Missing PR number');
+    return { only_pr: number };
+  }
+  if (name === 'workflow_run') {
+    const sha = event.workflow_run?.head_sha;
+    if (!/^[a-f0-9]{40}$/i.test(sha ?? '')) throw new Error('Missing workflow head; defer to scheduled reconciliation');
+    return { only_sha: sha };
+  }
+  if (name && !['schedule', 'push', 'workflow_dispatch'].includes(name)) throw new Error('Unexpected event');
+  return {};
+}
+
 /** Reconcile live API state. Dry runs never publish checks or enable merging. */
 export function reconcile(client, policy, options = {}) {
-  const { write = false, policy_sha, target_url, only_pr, now = Date.now } = options;
-  if (write && only_pr) throw new Error('A writing run must reconcile all open PRs.');
+  const { write = false, policy_sha, target_url, only_pr, only_sha, now = Date.now } = options;
+  if (write && (only_pr || only_sha) && !policy_sha) throw new Error('Targeted write requires trusted policy fingerprint');
   validate_policy(policy, client.repository);
-  const pulls = client.list_pulls().filter(pull => is_enforced_branch(policy, pull.base.ref));
-  const target_sha = only_pr ? pulls.find(pull => pull.number === only_pr)?.head.sha : null;
-  if (only_pr && !target_sha) throw new Error('The requested PR is not open on a configured target branch.');
+  const trigger = only_pr ? client.get_pull(only_pr) : null;
+  const target = trigger ? trigger.head.sha : only_sha;
+  if ((only_pr || only_sha) && !target) throw new Error('Missing target SHA');
   const groups = new Map();
-  for (const pull of pulls) {
-    if (only_pr && pull.head.sha !== target_sha) continue;
-    if (!groups.has(pull.head.sha)) groups.set(pull.head.sha, []);
-    groups.get(pull.head.sha).push(pull);
+  if (target) {
+    groups.set(target, []);
+  } else {
+    for (const pull of client.list_pulls()) {
+      if (!is_enforced_branch(policy, pull.base.ref)) continue;
+      if (!groups.has(pull.head.sha)) groups.set(pull.head.sha, []);
+      groups.get(pull.head.sha).push(pull);
+    }
   }
-  const repository = write ? client.api('') : null;
+  let repository;
   const branch_rules = new Map();
   const reports = [];
   let errors = 0;
   for (const [sha, group] of groups) {
     let previous;
     try {
-      if (write) {
-        previous = client.latest_status(sha);
-        if (!previous || previous.state === 'success') {
-          previous = client.publish(sha, 'pending', 'Rechecking current reviewer approvals.', target_url);
+      if (target) {
+        const candidates = new Map();
+        for (const pull of client.pulls_for_commit(sha)) {
+          if (pull.state === 'open' && pull.head.sha === sha && is_enforced_branch(policy, pull.base.ref)) candidates.set(pull.number, pull);
         }
+        if (trigger?.state === 'open' && is_enforced_branch(policy, trigger.base.ref)) candidates.set(only_pr, trigger);
+        group.push(...candidates.values());
+        if (!group.length) {
+          if (!trigger) throw new Error('Cannot resolve workflow SHA; defer to scheduled reconciliation');
+          continue;
+        }
+      }
+      if (write) {
+        repository ??= client.api('');
+        previous = client.latest_status(sha);
+        if (!previous || previous.state === 'success') previous = client.publish(sha, 'pending', 'Rechecking current reviewer approvals.', target_url);
       }
       let results = group.map(pull => evaluate_reviews(pull, client.get_reviews(pull.number)));
       if (write && results.every(result => result.ready)) {
@@ -227,8 +294,8 @@ export function reconcile(client, policy, options = {}) {
         // review dismissal or policy change may have happened during API reads.
         const fresh = group.map(pull => client.api(`pulls/${pull.number}`));
         results = fresh.map(pull => evaluate_reviews(pull, client.get_reviews(pull.number)));
-        const sharing = client.list_pulls().filter(pull =>
-          is_enforced_branch(policy, pull.base.ref) && pull.head.sha === sha);
+        const sharing = (target ? client.open_heads(sha) : client.list_pulls()).filter(pull =>
+          pull.state === 'open' && is_enforced_branch(policy, pull.base.ref) && pull.head.sha === sha);
         const sharing_by_number = new Map(sharing.map(pull => [pull.number, pull]));
         if (!fresh.every((pull, index) => same_snapshot(group[index], pull)) ||
             sharing.length !== group.length || sharing.some(pull => !group.some(old => old.number === pull.number)) ||
@@ -294,14 +361,17 @@ export function reconcile(client, policy, options = {}) {
 function main() {
   const args = process.argv.slice(2);
   if (args.some((arg, index) => !['--write', '--dry-run', '--pr'].includes(arg) && args[index - 1] !== '--pr')) {
-    throw new Error('Usage: node reviewer-approval-gate.mjs [--dry-run [--pr NUMBER] | --write]');
+    throw new Error('Usage: node reviewer-approval-gate.mjs [--dry-run | --write] [--pr NUMBER]');
   }
   if (args.includes('--write') && args.includes('--dry-run')) throw new Error('Choose write or dry-run.');
-  const only_pr = args.includes('--pr') ? Number(args[args.indexOf('--pr') + 1]) : undefined;
+  const write = args.includes('--write');
+  const name = process.env.GITHUB_EVENT_NAME;
+  const scope = args.includes('--pr') ? { only_pr: Number(args[args.indexOf('--pr') + 1]) } :
+    write && name ? event_scope(name, JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'))) : {};
+  const { only_pr, only_sha } = scope;
   if (only_pr !== undefined && (!Number.isSafeInteger(only_pr) || only_pr <= 0)) {
     throw new Error('--pr requires a positive PR number.');
   }
-  const write = args.includes('--write');
   const client = new GitHubClient(process.env.GH_REPO ?? 'mindspore-ai/mindspore');
   let source;
   let policy;
@@ -310,15 +380,24 @@ function main() {
     policy = validate_policy(JSON.parse(source), client.repository);
   } catch (error) {
     if (write) {
-      for (const sha of new Set(client.list_pulls().map(pull => pull.head.sha))) {
-        client.publish(sha, 'error', 'Invalid trusted reviewer policy; see the workflow log.');
+      if (only_sha) {
+        client.publish(only_sha, 'error', 'Invalid trusted reviewer policy; see the workflow log.');
+      } else if (only_pr) {
+        const pull = client.get_pull(only_pr);
+        if (pull.state === 'open') {
+          client.publish(pull.head.sha, 'error', 'Invalid trusted reviewer policy; see the workflow log.');
+        }
+      } else {
+        for (const sha of new Set(client.list_pulls().map(pull => pull.head.sha))) {
+          client.publish(sha, 'error', 'Invalid trusted reviewer policy; see the workflow log.');
+        }
       }
     }
     throw error;
   }
   const target_url = process.env.GITHUB_RUN_ID ?
     `https://github.com/${client.repository}/actions/runs/${process.env.GITHUB_RUN_ID}` : undefined;
-  const result = reconcile(client, policy, { write, only_pr, target_url, policy_sha: policy_blob_sha(source) });
+  const result = reconcile(client, policy, { write, ...scope, target_url, policy_sha: policy_blob_sha(source) });
   const lines = result.reports.map(report =>
     `PR #${report.number}: ${report.ready ? 'approved' : 'waiting'}; ` +
     `approvals: ${report.approval_count}/${report.approval_threshold}; ` +
