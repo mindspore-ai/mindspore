@@ -1,0 +1,603 @@
+#!/usr/bin/env python3
+# coding: utf-8
+# Copyright (c) 2026 Huawei Technologies Co., Ltd. All rights reserved.
+# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+# CANN Open Software License Agreement Version 2.0 (the "License").
+# Please refer to the License for details. You may not use this file except in compliance with the License.
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+# INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+# See LICENSE in the root of the software repository for the full text of the License.
+
+import unittest
+import torch
+import numpy as np
+import torch.nn as nn
+import torch_npu
+import omni_training_custom_ops
+from torch_npu.testing.testcase import TestCase, run_tests
+from torch_npu.testing.common_utils import SupportedDevices
+import os
+import pytest
+import logging
+import time
+
+def pytest_configure(config):
+    # 注册resources标记，描述可自定义
+    config.addinivalue_line(
+        "markers", "resources(device, npus_per_node): Specify NPU device and number of NPUs"
+    )
+
+
+class TestCustomSinkhorn(TestCase):
+    
+    def _cpu_sinkhorn(self, x, out_flag=1, eps=1e-8, num_iters=20):
+        # 维度校验
+        assert x.dim() in [3, 4], f"输入x必须是3D/4D，当前维度：{x.dim()}"
+        assert x.size(-2) == x.size(-1), f"最后两维必须为方阵，当前：{x.size(-2)} != {x.size(-1)}"
+        
+        n = x.shape[-1]
+        orig_dim = x.dim()
+        orig_shape = x.shape
+        
+        # 定义sum目标shape
+        if orig_dim == 3:
+            sum_target_shape = (orig_shape[0], n)  # 3D: [T,n]
+        else:
+            sum_target_shape = (orig_shape[0], orig_shape[1], n)  # 4D: [B,S,n]
+        
+        # 初始化缓存
+        norm_cache = []
+        sum_cache = []
+        
+        # Step 0: Softmax + eps
+        prob = x.softmax(dim=-1)
+        curr_comb = prob + eps
+        norm_cache.append(prob)
+        sum_cache.append(None)
+        
+        # Step 1: 初始列归一化
+        col_sum = curr_comb.sum(dim=-2, keepdim=True) + eps
+        curr_comb = curr_comb / col_sum
+        norm_cache.append(curr_comb)
+        sum_cache.append(col_sum)
+        
+        # Step 2: 迭代行/列归一化
+        for _ in range(num_iters - 1):
+            # Row Norm
+            row_sum = curr_comb.sum(dim=-1, keepdim=True) + eps
+            curr_comb = curr_comb / row_sum
+            norm_cache.append(curr_comb)
+            sum_cache.append(row_sum)
+            
+            # Col Norm
+            col_sum = curr_comb.sum(dim=-2, keepdim=True) + eps
+            curr_comb = curr_comb / col_sum
+            norm_cache.append(curr_comb)
+            sum_cache.append(col_sum)
+        
+        # 整理输出
+        output = curr_comb
+        norm_out = None
+        sum_out = None
+        
+        if out_flag == 1:
+            # 构建norm_out并调整维度
+            norm_out = torch.stack(norm_cache, dim=0)
+            if orig_dim == 3:
+                if norm_out.dim() == 4:
+                    norm_out = norm_out.permute(0, 2, 3, 1)  # [iter, T, n, n] → [iter, n, n, T]
+            else:
+                norm_out = norm_out.permute(0, 3, 4, 1, 2)   # [iter, B, S, n, n] → [iter, n, n, B, S]
+            
+            # 构建sum_out并调整维度
+            sum_out_list = []
+            for i, s in enumerate(sum_cache):
+                if s is None:
+                    s = torch.zeros(sum_target_shape, dtype=x.dtype, device=x.device)
+                else:
+                    s = s.squeeze()
+                    if s.shape != sum_target_shape:
+                        s = s.reshape(sum_target_shape)
+                sum_out_list.append(s)
+            
+            sum_out = torch.stack(sum_out_list, dim=0)
+            if orig_dim == 3:
+                sum_out = sum_out.permute(0, 2, 1)
+            else:
+                sum_out = sum_out.permute(0, 3, 1, 2)   
+        
+        return output, norm_out, sum_out
+
+    # ===================== BSNN模式推理路径测试（4D输入 [B,S,n,n], out_flag=0） =====================
+    @pytest.mark.resources(device="npu:*", npus_per_node=1)
+    def test_bsnn_sinkhorn_infer_eager(self):
+
+        # 固定测试参数
+        B = 2
+        S = 128
+        n = 4
+        out_flag = 0
+        eps = 1e-6
+        num_iters = 20
+        rtol = 1e-5
+        atol = 2**-16
+
+        # 固定随机种子
+        np.random.seed(10)
+        torch.manual_seed(10)
+
+        # 生成测试数据
+        x_shape = (B, S, n, n)
+        x = torch.tensor(np.random.uniform(-10, 10, x_shape), dtype=torch.float32)
+
+        # 1. CPU端计算参考结果
+        cpu_output, _, _ = self._cpu_sinkhorn(
+            x, out_flag=out_flag, eps=eps, num_iters=num_iters
+        )
+
+        # 2. NPU端计算
+        x_npu = x.npu()
+        torch.npu.synchronize()
+        npu_output, _, _ = torch.ops.custom.npu_sinkhorn(
+            x_npu,
+            out_flag=out_flag,
+            eps=float(eps),
+            num_iters=int(num_iters)
+        )
+        torch.npu.synchronize()
+
+        # 3. 转回CPU并对比结果
+        npu_output = npu_output.cpu()
+
+        self.assertEqual(cpu_output.shape, npu_output.shape, "output shape不匹配")
+        self.assertRtolEqual(npu_output, cpu_output, rtol, atol, "output精度不通过")
+
+    # ===================== TNN模式推理路径测试（3D输入 [T,n,n], out_flag=0） =====================
+    @pytest.mark.resources(device="npu:*", npus_per_node=1)
+    def test_tnn_sinkhorn_infer_eager(self):
+
+        # 固定测试参数
+        T = 128
+        n = 4
+        out_flag = 0
+        eps = 1e-6
+        num_iters = 20
+        rtol = 1e-5
+        atol = 2**-16
+
+        # 固定随机种子
+        np.random.seed(7)
+        torch.manual_seed(7)
+
+        # 生成测试数据
+        x_shape = (T, n, n)
+        x = torch.tensor(np.random.uniform(-10, 10, x_shape), dtype=torch.float32)
+
+        # 1. CPU端计算参考结果
+        cpu_output, _, _ = self._cpu_sinkhorn(
+            x, out_flag=out_flag, eps=eps, num_iters=num_iters
+        )
+
+        # 2. NPU端计算
+        x_npu = x.npu()
+        torch.npu.synchronize()
+        npu_output, _, _ = torch.ops.custom.npu_sinkhorn(
+            x_npu,
+            out_flag=out_flag,
+            eps=float(eps),
+            num_iters=int(num_iters)
+        )
+        torch.npu.synchronize()
+
+        # 3. 转回CPU并对比结果
+        npu_output = npu_output.cpu()
+
+        self.assertEqual(cpu_output.shape, npu_output.shape, "output shape不匹配")
+        self.assertRtolEqual(npu_output, cpu_output, rtol, atol, "output精度不通过")
+
+    # ===================== aclgraph模式推理路径测试（3D输入 [T,n,n], out_flag=0） =====================
+    @pytest.mark.resources(device="npu:*", npus_per_node=2)
+    def test_aclgraph_sinkhorn_infer_eager(self):
+
+        # 固定测试参数
+        T = 128
+        n = 4
+        out_flag = 0
+        eps = 1e-6
+        num_iters = 20
+        rtol = 1e-5
+        atol = 2**-16
+
+        # 固定随机种子
+        np.random.seed(7)
+        torch.manual_seed(7)
+
+        # 生成测试数据
+        x_shape = (T, n, n)
+        x = torch.tensor(np.random.uniform(-10, 10, x_shape), dtype=torch.float32)
+
+        # 1. CPU端计算参考结果
+        cpu_output, _, _ = self._cpu_sinkhorn(
+            x, out_flag=out_flag, eps=eps, num_iters=num_iters
+        )
+
+        # 2. NPU端计算
+        x_npu = x.npu()
+
+        # 定义Sinkhorn Model
+        class SinkhornModel(torch.nn.Module):
+            def forward(self, x, out_flag=0, eps=1e-6, num_iters=20):
+                return torch.ops.custom.npu_sinkhorn(
+                    x,
+                    out_flag=out_flag,
+                    eps=float(eps),
+                    num_iters=int(num_iters)
+                )
+
+        # 初始化模型并编译
+        model = SinkhornModel().to("npu")
+        torch._dynamo.maybe_mark_dynamic(x, 0)
+        model_compiled = torch.compile(
+            model,
+            fullgraph=True,
+            backend="aot_eager",
+            dynamic=False
+        )
+
+        # 录制ACLGraph（NPUGraph）
+        g = torch_npu.npu.NPUGraph()
+
+        with torch.npu.graph(g):
+            npu_output, _, _ = model_compiled(
+                x_npu,
+                out_flag=out_flag,
+                eps=eps,
+                num_iters=num_iters
+            )
+
+        # 重放ACLGraph
+        g.replay()
+
+        # 3. 转回CPU并对比结果
+        npu_output = npu_output.cpu()
+
+        self.assertEqual(cpu_output.shape, npu_output.shape, "output shape不匹配")
+        self.assertRtolEqual(npu_output, cpu_output, rtol, atol, "output精度不通过")
+
+    # ===================== BSNN模式测试（4D输入 [B,S,n,n]） =====================
+    @pytest.mark.resources(device="npu:*", npus_per_node=1)
+    def test_bsnn_sinkhorn_eager(self):
+        
+        # 固定测试参数
+        B = 1
+        S = 128
+        n = 4
+        out_flag = 1
+        eps = 1e-6
+        num_iters = 20
+        rtol = 1e-5  # 相对误差阈值
+        atol = 2**-16  # 绝对误差阈值
+        nt = n * B * S
+        
+        # 固定随机种子
+        np.random.seed(0)
+        torch.manual_seed(0)
+        
+        # 生成测试数据
+        x_shape = (B, S, n, n)
+        x = torch.tensor(np.random.uniform(-10, 10, x_shape), dtype=torch.float32)
+        
+        # 1. CPU端计算参考结果
+        cpu_output, cpu_norm_out, cpu_sum_out = self._cpu_sinkhorn(
+            x, out_flag=out_flag, eps=eps, num_iters=num_iters
+        )
+        
+        # 2. NPU端计算（添加同步，避免异步卡死）
+        x_npu = x.npu()
+        torch.npu.synchronize()  # 强制同步，避免异步阻塞
+        npu_output, npu_norm_out, npu_sum_out = torch.ops.custom.npu_sinkhorn(
+            x_npu,
+            out_flag=out_flag,
+            eps=float(eps),
+            num_iters=int(num_iters)
+        )
+        torch.npu.synchronize()  # 等待NPU计算完成
+        
+        # 3. 转回CPU并对比结果
+        npu_output = npu_output.cpu()
+        npu_norm_out = npu_norm_out.cpu() if out_flag == 1 else None
+        npu_sum_out = npu_sum_out.cpu() if out_flag == 1 else None
+        
+        self.assertEqual(cpu_output.shape, npu_output.shape, "output shape不匹配")
+        self.assertRtolEqual(npu_output, cpu_output, rtol, atol, "output精度不通过")
+        
+        # 对比norm_out（out_flag=1时）
+        if out_flag == 1:
+            self.assertEqual(cpu_norm_out.shape, npu_norm_out.shape, "norm_out shape不匹配")
+            self.assertRtolEqual(npu_norm_out, cpu_norm_out,  prec=0.001, prec16=0.001)
+            
+            self.assertEqual(cpu_sum_out.shape, npu_sum_out.shape, "sum_out shape不匹配")
+            cpu_sum_out = cpu_sum_out.flatten().detach()
+            npu_sum_out = npu_sum_out.flatten().detach()
+            npu_sum_out[:nt] = 0.0
+            self.assertRtolEqual(npu_sum_out, cpu_sum_out,  prec=0.001, prec16=0.001)
+        
+    # ===================== TNN模式测试（3D输入 [T,n,n]） =====================
+    @pytest.mark.resources(device="npu:*", npus_per_node=1)
+    def test_tnn_sinkhorn_eager(self):
+        # 固定测试参数
+        T = 128
+        n = 4
+        out_flag = 1
+        eps = 1e-6
+        num_iters = 20
+        rtol = 1e-5
+        atol = 2**-16
+        nt = n * T
+        
+        # 固定随机种子
+        np.random.seed(3)
+        torch.manual_seed(3)
+        
+        # 生成测试数据
+        x_shape = (T, n, n)
+        x = torch.tensor(np.random.uniform(-10, 10, x_shape), dtype=torch.float32)
+        
+        # 1. CPU端计算参考结果
+        cpu_output, cpu_norm_out, cpu_sum_out = self._cpu_sinkhorn(
+            x, out_flag=out_flag, eps=eps, num_iters=num_iters
+        )
+        
+        # 2. NPU端计算
+        x_npu = x.npu()
+        npu_output, npu_norm_out, npu_sum_out = torch.ops.custom.npu_sinkhorn(
+            x_npu,
+            out_flag=out_flag,
+            eps=float(eps),
+            num_iters=int(num_iters)
+        )
+        
+        # 3. 转回CPU并对比结果
+        npu_output = npu_output.cpu()
+        npu_norm_out = npu_norm_out.cpu() if out_flag == 1 else None
+        npu_sum_out = npu_sum_out.cpu() if out_flag == 1 else None
+        
+        
+        self.assertEqual(cpu_output.shape, npu_output.shape, "output shape不匹配")
+        self.assertRtolEqual(npu_output, cpu_output, rtol, atol, "output精度不通过")
+        
+        # 对比norm_out/sum_out
+        if out_flag == 1:
+            self.assertEqual(cpu_norm_out.shape, npu_norm_out.shape, "norm_out shape不匹配")
+            self.assertRtolEqual(npu_norm_out, cpu_norm_out, prec=0.001, prec16=0.001)
+
+            self.assertEqual(cpu_sum_out.shape, npu_sum_out.shape, "sum_out shape不匹配")
+            cpu_sum_out = cpu_sum_out.flatten().detach()
+            npu_sum_out = npu_sum_out.flatten().detach()
+            npu_sum_out[:nt] = 0.0
+            self.assertRtolEqual(npu_sum_out, cpu_sum_out, prec=0.001, prec16=0.001)
+        
+        
+    # ===================== aclgraph模式测试（3D输入 [T,n,n]） =====================
+    @pytest.mark.resources(device="npu:*", npus_per_node=2)
+    def test_aclgraph_sinkhorn_eager(self):
+        
+        # 固定测试参数
+        T = 128
+        n = 4
+        out_flag = 1
+        eps = 1e-6
+        num_iters = 20
+        rtol = 1e-5
+        atol = 2**-16
+        nt = n * T
+        
+        # 固定随机种子
+        np.random.seed(3)
+        torch.manual_seed(3)
+        
+        # 生成测试数据
+        x_shape = (T, n, n)
+        x = torch.tensor(np.random.uniform(-10, 10, x_shape), dtype=torch.float32)
+        
+        # 1. CPU端计算参考结果
+        cpu_output, cpu_norm_out, cpu_sum_out = self._cpu_sinkhorn(
+            x, out_flag=out_flag, eps=eps, num_iters=num_iters
+        )
+        
+        # 2. NPU端计算
+        x_npu = x.npu()
+        
+        # 定义Sinkhorn Model
+        class SinkhornModel(torch.nn.Module):
+            def forward(self, x, out_flag=1, eps=1e-6, num_iters=20):
+                return torch.ops.custom.npu_sinkhorn(
+                    x,
+                    out_flag=out_flag,
+                    eps=float(eps),
+                    num_iters=int(num_iters)
+                )
+                
+        # 初始化模型并编译
+        model = SinkhornModel().to("npu")
+        torch._dynamo.maybe_mark_dynamic(x, 0)
+        model_compiled = torch.compile(
+            model, 
+            fullgraph=True, 
+            backend="aot_eager", 
+            dynamic=False
+        )
+        
+        # 录制ACLGraph（NPUGraph）
+        g = torch_npu.npu.NPUGraph()
+        
+        with torch.npu.graph(g):
+            npu_output, npu_norm_out, npu_sum_out = model_compiled(
+                x_npu,
+                out_flag=out_flag,
+                eps=eps,
+                num_iters=num_iters
+            )
+        
+        # 重放ACLGraph
+        g.replay()
+        
+        
+        # 3. 转回CPU并对比结果
+        npu_output = npu_output.cpu()
+        npu_norm_out = npu_norm_out.cpu() if out_flag == 1 else None
+        npu_sum_out = npu_sum_out.cpu() if out_flag == 1 else None
+        
+        
+        # ===================== 关键修复3：调整assertRtolEqual参数格式 =====================
+        self.assertEqual(cpu_output.shape, npu_output.shape, "output shape不匹配")
+        self.assertRtolEqual(npu_output, cpu_output, rtol, atol, "output精度不通过")
+        
+        # 对比norm_out/sum_out
+        if out_flag == 1:
+            self.assertEqual(cpu_norm_out.shape, npu_norm_out.shape, "norm_out shape不匹配")
+            self.assertRtolEqual(npu_norm_out, cpu_norm_out, prec=0.001, prec16=0.001)
+
+            self.assertEqual(cpu_sum_out.shape, npu_sum_out.shape, "sum_out shape不匹配")
+            cpu_sum_out = cpu_sum_out.flatten().detach()
+            npu_sum_out = npu_sum_out.flatten().detach()
+            npu_sum_out[:nt] = 0.0
+            self.assertRtolEqual(npu_sum_out, cpu_sum_out, prec=0.001, prec16=0.001)
+
+    # ===================== TNN模式非连续输入测试 =====================
+    @pytest.mark.resources(device="npu:*", npus_per_node=1)
+    def test_tnn_sinkhorn_uncontinue(self):
+        """测试非连续/strided tensor 输入"""
+        # 固定测试参数
+        T = 256
+        n = 4
+        out_flag = 1
+        eps = 1e-6
+        num_iters = 20
+        nt = n * T
+        rtol = 1e-5  # 相对误差阈值
+        atol = 2**-16  # 绝对误差阈值
+
+        # 固定随机种子
+        np.random.seed(5)
+        torch.manual_seed(5)
+
+        # 创建更大的底层数据，然后使用as_strided创建非连续视图
+        x_npu_base = torch.randn(2 * T, 2 * n, 2 * n, dtype=torch.float32).npu()
+        x_cpu_base = x_npu_base.clone().cpu()
+
+        # 使用as_strided创建非连续的视图 [T, n, n]
+        x_npu = torch.as_strided(x_npu_base, size=[T, n, n], stride=[8 * n * n, 4 * n, 2])
+        x_cpu = torch.as_strided(x_cpu_base, size=[T, n, n], stride=[8 * n * n, 4 * n, 2])
+
+        print(f"Non-contiguous input test: T={T}, n={n}, num_iters={num_iters}")
+        print(f"x_npu.is_contiguous() = {x_npu.is_contiguous()}")
+        print(f"x_cpu.is_contiguous() = {x_cpu.is_contiguous()}")
+
+        # 1. CPU端计算参考结果（使用非连续输入）
+        cpu_output, cpu_norm_out, cpu_sum_out = self._cpu_sinkhorn(
+            x_cpu, out_flag=out_flag, eps=eps, num_iters=num_iters
+        )
+
+        # 2. NPU端计算（使用非连续输入）
+        npu_output, npu_norm_out, npu_sum_out = torch.ops.custom.npu_sinkhorn(
+            x_npu,
+            out_flag=out_flag,
+            eps=float(eps),
+            num_iters=int(num_iters)
+        )
+
+        # 3. 转回CPU并对比结果
+        npu_output = npu_output.cpu()
+        npu_norm_out = npu_norm_out.cpu() if out_flag == 1 else None
+        npu_sum_out = npu_sum_out.cpu() if out_flag == 1 else None
+
+        self.assertEqual(cpu_output.shape, npu_output.shape, "output shape不匹配")
+        self.assertRtolEqual(npu_output, cpu_output, rtol, atol, "output精度不通过")
+
+        # 对比norm_out/sum_out
+        if out_flag == 1:
+            self.assertEqual(cpu_norm_out.shape, npu_norm_out.shape, "norm_out shape不匹配")
+            self.assertRtolEqual(npu_norm_out, cpu_norm_out, prec=0.001, prec16=0.001)
+
+            self.assertEqual(cpu_sum_out.shape, npu_sum_out.shape, "sum_out shape不匹配")
+            cpu_sum_out = cpu_sum_out.flatten().detach()
+            npu_sum_out = npu_sum_out.flatten().detach()
+            npu_sum_out[:nt] = 0.0
+            self.assertRtolEqual(npu_sum_out, cpu_sum_out, prec=0.001, prec16=0.001)
+
+    # ===================== 静态kernel编译检查（3D输入 [T,n,n], out_flag=0） =====================
+    @pytest.mark.resources(device="npu:*", npus_per_node=2, cann_min_ver="9.1.0")
+    def test_aclgraph_sinkhorn_static_kernel_compile(self):
+        torch_npu.npu.config.allow_internal_format = True
+        # 固定测试参数
+        T = 128
+        n = 4
+        out_flag = 0
+        eps = 1e-6
+        num_iters = 20
+        rtol = 1e-5
+        atol = 2**-16
+
+        # 固定随机种子
+        np.random.seed(7)
+        torch.manual_seed(7)
+
+        # 生成测试数据
+        x_shape = (T, n, n)
+        x = torch.tensor(np.random.uniform(-10, 10, x_shape), dtype=torch.float32)
+
+        # 1. CPU端计算参考结果
+        cpu_output, _, _ = self._cpu_sinkhorn(
+            x, out_flag=out_flag, eps=eps, num_iters=num_iters
+        )
+
+        # 2. NPU端计算
+        x_npu = x.npu()
+
+        # 定义Sinkhorn Model
+        class SinkhornModel(torch.nn.Module):
+            @torch.inference_mode()
+            def forward(self, x, out_flag=0, eps=1e-6, num_iters=20):
+                return torch.ops.custom.npu_sinkhorn(
+                    x,
+                    out_flag=out_flag,
+                    eps=float(eps),
+                    num_iters=int(num_iters)
+                )
+
+        # 初始化模型并编译
+        model = SinkhornModel().to("npu")
+        model_compiled = torch.compile(
+            model,
+            fullgraph=True,
+            backend="npugraph_ex",
+            dynamic=False,
+            options={"force_eager": True, "static_kernel_compile": True}
+        )
+        npu_output, _, _ = model_compiled(
+            x_npu,
+            out_flag=out_flag,
+            eps=eps,
+            num_iters=num_iters
+        )
+
+        # 录制ACLGraph（NPUGraph）
+        g = torch_npu.npu.NPUGraph()
+
+        with torch.npu.graph(g):
+            npu_output, _, _ = model_compiled(
+                x_npu,
+                out_flag=out_flag,
+                eps=eps,
+                num_iters=num_iters
+            )
+
+        # 重放ACLGraph
+        g.replay()
+
+        # 3. 转回CPU并对比结果
+        npu_output = npu_output.cpu()
+
+        self.assertEqual(cpu_output.shape, npu_output.shape, "output shape不匹配")
+        self.assertRtolEqual(npu_output, cpu_output, rtol, atol, "output精度不通过")
