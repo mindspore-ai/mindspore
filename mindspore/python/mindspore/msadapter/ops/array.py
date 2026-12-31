@@ -61,8 +61,16 @@ def conj(input):
 # chunk
 has_chunk = hasattr(mindspore.mint, 'chunk')
 def chunk(input, chunks, dim=0):
+    """Split input along dim into up to chunks pieces, preserving subclass dispatch."""
     if use_pyboost() and has_chunk:
         return mindspore.mint.chunk(input, chunks, dim)
+    # Keep the operation intact for subclasses before ops.chunk decomposes it.
+    args = (input, chunks, dim)
+    has_function, has_dispatch = get_dispatch_flags(args)
+    if has_function:
+        return handle_torch_function(chunk, args, *args)
+    if has_dispatch:
+        return handle_torch_dispatch(chunk, args, *args)
     return ops.chunk(input, chunks, dim)
 
 # dsplit

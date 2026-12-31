@@ -1,4 +1,6 @@
 # mypy: allow-untyped-defs
+"""Differentiable collective operations for distributed neural networks."""
+
 import msadapter
 import msadapter.distributed as dist
 from msadapter.autograd import Function
@@ -8,8 +10,10 @@ from msadapter.autograd import Function
 # if we're trying to use them.
 from msadapter.distributed import group, ReduceOp
 
+# Keep both the exported group namespace and the PyTorch-compatible group keyword.
 
-def broadcast(tensor, src, group=group.WORLD):
+
+def broadcast(tensor, src, group=group.WORLD):  # pylint: disable=redefined-outer-name
     """
     Broadcasts the tensor to the whole group.
 
@@ -29,7 +33,7 @@ def broadcast(tensor, src, group=group.WORLD):
     return _Broadcast.apply(src, group, tensor)
 
 
-def gather(tensor, dst=0, group=group.WORLD):
+def gather(tensor, dst=0, group=group.WORLD):  # pylint: disable=redefined-outer-name
     """
     Gathers a list of tensors in a single process.
 
@@ -44,7 +48,7 @@ def gather(tensor, dst=0, group=group.WORLD):
     return _Gather.apply(dst, group, tensor)
 
 
-def scatter(tensors, src=0, group=group.WORLD):
+def scatter(tensors, src=0, group=group.WORLD):  # pylint: disable=redefined-outer-name
     """
     Scatters a list of tensors to all processes in a group.
 
@@ -64,7 +68,7 @@ def scatter(tensors, src=0, group=group.WORLD):
     return _Scatter.apply(src, group, *tensors)
 
 
-def reduce(tensor, dst, op=ReduceOp.SUM, group=group.WORLD):
+def reduce(tensor, dst, op=ReduceOp.SUM, group=group.WORLD):  # pylint: disable=redefined-outer-name
     """
     Reduces the tensor data across all machines.
 
@@ -85,7 +89,7 @@ def reduce(tensor, dst, op=ReduceOp.SUM, group=group.WORLD):
     return _Reduce.apply(dst, op, group, tensor)
 
 
-def reduce_scatter(output, input_list, op=ReduceOp.SUM, group=group.WORLD):
+def reduce_scatter(output, input_list, op=ReduceOp.SUM, group=group.WORLD):  # pylint: disable=redefined-outer-name
     """
     Reduces, then scatters a list of tensors to all processes in a group.
 
@@ -104,7 +108,7 @@ def reduce_scatter(output, input_list, op=ReduceOp.SUM, group=group.WORLD):
     return _Reduce_Scatter.apply(op, group, output, *input_list)
 
 
-def all_gather(tensor, group=group.WORLD):
+def all_gather(tensor, group=group.WORLD):  # pylint: disable=redefined-outer-name
     """
     Gathers tensors from the whole group in a list.
 
@@ -119,7 +123,7 @@ def all_gather(tensor, group=group.WORLD):
     return _AllGather.apply(group, tensor)
 
 
-def _all_gather_base(output_tensor, input_tensor, group=group.WORLD):
+def _all_gather_base(output_tensor, input_tensor, group=group.WORLD):  # pylint: disable=redefined-outer-name
     """
     Single tensor all gather. Gathers a single tensor from all ranks, and puts them in a single output tensor.
 
@@ -155,9 +159,9 @@ def _all_gather_base(output_tensor, input_tensor, group=group.WORLD):
     return _AllGatherBase.apply(output_tensor, input_tensor, group)
 
 
-def all_to_all(output_tensor_list, input_tensor_list, group=group.WORLD):
+def all_to_all(output_tensor_list, input_tensor_list, group=group.WORLD):  # pylint: disable=redefined-outer-name
     """
-    Each process scatters list of input tensors to all processes in a group and return gathered list of tensors in output list.
+    Send one input tensor to each rank and return one output tensor from each rank.
 
     Arguments:
         output_tensor_list (list[Tensor]): list of tensors to gather one per rank.
@@ -176,7 +180,7 @@ def all_to_all_single(
     input,
     output_split_sizes=None,
     input_split_sizes=None,
-    group=group.WORLD,
+    group=group.WORLD,  # pylint: disable=redefined-outer-name
 ):
     """
     Each process splits input tensor and then scatters the split list to all processes in a group.
@@ -202,7 +206,7 @@ def all_to_all_single(
     )
 
 
-def all_reduce(tensor, op=ReduceOp.SUM, group=group.WORLD):
+def all_reduce(tensor, op=ReduceOp.SUM, group=group.WORLD):  # pylint: disable=redefined-outer-name
     """
     Reduces the tensor data across all machines in such a way that all get the final result.
 
@@ -224,8 +228,10 @@ def all_reduce(tensor, op=ReduceOp.SUM, group=group.WORLD):
 
 
 class _Broadcast(Function):
+    """Broadcast a cloned tensor and reduce its gradients to the source."""
+
     @staticmethod
-    def forward(ctx, src, group, tensor):
+    def forward(ctx, src, group, tensor):  # pylint: disable=redefined-outer-name
         ctx.src = src
         ctx.group = group
         ctx.rank = dist.get_rank(group=group)
@@ -244,8 +250,11 @@ class _Broadcast(Function):
 
 
 class _Gather(Function):
+    """Gather tensors at the destination and scatter the gradients back."""
+
     @staticmethod
-    def forward(ctx, dst, group, tensor):
+    def forward(ctx, dst, group, tensor):  # pylint: disable=redefined-outer-name
+        """Collect one contiguous tensor per rank at the destination."""
         ctx.dst = dst
         ctx.group = group
         # Need to create a list of tensors here to do the
@@ -269,8 +278,11 @@ class _Gather(Function):
 
 
 class _Scatter(Function):
+    """Scatter tensors from the source and gather their gradients."""
+
     @staticmethod
-    def forward(ctx, src, group, *tensors):
+    def forward(ctx, src, group, *tensors):  # pylint: disable=redefined-outer-name
+        """Receive the tensor assigned to this rank by the source."""
         ctx.src = src
         ctx.group = group
         assert all(t.size() == tensors[0].size() for t in tensors)
@@ -287,8 +299,10 @@ class _Scatter(Function):
 
 
 class _Reduce(Function):
+    """Reduce tensors to one rank and broadcast the output gradient."""
+
     @staticmethod
-    def forward(ctx, src, op, group, tensor):
+    def forward(ctx, src, op, group, tensor):  # pylint: disable=redefined-outer-name
         ctx.src = src
         ctx.group = group
         tensor = tensor.clone()
@@ -301,8 +315,10 @@ class _Reduce(Function):
 
 
 class _Reduce_Scatter(Function):
+    """Reduce and scatter inputs, then gather the gradients in rank order."""
+
     @staticmethod
-    def forward(ctx, op, group, tensor, *input_tensor_list):
+    def forward(ctx, op, group, tensor, *input_tensor_list):  # pylint: disable=redefined-outer-name
         ctx.group = group
         # Need contiguous tensors for collectives.
         tensor = tensor.contiguous()
@@ -316,8 +332,11 @@ class _Reduce_Scatter(Function):
 
 
 class _AllGather(Function):
+    """Gather tensors on every rank and sum the gradients for each input."""
+
     @staticmethod
-    def forward(ctx, group, tensor):
+    def forward(ctx, group, tensor):  # pylint: disable=redefined-outer-name
+        """Return one contiguous buffer per rank in process group order."""
         # Need contiguous tensors for collectives.
         tensor = tensor.contiguous()
 
@@ -331,7 +350,9 @@ class _AllGather(Function):
 
     @staticmethod
     def backward(ctx, *grad_outputs):
-        if dist.get_backend(group=ctx.group) is dist.Backend.NCCL:
+        """Sum contributions from all ranks and return the local input gradient."""
+        # HCCL supports reduce-scatter but lacks the list all-to-all fallback.
+        if dist.get_backend(group=ctx.group) in (dist.Backend.NCCL, "hccl"):
             rank = dist.get_rank(group=ctx.group)
             gx = msadapter.empty_like(grad_outputs[rank])
             gx = _Reduce_Scatter.apply(ReduceOp.SUM, ctx.group, gx, *grad_outputs)
@@ -345,14 +366,19 @@ class _AllGather(Function):
 
 
 class _AllGatherBase(Function):
+    """Gather into a single buffer and reduce-scatter its gradient."""
+
     @staticmethod
-    def forward(ctx, output_tensor, input_tensor, group):
+    def forward(ctx, output_tensor, input_tensor, group):  # pylint: disable=redefined-outer-name
         ctx.group = group
-        dist._all_gather_base(output_tensor, input_tensor.contiguous(), group=group)
+        dist._all_gather_base(  # pylint: disable=protected-access
+            output_tensor, input_tensor.contiguous(), group=group
+        )
         return output_tensor
 
     @staticmethod
     def backward(ctx, grad_output):
+        """Reduce the gradient and return the slice for this rank."""
         if dist.get_backend(group=ctx.group) is dist.Backend.NCCL:
             world_size = dist.get_world_size(group=ctx.group)
             out_size = list(grad_output.size())
@@ -365,15 +391,18 @@ class _AllGatherBase(Function):
             gx = msadapter.empty(
                 out_size, device=grad_output.device, dtype=grad_output.dtype
             )
-            dist._reduce_scatter_base(gx, grad_output, ReduceOp.SUM, ctx.group)
+            dist._reduce_scatter_base(gx, grad_output, ReduceOp.SUM, ctx.group)  # pylint: disable=protected-access
         else:
             raise RuntimeError("Backend not supported!")
         return (None, gx, None)
 
 
 class _AlltoAll(Function):
+    """Exchange a list of tensors and reverse the exchange during backward."""
+
     @staticmethod
-    def forward(ctx, group, out_tensor_list, *tensors):
+    def forward(ctx, group, out_tensor_list, *tensors):  # pylint: disable=redefined-outer-name
+        """Exchange contiguous tensors and save the input sizes for backward."""
         ctx.group = group
         ctx.input_tensor_size_list = [
             tensors[i].size() for i in range(dist.get_world_size(group=group))
@@ -407,8 +436,12 @@ class _AlltoAll(Function):
 
 
 class _AlltoAllSingle(Function):
+    """Exchange tensor slices and swap the split sizes during backward."""
+
     @staticmethod
+    # pylint: disable-next=redefined-outer-name
     def forward(ctx, group, output, output_split_sizes, input_split_sizes, input):
+        """Exchange slices and save the inverse split for backward."""
         ctx.group = group
         ctx.input_size = input.size()
         ctx.output_split_sizes = input_split_sizes
@@ -439,8 +472,10 @@ class _AlltoAllSingle(Function):
 
 
 class _AllReduce(Function):
+    """Reduce a cloned tensor and its gradient across the process group."""
+
     @staticmethod
-    def forward(ctx, op, group, tensor):
+    def forward(ctx, op, group, tensor):  # pylint: disable=redefined-outer-name
         ctx.group = group
         ctx.op = op
         tensor = tensor.clone()

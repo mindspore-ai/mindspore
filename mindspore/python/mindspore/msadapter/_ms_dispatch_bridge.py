@@ -153,6 +153,8 @@ _MS_OP_TO_TORCH = {
     "Linear": "linear",
     "Outer": "outer",
     # Shape / view / gather
+    "Chunk": "chunk",
+    "ChunkView": "chunk",
     "SplitTensor": "split",
     "SplitTensorView": "split",
     "Narrow": "narrow",
@@ -242,6 +244,7 @@ _MS_OP_TO_TORCH = {
 _MISSING = object()
 _TORCH_OP_SCHEMAS = {
     "add": (("input", "other", "alpha"), (_MISSING, _MISSING, 1)),
+    "chunk": (("input", "chunks", "dim"), (_MISSING, _MISSING, 0)),
     "linear": (("input", "weight", "bias"), (_MISSING, _MISSING, None)),
     "mean": (("input", "dim", "keepdim", "dtype"), (_MISSING, None, False, None)),
     "prod": (("input", "dim", "keepdim", "dtype"), (_MISSING, None, False, None)),
