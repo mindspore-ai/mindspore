@@ -1,0 +1,51 @@
+# operator npu_quant_matmul
+npu_quant_matmul:
+  args:
+    x1:
+      dtype: tensor
+    x2:
+      dtype: tensor
+    scale:
+      dtype: tensor
+    offset:
+      dtype: tensor
+      default: None
+    pertoken_scale:
+      dtype: tensor
+      default: None
+    bias:
+      dtype: tensor
+      default: None
+    output_dtype:
+      dtype: TypeId
+      arg_handler: dtype_to_type_id
+      default: None
+    x1_dtype:
+      dtype: int
+      default: None
+    x2_dtype:
+      dtype: int
+      default: None
+    pertoken_scale_dtype:
+      dtype: int
+      default: None
+    scale_dtype:
+      dtype: int
+      default: None
+    group_sizes:
+      dtype: tuple[int]
+      type_cast: list[int]
+      default: None
+    y_scale:
+      dtype: tensor
+      default: None
+  returns:
+    y:
+      dtype: tensor
+  function:
+    disable: True
+  dispatch:
+    enable: True
+    Ascend: NpuQuantMatmulAscend
+    CPU: None
+    GPU: None
