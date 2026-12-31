@@ -3,8 +3,8 @@ include(CMakePackageConfigHelpers)
 include(GNUInstallDirs)
 
 # prepare output directory
-file(REMOVE_RECURSE ${CPACK_MS_OUTPUT_DIR})
-file(MAKE_DIRECTORY ${CPACK_MS_OUTPUT_DIR})
+include("${CMAKE_CURRENT_LIST_DIR}/package_output.cmake")
+ms_prepare_package_output("${CMAKE_SOURCE_DIR}" "${CPACK_MS_OUTPUT_DIR}")
 
 # cpack variables
 string(TOLOWER linux_${CMAKE_HOST_SYSTEM_PROCESSOR} PLATFORM_NAME)

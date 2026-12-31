@@ -2,7 +2,7 @@
 
 两套源码独立使用原生构建入口。MindSpore 使用自身的 CMake、`build.sh`、`setup.py` 和 CPack，
 torch_npu 默认使用原生 `ci/build.sh` 编译，也可通过 `--torch-npu-wheel=VERSION|URL` 显式下载官方 wheel。
-外层脚本仅串联构建、下载和合包。
+外层脚本串联构建、下载和合包。下图使用 Linux 默认构建路径。
 
 ```text
 build.sh                           → output/mindspore-*.whl
@@ -14,7 +14,7 @@ scripts/packaging/merge_whl.py      → output/mindspore-*.whl
 最终包名与版本以 MindSpore 的 `version.txt` 为准。下文用 `xxx` 表示版本号，
 产物名为 `mindspore-xxx-<Python 标签>-<ABI 标签>-<平台标签>.whl`。
 完整包含 MindSpore、torch_npu 及 torch_npu 原生 wheel 携带的其他模块；不携带 PyTorch。
-MindSpore 保持原生 C++17 / ABI 0；源码构建的 torch_npu 保持原生 C++20 / 当前 PyTorch ABI，
+Linux 上 MindSpore 使用 C++17，默认采用 libstdc++ ABI 1。源码构建的 torch_npu 使用 C++20 和当前 PyTorch 的 ABI，
 下载的 torch_npu 保持官方二进制及其 PyTorch 兼容要求。
 两者不链接彼此的 C++ 库，不跨框架传递 C++ 对象。
 
@@ -80,6 +80,16 @@ bash scripts/build_unified.sh --help
 bash scripts/build_unified.sh
 ```
 
+Linux 原生构建和联合构建按 MindSpore 的 libstdc++ ABI 选择同一套路径。
+
+| 联合构建命令 | 主机 ABI | 构建目录 | wheel 和校验文件目录 |
+| --- | --- | --- | --- |
+| `bash scripts/build_unified.sh` | 1 | `build/abi1/` | `output/` |
+| `ENABLE_GLIBCXX=OFF bash scripts/build_unified.sh` | 0 | `build/` | `output/abi0/` |
+
+两种 ABI 的 wheel 可以同名。归档时按上表选取目录中的文件，避免递归收集整个 `output/`。
+源码构建的 torch_npu 仍共用 `third_party/torch_npu/dist/`。并行构建请使用独立的源码工作区。
+
 未指定 `-e` 时默认构建 Ascend；此时未指定 `-V` 才补充 `910b`。
 因此只传 `-j48` 仍构建默认 Ascend 包；显式指定设备时沿用 MindSpore 原生参数规则。
 
@@ -140,7 +150,7 @@ bash scripts/build_unified.sh --torch-npu-wheel="$TORCH_NPU_WHEEL_URL" -e ascend
 下载成功后才编译 MindSpore，最后复用同一个合包入口；下载失败直接退出，不回退到源码编译。
 此模式跳过 torch_npu 子模块初始化、编译和本地 PyTorch ABI 探测；不能同时传入 `--prepare-only`、
 `--clean` 或上述 torch_npu 构建选项。MindSpore 自身的构建依赖仍需满足。
-下载文件保存在仓库的 `build/mindspore-torch-npu.*` 临时目录中，脚本退出时清理。最终产物位于 `output/`。
+下载文件保存在当前构建目录的 `mindspore-torch-npu.*` 临时目录中，脚本退出时清理。
 运行时须使用与所选官方 wheel 匹配的 PyTorch、CANN 和系统运行库；例如 2.13.0 的
 `manylinux_2_28` wheel 要求 glibc ≥ 2.28，合包不会降低这一要求。
 GitCode 的 `v26.2.0-pytorch2.13.0` Release 当前注明配套 CANN 9.2.0；下载合包成功不代表
@@ -149,12 +159,10 @@ GitCode 的 `v26.2.0-pytorch2.13.0` Release 当前注明配套 CANN 9.2.0；下�
 但不能据此认为该 CI 可以运行内置 torch_npu。请按最终部署环境选择官方包；
 合包检查 Python/ABI 和架构标签，不验证 CANN、PyTorch 或运行库的实际兼容性。
 
-原生 MindSpore wheel 先生成到 `output/`；合包完成后，以联合 wheel 替换同名原生包，并更新
-对应的 `.whl.sha256`，最终 `output/` 只保留联合 wheel，不另建 `unified/` 子目录。
-合包器在仓库的 `build/merge-wheel-*` 中解压 wheel、合并后端和 CPU 插件，成功或出错退出时清理本次临时目录。
-请为 `build/` 预留解压和复制组件所需的空间。合包器在 `output/` 内写完新 wheel 后才原子替换同名原生包。
-源码构建的 torch_npu wheel 仍位于 `third_party/torch_npu/dist/`。
-MindSpore 打包会重建 `output/`，再次构建前请保存历史产物。
+联合构建从当前 ABI 的输出目录读取原生 MindSpore wheel。合包器在对应构建目录的 `merge-wheel-*` 中
+解压 wheel、合并后端和 CPU 插件，成功或出错退出时清理本次临时目录。请预留解压和复制组件所需的空间。
+合包完成后，合包器在同一输出目录中原子替换同名原生包，并更新 `.whl.sha256`。
+再次打包会清理当前 ABI 的旧包，保留另一种 ABI 的产物。
 失败时以脚本退出码为准，不使用残留 wheel。使用 NumPy 1.x 构建时，脚本给最终包补充 `numpy<2` 运行依赖。
 
 ## 源码版本
@@ -199,6 +207,8 @@ torch_npu 完整复制，冲突时报错。依赖、入口、许可来自原生 
 追加 `--require 'numpy<2'`；合包器不推测构建环境。
 
 ## 安装与验证
+
+下例使用默认 ABI 1。安装或验证 ABI 0 时，请将两处 `output/mindspore-*.whl` 都改为 `output/abi0/mindspore-*.whl`。
 
 ```bash
 pip install output/mindspore-*.whl

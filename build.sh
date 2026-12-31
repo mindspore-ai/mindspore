@@ -86,17 +86,17 @@ fi
 source_package="${BASEPATH}/mindspore/python/mindspore"
 if [[ "$ENABLE_GLIBCXX" == "ON" && "$(uname -s)" == "Linux" && "$RUN_TESTCASES" != "on" ]]; then
     # Do not mix host libraries with an existing ABI 0 in-place installation.
-    echo "ABI 1 package output: ${BASEPATH}/output (skipping in-place deployment)"
+    echo "ABI 1 package output: ${MS_OUTPUT_DIR} (skipping in-place deployment)"
     if compgen -G "$source_package/*.so" > /dev/null || compgen -G "$source_package/lib/*.so*" > /dev/null; then
         echo "[WARNING] Existing libraries in $source_package were not updated and may use a different ABI." >&2
-        echo "Remove ${BASEPATH}/mindspore/python from PYTHONPATH before testing the wheel in ${BASEPATH}/output." >&2
+        echo "Remove ${BASEPATH}/mindspore/python from PYTHONPATH before testing the wheel in ${MS_OUTPUT_DIR}." >&2
     fi
 elif [[ "X$ENABLE_ACL" == "Xon" ]] && [[ "X$ENABLE_D" == "Xoff" ]]; then
     echo "acl mode, skipping deploy phase"
-    rm -rf ${BASEPATH}/output/_CPack_Packages/
+    rm -rf -- "${MS_OUTPUT_DIR}/_CPack_Packages"
 elif [[ "X$FASTER_BUILD_FOR_PLUGINS" == "Xon" ]]; then
     echo "plugin mode, skipping deploy phase"
-    rm -rf ${BASEPATH}/output/_CPack_Packages/
+    rm -rf -- "${MS_OUTPUT_DIR}/_CPack_Packages"
 else
     if [[ "$RUN_TESTCASES" == "on" && "$ENABLE_GLIBCXX" == "ON" ]]; then
         # CI collects C++ tests from the standard test directory and imports Python from the source tree.

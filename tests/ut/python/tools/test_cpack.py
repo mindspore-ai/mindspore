@@ -68,6 +68,7 @@ def test_abi1_archive_path(tmp_path, legacy_symlink):
     script.write_text(config[config.index("set(CPACK_MS_OUTPUT_DIR"):], encoding="utf-8")
     (tmp_path / "cmake").mkdir()
     shutil.copy2(ROOT / "cmake/package_script.cmake", tmp_path / "cmake/package.cmake")
+    shutil.copy2(ROOT / "cmake/package_output.cmake", tmp_path / "cmake")
 
     def package(contents):
         (stage / "dist/mindspore-1.0-py3-none-any.whl").write_bytes(contents)

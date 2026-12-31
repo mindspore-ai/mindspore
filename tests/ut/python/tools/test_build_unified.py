@@ -32,8 +32,10 @@ class NativeBuildFlowTest(unittest.TestCase):
         self.write('build.sh', '''#!/bin/bash
 printf 'mindspore %s ABI=%s\n' "$*" "${_GLIBCXX_USE_CXX11_ABI:-unset}" >> "$TRACE"
 [[ "${FAIL_STAGE:-}" != ms ]] || exit 17
-mkdir -p output
-printf native-ms > output/mindspore-test.whl
+source scripts/build/abi.sh
+set_ms_build_path "$PWD"
+mkdir -p "$MS_OUTPUT_DIR"
+printf native-ms > "$MS_OUTPUT_DIR/mindspore-test.whl"
 ''')
         self.write('third_party/torch_npu/ci/build.sh', '''#!/bin/bash
 printf 'torch_npu %s ABI=%s MAX_JOBS=%s\n' "$*" "${_GLIBCXX_USE_CXX11_ABI:-unset}" "${MAX_JOBS:-unset}" >> "$TRACE"
@@ -101,12 +103,12 @@ assert pathlib.Path(sys.argv[sys.argv.index('--op-plugin-dir') + 1]).is_dir()
         """Ignore stale wheels in the former ABI 1 output directory."""
         (self.root / 'build/abi1/output').mkdir(parents=True)
         self.write('build/abi1/output/old.whl', 'abi1')
-        for abi in ('ON', 'OFF'):
+        for abi, output in (('ON', 'output'), ('OFF', 'output/abi0')):
             with self.subTest(abi=abi):
                 self.env['ENABLE_GLIBCXX'] = abi
                 result, trace = self.run_build()
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn(str(self.root / 'output/mindspore-test.whl'), trace)
+                self.assertIn(str(self.root / output / 'mindspore-test.whl'), trace)
         self.assertEqual((self.root / 'build/abi1/output/old.whl').read_text(), 'abi1')
 
     def test_default_build_compiles_source_without_download(self):
