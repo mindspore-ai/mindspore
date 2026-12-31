@@ -2396,3 +2396,13 @@ def tensor_random_to(input, to, *, generator=None):
 def tensor_random_from(input, from_, to, *, generator=None):
     """Fallback declaration for the from/to random_ overload."""
     raise RuntimeError("Tensor.random_ is supported on Ascend only.")
+
+
+def tensor_npu_format_cast_tensor(input, dst, *, customize_dtype=None, input_dtype=None):
+    """Placeholder for the tensor overload on unsupported devices."""
+    raise NotImplementedError("npu_format_cast only supports Ascend.")
+
+
+def tensor_npu_format_cast(input, acl_format, *, customize_dtype=None, input_dtype=None):
+    """Placeholder for the int overload on unsupported devices."""
+    raise NotImplementedError("npu_format_cast only supports Ascend.")

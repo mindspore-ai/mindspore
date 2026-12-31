@@ -1,0 +1,16 @@
+npu_format_cast:
+  - op_yaml: npu_format_cast_tensor_op.yaml
+    py_method: tensor_npu_format_cast_tensor
+    kwonlyargs: customize_dtype, input_dtype
+    Ascend: pyboost
+    CPU: py_method
+    GPU: py_method
+    interface: function
+
+  - op_yaml: npu_format_cast_op.yaml
+    py_method: tensor_npu_format_cast
+    kwonlyargs: customize_dtype, input_dtype
+    Ascend: pyboost
+    CPU: py_method
+    GPU: py_method
+    interface: function

@@ -365,6 +365,16 @@ REG_BPROP_BUILDER("MatrixDiagPart").SetUnusedInputs({i0, i1, i2}).SetBody(BODYFU
   return {ib->Emit("MatrixSetDiag", {ib->OutZeros(x), dout, assist}), ib->OutZeros(y)};
 });
 
+REG_BPROP_BUILDER("NpuFormatCastTensor").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(BODYFUNC(ib) {
+  return {ib->GetInput(i5), ib->OutZeros(ib->GetInput(i1)), ib->OutZeros(ib->GetInput(i2)),
+          ib->OutZeros(ib->GetInput(i3))};
+});
+
+REG_BPROP_BUILDER("NpuFormatCast").SetUnusedInputs({i0, i1, i2, i3, i4}).SetBody(BODYFUNC(ib) {
+  return {ib->GetInput(i5), ib->OutZeros(ib->GetInput(i1)), ib->OutZeros(ib->GetInput(i2)),
+          ib->OutZeros(ib->GetInput(i3))};
+});
+
 REG_BPROP_BUILDER("FormatCast").SetUnusedInputs({i0, i1, i2}).SetBody(BODYFUNC(ib) {
   const auto &acl_format = ib->GetInput(kIndex1);
   const auto &dout = ib->GetInput(kIndex3);
