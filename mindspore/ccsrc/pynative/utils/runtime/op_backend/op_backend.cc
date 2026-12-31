@@ -639,6 +639,12 @@ void ViewBackend::RunViewKernelTask(const pynative::BaseOpRunInfo &base_op_run_i
 
 void ViewBackend::RunAllocMemTask(DeviceContext *device_context, const tensor::TensorPtr &tensor,
                                   bool enable_async) const {
+  // The meta device context owns no resource manager, and meta tensors carry metadata only.
+  if (device_context != nullptr &&
+      device_context->device_context_key().device_type_ == device::DeviceType::kMeta) {
+    MS_LOG(DEBUG) << "Skip alloc memory task for meta device.";
+    return;
+  }
   if (!enable_async) {
     WaitTasksFinish();
     return AllocateMemForTensor(tensor, device_context);
@@ -663,6 +669,11 @@ void ViewBackend::RunViewKernelTaskAsyncImpl(const runtime::KernelTaskType &task
 void ViewBackend::AllocateMemForTensor(const tensor::TensorPtr &tensor, DeviceContext *device_context) const {
   MS_EXCEPTION_IF_NULL(tensor);
   MS_EXCEPTION_IF_NULL(device_context);
+  if (device_context->device_res_manager_ == nullptr) {
+    // Meta device context has no resource manager and meta tensors never own device memory.
+    MS_LOG(DEBUG) << "Skip allocating memory for device without resource manager.";
+    return;
+  }
 
   auto device_address = std::dynamic_pointer_cast<device::DeviceAddress>(tensor->device_address());
   MS_EXCEPTION_IF_NULL(device_address);
