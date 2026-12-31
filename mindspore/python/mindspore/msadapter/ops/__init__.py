@@ -1,6 +1,6 @@
 """core ops like torch funcional api"""
 import importlib
-from msadapter.library import _REGISTRY, _call
+from msadapter.library import _OVERLOADS, _REGISTRY, _call
 from msadapter.ops import optim, array, blas, comparison, pointwise, creation, random, reduction, other, \
     tensor, spectral, _inner, comm_func, prim
 
@@ -94,7 +94,32 @@ class _CustomOperator:
         return self
 
 
+class _CustomPacket(_CustomOperator):
+    """Expose named overloads and resolve calls made without an explicit suffix."""
+
+    def __call__(self, *args, **kwargs):
+        return _call(self._namespace, self._name, args, kwargs, packet=True)
+
+    @property
+    def default(self):
+        return _custom_handle(self._namespace, self._name)
+
+    def __getattr__(self, suffix):
+        return _custom_handle(self._namespace, f"{self._name}.{suffix}")
+
+
 _CUSTOM_OPERATORS = {}
+_CUSTOM_PACKETS = {}
+
+
+def _custom_handle(namespace, name):
+    """Cache handles because FX identifies side-effectful operators by identity."""
+    key = (namespace, name)
+    if key not in _REGISTRY:
+        raise AttributeError(f"Operator {namespace}::{name} is not registered")
+    if key in _CUSTOM_OPERATORS:
+        return _CUSTOM_OPERATORS[key]
+    return _CUSTOM_OPERATORS.setdefault(key, _CustomOperator(*key))
 
 
 class _CustomNamespace:
@@ -105,13 +130,9 @@ class _CustomNamespace:
 
     def __getattr__(self, name):
         key = (self._namespace, name)
-        if key not in _REGISTRY:
-            raise AttributeError(f"Operator {self._namespace}::{name} is not registered")
-        try:
-            return _CUSTOM_OPERATORS[key]
-        except KeyError:
-            # FX identifies side-effectful operators by the identity of this handle.
-            return _CUSTOM_OPERATORS.setdefault(key, _CustomOperator(*key))
+        if key not in _OVERLOADS:
+            return _custom_handle(*key)
+        return _CUSTOM_PACKETS.setdefault(key, _CustomPacket(*key))
 
 
 __all__ = ['promote_types']
