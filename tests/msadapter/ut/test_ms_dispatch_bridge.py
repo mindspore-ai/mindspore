@@ -16,9 +16,11 @@
 
 import numpy as np
 import pytest
+from tests.mark_utils import arg_mark
 
 import mindspore
 from mindspore import mint, msadapter as msa
+from mindspore.ops.auto_generate import gen_ops_prim
 from msadapter import configs  # pylint: disable=wrong-import-order
 from msadapter.ops import array as array_ops  # pylint: disable=wrong-import-order
 from msadapter.nn.functional import _can_use_npu_fusion_attention  # pylint: disable=protected-access,wrong-import-order
@@ -344,6 +346,86 @@ def test_torch_function_fallback_preserves_kwargs():
     func, _, _, kwargs = _TorchFunctionTensor.calls[0]
     _assert_torch_function_name(func, "add")
     assert kwargs.get("alpha") == 2
+
+
+@arg_mark(plat_marks=["platform_ascend910b"], level_mark="level0", card_mark="onecard")
+@pytest.mark.parametrize("operation, sign", [(msa.add, 1), (mint.sub, -1)])
+@pytest.mark.parametrize("scalar", [False, True])
+@pytest.mark.parametrize("alpha", [0, -2, 0.5])
+def test_add_sub_fallback_alpha_backward(operation, sign, scalar, alpha):
+    """
+    Feature: Keyword-only alpha on the tensor and scalar add/sub overloads.
+    Description: Forward the scale through a subclass hook and differentiate the local result.
+    Expectation: The result is x +/- alpha * y and gradients use the same signed scale.
+    """
+    left = msa.tensor([2., 4.], requires_grad=True)
+    right = 3. if scalar else msa.tensor([6., -8.], requires_grad=True)
+    other = right if scalar else _TorchFunctionTensor(right)
+    result = operation(_TorchFunctionTensor(left), other, alpha=alpha)
+    assert isinstance(result, _TorchFunctionTensor)
+    scale = sign * alpha
+    expected = np.array([2., 4.]) + scale * (3. if scalar else np.array([6., -8.]))
+    np.testing.assert_array_equal(result._local_tensor.asnumpy(), expected)
+    result._local_tensor.sum().backward()
+    np.testing.assert_array_equal(left.grad.asnumpy(), [1., 1.])
+    if not scalar:
+        np.testing.assert_array_equal(right.grad.asnumpy(), [scale, scale])
+
+
+@arg_mark(plat_marks=["platform_ascend910b"], level_mark="level0", card_mark="onecard")
+@pytest.mark.parametrize("operation, scalar, expected", [
+    (gen_ops_prim.add_ext_op, False, [-10., -12.]),
+    (gen_ops_prim.sub_ext_op, False, [14., 20.]),
+    (gen_ops_prim.add_scalar_op, True, [-4., -2.]),
+    (gen_ops_prim.sub_scalar_op, True, [8., 10.]),
+])
+def test_add_sub_pyboost_fallback_keeps_positional_alpha(operation, scalar, expected):
+    """
+    Feature: Generated PyBoost callbacks consume only positional arguments.
+    Description: Call the real generated primitive with a non-default alpha on a subclass.
+    Expectation: The unwrapped callback receives all three inputs, including the scale.
+    """
+    x = _TorchFunctionTensor(msa.tensor([2., 4.]))
+    y = 3. if scalar else _TorchFunctionTensor(msa.tensor([6., 8.]))
+    result = operation(x, y, -2)
+    assert isinstance(result, _TorchFunctionTensor)
+    np.testing.assert_array_equal(result._local_tensor.asnumpy(), expected)
+
+
+@arg_mark(plat_marks=["platform_ascend910b"], level_mark="level0", card_mark="onecard")
+@pytest.mark.parametrize("source", ["default", "keyword", "positional"])
+def test_add_fallback_hook_overrides_alpha(source):
+    """Forward a hook's replacement alpha using the original callback's calling convention."""
+    class OverrideAlpha(_BridgeBase):
+        @classmethod
+        def __torch_function__(cls, func, types, args=(), kwargs=None):
+            assert types == (cls,)
+            assert (kwargs or {}) == ({"alpha": 3} if source == "keyword" else {})
+            return func(*_unwrap_subclass(args[:2], cls), alpha=-2)
+
+    x = OverrideAlpha(msa.tensor([2., 4.]))
+    y = OverrideAlpha(msa.tensor([6., 8.]))
+    if source == "positional":
+        result = gen_ops_prim.add_ext_op(x, y, 3)
+    elif source == "keyword":
+        result = mint.add(x, y, alpha=3)
+    else:
+        result = mint.add(x, y)
+    np.testing.assert_array_equal(result.asnumpy(), [-10., -12.])
+
+
+@arg_mark(plat_marks=["platform_ascend910b"], level_mark="level0", card_mark="onecard")
+def test_add_proxy_keeps_positional_dispatch_and_primitive_inputs():
+    """Generated dispatch and wrapped Primitive calls still use positional schema arguments."""
+    def op(*args):
+        return args
+
+    op.name = "AddExt"
+    dispatch = _TorchOpProxy(op, "add", 3, original_args=("x", "y", 1))
+    assert dispatch("x", "y", alpha=-2) == ("x", "y", -2)
+    primitive = _TorchOpProxy(op, "add", 3, original_args=("x", "y", 1),
+                              outer_prefix=("prim", "AddExt"), outer_is_list=True, fallback_mode=True)
+    assert primitive("x", "y", alpha=0) == ("prim", "AddExt", ["x", "y", 0])
 
 
 def test_torch_function_fallback_backward_builds_local_graph():
