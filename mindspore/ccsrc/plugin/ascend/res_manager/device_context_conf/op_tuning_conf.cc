@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 #include "plugin/ascend/res_manager/device_context_conf/op_tuning_conf.h"
+#include "include/runtime/pipeline/pipeline.h"
+#include "utils/ascend_soc_version.h"
 #include "utils/log_adapter.h"
 #include "utils/ms_context.h"
 
@@ -32,6 +34,19 @@ std::shared_ptr<OpTuningConf> OpTuningConf::GetInstance() {
   });
   MS_EXCEPTION_IF_NULL(inst_context_);
   return inst_context_;
+}
+
+void OpTuningConf::SetAllowInternalFormat(bool allow) {
+  if (allow && ascend_soc::IsAclnnOnly()) {
+    MS_LOG(WARNING) << "This device only supports allow_internal_format=False. Internal formats remain disabled.";
+    allow = false;
+  }
+  if (allow_internal_format_.load() != allow) {
+    // Layout selection runs on the PyNative frontend. Let already submitted
+    // operators read the old policy before publishing a change to later calls.
+    runtime::Pipeline::Get().WaitFrontend();
+    allow_internal_format_.store(allow);
+  }
 }
 
 std::string OpTuningConf::jit_compile() const {
@@ -91,6 +106,8 @@ void RegOpTuningConf(py::module *m) {
     .def("jit_compile", &OpTuningConf::jit_compile, "Get Jit Compile.")
     .def("aoe_job_type", &OpTuningConf::aoe_job_type, "Get Aoe Tune Mode.")
     .def("aoe_tune_mode", &OpTuningConf::aoe_tune_mode, "Get Aoe Job Type.")
+    .def("allow_internal_format", &OpTuningConf::AllowInternalFormat, "Read the Ascend internal format setting.")
+    .def("set_allow_internal_format", &OpTuningConf::SetAllowInternalFormat, "Set the Ascend internal format policy.")
     .def("is_aclnn_cache_configured", &OpTuningConf::IsAclnnCacheConfigured, "Is Aclnn Cache Configured.")
     .def("set_aclnn_global_cache", &OpTuningConf::SetAclnnGlobalCache, "Set Aclnn Global Cache Mode.")
     .def("set_cache_queue_length", &OpTuningConf::SetAclnnCacheQueueLength, "Set Aclnn Cache Queue Length.");
