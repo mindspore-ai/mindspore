@@ -37,7 +37,7 @@ BackwardNodePtr GradHook::grad_node(const TensorPtr &self) const {
   return SafeGetGradNodeImpl(self);
 }
 
-TensorPtr GradHook::grad(const TensorPtr &self) const {
+ValuePtr GradHook::grad(const TensorPtr &self) const {
   auto grad_meta = self->auto_grad_meta_data();
   if (grad_meta == nullptr) {
     return nullptr;
@@ -45,7 +45,7 @@ TensorPtr GradHook::grad(const TensorPtr &self) const {
   return grad_meta->grad();
 }
 
-void GradHook::set_grad(const TensorPtr &self, const TensorPtr &grad) {
+void GradHook::set_grad(const TensorPtr &self, const ValuePtr &grad) {
   auto grad_meta = self->auto_grad_meta_data();
   if (grad_meta == nullptr) {
     grad_meta = std::make_shared<AutoGradMetaData>();
@@ -126,7 +126,7 @@ void GradHook::retain_grad(const TensorPtr &self) {
     return;
   }
   std::weak_ptr<Tensor> weak_tensor(self);
-  const auto retain_grad_fn = [weak_tensor](const TensorPtr &grad) {
+  const auto retain_grad_fn = [weak_tensor](const ValuePtr &grad) {
     MS_LOG(DEBUG) << "Begin execute retain_grad hook";
     if (!weak_tensor.expired() && grad != nullptr) {
       auto tensor = weak_tensor.lock();

@@ -560,7 +560,7 @@ extern PyObject *TensorPython_get_grad(PyObject *self, void *) {
   if (grad == nullptr) {
     Py_RETURN_NONE;
   }
-  return tensor::PackTensor(grad);
+  return tensor::Wrap(grad);
   HANDLE_MS_EXCEPTION_END
 }
 
@@ -570,15 +570,23 @@ extern int TensorPython_set_grad(PyObject *self, PyObject *value, void *) {
   if (obj->value.has_side_effect()) {
     runtime::Pipeline::Get().WaitFrontend();
   }
-  if (!IsTensorPy(value) && value != Py_None) {
+  if (!IsTensorPy(value) && !py::isinstance<tensor::COOTensor>(py::handle(value)) && value != Py_None) {
     MS_LOG(EXCEPTION) << "Value should be a tensor or none!";
   }
   if (value == Py_None) {
     obj->value.GetTensor()->set_grad(nullptr);
     return 0;
   }
-  PyType<TensorPy> *grad_tensor_py = reinterpret_cast<PyType<TensorPy> *>(value);
   auto leaf_tensor = obj->value.GetTensor();
+  if (py::isinstance<tensor::COOTensor>(py::handle(value))) {
+    auto sparse = py::cast<tensor::COOTensorPtr>(py::handle(value));
+    MS_EXCEPTION_IF_CHECK_FAIL(
+      sparse->shape() == leaf_tensor->shape() && sparse->GetValues()->data_type() == leaf_tensor->data_type(),
+      "Sparse gradient dtype and dense shape must match the source tensor");
+    leaf_tensor->set_grad(sparse);
+    return 0;
+  }
+  PyType<TensorPy> *grad_tensor_py = reinterpret_cast<PyType<TensorPy> *>(value);
   auto grad_tensor = grad_tensor_py->value.GetTensor();
   if (leaf_tensor == grad_tensor) {
     MS_EXCEPTION(RuntimeError) << "A tensor cannot be assigned as its own gradient.";

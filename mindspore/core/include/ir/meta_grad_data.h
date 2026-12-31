@@ -55,8 +55,8 @@ class GradHookInterface {
   virtual void set_requires_grad(const tensor::TensorPtr &self, bool requires_grad) = 0;
   [[nodiscard]] virtual bool retains_grad(const tensor::TensorPtr &self) const = 0;
   virtual void retain_grad(const tensor::TensorPtr &self) = 0;
-  [[nodiscard]] virtual tensor::TensorPtr grad(const tensor::TensorPtr &self) const = 0;
-  virtual void set_grad(const tensor::TensorPtr &self, const tensor::TensorPtr &grad) = 0;
+  [[nodiscard]] virtual ValuePtr grad(const tensor::TensorPtr &self) const = 0;
+  virtual void set_grad(const tensor::TensorPtr &self, const ValuePtr &grad) = 0;
   [[nodiscard]] virtual BackwardNodePtr grad_node(const tensor::TensorPtr &self) const = 0;
   [[nodiscard]] virtual bool is_leaf(const tensor::TensorPtr &self) const = 0;
   [[nodiscard]] virtual size_t output_index(const tensor::TensorPtr &self) const = 0;
@@ -74,8 +74,8 @@ class AutoGradMetaInterface {
   virtual void set_output_index(size_t output_index) = 0;
   [[nodiscard]] virtual bool requires_grad() const = 0;
   virtual void set_requires_grad(bool requires_grad) = 0;
-  [[nodiscard]] virtual const tensor::TensorPtr &grad() const = 0;
-  virtual void set_grad(const tensor::TensorPtr &update_grad) = 0;
+  [[nodiscard]] virtual const ValuePtr &grad() const = 0;
+  virtual void set_grad(const ValuePtr &update_grad) = 0;
   [[nodiscard]] virtual bool retains_grad() const = 0;
   virtual void set_retains_grad(bool retains_grad) = 0;
   virtual bool is_view() const = 0;

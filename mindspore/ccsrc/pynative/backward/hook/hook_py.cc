@@ -133,6 +133,8 @@ void PyTensorBackwardNodePreHook::operator()(ValuePtrList *grad) {
   if (!ret.is_none()) {
     if (tensor::IsTensorPy(ret)) {
       (*grad)[output_idx_] = ConvertPyObjectToTensorWithSourcePyObj(ret);
+    } else if (py::isinstance<tensor::COOTensor>(ret)) {
+      (*grad)[output_idx_] = py::cast<tensor::COOTensorPtr>(ret);
     } else {
       MS_LOG(EXCEPTION) << "Tensor hook should be return Tensor, but get type: "
                         << py::str(ret.get_type().attr("__name__")).cast<std::string>() << ".";

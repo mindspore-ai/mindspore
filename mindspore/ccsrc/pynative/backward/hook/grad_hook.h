@@ -25,8 +25,8 @@ class GradHook : public GradHookInterface {
   void set_requires_grad(const TensorPtr &self, bool requires_grad) override;
   [[nodiscard]] bool retains_grad(const TensorPtr &self) const override;
   void retain_grad(const TensorPtr &self) override;
-  [[nodiscard]] TensorPtr grad(const TensorPtr &self) const override;
-  void set_grad(const TensorPtr &self, const TensorPtr &grad) override;
+  [[nodiscard]] ValuePtr grad(const TensorPtr &self) const override;
+  void set_grad(const TensorPtr &self, const ValuePtr &grad) override;
   [[nodiscard]] BackwardNodePtr grad_node(const TensorPtr &self) const override;
   [[nodiscard]] bool is_leaf(const TensorPtr &self) const override;
   [[nodiscard]] size_t output_index(const TensorPtr &self) const override;

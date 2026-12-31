@@ -157,7 +157,8 @@ ValuePtrList PyBackwardNode::CallBackward(const ValuePtrList &grads) {
                         << " type: " << output.get_type();
     }
     // The gradient should be either none or tensor.
-    if (!py::isinstance<py::none>(output) && !tensor::IsTensorPy(output)) {
+    if (!py::isinstance<py::none>(output) && !tensor::IsTensorPy(output) &&
+        !py::isinstance<tensor::COOTensor>(output)) {
       MS_LOG(EXCEPTION) << "Gradient should be none or tensor, position: " << i << " type: " << output.get_type();
     }
   }

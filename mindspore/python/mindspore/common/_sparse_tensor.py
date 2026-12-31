@@ -148,6 +148,19 @@ class COOTensor(COOTensor_):
         return self.__div__(other)
 
     @property
+    def is_sparse(self) -> bool:
+        """Whether this object stores sparse COO coordinates and values."""
+        return True
+
+    def sparse_dim(self) -> int:
+        """Return the number of sparse coordinate dimensions."""
+        return self.indices.shape[1]
+
+    def dense_dim(self) -> int:
+        """Return the number of trailing dense value dimensions."""
+        return len(self.values.shape) - 1
+
+    @property
     def indices(self) -> Tensor:
         """Return COOTensor's indices."""
         return Tensor(self._indices)
