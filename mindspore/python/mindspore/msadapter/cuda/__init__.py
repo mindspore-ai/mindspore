@@ -1,4 +1,5 @@
 """CUDA-compatible device and stream entry points backed by MindSpore."""
+from functools import lru_cache
 from typing import Any, Tuple, Union
 import os
 import msadapter
@@ -11,7 +12,8 @@ from mindspore import default_generator, manual_seed
 from mindspore.common.generator import _default_generator_for as _mindspore_default_generator_for
 from mindspore.runtime import (
     launch_blocking, dispatch_threads_num, set_cpu_affinity, set_kernel_launch_group,
-    set_kernel_launch_capture, Stream, communication_stream, set_cur_stream, current_stream,
+    set_kernel_launch_capture, Stream, communication_stream, set_cur_stream,
+    current_stream as _runtime_current_stream,
     default_stream, set_memory, empty_cache,
     memory_replay, reset_max_memory_reserved,
     Event, PluggableAllocator, MemPool, use_mem_pool,
@@ -106,6 +108,12 @@ def current_device():
 def is_available():
     return True
 
+def stress_detect(detect_type='aic'):
+    """Run the Ascend stress detection test through MindSpore tools."""
+    from mindspore.tools import stress_detect as _stress_detect  # pylint: disable=import-outside-toplevel
+
+    return _stress_detect(detect_type)
+
 def device_count():
     return mindspore.device_context.ascend.device_count()
 
@@ -178,6 +186,48 @@ def _get_device_target_and_id(device: Any, allow_cpu: bool = False) -> Tuple[str
             device.index = 0
 
     return ms_device_type, device.index
+
+def current_stream(device: Union[Device, str, int, None] = None):  # pylint: disable=redefined-outer-name
+    """Return the currently selected stream for the requested device.
+
+    MSAdapter tracks one current stream per process on the active Ascend device.
+    A device that resolves to a different index is rejected instead of silently
+    returning another card's stream.
+    """
+    if device is not None:
+        _, device_id = _get_device_target_and_id(device)
+        current_id = mindspore.context.get_context('device_id')
+        if device_id != current_id:
+            raise ValueError(
+                f"Requested device index {device_id} does not match the current device {current_id}.")
+    return _runtime_current_stream()
+
+@lru_cache(maxsize=1)
+def _capture_query():
+    """Resolve the optional AscendCL query lazily, without loading CANN on CPU."""
+    try:
+        query = ctypes.CDLL("libascendcl.so").aclmdlRICaptureGetInfo
+    except AttributeError:
+        return None
+    query.argtypes = (ctypes.c_void_p, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_void_p))
+    query.restype = ctypes.c_int
+    return query
+
+
+def is_current_stream_capturing():
+    """Return whether the current Ascend stream is actively capturing a graph."""
+    if mindspore.get_current_device().device_target != "Ascend" or not mindspore.hal.is_initialized("Ascend"):
+        return False
+    query = _capture_query()
+    if query is None:
+        return False
+    status = ctypes.c_int()
+    model = ctypes.c_void_p()
+    ret = query(current_stream().npu_stream, ctypes.pointer(status), ctypes.pointer(model))
+    if ret != 0:
+        raise RuntimeError(f"aclmdlRICaptureGetInfo failed with error {ret}")
+    return status.value == 1  # ACL_MODEL_RI_CAPTURE_STATUS_ACTIVE
+
 
 if hasattr(_c_expression, 'AscendDeviceProperties'):
     _c_expression.AscendDeviceProperties.multi_processor_count = 1
