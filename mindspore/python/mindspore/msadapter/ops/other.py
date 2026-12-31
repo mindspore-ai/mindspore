@@ -872,13 +872,14 @@ def is_complex(input):
 
 # view_as_real
 def view_as_real(input):
+    if not is_complex(input):
+        raise RuntimeError("view_as_real is only supported for complex tensors")
     if input.dtype == msadapter.complex64:
         out_dtype = msadapter.float32
     else:
         out_dtype = msadapter.float64
-    out = msadapter.empty(input.shape + (2,), dtype=out_dtype)
-    out.set_device_address(input._data_ptr(), out.shape, out.dtype)  # pylint: disable=protected-access
-    return out
+    # Reinterpret a trailing singleton so the result keeps the source storage, offset and strides.
+    return input.unsqueeze(-1).view(out_dtype)
 
 
 # view_as_complex

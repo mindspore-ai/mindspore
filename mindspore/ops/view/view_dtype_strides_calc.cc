@@ -85,10 +85,16 @@ BasicCalcResult ViewDtypeBasicTypeCalc(const tensor::TensorPtr &input_tensor, co
   } else if (old_element_size > new_element_size) {
     int64_t size_ratio = old_element_size / new_element_size;
     view_shape.back() *= size_ratio;
-    storage_shape.back() *= size_ratio;
     CheckStridesValidation(view_strides, size_ratio, old_dtype, new_dtype);
     ComputeStridesForDownsizingElementSize(&view_strides, size_ratio, old_dtype, new_dtype);
-    ComputeStridesForDownsizingElementSize(&storage_strides, size_ratio, old_dtype, new_dtype);
+    if (storage_shape.empty()) {
+      // A scalar allocation can have a non-scalar view after unsqueeze.
+      storage_shape = {size_ratio};
+      storage_strides = {1};
+    } else {
+      storage_shape.back() *= size_ratio;
+      ComputeStridesForDownsizingElementSize(&storage_strides, size_ratio, old_dtype, new_dtype);
+    }
     storage_offset = storage_offset * LongToSize(size_ratio);
   } else {
     int64_t size_ratio = new_element_size / old_element_size;

@@ -82,9 +82,14 @@ uintptr_t StorageBase::DataPtr() const {
 void StorageBase::InplaceReSize(int64_t size) {
   runtime::Pipeline::Get().WaitForward();
   MS_EXCEPTION_IF_NULL(device_data_);
+  // A successful storage resize resets the shared base format to ND, even when the size is unchanged.
+  const bool is_ascend = device_data_->GetDeviceType() == device::DeviceType::kAscend;
   if (size == 0) {
     device_data_->ClearDeviceMemory();
     device_data_->SetSize(0);
+    if (is_ascend) {
+      device_data_->set_storage_format(Format::ND);
+    }
     return;
   }
 
@@ -106,6 +111,9 @@ void StorageBase::InplaceReSize(int64_t size) {
   device_data_->set_from_mem_pool(true);
   device_data_->SetSize(size);
   device_data_->set_stream_id(CurrentStream::id());
+  if (is_ascend) {
+    device_data_->set_storage_format(Format::ND);
+  }
 }
 
 int64_t StorageBase::NBytes() const {

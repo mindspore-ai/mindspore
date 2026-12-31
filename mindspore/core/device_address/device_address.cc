@@ -15,6 +15,7 @@
  */
 
 #include "device_address/device_address.h"
+#include <atomic>
 #include <complex>
 #include <string>
 #include <vector>
@@ -165,14 +166,56 @@ void SetDevicePtrDeleterMaker(device::DeviceType device_type, DevicePtrDeleterMa
   g_deleter_func[static_cast<int>(device_type)] = func;
 }
 
+namespace {
+// Keep the layout in the shared_ptr control block. DevicePointer has public inline
+// constructors, so even reusing padding in that class would break old extensions.
+// This deleter destroys the host object only. DevicePointer still owns all device release logic.
+struct AscendStorageOwner {
+  AscendStorageOwner() = default;
+  AscendStorageOwner(const AscendStorageOwner &other) noexcept : format(other.format.load(std::memory_order_relaxed)) {}
+  void operator()(DevicePointer *pointer) const noexcept { delete pointer; }
+
+  std::atomic<Format> format{Format::DEFAULT_FORMAT};
+};
+
+template <typename... Args>
+DevicePointerPtr MakeDevicePointer(DeviceType type, Args &&...args) {
+  if (type == DeviceType::kAscend) {
+    return DevicePointerPtr(new DevicePointer(std::forward<Args>(args)...), AscendStorageOwner{});
+  }
+  return std::make_shared<DevicePointer>(std::forward<Args>(args)...);
+}
+}  // namespace
+
+Format DeviceAddress::storage_format() const {
+  const auto *owner = std::get_deleter<AscendStorageOwner>(device_pointer_);
+  return owner == nullptr ? Format::DEFAULT_FORMAT : owner->format.load(std::memory_order_relaxed);
+}
+
+void DeviceAddress::InitStorageFormat(Format format) {
+  auto *owner = std::get_deleter<AscendStorageOwner>(device_pointer_);
+  // A view of initialized storage only needs a load, even when the layout differs.
+  if (owner != nullptr && owner->format.load(std::memory_order_relaxed) == Format::DEFAULT_FORMAT) {
+    auto unset = Format::DEFAULT_FORMAT;
+    (void)owner->format.compare_exchange_strong(unset, format, std::memory_order_relaxed);
+  }
+}
+
+void DeviceAddress::set_storage_format(Format format) {
+  auto *owner = std::get_deleter<AscendStorageOwner>(device_pointer_);
+  if (owner != nullptr) {
+    owner->format.store(format, std::memory_order_relaxed);
+  }
+}
+
 DeviceAddress::DeviceAddress(device::DeviceType device_type) {
-  device_pointer_ = std::make_shared<DevicePointer>();
+  device_pointer_ = MakeDevicePointer(device_type);
   device_type_ = device_type;
   MS_LOG(DEBUG) << "Construct device address:" << ToString();
 }
 
 DeviceAddress::DeviceAddress(void *ptr, size_t size, device::DeviceType device_type, uint32_t stream_id)
-    : device_pointer_(std::make_shared<DevicePointer>(ptr)),
+    : device_pointer_(MakeDevicePointer(device_type, ptr)),
       stream_id_(stream_id),
       size_(size),
       device_type_(device_type) {
@@ -181,10 +224,10 @@ DeviceAddress::DeviceAddress(void *ptr, size_t size, device::DeviceType device_t
 }
 
 DeviceAddress::DeviceAddress(const DeviceAddress &other) {
-  device_pointer_ = other.device_pointer_ != nullptr
-                      ? std::make_shared<DevicePointer>(other.device_pointer_->ptr(), other.device_pointer_->deleter(),
-                                                        other.device_pointer_->allocator())
-                      : std::make_shared<DevicePointer>();
+  const auto &source = other.device_pointer_;
+  device_pointer_ = source != nullptr
+                      ? MakeDevicePointer(other.device_type_, source->ptr(), source->deleter(), source->allocator())
+                      : MakeDevicePointer(other.device_type_);
   stream_id_ = other.stream_id_;
   size_ = other.size_;
   device_type_ = other.device_type_;

@@ -230,6 +230,11 @@ class MS_CORE_API DeviceAddress {
   std::pair<AnfNodeWeakPtr, size_t> node_index() const;
   void SetDevicePointerDeleter(std::function<void(void *, bool)> &&deleter);
 
+  // The layout belongs to the shared storage, not the tensor or its current raw pointer.
+  Format storage_format() const;
+  void InitStorageFormat(Format format);
+  void set_storage_format(Format format);
+
   const DevicePointerPtr &device_pointer() const;
   void set_device_pointer(const DevicePointerPtr &ptr_ref_cnt);
 

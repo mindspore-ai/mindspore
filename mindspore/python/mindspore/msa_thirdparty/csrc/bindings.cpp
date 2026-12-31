@@ -14,11 +14,38 @@
  * limitations under the License.
  */
 
+#include <string>
+#include "include/pynative/utils/pyboost/custom/tensor.h"
+#include "ir/format_utils.h"
+#include "include/pynative/utils/pyboost/npu_storage_format.h"
 #include "fla_npu/bindings.h"
 #include "cann_ops_nn/bindings.h"
 #include "cann_ops_transformer/bindings.h"
 
+namespace {
+std::string GetNpuFormat(const ms::Tensor &input) {
+  if (!input.is_defined()) {
+    throw pybind11::value_error("get_npu_format requires a defined tensor");
+  }
+  input.ConvertStubNodeToTensor();
+  const auto &tensor = input.tensor();
+  if (tensor == nullptr) {
+    throw pybind11::value_error("get_npu_format could not resolve the tensor");
+  }
+  // ConvertStubNodeToTensor waits for this tensor's frontend result, without draining the backend queue.
+  const auto &address = tensor->device_address();
+  if (address == nullptr || address->GetDeviceType() != mindspore::device::DeviceType::kAscend) {
+    PyErr_SetString(PyExc_NotImplementedError, "get_npu_format is only available for NPU tensors");
+    throw pybind11::error_already_set();
+  }
+  const auto format = mindspore::tensor::GetNpuStorageFormat(tensor);
+  // Internal Format values and ACL format codes have different numbering.
+  return mindspore::kernel::GetFormatFromEnumToStr(format);
+}
+}  // namespace
+
 PYBIND11_MODULE(_ms_ops, module) {
+  module.def("get_npu_format", &GetNpuFormat, "Return the Ascend storage format name.");
   auto cann_ops_nn = module.def_submodule("cann_ops_nn", "CANN neural-network operator bindings.");
   mindspore::msa::cann_ops_nn::RegisterSituGlu(cann_ops_nn);
   auto fla_npu = module.def_submodule("fla_npu", "FLA NPU operator bindings.");

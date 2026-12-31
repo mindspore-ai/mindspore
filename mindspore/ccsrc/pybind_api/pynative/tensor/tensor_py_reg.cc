@@ -50,6 +50,7 @@
 #include "include/utils/pynative/dispatch/ms_dispatch.h"
 #include "include/utils/pynative/dispatch/ms_dispatch_py_obj.h"
 #include "mindspore/ops/include/view/view_strides_calculator.h"
+#include "include/pynative/utils/pyboost/npu_storage_format.h"
 #include "include/pynative/utils/pyboost/pyboost_utils.h"
 #include "include/pynative/utils/runtime/op_runner.h"
 
@@ -177,6 +178,7 @@ void SetEmpty(TensorPtr &base_tensor, const DeviceContext *device_context) {
                                                                        base_tensor->device_address()->stream_id());
   MS_EXCEPTION_IF_NULL(source_device_address);
   base_tensor->set_(std::move(source_device_address), nullptr, {0});
+  SetNpuStorageFormat(base_tensor, Format::ND);
 }
 
 void SetStorage(TensorPtr &base_tensor, const pynative::ParserArgs &parse_args, const DeviceContext *device_context) {
@@ -266,6 +268,8 @@ TensorPtr TensorSet_(tensor::TensorPy &tensor, pynative::ParserArgs &parse_args)
       break;
   }
   base_tensor->set_need_pipeline_sync(true);
+  // Drop the Python storage wrapper only after a successful rebind.
+  tensor.SetStorage(py::none());
   base_tensor->set_contiguous_callback([](const tensor::TensorPtr &self) -> DeviceAddressPtr {
     return kernel::pyboost::PyBoostUtils::MakeContiguousDeviceAddress(self);
   });

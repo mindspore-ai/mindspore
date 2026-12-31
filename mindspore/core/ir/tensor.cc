@@ -139,7 +139,11 @@ Tensor &Tensor::operator=(const Tensor &tensor) {
 }
 
 Tensor::Tensor(TypeId data_type, const ShapeVector &shape, DeviceAddressPtr device_address)
-    : MetaTensor(data_type, shape), id_(MakeId()), device_sync_(std::move(device_address)) {}
+    : MetaTensor(data_type, shape), id_(MakeId()), device_sync_(std::move(device_address)) {
+  if (device_sync_ != nullptr && device_sync_->GetDeviceType() == device::DeviceType::kAscend) {
+    device_sync_->InitStorageFormat(kernel::NpuStorageFormatForRank(shape.size()));
+  }
+}
 
 Tensor::Tensor(const ShapeVector &shape, std::shared_ptr<const SparseTensorData> sparse_data)
     : MetaTensor(kTypeUnknown, shape), id_(MakeId()), sparse_data_(std::move(sparse_data)) {
@@ -372,6 +376,10 @@ const DeviceAddressPtr &Tensor::device_address() const {
 void Tensor::set_device_address(const DeviceAddressPtr &device_sync, bool need_update_ref_count) {
   RequireStrided("set_device_address");
   device_sync_ = device_sync;
+  // Bind a fresh allocation using its logical rank. A view cannot change an initialized layout.
+  if (device_sync_ != nullptr && device_sync_->GetDeviceType() == device::DeviceType::kAscend) {
+    device_sync_->InitStorageFormat(kernel::NpuStorageFormatForRank(shape_.size()));
+  }
 }
 
 void Tensor::set_(DeviceAddressPtr &&device_sync, const TensorStorageInfoPtr &storage_info, const ShapeVector &shape) {

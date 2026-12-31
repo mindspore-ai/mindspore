@@ -16,11 +16,16 @@
 #ifndef MINDSPORE_CORE_IR_FORMAT_UTILS_H_
 #define MINDSPORE_CORE_IR_FORMAT_UTILS_H_
 
+#include <cstddef>
 #include <string>
 #include "mindapi/base/format.h"
 #include "mindapi/base/macros.h"
 namespace mindspore {
 namespace kernel {
+inline Format NpuStorageFormatForRank(size_t rank) {
+  return rank == 4 ? Format::NCHW : (rank == 5 ? Format::NCDHW : Format::ND);
+}
+
 MS_CORE_API Format GetFormatFromStrToEnum(const std::string &format_str);
 MS_CORE_API std::string GetFormatFromEnumToStr(Format format);
 }  // namespace kernel

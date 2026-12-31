@@ -10,6 +10,7 @@ from mindspore.ops import auto_generate as gen
 from mindspore.ops import rotary_position_embedding
 
 from . import npu
+from .npu._format import Format
 from . import _C
 from . import profiler
 from .atb import (
@@ -284,6 +285,25 @@ def npu_prompt_flash_attention(query, key, value, *, pse_shift=None, padding_mas
         input_layout=input_layout, num_key_value_heads=num_key_value_heads, sparse_mode=sparse_mode, inner_precise=1
     )
     return output
+
+
+def get_npu_format(tensor):
+    """Return the backing storage format for NPU tensors.
+
+    Supported base formats are ND, NCHW, NHWC and NCDHW.
+    """
+    if tensor is not None and not isinstance(tensor, ms.Tensor):
+        raise RuntimeError("get_npu_format expects a Tensor")
+    if tensor is None:
+        raise NotImplementedError("get_npu_format is only available for NPU tensors")
+
+    from mindspore.msa_thirdparty._extension import load_extension
+
+    name = load_extension().get_npu_format(tensor)
+    try:
+        return Format[name]
+    except KeyError as exc:
+        raise NotImplementedError(f"Unsupported NPU storage format: {name}") from exc
 
 
 def npu_format_cast(tensor, acl_format):
