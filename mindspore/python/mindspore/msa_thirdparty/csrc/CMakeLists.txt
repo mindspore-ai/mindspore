@@ -21,6 +21,7 @@ pybind11_add_module(msa_thirdparty NO_EXTRAS
     cann_ops_transformer/mhc/mhc_pre_sinkhorn_backward.cpp
     cann_ops_transformer/mhc/mhc_post.cpp
     cann_ops_transformer/mhc/mhc_post_backward.cpp
+    cann_ops_transformer/mhc/text_gated_residual.cpp
 )
 target_include_directories(msa_thirdparty PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
