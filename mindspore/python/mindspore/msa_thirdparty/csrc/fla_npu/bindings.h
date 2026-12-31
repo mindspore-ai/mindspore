@@ -28,6 +28,7 @@ void RegisterKdaState(pybind11::module_ &module);
 void RegisterChunkGatedDeltaRuleBwdDhu(pybind11::module_ &module);
 void RegisterChunkKdaBwdFinalize(pybind11::module_ &module);
 void RegisterChunkKdaBwdPrepare(pybind11::module_ &module);
+void RegisterChunkKdaBwdRecompute(pybind11::module_ &module);
 void RegisterChunkKdaFwdPrepare(pybind11::module_ &module);
 }  // namespace mindspore::msa::fla_npu
 
