@@ -9,6 +9,7 @@ from .ops import mhc_pre_sinkhorn
 from .ops.mhc_pre_sinkhorn_backward import mhc_pre_sinkhorn_backward
 from .ops import mhc_post
 from .ops import mhc_post_backward
+from .ops.mhc import text_gated_residual
 
 __all__ = ['block_attention_residuals',
  'block_attention_residuals_backward',
@@ -19,4 +20,5 @@ __all__ = ['block_attention_residuals',
  'mhc_pre_sinkhorn',
  'mhc_pre_sinkhorn_backward',
  'mhc_post',
- 'mhc_post_backward']
+ 'mhc_post_backward',
+ 'text_gated_residual']
