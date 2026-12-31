@@ -126,6 +126,30 @@ Tensor.output_nr = output_nr
 Tensor.detach = detach
 
 
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0', card_mark='onecard')
+@pytest.mark.parametrize("x_shape, w_shape", [((0, 3), (3, 4)), ((2, 3), (3, 0)), ((2, 0), (0, 4))])
+@pytest.mark.parametrize("grad_x, grad_w", [(True, True), (False, True), (True, False)])
+def test_matmul_empty_input_backward(x_shape, w_shape, grad_x, grad_w):
+    """
+    Feature: PyNative MatMulExt backward with an empty operand.
+    Description: Differentiate a matrix product with zero rows, columns or inner dimension.
+    Expectation: Each requested gradient is a zero tensor matching its operand, not an absent gradient.
+    """
+    x = Tensor(np.ones(x_shape, dtype=np.float32))
+    w = Tensor(np.ones(w_shape, dtype=np.float32))
+    x.requires_grad = grad_x
+    w.requires_grad = grad_w
+    ms.mint.matmul(x, w).sum().backward()
+
+    for operand in (x, w):
+        if operand.requires_grad:
+            assert operand.grad is not None
+            assert operand.grad.dtype == operand.dtype
+            np.testing.assert_array_equal(operand.grad.asnumpy(), np.zeros(operand.shape, dtype=np.float32))
+        else:
+            assert operand.grad is None
+
+
 def test_backward_normal():
     """
     Feature: Test backward normal
