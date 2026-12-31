@@ -32,6 +32,7 @@
 #include <string>
 
 #include "ir/tensor_new.h"
+#include "utils/shape_utils.h"
 #include "hccl/hccl.h"
 #include "include/runtime/hardware_abstract/collective/collective_comm_lib_loader.h"
 #include "include/runtime/utils/runtime_conf/runtime_conf.h"
@@ -765,9 +766,155 @@ const std::set<Format> op_need_trans_format = {
   Format::NHWC,       Format::HWCN,        Format::NC1HWC0,       Format::FRACTAL_Z, Format::C1HWNCoC0,
   Format::FRACTAL_NZ, Format::NC1HWC0_C04, Format::FRACTAL_Z_C04, Format::NDC1HWC0,  Format::FRACTAL_Z_3D};
 
+bool IsDenseFormatAlias(const DeviceAddressExt &src, const DeviceAddressExt &dst, size_t src_size, size_t dst_size) {
+  const auto &info = src.tensor_storage_info_;
+  if (src.format_ != Format::NHWC || info == nullptr || !info->is_dense_format_alias) {
+    return false;
+  }
+  if (!info->is_contiguous || info->storage_offset != 0 || info->shape != src.shape_vector_ ||
+      info->shape != dst.shape_vector_ || NBytesOf(src.dtype_id_, info->shape) != src_size ||
+      NBytesOf(dst.dtype_id_, info->shape) != dst_size) {
+    MS_LOG(EXCEPTION) << "Invalid dense format alias for device to host copy: " << src.ToString();
+  }
+  return true;
+}
+
+bool IsValidNzShape(const ShapeVector &physical, const ShapeVector &logical, TypeId dtype, size_t bytes) {
+  // The logical [..., M, N] is stored as [..., N1, M1, M0, N0]. The last tile
+  // dimension is chosen by the producer and need not match the dtype default.
+  constexpr size_t kMatrixRank = 2;
+  constexpr int64_t kTileRows = 16;
+  const auto rank = logical.size();
+  if (rank < kMatrixRank || physical.size() != rank + kMatrixRank ||
+      !std::equal(logical.begin(), logical.end() - kMatrixRank, physical.begin())) {
+    return false;
+  }
+  const auto rows = logical[rank - kMatrixRank];
+  const auto cols = logical.back();
+  const auto tile_cols = physical.back();
+  if (rows <= 0 || cols <= 0 || tile_cols <= 0 || physical[rank] != kTileRows) {
+    return false;
+  }
+  return physical[rank - kMatrixRank] == (cols - 1) / tile_cols + 1 &&
+         physical[rank - 1] == (rows - 1) / kTileRows + 1 && bytes != 0 && NBytesOf(dtype, physical) == bytes;
+}
+
+bool IsNzView(const DeviceAddressExt &src, size_t bytes) {
+  const auto &info = src.tensor_storage_info_;
+  if (src.format_ != Format::FRACTAL_NZ || info == nullptr || info->ori_shape.size() == info->ori_strides.size()) {
+    return false;
+  }
+  // A prefix of a matrix can retain both the original strides and a zero
+  // offset, even when the allocation has more tiles than the prefix needs.
+  return !info->is_contiguous || info->storage_offset != 0 || info->strides != info->ori_strides ||
+         !IsValidNzShape(info->ori_shape, info->shape, src.dtype_id_, bytes);
+}
+
+ShapeVector NzViewBase(const TensorStorageInfo &info, TypeId dtype, size_t bytes) {
+  // The original strides describe the logical matrix, not its padded tiles.
+  // For a single matrix there is no batch stride. Decode up to the last tile.
+  constexpr size_t kMatrixRank = 2;
+  const auto &physical = info.ori_shape;
+  const auto &strides = info.ori_strides;
+  const auto rank = strides.size();
+  if (rank < kMatrixRank || physical.size() != rank + kMatrixRank || strides.back() != 1 ||
+      NBytesOf(dtype, physical) != bytes || bytes == 0) {
+    return {};
+  }
+  const auto cols = strides[rank - kMatrixRank];
+  if (cols <= 0) {
+    return {};
+  }
+  ShapeVector shape(physical.begin(), physical.begin() + rank);
+  shape[rank - kMatrixRank] = rank == kMatrixRank ? SizeToLong(SizeOf({physical[rank - 1], physical[rank]}))
+                                                  : strides[rank - kMatrixRank - 1] / cols;
+  shape.back() = cols;
+  if (!IsValidNzShape(physical, shape, dtype, bytes)) {
+    return {};
+  }
+  size_t stride = 1;
+  for (size_t i = rank; i > 0; --i) {
+    if (strides[i - 1] != SizeToLong(stride)) {
+      return {};
+    }
+    stride *= LongToSize(shape[i - 1]);
+  }
+  return shape;
+}
+
+bool NzViewInBounds(const TensorStorageInfo &info, size_t elements) {
+  if (info.strides.size() != info.shape.size() || info.storage_offset >= elements) {
+    return false;
+  }
+  size_t remaining = elements - 1 - info.storage_offset;
+  for (size_t i = 0; i < info.shape.size(); ++i) {
+    if (info.shape[i] <= 0 || info.strides[i] < 0) {
+      return false;
+    }
+    const auto step = LongToSize(info.strides[i]);
+    const auto last = LongToSize(info.shape[i] - 1);
+    if (step != 0 && last > remaining / step) {
+      return false;
+    }
+    remaining -= last * step;
+  }
+  return true;
+}
+
+void GatherNzView(const TensorStorageInfo &info, const uint8_t *base, uint8_t *output, size_t item_size) {
+  const size_t count = SizeOf(info.shape);
+  for (size_t pos = 0; pos < count; ++pos) {
+    size_t index = info.storage_offset;
+    size_t linear = pos;
+    for (size_t i = info.shape.size(); i > 0; --i) {
+      const auto dim = LongToSize(info.shape[i - 1]);
+      index += (linear % dim) * LongToSize(info.strides[i - 1]);
+      linear /= dim;
+    }
+    (void)std::copy_n(base + index * item_size, item_size, output + pos * item_size);
+  }
+}
+
+bool ReadNzView(const std::vector<uint8_t> &packed, const DeviceAddressExt &src, const DeviceAddressExt &dst,
+                const DeviceAddress &address) {
+  const auto &info = *src.tensor_storage_info_;
+  const auto shape = NzViewBase(info, src.dtype_id_, packed.size());
+  if (shape.empty() || src.shape_vector_ != info.shape || dst.shape_vector_ != info.shape ||
+      address.GetSize() != NBytesOf(dst.dtype_id_, info.shape) || !NzViewInBounds(info, SizeOf(shape))) {
+    MS_LOG(EXCEPTION) << "Invalid FRACTAL_NZ storage for device to host copy: " << src.ToString();
+  }
+  std::vector<uint8_t> base(NBytesOf(src.dtype_id_, shape));
+  const trans::FormatArgs args{packed.data(), packed.size(),  kOpFormat_NCHW, kOpFormat_FRAC_NZ,
+                               shape,         info.ori_shape, src.dtype_id_};
+  if (!trans::TransFormatFromDeviceToHost(args, base.data(), 1)) {
+    return false;
+  }
+  const auto item_size = abstract::TypeIdSize(src.dtype_id_);
+  if (src.dtype_id_ == dst.dtype_id_) {
+    GatherNzView(info, base.data(), static_cast<uint8_t *>(address.GetDevicePtr()), item_size);
+    return true;
+  }
+  std::vector<uint8_t> view(NBytesOf(src.dtype_id_, info.shape));
+  GatherNzView(info, base.data(), view.data(), item_size);
+  const trans::TypeIdArgs type_args{view.data(), abstract::ShapeSize(info.shape), src.dtype_id_, dst.dtype_id_,
+                                    address.GetSize()};
+  return trans::TransDataType(type_args, address.GetDevicePtr());
+}
+
 ShapeVector GetDeviceShape(ShapeVector *host_shape, const DeviceAddress *src_device_address,
                            const DeviceAddressExtPtr &src_ext) {
   MS_EXCEPTION_IF_NULL(host_shape);
+  const auto &info = src_ext->tensor_storage_info_;
+  // A regular view has one original stride per original dimension. NZ producers
+  // record the physical shape alongside the original logical strides instead.
+  if (src_ext->format_ == Format::FRACTAL_NZ && info != nullptr && info->ori_shape.size() != info->ori_strides.size()) {
+    if (src_ext->shape_vector_ != *host_shape || info->shape != *host_shape ||
+        info->strides.size() != host_shape->size() ||
+        !IsValidNzShape(info->ori_shape, *host_shape, src_ext->dtype_id_, src_device_address->GetSize())) {
+      MS_LOG(EXCEPTION) << "Invalid FRACTAL_NZ storage for device to host copy: " << src_ext->ToString();
+    }
+    return info->ori_shape;
+  }
   ShapeVector device_shape;
   auto node_index = src_device_address->GetNodeIndex();
   if (src_ext->format_ == Format::FRACTAL_NZ || src_ext->format_ == Format::NCDHW) {
@@ -881,6 +1028,9 @@ bool AscendResManager::CopyDeviceToHostForDiffFormat(const DeviceAddress *dst_de
     MS_LOG(ERROR) << "Failed sync stream : " << stream_id;
     return false;
   }
+  if (IsNzView(*src_ext, host_tmp.size())) {
+    return ReadNzView(host_tmp, *src_ext, *dst_ext, *dst_device_address);
+  }
   // Trans shape.
   ShapeVector host_shape = dst_ext->shape_vector_;
   if (host_shape.empty()) {
@@ -979,7 +1129,8 @@ bool AscendResManager::AsyncDeviceToHost(const DeviceAddressPtr &dst_device_sync
 
   // Check format.
   static const std::set<Format> basic_format = {Format::NCHW, Format::DEFAULT_FORMAT, Format::NCDHW, Format::ND};
-  if (basic_format.find(src_ext->format_) == basic_format.end()) {
+  if (basic_format.find(src_ext->format_) == basic_format.end() &&
+      !IsDenseFormatAlias(*src_ext, *dst_ext, src_device_address->GetSize(), dst_device_address->GetSize())) {
     MS_LOG(DEBUG) << "Can not copy from device to host directly, format is different, src:"
                   << src_device_address->ToString() << " metadata:" << src_ext->ToString()
                   << " dst:" << dst_device_address->ToString() << " metadata:" << dst_ext->ToString();

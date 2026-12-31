@@ -76,6 +76,9 @@ struct TensorStorageInfo {
   std::vector<int64_t> ori_shape;
   std::vector<int64_t> ori_strides;
   bool is_contiguous{false};
+  // A metadata-only format change keeps the original dense byte order.
+  // Ordinary views and outputs of physical format conversions leave this unset.
+  bool is_dense_format_alias{false};
 };
 using TensorStorageInfoPtr = std::shared_ptr<TensorStorageInfo>;
 using TensorStorageInfoPtrList = std::vector<TensorStorageInfoPtr>;
