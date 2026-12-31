@@ -34,11 +34,10 @@ permissions:
   pull-requests: write
   statuses: write
 
-# Reconcile current API state, so coalescing pending events does not replay an
-# obsolete approval. A running writer must finish before the next one starts.
+# Keep independent PR events queued while serializing shared status writes.
 concurrency:
   group: reviewer-approval-gate
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   reconcile:
