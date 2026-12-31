@@ -99,6 +99,10 @@ class device(metaclass=_DeviceMeta):
 
 
 has_lapack = True
+# PyTorch-compatible customer OpBuilder.cxx_args() implementations read
+# torch._C._GLIBCXX_USE_CXX11_ABI to select the ABI compiler flag. Keep this
+# compatibility metadata aligned with the ABI=1 build being added to MindSpore.
+_GLIBCXX_USE_CXX11_ABI = 1
 
 
 def _jit_set_profiling_executor(mode):
