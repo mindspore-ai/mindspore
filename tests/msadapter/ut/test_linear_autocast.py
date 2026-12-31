@@ -47,8 +47,27 @@ def test_linear_without_autocast_rejects_mismatched_dtype():
     inputs = msa.randn(2, 4, dtype=msa.float32)
     weight = msa.randn(3, 4, dtype=msa.bfloat16)
     try:
-        F.linear(inputs, weight)
+        output = F.linear(inputs, weight)
+        # Pynative reports type errors lazily, so force evaluation of the output metadata.
+        _ = output.shape
     except Exception as exc:  # pylint: disable=broad-except
         assert "dtype" in str(exc) or "Dense" in str(exc)
     else:
         raise AssertionError("linear should reject mismatched dtypes without autocast")
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend"], level_mark="level0", card_mark="onecard")
+def test_linear_autocast_preserves_double():
+    """
+    Feature: Double precision linear under autocast.
+    Description: Pass double input, weight and bias that would round in bfloat16.
+    Expectation: Both the output dtype and the double precision result are preserved.
+    """
+    ms.set_device("CPU")
+    inputs = msa.tensor([[1.001]], dtype=msa.float64)
+    weight = msa.tensor([[1.002]], dtype=msa.float64)
+    bias = msa.tensor([0.003], dtype=msa.float64)
+    with msa.autocast(device_type="cpu", dtype=msa.bfloat16):
+        output = F.linear(inputs, weight, bias)
+    assert output.dtype == msa.float64
+    assert abs(output.item() - (1.001 * 1.002 + 0.003)) < 1e-12
