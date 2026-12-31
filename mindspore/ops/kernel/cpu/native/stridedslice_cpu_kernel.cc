@@ -15,14 +15,18 @@
  */
 
 #include "kernel/cpu/native/stridedslice_cpu_kernel.h"
+#include <cstdint>
+#include <cstdlib>
 #include <utility>
 #include <functional>
 #include <algorithm>
+#include <limits>
 #include <unordered_map>
+#include <vector>
 #include <complex>
 #include "include/utils/thread_pool.h"
-
 #include "include/runtime/hardware_abstract/kernel_base/kernel_utils.h"
+#include "kernel/cpu/nnacl/errorcode.h"
 
 namespace mindspore {
 namespace kernel {
@@ -33,6 +37,59 @@ constexpr size_t kStridedSliceOutputsNum = 1;
 
 using complex64 = std::complex<float>;
 using complex128 = std::complex<double>;
+
+// Non-empty slices require positive dimensions and representable element offsets.
+int64_t SliceElementCount(ShapeVector::const_iterator first, ShapeVector::const_iterator last) {
+  int64_t count = 1;
+  for (; first != last; ++first) {
+    if (*first <= 0 || count > INT64_MAX / *first) {
+      return 0;
+    }
+    count *= *first;
+  }
+  return count;
+}
+
+bool IsMasked(int64_t mask, size_t index) {
+  return index < std::numeric_limits<int64_t>::digits && (mask & (int64_t{1} << index)) != 0;
+}
+
+size_t CountInputAxes(size_t first, size_t slice_len, int64_t new_axis_mask) {
+  size_t count = 0;
+  for (size_t j = first; j < slice_len; ++j) {
+    if (!IsMasked(new_axis_mask, j)) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+bool SetSliceAxis(StridedSliceStruct *slice, size_t axis, int64_t start, int64_t finish, int64_t stride, bool shrink) {
+  const int64_t dim = slice->in_shape_[axis];
+  if (start < 0) {
+    start += dim;
+  }
+  if (finish < 0) {
+    finish += dim;
+  }
+  if (shrink) {
+    // A shrink selects one index, so validate it before clamping and ignore the supplied end.
+    if (stride < 0 || start < 0 || start >= dim) {
+      return false;
+    }
+    finish = start + 1;
+    stride = 1;
+  } else if (stride == 0) {
+    return false;
+  }
+  // Any |stride| >= INT32_MAX visits at most one index along a dim <= INT32_MAX, so clamp while preserving sign.
+  stride = std::clamp<int64_t>(stride, -INT32_MAX, INT32_MAX);
+  start = stride > 0 ? std::clamp<int64_t>(start, 0, dim) : std::clamp<int64_t>(start, -1, dim - 1);
+  slice->begins_[axis] = LongToInt(start);
+  slice->ends_[axis] = LongToInt(std::clamp<int64_t>(finish, -1, dim));
+  slice->strides_[axis] = LongToInt(stride);
+  return true;
+}
 }  // namespace
 
 bool StridedSliceCpuKernelMod::Init(const std::vector<KernelTensor *> &inputs,
@@ -67,7 +124,8 @@ int StridedSliceCpuKernelMod::Resize(const std::vector<KernelTensor *> &inputs,
                   << input_shape_.size() << "D.";
     return KRET_RESIZE_FAILED;
   }
-  parallel_ = MatchParallelPattern();
+  slice_struct_.base_.thread_nr_ = 1;
+  parallel_ = !CheckNullInput(input_shape_) && !CheckNullInput(output_shape_) && MatchParallelPattern();
   if (parallel_) {
     InitParallelParam();
   }
@@ -112,31 +170,26 @@ bool StridedSliceCpuKernelMod::MatchParallelPattern() {
 }
 
 void StridedSliceCpuKernelMod::InitParallelParam() {
-  auto idx = IntToSize(split_axis_);
-  outer_ = LongToInt(std::accumulate(input_shape_.begin(), input_shape_.begin() + IntToLong(split_axis_), int64_t(1),
-                                     std::multiplies<int64_t>()));
-  inner_ = LongToInt(std::accumulate(input_shape_.begin() + IntToLong(split_axis_) + 1, input_shape_.end(), int64_t(1),
-                                     std::multiplies<int64_t>()));
-
-  auto thread_pool = GetActorMgrInnerThreadPool();
-  int max_thread_num = SizeToInt(thread_pool->GetKernelThreadNum());
-  int thread_num = 1;
-  if (outer_ == 1) {
-    parallel_strategy_ = kOnSplitAxis;
-    thread_num = std::max(thread_num, std::min(LongToInt(output_shape_[idx]), max_thread_num));
-    cal_num_per_thread_ = UP_DIV(output_shape_[idx], thread_num);
-  } else {
-    parallel_strategy_ = kOnOuter;
-    thread_num = std::min(outer_, max_thread_num);
-    cal_num_per_thread_ = UP_DIV(outer_, thread_num);
+  const auto axis = input_shape_.cbegin() + split_axis_;
+  outer_ = SliceElementCount(input_shape_.cbegin(), axis);
+  inner_ = SliceElementCount(axis + 1, input_shape_.cend());
+  int64_t count = outer_ == 1 ? output_shape_[static_cast<size_t>(split_axis_)] : outer_;
+  if (count <= 0 || inner_ == 0) {
+    parallel_ = false;
+    return;
   }
+
+  parallel_strategy_ = outer_ == 1 ? kOnSplitAxis : kOnOuter;
+  auto thread_pool = GetActorMgrInnerThreadPool();
+  int max_thread_num = SizeToInt(std::clamp<size_t>(thread_pool->GetKernelThreadNum(), 1, INT32_MAX));
+  int thread_num = static_cast<int>(std::min<int64_t>(count, max_thread_num));
+  cal_num_per_thread_ = 1 + (count - 1) / thread_num;
   slice_struct_.base_.thread_nr_ = thread_num;
 }
 
-void StridedSliceCpuKernelMod::InitSliceParam(std::vector<int64_t> *begin, std::vector<int64_t> *end,
-                                              std::vector<int64_t> *stride,
+bool StridedSliceCpuKernelMod::InitSliceParam(const int64_t *begin, const int64_t *end, const int64_t *stride,
                                               const std::vector<kernel::KernelTensor *> &inputs) {
-  static const std::unordered_map<TypeId, std::pair<TypeIdC, int>> type_convert_map = {
+  static const std::unordered_map<TypeId, std::pair<TypeIdC, size_t>> type_convert_map = {
     {kNumberTypeBool, {::kNumberTypeBool, sizeof(bool)}},
     {kNumberTypeInt8, {::kNumberTypeInt8, sizeof(int8_t)}},
     {kNumberTypeInt16, {::kNumberTypeInt16, sizeof(int16_t)}},
@@ -153,64 +206,156 @@ void StridedSliceCpuKernelMod::InitSliceParam(std::vector<int64_t> *begin, std::
 
   auto type_pair = type_convert_map.find(dtype_);
   if (type_pair == type_convert_map.end()) {
-    MS_LOG(EXCEPTION) << "For '" << kernel_name_ << "', the dtype of 'input_x' is " << TypeIdToType(dtype_)->ToString()
-                      << ", which is not supported.";
+    MS_LOG(ERROR) << "For '" << kernel_name_ << "', unsupported input type: " << dtype_;
+    return false;
   }
   data_size_ = type_pair->second.second;
   slice_struct_.data_type_ = type_pair->second.first;
-  auto input_shape_pad = input_shape_;
-  FillEmptyDims(kernel_name_, begin, end, stride, &input_shape_pad);
-  ParseStrideSliceMasks(inputs, begin, end, stride, input_shape_pad);
-
-  std::vector<int64_t> &_begin = *begin;
-  std::vector<int64_t> &_end = *end;
-  std::vector<int64_t> &_stride = *stride;
-  for (size_t i = 0; i < DIMENSION_8D; i++) {
-    slice_struct_.in_shape_[i] = LongToInt(input_shape_pad[i]);
-    slice_struct_.begins_[i] = LongToInt(_begin[i]);
-    slice_struct_.ends_[i] = LongToInt(_end[i]);
-    slice_struct_.strides_[i] = LongToInt(_stride[i]);
+  // Ellipses, unspecified trailing axes and padding all retain the identity slice.
+  const size_t rank = input_shape_.size();
+  for (size_t axis = 0; axis < DIMENSION_8D; ++axis) {
+    const int64_t dim = axis < rank ? input_shape_[axis] : 1;
+    if (dim < 0 || dim > INT32_MAX) {
+      MS_LOG(ERROR) << "For '" << kernel_name_ << "', invalid input dimension " << dim << " at axis " << axis;
+      return false;
+    }
+    slice_struct_.in_shape_[axis] = LongToInt(dim);
+    slice_struct_.begins_[axis] = 0;
+    slice_struct_.ends_[axis] = LongToInt(dim);
+    slice_struct_.strides_[axis] = 1;
   }
+
+  const auto begin_mask = inputs[kIndex4]->GetValueWithCheck<int64_t>();
+  const auto end_mask = inputs[kIndex5]->GetValueWithCheck<int64_t>();
+  const auto ellipsis_mask = inputs[kIndex6]->GetValueWithCheck<int64_t>();
+  const auto new_axis_mask = inputs[kIndex7]->GetValueWithCheck<int64_t>();
+  const auto shrink_axis_mask = inputs[kIndex8]->GetValueWithCheck<int64_t>();
+  if (std::min({begin_mask, end_mask, ellipsis_mask, new_axis_mask, shrink_axis_mask}) < 0 ||
+      (ellipsis_mask & (ellipsis_mask - 1)) != 0) {
+    MS_LOG(ERROR) << "For '" << kernel_name_ << "', masks must be non-negative with at most one ellipsis.";
+    return false;
+  }
+
+  const size_t slice_len = LongToSize(begin_shape_[kIndex0]);
+  size_t i = 0;
+  for (size_t j = 0; j < slice_len; ++j) {
+    if (IsMasked(ellipsis_mask, j)) {
+      // Reserve only the input axes consumed by specs following the ellipsis.
+      const size_t remaining = CountInputAxes(j + 1, slice_len, new_axis_mask);
+      if (remaining > rank - i) {
+        MS_LOG(ERROR) << "For '" << kernel_name_ << "', invalid ellipsis at index " << j;
+        return false;
+      }
+      i = rank - remaining;
+      continue;
+    }
+    if (IsMasked(new_axis_mask, j)) {
+      continue;
+    }
+    if (i >= rank) {
+      MS_LOG(ERROR) << "For '" << kernel_name_ << "', too many slice indices for input rank " << rank;
+      return false;
+    }
+    const auto start = IsMasked(begin_mask, j) ? (stride[j] < 0 ? -1 : 0) : begin[j];
+    const auto finish = IsMasked(end_mask, j) ? (stride[j] < 0 ? -input_shape_[i] - 1 : input_shape_[i]) : end[j];
+    if (!SetSliceAxis(&slice_struct_, i, start, finish, stride[j], IsMasked(shrink_axis_mask, j))) {
+      MS_LOG(ERROR) << "For '" << kernel_name_ << "', invalid slice at index " << j;
+      return false;
+    }
+    ++i;
+  }
+  return true;
+}
+
+bool StridedSliceCpuKernelMod::CheckSliceSize(size_t input_size, size_t output_size) const {
+  const auto input_count = SliceElementCount(input_shape_.cbegin(), input_shape_.cend());
+  auto output_count = SliceElementCount(output_shape_.cbegin(), output_shape_.cend());
+  if (input_count == 0 || output_count == 0 || static_cast<uint64_t>(input_count) > input_size / data_size_ ||
+      static_cast<uint64_t>(output_count) != output_size / data_size_) {
+    return false;
+  }
+
+  // Divide out each loop extent to check the exact write count without overflowing a product.
+  for (size_t i = 0; i < DIMENSION_8D; ++i) {
+    int64_t stride = slice_struct_.strides_[i];
+    int64_t span = static_cast<int64_t>(slice_struct_.ends_[i]) - slice_struct_.begins_[i];
+    if (stride > 0 ? span <= 0 : span >= 0) {
+      return false;
+    }
+    int64_t steps = 1 + (std::abs(span) - 1) / std::abs(stride);
+    if (output_count % steps != 0) {
+      return false;
+    }
+    output_count /= steps;
+  }
+  return output_count == 1;
+}
+
+bool StridedSliceCpuKernelMod::CanRunParallel(const std::vector<KernelTensor *> &inputs) const {
+  if (!parallel_ || slice_struct_.base_.thread_nr_ < 2 || inputs[kIndex7]->GetValueWithCheck<int64_t>() != 0 ||
+      inputs[kIndex8]->GetValueWithCheck<int64_t>() != 0) {
+    return false;
+  }
+  // Matching shapes alone cannot rule out a reversed non-split axis.
+  const auto idx = static_cast<size_t>(split_axis_);
+  for (size_t i = 0; i < DIMENSION_8D; ++i) {
+    if (i != idx && (slice_struct_.begins_[i] != 0 || slice_struct_.ends_[i] != slice_struct_.in_shape_[i] ||
+                     slice_struct_.strides_[i] != 1)) {
+      return false;
+    }
+  }
+  int64_t split_len = parallel_strategy_ == kOnOuter ? output_shape_[idx] : cal_num_per_thread_;
+  if (split_len > INT32_MAX || output_shape_[idx] > input_shape_[idx]) {
+    return false;
+  }
+  int64_t begin = slice_struct_.begins_[idx];
+  int64_t stride = slice_struct_.strides_[idx];
+  int64_t last = begin + (output_shape_[idx] - 1) * stride;
+  if (begin < 0 || begin >= input_shape_[idx] || last < 0 || last >= input_shape_[idx]) {
+    return false;
+  }
+  // CheckSliceSize already bounds the inner block by the input buffer.
+  size_t inner_size = LongToSize(inner_) * data_size_;
+  return inner_size <= static_cast<size_t>(PTRDIFF_MAX) / LongToSize(std::abs(stride));
 }
 
 common::Status StridedSliceCpuKernelMod::RunTaskOnOuter(const uint8_t *input_addr, uint8_t *output_addr,
-                                                        int start_pos) {
-  auto idx = IntToSize(split_axis_);
-  int begin_index = slice_struct_.begins_[idx];
-  int inner_size = inner_ * data_size_;
-  const uint8_t *cur_in_ptr =
-    input_addr + IntToSize((start_pos * LongToInt(input_shape_[idx]) + begin_index) * inner_size);
-  uint8_t *cur_out_ptr = output_addr + IntToSize(start_pos * LongToInt(output_shape_[idx]) * inner_size);
-  int cur_outer = outer_ - start_pos;
+                                                        int64_t start_pos) {
+  int64_t cur_outer = outer_ - start_pos;
   if (cur_outer <= 0) {
     return common::SUCCESS;
   }
-  cur_outer = cur_outer > cal_num_per_thread_ ? cal_num_per_thread_ : cur_outer;
-  FastStride(cur_in_ptr, cur_out_ptr, LongToInt(output_shape_[idx]), slice_struct_.strides_[idx], cur_outer, inner_size,
-             LongToSize(input_shape_[idx]) * inner_size);
+  cur_outer = std::min(cur_outer, cal_num_per_thread_);
+  const auto idx = static_cast<size_t>(split_axis_);
+  size_t inner_size = LongToSize(inner_) * data_size_;
+  int64_t in_index = start_pos * input_shape_[idx] + slice_struct_.begins_[idx];
+  const uint8_t *cur_in_ptr = input_addr + LongToSize(in_index) * inner_size;
+  uint8_t *cur_out_ptr = output_addr + LongToSize(start_pos * output_shape_[idx]) * inner_size;
+  FastStride(cur_in_ptr, cur_out_ptr, LongToInt(output_shape_[idx]), slice_struct_.strides_[idx], LongToSize(cur_outer),
+             inner_size, LongToSize(input_shape_[idx]) * inner_size);
   return common::SUCCESS;
 }
 
 common::Status StridedSliceCpuKernelMod::RunTaskOnSplitAxis(const uint8_t *input_addr, uint8_t *output_addr,
-                                                            int start_pos) {
-  auto idx = IntToSize(split_axis_);
-  int begin_index = slice_struct_.begins_[idx];
-  int inner_size = inner_ * data_size_;
-  const uint8_t *cur_in_ptr = input_addr + (start_pos * slice_struct_.strides_[idx] + begin_index) * inner_size;
-  uint8_t *cur_out_ptr = output_addr + start_pos * inner_size;
-  int cal_axis_num = LongToInt(output_shape_[idx]) - start_pos;
+                                                            int64_t start_pos) {
+  const auto idx = static_cast<size_t>(split_axis_);
+  int64_t cal_axis_num = output_shape_[idx] - start_pos;
   if (cal_axis_num <= 0) {
     return common::SUCCESS;
   }
-  cal_axis_num = cal_axis_num > cal_num_per_thread_ ? cal_num_per_thread_ : cal_axis_num;
-  FastStride(cur_in_ptr, cur_out_ptr, cal_axis_num, slice_struct_.strides_[idx], 1, inner_size, 0);
+  cal_axis_num = std::min(cal_axis_num, cal_num_per_thread_);
+  size_t inner_size = LongToSize(inner_) * data_size_;
+  int64_t in_index = start_pos * slice_struct_.strides_[idx] + slice_struct_.begins_[idx];
+  const uint8_t *cur_in_ptr = input_addr + LongToSize(in_index) * inner_size;
+  uint8_t *cur_out_ptr = output_addr + LongToSize(start_pos) * inner_size;
+  FastStride(cur_in_ptr, cur_out_ptr, LongToInt(cal_axis_num), slice_struct_.strides_[idx], 1, inner_size, 0);
   return common::SUCCESS;
 }
 
 void StridedSliceCpuKernelMod::ParallelRun(const uint8_t *input_addr, uint8_t *output_addr, int thread_num) {
   int thread_index = 0;
   std::vector<common::Task> tasks;
-  std::function<common::Status(StridedSliceCpuKernelMod *, const uint8_t *, uint8_t *, int)> execute_func;
+  std::function<common::Status(StridedSliceCpuKernelMod *, const uint8_t *, uint8_t *, int64_t)> execute_func;
   if (parallel_strategy_ == kOnOuter) {
     execute_func = &StridedSliceCpuKernelMod::RunTaskOnOuter;
   } else if (parallel_strategy_ == kOnSplitAxis) {
@@ -220,8 +365,8 @@ void StridedSliceCpuKernelMod::ParallelRun(const uint8_t *input_addr, uint8_t *o
   }
 
   while (thread_index < thread_num) {
-    (void)tasks.emplace_back(
-      std::bind(execute_func, this, input_addr, output_addr, thread_index * cal_num_per_thread_));
+    int64_t start_pos = static_cast<int64_t>(thread_index) * cal_num_per_thread_;
+    (void)tasks.emplace_back(std::bind(execute_func, this, input_addr, output_addr, start_pos));
     thread_index++;
   }
   ParallelLaunch(tasks);
@@ -236,32 +381,50 @@ bool StridedSliceCpuKernelMod::LaunchKernel(const std::vector<kernel::KernelTens
                       << ", but got " << inputs.size();
   }
   CHECK_KERNEL_OUTPUTS_NUM(outputs.size(), kStridedSliceOutputsNum, kernel_name_);
+  if (CheckNullInput(output_shape_)) {
+    return true;
+  }
+
+  const auto num_axes = begin_shape_[kIndex0];
+  if (num_axes < 0 || begin_shape_ != end_shape_ || begin_shape_ != stride_shape_) {
+    MS_LOG(ERROR) << "For '" << kernel_name_ << "', invalid begin, end or stride length.";
+    return false;
+  }
+  const S *begin = nullptr;
+  const S *end = nullptr;
+  const S *stride = nullptr;
+  if (num_axes > 0) {
+    begin = GetDeviceAddress<S>(inputs, kIndex1);
+    end = GetDeviceAddress<S>(inputs, kIndex2);
+    stride = GetDeviceAddress<S>(inputs, kIndex3);
+    size_t min_size = std::min({inputs[kIndex1]->size(), inputs[kIndex2]->size(), inputs[kIndex3]->size()});
+    if (begin == nullptr || end == nullptr || stride == nullptr ||
+        static_cast<uint64_t>(num_axes) > min_size / sizeof(S)) {
+      MS_LOG(ERROR) << "For '" << kernel_name_ << "', missing or undersized slice parameters.";
+      return false;
+    }
+  }
+  if (!InitSliceParam(begin, end, stride, inputs)) {
+    return false;
+  }
+  if (!CheckSliceSize(inputs[kIndex0]->size(), outputs[kIndex0]->size())) {
+    MS_LOG(ERROR) << "For '" << kernel_name_ << "', slice size does not match the tensor buffers.";
+    return false;
+  }
   auto input_addr = GetDeviceAddress<uint8_t>(inputs, kIndex0);
   auto output_addr = GetDeviceAddress<uint8_t>(outputs, kIndex0);
-
-  // for begin, end, stride are tensors
-  std::vector<int64_t> begin;
-  std::vector<int64_t> end;
-  std::vector<int64_t> stride;
-  auto begin_ptr = GetDeviceAddress<S>(inputs, kIndex1);
-  auto end_ptr = GetDeviceAddress<S>(inputs, kIndex2);
-  auto strides_ptr = GetDeviceAddress<S>(inputs, kIndex3);
-  for (int64_t i = 0; i < begin_shape_[kIndex0]; i++) {
-    begin.push_back(static_cast<int64_t>(begin_ptr[i]));
+  if (input_addr == nullptr || output_addr == nullptr) {
+    MS_LOG(ERROR) << "For '" << kernel_name_ << "', input or output address is null.";
+    return false;
   }
-  for (int64_t i = 0; i < end_shape_[kIndex0]; i++) {
-    end.push_back(static_cast<int64_t>(end_ptr[i]));
+  if (CanRunParallel(inputs)) {
+    ParallelRun(input_addr, output_addr, slice_struct_.base_.thread_nr_);
+    return true;
   }
-  for (int64_t i = 0; i < stride_shape_[kIndex0]; i++) {
-    stride.push_back(static_cast<int64_t>(strides_ptr[i]));
-  }
-  InitSliceParam(&begin, &end, &stride, inputs);
-
-  int thread_num = slice_struct_.base_.thread_nr_;
-  if (parallel_ && thread_num >= 2) {
-    ParallelRun(input_addr, output_addr, thread_num);
-  } else {
-    (void)DoStridedSliceIn8D(input_addr, output_addr, &slice_struct_);
+  int ret = DoStridedSliceIn8D(input_addr, output_addr, &slice_struct_);
+  if (ret != NNACL_OK) {
+    MS_LOG(ERROR) << "For '" << kernel_name_ << "', DoStridedSliceIn8D failed with error code " << ret;
+    return false;
   }
   return true;
 }

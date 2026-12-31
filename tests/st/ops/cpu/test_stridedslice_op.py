@@ -18,6 +18,7 @@ import platform
 import numpy as np
 import pytest
 
+import mindspore as ms
 import mindspore.context as context
 import mindspore.nn as nn
 from mindspore import Tensor
@@ -141,3 +142,22 @@ def test_slice_functional_with_attr_int64_complex(dtype):
     expect = np.array([[[5., 5., 5.],
                         [6., 7., 8.]]]).astype(dtype)
     assert (output.asnumpy() == expect).all()
+
+
+@arg_mark(plat_marks=['cpu_linux'], level_mark='level1', card_mark='onecard')
+@pytest.mark.parametrize("side, dtype", [(46341, np.int8), (23171, np.float32)])
+def test_strided_slice_large_offset(side, dtype):
+    """
+    Feature: CPU StridedSlice in graph mode.
+    Description: Slice the last element when the element or byte offset exceeds INT32_MAX.
+    Expectation: The result has shape (1, 1, 1) and contains the sentinel value.
+    """
+    @ms.jit
+    def slice_last(x):
+        return ops.strided_slice(x, (0, -1, -1), x.shape, (1, 1, 1))
+
+    data = np.zeros((1, side, side), dtype=dtype)
+    data[0, -1, -1] = 37
+    output = slice_last(ms.from_numpy(data))
+    assert output.shape == (1, 1, 1)
+    assert output.asnumpy().item() == 37
