@@ -134,6 +134,7 @@ _MS_OP_TO_TORCH = {
     "Min": "min",
     "ProdExt": "prod",
     "ReduceAll": "all",
+    "ReduceMax": "amax",
     "ArgSort": "argsort",
     "SortExt": "sort",
     "Sort": "sort",
@@ -244,6 +245,7 @@ _MS_OP_TO_TORCH = {
 _MISSING = object()
 _TORCH_OP_SCHEMAS = {
     "add": (("input", "other", "alpha"), (_MISSING, _MISSING, 1)),
+    "amax": (("input", "dim", "keepdim"), (_MISSING, (), False)),
     "chunk": (("input", "chunks", "dim"), (_MISSING, _MISSING, 0)),
     "linear": (("input", "weight", "bias"), (_MISSING, _MISSING, None)),
     "mean": (("input", "dim", "keepdim", "dtype"), (_MISSING, None, False, None)),

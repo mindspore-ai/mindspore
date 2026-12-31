@@ -26,7 +26,9 @@ def argmin(input, dim=None, keepdim=False):
 
 # amax
 has_amax = hasattr(mindspore.mint, 'amax')
-def amax(input, dim, keepdim=False):
+def amax(input, dim=None, keepdim=False):
+    if dim is None:
+        dim = ()
     if use_pyboost() and has_amax:
         return mindspore.mint.amax(input, dim, keepdim)
     return ops.amax(input, dim, keepdim)
