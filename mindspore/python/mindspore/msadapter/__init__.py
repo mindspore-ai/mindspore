@@ -323,9 +323,26 @@ def inplace_apply_func(tensor_list, inv_scale):
         tensor_list[idx].copy_(ops.mul(tensor_list[idx], inv_scale))
 
 def _amp_foreach_non_finite_check_and_unscale_(main_grads, found_inf, inv_scale):
-    inplace_apply_func(main_grads, inv_scale)
+    """Accumulate overflow across gradients and dtype buckets on the same device."""
+    overflow = found_inf != 0
     for grad in main_grads:
-        found_inf = ops.logical_and(found_inf, ops.logical_not(ops.isfinite(grad)).all())
+        overflow = ops.logical_or(overflow, ops.logical_not(ops.isfinite(grad).all()))
+    found_inf.copy_(overflow.to(dtype=found_inf.dtype))
+    inplace_apply_func(main_grads, inv_scale)
+
+
+def _amp_update_scale_(scale, growth_tracker, found_inf, growth_factor, backoff_factor, growth_interval):
+    """Back off after a skipped step, or grow after consecutive finite steps."""
+    overflow = found_inf != 0
+    next_tracker = growth_tracker + 1
+    grow = next_tracker == growth_interval
+    candidate = scale * growth_factor
+    grown = ops.where(ops.logical_and(grow, ops.isfinite(candidate)), candidate, scale)
+    scale.copy_(ops.where(overflow, scale * backoff_factor, grown))
+    reset = ops.logical_or(overflow, grow)
+    growth_tracker.copy_(ops.where(reset, ops.zeros_like(growth_tracker), next_tracker))
+    return scale
+
 
 def get_num_threads():
     return os.cpu_count()
