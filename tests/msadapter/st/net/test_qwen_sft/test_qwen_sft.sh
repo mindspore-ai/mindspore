@@ -1,10 +1,9 @@
 #!/bin/bash
+set -eo pipefail
+: "${MS_DATASET_ROOT:?Start this case with run_ms_determin.sh or pytest}"
 export CUDA_DEVICE_MAX_CONNECTIONS=1
 export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
 export HCCL_CONNECT_TIMEOUT=3600
-
-source ../../../../scripts/set_path.sh
-MindSpeed_LLM_PATH=../../../../MindSpeed-Core-MS/MindSpeed-LLM
 
 NPUS_PER_NODE=8
 MASTER_ADDR=localhost
@@ -13,11 +12,9 @@ NNODES=1
 NODE_RANK=0
 WORLD_SIZE=$(($NPUS_PER_NODE*$NNODES))
 
-# please fill these path configurations
-CKPT_LOAD_DIR="/home/workspace/mindspore_dataset/msadapter/test_input/net/test_qwen_sft/ckpt"
-CKPT_SAVE_DIR="/home/workspace/mindspore_dataset/msadapter/test_input/net/test_qwen_sft/save"
-DATA_PATH="/home/workspace/mindspore_dataset/msadapter/test_input/net/test_qwen_sft/dataset/finetune_dataset/alpaca"
-TOKENIZER_PATH="/home/workspace/mindspore_dataset/msadapter/test_input/net/test_qwen_sft/R1"
+CKPT_LOAD_DIR="${MS_DATASET_ROOT}/test_qwen_sft/ckpt"
+DATA_PATH="${MS_DATASET_ROOT}/test_qwen_sft/dataset/finetune_dataset/alpaca"
+TOKENIZER_PATH="${MS_DATASET_ROOT}/test_qwen_sft/R1"
 
 TP=2
 PP=4
@@ -92,7 +89,6 @@ GPT_ARGS="
     --attention-softmax-in-fp32 \
     --use-distributed-optimizer \
     --sequence-parallel \
-    --reuse-fp32-param \
     --bf16
 "
 
@@ -115,15 +111,15 @@ OUTPUT_ARGS="
     --eval-interval 2000 \
     --eval-iters 0 \
     --log-throughput \
+    --exit-on-missing-checkpoint \
     --load ${CKPT_LOAD_DIR}
 "
 
-msrun $DISTRIBUTED_ARGS ${MindSpeed_LLM_PATH}/posttrain_gpt.py \
+msrun $DISTRIBUTED_ARGS "$(dirname "$0")/../run_deterministic.py" "${MindSpeed_LLM_PATH}/posttrain_gpt.py" \
     $GPT_ARGS \
     $DATA_ARGS \
     $CKPT_ARGS \
     $OUTPUT_ARGS \
     $TUNE_ARGS \
     --distributed-backend nccl \
-    --ai-framework mindspore \
-    | tee qwen_sft.txt
+    --ai-framework mindspore

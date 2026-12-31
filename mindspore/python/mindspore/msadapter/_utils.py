@@ -121,22 +121,21 @@ def _rebuild_tensor_v2(storage, storage_offset, size, stride, requires_grad, bac
             num_elemets = reduce(operator.mul, size)
 
         array = storage
+        if array.dtype == _bf16() and not support_bf16():
+            # ml_dtypes and MindSpore use the same BF16 bits. Casting to FP16
+            # here changes both the checkpoint dtype and its representable range.
+            array = array.view(np_dtype.bfloat16)
 
         if num_elemets == storage.size and _is_contiguous_by_shape_stride(size, stride):
-            if array.dtype == _bf16() and not support_bf16():
-                array = array.astype(np.float16)
             array = array.reshape(size)
             if isinstance(array, np.memmap):
                 array = array.copy()
             tensor = Tensor.from_numpy(array)
         else:
-            target_dtype = storage.dtype
-            if array.dtype == _bf16():
-                if support_bf16():
-                    array = array.view(np.float16)
-                else:
-                    array = array.astype(np.float16)
-                    target_dtype = array.dtype
+            target_dtype = array.dtype
+            if target_dtype == np_dtype.bfloat16:
+                # Expose the raw storage through a dtype with a NumPy buffer format.
+                array = array.view(np.uint16)
 
             itemsize = array.dtype.itemsize
             np_offset = storage_offset * itemsize

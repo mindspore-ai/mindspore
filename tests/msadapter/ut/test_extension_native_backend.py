@@ -111,8 +111,8 @@ def test_native_load_rejects_missing_source_and_propagates_builder_errors(monkey
         module.load("broken", [str(source)])
 
 
-def test_library_define_impl_and_torch_ops_dispatch_generic_schema(monkeypatch):
-    """Dispatch a schema through torch.ops using its arguments and devices."""
+def load_library_and_ops(monkeypatch):
+    """Load the registry and its torch.ops frontend without a device runtime."""
     library_path = CPP_EXTENSION.parents[1] / "library.py"
     ops_path = CPP_EXTENSION.parents[1] / "ops" / "__init__.py"
     package_modules = [
@@ -142,7 +142,12 @@ def test_library_define_impl_and_torch_ops_dispatch_generic_schema(monkeypatch):
     ops = importlib.util.module_from_spec(ops_spec)
     monkeypatch.setitem(sys.modules, "msadapter.ops", ops)
     ops_spec.loader.exec_module(ops)
+    return library, ops
 
+
+def test_library_define_impl_and_torch_ops_dispatch_generic_schema(monkeypatch):
+    """Dispatch a schema through torch.ops using its arguments and devices."""
+    library, ops = load_library_and_ops(monkeypatch)
     definition = library.Library("generic_fixture", "DEF")
     assert "generic_fixture" not in vars(ops)
     name = definition.define("scale(Tensor x, int factor=2) -> Tensor")
@@ -194,6 +199,59 @@ def test_library_define_impl_and_torch_ops_dispatch_generic_schema(monkeypatch):
     library.impl(definition, "optional", "Meta")(lambda x, y: (x, y))
     meta_tensor = DeviceTensor("meta")
     assert ops.generic_fixture.optional(meta_tensor) == (meta_tensor, None)
+
+
+def test_mindspeed_gmm_overloads(monkeypatch):
+    """MindSpeed registers named kernels but calls the packet with tensor or list groups."""
+    library, ops = load_library_and_ops(monkeypatch)
+    definition = library.Library("mindspeed", "DEF")
+    for suffix, group_type in (("Tensor", "Tensor?"), ("List", "int[]?")):
+        name = definition.define(
+            f"npu_gmm.{suffix}(Tensor original_weight, Tensor x, Tensor weight, *, Tensor? bias=None, "
+            f"{group_type} group_list=None, int? group_type=0, bool? gemm_fusion=False) -> Tensor"
+        )
+        assert name == "npu_gmm"
+    library.impl(definition, "npu_gmm.Tensor", "PrivateUse1")(lambda *args, **kwargs: "tensor")
+    library.impl(definition, "npu_gmm.List", "PrivateUse1")(lambda *args, **kwargs: "list")
+    library.impl(definition, "npu_gmm.Tensor", "Meta")(lambda *args, **kwargs: "meta")
+    packet = ops.mindspeed.npu_gmm
+    x = types.SimpleNamespace(device="npu")
+    meta = types.SimpleNamespace(device="meta")
+    assert packet.Tensor is ops.mindspeed.npu_gmm.Tensor
+    assert packet.Tensor(meta, meta, meta) == "meta"
+    assert packet.List(x, x, x, group_list=None) == "list"
+    assert packet(x, x, x, group_list=x) == "tensor"
+    assert packet(x, x, x, group_list=[1, 2]) == "list"
+    assert packet(None, x, x, group_list=[1, 2]) == "list"
+    assert packet(x, x, x) == "tensor"
+    assert not hasattr(packet, "default")
+    with pytest.raises(AttributeError):
+        _ = packet.unknown
+    with pytest.raises(TypeError, match="No matching overload"):
+        packet(x, x, x, group_list=["bad"])
+    with pytest.raises(ValueError, match="Unsupported operator schema"):
+        definition.define("bad..Tensor(Tensor x) -> Tensor")
+
+
+def test_named_overload_coexists_with_default(monkeypatch):
+    """Keep the original handle and distinguish an optional list from optional elements."""
+    library, ops = load_library_and_ops(monkeypatch)
+    definition = library.Library("overloads", "DEF")
+    definition.define("apply(Tensor x, Tensor y) -> Tensor")
+    library.impl(definition, "apply", "CPU")(lambda x, y: "default")
+    original = ops.overloads.apply.default
+    definition.define("apply.Many(Tensor x, Tensor[]? values=None) -> Tensor")
+    library.impl(definition, "apply.Many", "CPU")(lambda x, values=None: "many")
+    x = types.SimpleNamespace(device="cpu")
+    packet = ops.overloads.apply
+    assert packet.default is original
+    assert packet(x, x) == "default"
+    assert packet(x, [x]) == "many"
+    assert packet(x, values=None) == "many"
+    with pytest.raises(TypeError, match="No matching overload"):
+        packet(x, [None])
+    with pytest.raises(RuntimeError, match="already defined"):
+        definition.define("apply.Many(Tensor x) -> Tensor")
 
 
 def test_library_rejects_duplicate_missing_ambiguous_and_invalid_calls(monkeypatch):
