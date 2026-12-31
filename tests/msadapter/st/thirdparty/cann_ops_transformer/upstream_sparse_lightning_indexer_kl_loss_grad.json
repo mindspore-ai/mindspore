@@ -1,0 +1,91 @@
+{
+  "repository": "https://gitcode.com/zlynn/ops-transformer.git",
+  "commit": "3f3d1a667ee50a41da31683012436c405c7eb9b7",
+  "repository_note": "ops-transformer working fork of the zlynn account, pristine checkout (no local modifications); the upstream project remote is not recorded in the fork's git remotes.",
+  "operator_directories": [
+    "attention/sparse_lightning_indexer_kl_loss_grad",
+    "attention/sparse_lightning_indexer_kl_loss_grad_metadata"
+  ],
+  "public_names": [
+    "cann_ops_transformer.sparse_lightning_indexer_kl_loss_grad",
+    "cann_ops_transformer.sparse_lightning_indexer_kl_loss_grad_metadata"
+  ],
+  "device_ops": "SparseLightningIndexerKLLossGrad / SparseLightningIndexerKLLossGradMetadata (CANN built-in ops-transformer component, not a vendor package)",
+  "aclnn": [
+    "aclnnSparseLightningIndexerKLLossGrad",
+    "aclnnSparseLightningIndexerKLLossGradMetadata"
+  ],
+  "chip_support_upstream": {
+    "Ascend 960DT series": true,
+    "Ascend 950PR/950DT series": true,
+    "Atlas A3 series": true,
+    "Atlas A2 series": true,
+    "Atlas 200I/500 A2 (inference)": false,
+    "Atlas inference series": false,
+    "Atlas training series": false,
+    "source": "product support tables of the vendored aclnnSparseLightningIndexerKLLossGrad.md and aclnnSparseLightningIndexerKLLossGradMetadata.md"
+  },
+  "build_availability": {
+    "cann": "9.3.0-beta.1",
+    "library": "libopapi.so",
+    "exported_symbols": [
+      "aclnnSparseLightningIndexerKLLossGrad",
+      "aclnnSparseLightningIndexerKLLossGradGetWorkspaceSize",
+      "aclnnSparseLightningIndexerKLLossGradMetadata",
+      "aclnnSparseLightningIndexerKLLossGradMetadataGetWorkspaceSize"
+    ],
+    "note": "nm -D on this host's libopapi.so exports all four two-phase entry points, so both operators run on-device without any chip-gate skip."
+  },
+  "files": {
+    "sparse_lightning_indexer_kl_loss_grad/LICENSE": "32a9fe9e42ffbeef62ad2a4cb6e0d9acba4bf95f84b78a1e16c05c5c4d34072e",
+    "sparse_lightning_indexer_kl_loss_grad/aclnnSparseLightningIndexerKLLossGrad.md": "f5647102fdc67722034daf11d8f197d3726f8d0881a7dc3d9eae409b48f241c2",
+    "sparse_lightning_indexer_kl_loss_grad/aclnnSparseLightningIndexerKLLossGrad_en.md": "bd9641a10d49a5f92be44c0eaa9e22a5ea4a023f8bb4f59bf006a59aa6158bfc",
+    "sparse_lightning_indexer_kl_loss_grad_metadata/LICENSE": "32a9fe9e42ffbeef62ad2a4cb6e0d9acba4bf95f84b78a1e16c05c5c4d34072e",
+    "sparse_lightning_indexer_kl_loss_grad_metadata/aclnnSparseLightningIndexerKLLossGradMetadata.md": "f151d8b0be7b5e338da8de53fa4ece5adbbdd928797fb12eaeb934c365dc04b8",
+    "sparse_lightning_indexer_kl_loss_grad_metadata/aclnnSparseLightningIndexerKLLossGradMetadata_en.md": "9450cda8455546bfafc4f9b8e23e28b751c259f5aeb67452e9a7553292ff5904"
+  },
+  "source_paths": {
+    "sparse_lightning_indexer_kl_loss_grad/LICENSE": "LICENSE",
+    "sparse_lightning_indexer_kl_loss_grad/aclnnSparseLightningIndexerKLLossGrad.md": "attention/sparse_lightning_indexer_kl_loss_grad/docs/aclnnSparseLightningIndexerKLLossGrad.md",
+    "sparse_lightning_indexer_kl_loss_grad/aclnnSparseLightningIndexerKLLossGrad_en.md": "attention/sparse_lightning_indexer_kl_loss_grad/docs/aclnnSparseLightningIndexerKLLossGrad_en.md",
+    "sparse_lightning_indexer_kl_loss_grad_metadata/LICENSE": "LICENSE",
+    "sparse_lightning_indexer_kl_loss_grad_metadata/aclnnSparseLightningIndexerKLLossGradMetadata.md": "attention/sparse_lightning_indexer_kl_loss_grad_metadata/docs/aclnnSparseLightningIndexerKLLossGradMetadata.md",
+    "sparse_lightning_indexer_kl_loss_grad_metadata/aclnnSparseLightningIndexerKLLossGradMetadata_en.md": "attention/sparse_lightning_indexer_kl_loss_grad_metadata/docs/aclnnSparseLightningIndexerKLLossGradMetadata_en.md"
+  },
+  "source_paths_note": "All source_paths values are ops-transformer repository-root relative; the LICENSE lives at the repository root.",
+  "test_source_boundary": {
+    "upstream_atk_cases": [],
+    "upstream_python_accuracy_suite": "attention/sparse_lightning_indexer_kl_loss_grad/tests/pytest/test_sparse_lightning_indexer_kl_loss_grad.py",
+    "reason": "The upstream pytest harness carries a complete CPU reference implementation (SparseLightningIndexerKLLossGradRef) plus its acceptance metric (relative_diff with diff_thd 0.005 / pct 99.5%, d_weights relaxed to 0.05). It is coupled to torch_npu and the MindSpeed tree layout, so the numeric reference was ported verbatim to numpy (sli_kl_loss_grad_reference.py, math unchanged) instead of vendored; the acceptance metric is ported with it.",
+    "uncopied_upstream_references": {
+      "files": {
+        "sparse_lightning_indexer_kl_loss_grad.py": "fe08dfb7476c6d6f23da30fd8699574ec9ea4ba6497867278537c83e976254e5",
+        "sparse_lightning_indexer_kl_loss_grad.cpp": "a2ad4ec2e84e98568d99b8245e75bf88584ff15c6c3d63fc97b79cab2c069f0a",
+        "test_sparse_lightning_indexer_kl_loss_grad.py": "7abeb444d39bf9a1b43d5120504b94605e9a769bddb5fa03739971e734d2c809",
+        "test_torch_sparse_lightning_indexer_kl_loss_grad_metadata.py": "9284170449aa57f9a9f6f93160c61c6f300253492b4723058c8712bda7eef486"
+      },
+      "source_paths": {
+        "sparse_lightning_indexer_kl_loss_grad.py": "attention/sparse_lightning_indexer_kl_loss_grad/torch_extension/sparse_lightning_indexer_kl_loss_grad.py",
+        "sparse_lightning_indexer_kl_loss_grad.cpp": "attention/sparse_lightning_indexer_kl_loss_grad/torch_extension/csrc/sparse_lightning_indexer_kl_loss_grad.cpp",
+        "test_sparse_lightning_indexer_kl_loss_grad.py": "attention/sparse_lightning_indexer_kl_loss_grad/tests/pytest/test_sparse_lightning_indexer_kl_loss_grad.py",
+        "test_torch_sparse_lightning_indexer_kl_loss_grad_metadata.py": "attention/sparse_lightning_indexer_kl_loss_grad_metadata/examples/test_torch_sparse_lightning_indexer_kl_loss_grad_metadata.py"
+      }
+    }
+  },
+  "numeric_standard": {
+    "recipe": "Build-verified recipe on Ascend 950DT (CANN 9.3.0-beta.1), mirroring the upstream pytest harness: variable-length TND inputs, N2=1, mask_mode=3 (rightDownCausal), cmp_ratio=4 with int32 cmp_residual_k per batch, int32 cu_seqlens_q/k, planner metadata pre-computed with the same attributes (num_heads_q=64, num_heads_k=1, head_dim=128, topk=512). On this build the planner call materializes all five optional tensors for real (seqused_q/seqused_k carry the per-batch lengths alongside the TND cumulative offsets) and the backward receives the reference target distribution attn_softmax_l1_norm, exactly like the upstream harness.",
+    "reference": "MS-owned numpy port of the upstream pytest reference (sli_kl_loss_grad_reference.py): per batch in float32, main-attention head-averaged sparse softmax target distribution, indexer S -> ReLU -> W-reduce -> softmax schedule, documented gradient dI = y * Z - p chained into dw / dq / scatter-added dk, with the upstream input-dtype truncation of the logit gradient. Device inputs are float16 (the upstream default case dtype is bfloat16; float16 is within the vendored product dtype list and reduces variance).",
+    "acceptance": "Upstream acceptance metric ported verbatim: relative_diff with diff_thd 0.005 (d_weights relaxed to 0.05), 99.5% of elements within threshold, max relative error < 0.1.",
+    "results": "Ascend 950DT (card 1, CANN 9.3.0-beta.1), ST suite 5/5 passed (UT 6/6, pycodestyle clean). Planner: single_tiny totalNum=16/former=1/remainProcess=0/remainCoreNum=16/usedCoreNum=16, multi_base totalNum=152/former=5/remainProcess=4/remainCoreNum=8/usedCoreNum=32 - totalNum matches the packed query rows exactly and the remaining fields satisfy the documented 950-series formulas (former = ceil(totalNum/aicCoreNum) with aicCoreNum=32). Backward numerics: both cases pass with 100% of elements inside the acceptance threshold on all four outputs (dq/dk/dw/softmax_out, no element above the relative-difference threshold)."
+  },
+  "build_divergences": [
+    "the backward tiling requires the metadata input (metadata=None is rejected with 'metadataShape is nullptr' although the vendored product documentation lists metadataOptional as optional), so the planner must be called first",
+    "the backward tiling requires cmp_residual_k whenever mask_mode=3 with cmp_ratio != 1 (tiling error 'cmp_residual_k is required'); the planner enforces the same pairing",
+    "absent-optional semantics: the upstream torch bridge passes get_valid_tensor placeholders (empty int32 [0] tensors), but on this build the AICPU planner reads its batch size from the first provided input and misreads a shape-[0] descriptor as 'provided with batch 0', producing an empty all-zero schedule; a nullptr descriptor instead aborts the AICPU kernel (retCode 0x2a). The MSAdapter bridge therefore dispatches absent optionals as nullptr descriptors (the form the backward tiling itself uses for its 'metadataShape is nullptr' check) and documents that the planner recipe must provide all five optional tensors for real",
+    "metadata words [2] = -1 (0xFFFFFFFF) with the shape-[0] placeholder form is the uint32 underflow of remainCoreProcessNum = formerCoreProcessNum - 1 for totalNum=0, which is how the empty schedule was diagnosed"
+  ],
+  "local_adjustments": {
+    "files": [],
+    "scope": "Vendored docs and the LICENSE are verbatim byte copies; no local edits."
+  }
+}
