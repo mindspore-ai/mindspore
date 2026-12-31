@@ -294,7 +294,9 @@ def apply_rotary_pos_emb(query, key, cos, sin, position_ids, cos_format=0):
 def pad(input, pad, mode='constant', value=0.0):
     if isinstance(pad, tuple):
         pad = tuple(p if isinstance(p, int) else p.item() for p in pad)
-    if use_pyboost():
+    use_cpu_fallback = (
+        isinstance(input, mindspore.Tensor) and input.device.type == 'cpu' and not HAS_OP_PLUGIN)
+    if use_pyboost() and not use_cpu_fallback:
         return mindspore.mint.nn.functional.pad(input, pad, mode, value)
     if mode in ['reflect', 'circular']:
         return ops.pad(input, pad, mode)
