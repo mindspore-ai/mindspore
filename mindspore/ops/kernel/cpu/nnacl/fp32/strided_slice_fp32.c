@@ -15,6 +15,7 @@
  */
 
 #include "nnacl/fp32/strided_slice_fp32.h"
+#include <stddef.h>
 #include "nnacl/nnacl_common.h"
 #include "nnacl/errorcode.h"
 
@@ -55,42 +56,78 @@ int PadStridedSliceParameterTo8D(StridedSliceStruct *strided_slice) {
 
 bool LoopContinue(int stride, int i, int end) { return stride > 0 ? i < end : i > end; }
 
+static bool LoopContinueInt64(int stride, int64_t i, int end) { return stride > 0 ? i < end : i > end; }
+
+static bool ComputeSliceOffsets(const StridedSliceStruct *slice, size_t data_type_size, int64_t *dim_offset) {
+  int64_t total_in_elems = 1;
+  for (int i = DIMENSION_8D - 1; i >= 0; --i) {
+    // Each non-empty axis is monotonic. Check the last visited index, not the exclusive end.
+    int64_t begin = slice->begins_[i];
+    int64_t stride = slice->strides_[i];
+    int64_t limit = (int64_t)slice->ends_[i] - (stride > 0 ? 1 : -1);
+    int64_t last = begin + (limit - begin) / stride * stride;
+    int dim = slice->in_shape_[i];
+    if (begin < 0 || begin >= dim || last < 0 || last >= dim) {
+      return false;
+    }
+    if (total_in_elems > INT64_MAX / dim) {
+      return false;
+    }
+    total_in_elems *= dim;
+    if (i > 0) {
+      dim_offset[i - 1] = total_in_elems;
+    }
+  }
+  return (uint64_t)total_in_elems <= SIZE_MAX / data_type_size;
+}
+
 int DoStridedSliceIn8D(const void *input, void *output, StridedSliceStruct *strided_slice) {
-  NNACL_CHECK_NULL_RETURN_ERR(strided_slice);
-  NNACL_CHECK_NULL_RETURN_ERR(input);
-  NNACL_CHECK_NULL_RETURN_ERR(output);
+  if (strided_slice == NULL) {
+    return NNACL_NULL_PTR;
+  }
+  size_t data_type_size = DataTypeCSize(strided_slice->data_type_);
+  if (data_type_size == 0) {
+    return NNACL_STRIDED_SLICE_UNSUPPORTED_DATA_TYPE;
+  }
+  const int *begins = strided_slice->begins_;
+  const int *ends = strided_slice->ends_;
+  const int *strides = strided_slice->strides_;
+  const int *in_shape = strided_slice->in_shape_;
+  bool empty = false;
+  for (int i = 0; i < DIMENSION_8D; ++i) {
+    if (in_shape[i] < 0 || strides[i] == 0) {
+      return NNACL_ERR;
+    }
+    empty = empty || !LoopContinueInt64(strides[i], begins[i], ends[i]);
+  }
+  if (empty) {
+    return NNACL_OK;
+  }
+
+  int64_t dim_offset[DIMENSION_8D - 1];
+  if (!ComputeSliceOffsets(strided_slice, data_type_size, dim_offset)) {
+    return NNACL_ERR;
+  }
+  if (input == NULL || output == NULL) {
+    return NNACL_NULL_PTR;
+  }
 
   const uint8_t *in = (const uint8_t *)input;
   uint8_t *out = (uint8_t *)output;
-  int data_type_size = (int)DataTypeCSize(strided_slice->data_type_);
-
-  int32_t *begins = strided_slice->begins_;
-  int32_t *ends = strided_slice->ends_;
-  int32_t *strides = strided_slice->strides_;
-  int32_t *in_shape = strided_slice->in_shape_;
-
-  int dim_offset[DIMENSION_8D - 1];
-  dim_offset[6] = in_shape[7];
-  dim_offset[5] = in_shape[6] * dim_offset[6];
-  dim_offset[4] = in_shape[5] * dim_offset[5];
-  dim_offset[3] = in_shape[4] * dim_offset[4];
-  dim_offset[2] = in_shape[3] * dim_offset[3];
-  dim_offset[1] = in_shape[2] * dim_offset[2];
-  dim_offset[0] = in_shape[1] * dim_offset[1];
   size_t out_offset = 0;
-  int32_t dim0, dim1, dim2, dim3, dim4, dim5, dim6, dim7;
-  for (dim0 = begins[0]; LoopContinue(strides[0], dim0, ends[0]); dim0 += strides[0]) {
-    for (dim1 = begins[1]; LoopContinue(strides[1], dim1, ends[1]); dim1 += strides[1]) {
-      for (dim2 = begins[2]; LoopContinue(strides[2], dim2, ends[2]); dim2 += strides[2]) {
-        for (dim3 = begins[3]; LoopContinue(strides[3], dim3, ends[3]); dim3 += strides[3]) {
-          for (dim4 = begins[4]; LoopContinue(strides[4], dim4, ends[4]); dim4 += strides[4]) {
-            for (dim5 = begins[5]; LoopContinue(strides[5], dim5, ends[5]); dim5 += strides[5]) {
-              for (dim6 = begins[6]; LoopContinue(strides[6], dim6, ends[6]); dim6 += strides[6]) {
-                for (dim7 = begins[7]; LoopContinue(strides[7], dim7, ends[7]); dim7 += strides[7]) {
-                  int32_t in_offset = dim0 * dim_offset[0] + dim1 * dim_offset[1] + dim2 * dim_offset[2] +
+  int64_t dim0, dim1, dim2, dim3, dim4, dim5, dim6, dim7;
+  for (dim0 = begins[0]; LoopContinueInt64(strides[0], dim0, ends[0]); dim0 += strides[0]) {
+    for (dim1 = begins[1]; LoopContinueInt64(strides[1], dim1, ends[1]); dim1 += strides[1]) {
+      for (dim2 = begins[2]; LoopContinueInt64(strides[2], dim2, ends[2]); dim2 += strides[2]) {
+        for (dim3 = begins[3]; LoopContinueInt64(strides[3], dim3, ends[3]); dim3 += strides[3]) {
+          for (dim4 = begins[4]; LoopContinueInt64(strides[4], dim4, ends[4]); dim4 += strides[4]) {
+            for (dim5 = begins[5]; LoopContinueInt64(strides[5], dim5, ends[5]); dim5 += strides[5]) {
+              for (dim6 = begins[6]; LoopContinueInt64(strides[6], dim6, ends[6]); dim6 += strides[6]) {
+                for (dim7 = begins[7]; LoopContinueInt64(strides[7], dim7, ends[7]); dim7 += strides[7]) {
+                  int64_t in_offset = dim0 * dim_offset[0] + dim1 * dim_offset[1] + dim2 * dim_offset[2] +
                                       dim3 * dim_offset[3] + dim4 * dim_offset[4] + dim5 * dim_offset[5] +
                                       dim6 * dim_offset[6] + dim7;
-                  memcpy(out + out_offset * data_type_size, in + in_offset * data_type_size, data_type_size);
+                  memcpy(out + out_offset * data_type_size, in + (size_t)in_offset * data_type_size, data_type_size);
                   out_offset++;
                 }
               }
@@ -105,21 +142,36 @@ int DoStridedSliceIn8D(const void *input, void *output, StridedSliceStruct *stri
 
 void FastStride(const uint8_t *input, uint8_t *output, int split_len, int stride, size_t outer, size_t inner_size,
                 size_t in_offset) {
+  if (split_len <= 0 || outer == 0 || inner_size == 0) {
+    return;
+  }
   if (stride == 1) {
-    size_t unit = split_len * inner_size;
+    size_t unit = (size_t)split_len * inner_size;
     for (size_t i = 0; i < outer; ++i) {
       memcpy(output, input, unit);
       output += unit;
-      input += in_offset;
+      if (i + 1 < outer) {
+        input += in_offset;
+      }
     }
     return;
+  }
+  size_t stride_abs = stride < 0 ? (size_t)(-(int64_t)stride) : (size_t)stride;
+  size_t step = 0;
+  if (split_len > 1) {
+    if (stride_abs > 0 && inner_size > SIZE_MAX / stride_abs) {
+      return;
+    }
+    step = inner_size * stride_abs;
   }
   for (size_t i = 0; i < outer; ++i) {
     const uint8_t *input_ptr = input + i * in_offset;
     for (int j = 0; j < split_len; ++j) {
       memcpy(output, input_ptr, inner_size);
       output += inner_size;
-      input_ptr += inner_size * stride;
+      if (j + 1 < split_len) {
+        input_ptr = stride < 0 ? (input_ptr - step) : (input_ptr + step);
+      }
     }
   }
 }

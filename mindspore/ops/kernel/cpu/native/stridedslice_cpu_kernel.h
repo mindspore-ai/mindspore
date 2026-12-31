@@ -50,13 +50,15 @@ class StridedSliceCpuKernelMod : public NativeCpuKernelMod {
   bool LaunchKernel(const std::vector<KernelTensor *> &inputs, const std::vector<KernelTensor *> &workspace,
                     const std::vector<KernelTensor *> &outputs);
   enum ParallelStrategy { kOnSplitAxis, kOnOuter };
-  void InitSliceParam(std::vector<int64_t> *begin, std::vector<int64_t> *end, std::vector<int64_t> *stride,
+  bool InitSliceParam(const int64_t *begin, const int64_t *end, const int64_t *stride,
                       const std::vector<kernel::KernelTensor *> &inputs);
   bool MatchParallelPattern();
   void InitParallelParam();
+  bool CheckSliceSize(size_t input_size, size_t output_size) const;
+  bool CanRunParallel(const std::vector<KernelTensor *> &inputs) const;
   void ParallelRun(const uint8_t *input_addr, uint8_t *output_addr, int thread_num);
-  common::Status RunTaskOnOuter(const uint8_t *input_addr, uint8_t *output_addr, int start_pos);
-  common::Status RunTaskOnSplitAxis(const uint8_t *input_addr, uint8_t *output_addr, int start_pos);
+  common::Status RunTaskOnOuter(const uint8_t *input_addr, uint8_t *output_addr, int64_t start_pos);
+  common::Status RunTaskOnSplitAxis(const uint8_t *input_addr, uint8_t *output_addr, int64_t start_pos);
 
   using StridedSliceFunc =
     std::function<bool(StridedSliceCpuKernelMod *, const std::vector<KernelTensor *> &,
@@ -65,11 +67,11 @@ class StridedSliceCpuKernelMod : public NativeCpuKernelMod {
   StridedSliceFunc kernel_func_;
 
   TypeId dtype_;
-  int data_size_{4};
+  size_t data_size_{4};
   int split_axis_{-1};
-  int inner_{1};
-  int outer_{1};
-  int cal_num_per_thread_{1};
+  int64_t inner_{1};
+  int64_t outer_{1};
+  int64_t cal_num_per_thread_{1};
   bool parallel_{false};
   ParallelStrategy parallel_strategy_{kOnSplitAxis};
   ShapeVector input_shape_;
