@@ -195,3 +195,30 @@ def test_ascend_fused_adamw_validation(ascend_torch):
         _apply_fused_adamw(ascend_torch, ([None, None], [None], [None, None], [None, None], [], [None, None]))
     with pytest.raises(ValueError, match="amsgrad=True requires max_exp_avg_sqs"):
         _apply_fused_adamw(ascend_torch, ([None], [None], [None], [None], [], [None]), amsgrad=True)
+
+
+def test_ascend_fused_adamw_autograd_boundary(ascend_torch):
+    """
+    Feature: MSAdapter fused AdamW autograd boundary.
+    Description: Run two gradient-enabled forward/backward/update iterations on Ascend.
+    Expectation: The update stays out of the autograd graph and each step matches the AdamW reference.
+    """
+    parameter = ascend_torch.tensor([1.0, -2.0], dtype=ascend_torch.float32)
+    parameter = parameter.to("npu:0").requires_grad_()
+    exp_avg = ascend_torch.zeros_like(parameter)
+    exp_avg_sq = ascend_torch.zeros_like(parameter)
+    ref_param = np.array([1.0, -2.0], np.float64)
+    ref_moments = (np.zeros([2], np.float64), np.zeros([2], np.float64), np.zeros([2], np.float64))
+    for step in (1, 2):
+        loss = (parameter * parameter).sum()
+        loss.backward()
+        grad = parameter.grad.asnumpy().astype(np.float64)
+        _apply_fused_adamw(
+            ascend_torch,
+            ([parameter], [parameter.grad], [exp_avg], [exp_avg_sq], [],
+             [ascend_torch.tensor(float(step), dtype=ascend_torch.float32).to("npu:0")]))
+        ref_param, ref_moments = _reference_adamw(ref_param, grad, ref_moments, step, False, False)
+        np.testing.assert_allclose(parameter.asnumpy(), ref_param, rtol=1e-4, atol=1e-5)
+        np.testing.assert_allclose(exp_avg.asnumpy(), ref_moments[0], rtol=1e-4, atol=1e-6)
+        np.testing.assert_allclose(exp_avg_sq.asnumpy(), ref_moments[1], rtol=1e-4, atol=1e-6)
+        parameter.grad = None
