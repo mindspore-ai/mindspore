@@ -55,7 +55,7 @@ FROZEN_FORWARD_SIGNATURE = (
     "sinks=None, metadata=None, softmax_scale=1.0, cmp_ratio=1, ori_mask_mode=0, cmp_mask_mode=0, ori_win_left=-1, "
     "ori_win_right=-1, layout_q='BSND', layout_kv='BSND', topk_value_mode=1, return_softmax_lse=False)")
 FROZEN_GRAD_SIGNATURE = (
-    "(q, dout, attn_out, softmax_lse, *, ori_kv=None, cmp_kv=None, ori_sparse_indices=None, cmp_sparse_indices=None, "
+    "(q, dout, attn_out, softmax_lse, ori_kv=None, cmp_kv=None, ori_sparse_indices=None, cmp_sparse_indices=None, "
     "cu_seqlens_q=None, cu_seqlens_ori_kv=None, cu_seqlens_cmp_kv=None, seqused_q=None, seqused_ori_kv=None, "
     "seqused_cmp_kv=None, cmp_residual_kv=None, ori_topk_length=None, cmp_topk_length=None, sinks=None, "
     "metadata=None, softmax_scale=None, cmp_ratio=None, ori_mask_mode=0, cmp_mask_mode=0, ori_win_left=-1, "
@@ -135,13 +135,27 @@ def _run_bsnd_forward(case, metadata, return_lse):
 
 
 def _csa_case(seed=23):
-    """The official CSA planner-example recipe: TND query, paged 128-token blocks, window 127/0."""
+    """The official CSA planner-example recipe: TND query, paged 128-token blocks, window 127/0.
+
+    ``cmp_indices`` follows the upstream grad executor's ``get_cmp_topk`` sampling: for every
+    query token the candidates are drawn WITHOUT replacement from the per-token visible
+    compressed bound ``clamp(floor(max(0, s1 + ori_len - q_len + 1) / cmp_ratio), max=cmp_len)``
+    (the ``cmp_mask_mode=3`` causal rule), with ``-1`` padding the unused tail slots.
+    """
     import msadapter as torch
 
     rng = np.random.default_rng(seed)
     total_q, seq_kv, num_heads, num_kv_heads, head_dim = 10, 8192, 128, 1, 512
     cmp_ratio, cmp_topk, block = 4, 512, 128
     seq_cmp = seq_kv // cmp_ratio
+    indices = np.full((total_q, num_kv_heads, cmp_topk), -1, dtype=np.int32)
+    used_q, ori_len = total_q, seq_kv
+    for s1 in range(used_q):
+        limit = min(max((s1 + ori_len - used_q + 1) // cmp_ratio, 0), seq_cmp)
+        count = min(cmp_topk, limit)
+        for head in range(num_kv_heads):
+            if count:
+                indices[s1, head, :count] = rng.choice(limit, count, replace=False)
     return {
         "q": torch.tensor(rng.standard_normal(
             (total_q, num_heads, head_dim)).astype(np.float32)).astype(torch.bfloat16),
@@ -150,7 +164,7 @@ def _csa_case(seed=23):
         "cmp_kv": torch.tensor(rng.standard_normal(
             (seq_cmp // block, block, num_kv_heads, head_dim)).astype(np.float32)).astype(torch.bfloat16),
         "sinks": torch.tensor(rng.standard_normal(num_heads).astype(np.float32)),
-        "cmp_indices": torch.tensor(rng.integers(0, seq_cmp, (total_q, num_kv_heads, cmp_topk)).astype(np.int32)),
+        "cmp_indices": torch.tensor(indices),
         "ori_table": torch.tensor(np.arange(seq_kv // block, dtype=np.int32).reshape(1, -1)),
         "cmp_table": torch.tensor(np.arange(seq_cmp // block, dtype=np.int32).reshape(1, -1)),
         "cu_q": torch.tensor(np.array([0, total_q], dtype=np.int32)),
@@ -271,9 +285,12 @@ def test_planner_metadata_bsnd():
     """
     Feature: The forward metadata planner entry on device.
     Description: Plan the BSND sparse schedule and check the kernel-required capacity, which the
-        TU self-certifies against the installed kernel (2048 int32 words on this build, the
-        ``ceil((9 * AIC + 8 * AIV) / 1024) * 1024`` capacity under the PlatformInfo core counts).
-    Expectation: A non-trivial int32 schedule of the kernel-required size.
+        TU self-certifies against the installed kernel by probing candidate sizes (the
+        ``ceil((9 * AIC + 8 * AIV) / 1024) * 1024`` formula over the kernel's own core-count
+        resolution; the per-thread restricted counts of this build resolve differently, so the
+        exact number is kernel-owned and asserted structurally instead of numerically).
+    Expectation: A non-trivial int32 schedule whose size is 1024-aligned and within the probed
+        capacity bound.
     """
     import mindspore as ms
 
@@ -281,7 +298,9 @@ def test_planner_metadata_bsnd():
     ms.set_device("Ascend", _device())
     case = _bsnd_case()
     metadata = _plan_bsnd(case)
-    assert tuple(metadata.shape) == (2048,)
+    assert len(metadata.shape) == 1 and int(metadata.shape[0]) > 0
+    assert int(metadata.shape[0]) % 1024 == 0, "the probed capacity must be 1024-aligned"
+    assert int(metadata.shape[0]) <= 128 * 1024, "the probed capacity must stay under the probe bound"
     assert "int32" in str(metadata.dtype).lower()
     assert int(np.count_nonzero(metadata.asnumpy())) > 0
 
@@ -361,6 +380,90 @@ def test_autograd_sparse_indices_bsnd():
 
 @arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0',
           card_mark='onecard', mem_peak=256.0)
+def test_autograd_lse_usage_paths():
+    """
+    Feature: The LSE-gradient gate distinguishes an unused LSE output from a real LSE gradient.
+    Description: With the forward's real LSE materialized (``return_softmax_lse=True``), a
+        backward that consumes only the attention output must pass -- with
+        ``set_materialize_grads(False)`` the engine hands back ``None`` for the unused LSE output,
+        whereas the framework's default zero-fill made the old numel check misclassify an
+        attention-only backward as an LSE gradient. Differentiating through the LSE itself must
+        still raise the documented rejection.
+    Expectation: The attention-only backward completes; the LSE-consumption backward raises
+        RuntimeError.
+    """
+    import msadapter as torch
+
+    case = _bsnd_case()
+    metadata = _plan_bsnd(case)
+    q, kv, sinks = case["q"], case["kv"], case["sinks"]
+    q.requires_grad_(True)
+    kv.requires_grad_(True)
+    sinks.requires_grad_(True)
+    attn, _ = _run_bsnd_forward(case, metadata, True)
+    attn.sum().backward()
+    assert q.grad is not None
+    q2 = case["q"]
+    q2.requires_grad_(True)
+    attn2, lse2 = _run_bsnd_forward(case, metadata, True)
+    with pytest.raises(RuntimeError, match="softmax_lse"):
+        (attn2.sum() + lse2.sum()).backward()
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0',
+          card_mark='onecard', mem_peak=256.0)
+def test_grad_positional_binding_and_empty_lse_rejected():
+    """
+    Feature: The grad entry keeps the upstream positional signature and rejects the empty LSE
+        placeholder.
+    Description: The upstream ``sparse_flash_mla_grad(q, dout, attn_out, lse, ori_kv)`` call shape
+        binds five positionals (the PR's keyword-only separator broke that binding); the wrapper
+        also rejects the empty placeholder LSE with a ValueError before any native call, because
+        the kernel consumes ``P = exp(qk - lse)`` and measured a ~38 relative q-gradient error from
+        the placeholder, and validates the documented LSE shape family against the query layout.
+    Expectation: Five positionals bind without TypeError; the empty placeholder raises ValueError;
+        a wrong-shaped LSE raises ValueError.
+    """
+    import msadapter as torch
+    from cann_ops_transformer import sparse_flash_mla_grad
+
+    case = _bsnd_case()
+    bound = inspect.signature(sparse_flash_mla_grad).bind(1, 2, 3, 4, 5)
+    assert bound.arguments["ori_kv"] == 5
+    empty_lse = torch.zeros((0,), dtype=torch.float32)
+    with pytest.raises(ValueError, match="empty placeholder"):
+        sparse_flash_mla_grad(case["q"], case["q"], case["q"], empty_lse, ori_kv=case["kv"])
+    wrong_lse = torch.zeros((2, 3), dtype=torch.float32)
+    with pytest.raises(ValueError, match="does not match"):
+        sparse_flash_mla_grad(case["q"], case["q"], case["q"], wrong_lse, ori_kv=case["kv"])
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0',
+          card_mark='onecard', mem_peak=256.0)
+def test_planner_pure_scalar_call():
+    """
+    Feature: The planner accepts a pure-scalar planning call (no tensor optionals).
+    Description: BSND lengths may be given as scalars per the vendored planner contract; the
+        capacity probe used to require a defined input tensor to borrow a device pointer from and
+        raised before reaching the kernel. Run the documented scalar-only call.
+    Expectation: The planner returns a non-trivial int32 schedule. NOTE: run this test in a fresh
+        process (``pytest -k test_planner_pure_scalar_call``) to also cover the cold-start probe
+        branch; in a full-suite run an earlier planner call has already cached the capacity.
+    """
+    import mindspore as ms
+    from cann_ops_transformer import sparse_flash_mla_metadata
+
+    ms.set_context(mode=ms.PYNATIVE_MODE)
+    ms.set_device("Ascend", _device())
+    schedule = sparse_flash_mla_metadata(
+        2, 1, 512, batch_size=1, max_seqlen_q=32, max_seqlen_ori_kv=64,
+        has_ori_kv=True, has_cmp_kv=False, ori_mask_mode=4, cmp_mask_mode=3,
+        ori_win_left=127, ori_win_right=0, layout_q="BSND", layout_kv="BSND")
+    assert int(np.count_nonzero(schedule.asnumpy())) > 0
+
+
+@arg_mark(plat_marks=['platform_ascend910b'], level_mark='level0',
+          card_mark='onecard', mem_peak=256.0)
 def test_grad_entry_sparse_indices_bsnd():
     """
     Feature: The raw gradient operator on device.
@@ -431,7 +534,8 @@ def test_forward_csa_tnd_paged():
         _to64(case["cmp_kv"]).reshape(case["seq_cmp"], case["num_kv_heads"], case["head_dim"]),
         [0, case["total_q"]], [0, case["seq_kv"]], [0, case["seq_cmp"]],
         [case["total_q"]], [case["seq_kv"]], [case["seq_cmp"]],
-        127, 0, case["cmp_indices"].asnumpy(), _to64(case["sinks"]), SCALE)
+        127, 0, case["cmp_indices"].asnumpy(), _to64(case["sinks"]), SCALE,
+        case["cmp_ratio"], case["residual"].asnumpy())
     _assert_close(attn, ref_out, "attention output")
     _assert_close(lse, ref_lse.reshape(1, case["total_q"], case["num_heads"]),
                   "softmax lse", rtol=LSE_RTOL, atol=LSE_ATOL)
@@ -489,7 +593,8 @@ def test_grad_csa_tnd_dense():
         [0, case["total_q"]], [0, case["seq_kv"]], [0, case["seq_cmp"]],
         [case["total_q"]], [case["seq_kv"]], [case["seq_cmp"]],
         127, 0, case["cmp_indices"].asnumpy(), _to64(case["sinks"]), SCALE,
-        _to64(attn), _to64(lse).reshape(case["total_q"], case["num_heads"]))
+        _to64(attn), _to64(lse).reshape(case["total_q"], case["num_heads"]),
+        case["cmp_ratio"], case["residual"].asnumpy())
     _assert_close(dq, ref_dq, "dq")
     _assert_close(dori_kv, ref_dori, "dori_kv")
     _assert_close(dcmp_kv, ref_dcmp, "dcmp_kv")
@@ -527,6 +632,9 @@ def test_paged_kv_has_no_backward():
     q = case["q"]
     q.requires_grad_(True)
     attn, _ = sparse_flash_mla(q, **_csa_fwd_kwargs(case, metadata))
+    # Synchronize the forward first so a delayed forward-stage failure cannot be mistaken for the
+    # targeted backward gate error (review item: failure attribution).
+    attn.asnumpy()
     with pytest.raises(RuntimeError):
         attn.backward(torch.ones_like(attn))
         q.asnumpy()

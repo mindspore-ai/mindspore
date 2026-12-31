@@ -134,35 +134,26 @@ struct SmlaMetadataScalars {
 };
 
 // One host-side probe with a candidate-sized output descriptor: returns the aclnn status (0 =
-// accepted). The probe output descriptor borrows the device pointer of the first defined input --
-// aclCreateTensor only needs a non-null data pointer for tiling, the size validation reads
-// host-side shape metadata only, and the kernel never launches, so no memory is allocated and a
-// rejected candidate is a plain non-zero status with no exception. An accepted probe hands the
-// caller a small aclOpExecutor that is intentionally abandoned: at most one probe is accepted per
-// process because the winning capacity is cached in g_smla_metadata_capacity, and CANN 9.3 exposes
-// no executor destructor. Bare ms::Tensor probes are unusable instead: an output tensor without a
-// device address yields a null descriptor, and a PyboostRunner probe is unusable because its
-// host-side validation failure is only re-raised at the next stream synchronization, never inside
-// the call -- both dead ends were probed on-device.
+// accepted). The probe output descriptor borrows a tiny device buffer allocated with aclrtMalloc
+// for the duration of the query -- aclCreateTensor only needs a non-null data pointer for tiling,
+// the size validation reads host-side shape metadata only, and the kernel never launches, so no
+// memory is touched and a rejected candidate is a plain non-zero status with no exception. An
+// accepted probe hands the caller a small aclOpExecutor that is intentionally abandoned: at most
+// one probe is accepted per process (per SoC) because the winning capacity is cached, and CANN
+// 9.3 exposes no executor destructor. The self-owned runtime buffer replaces the earlier scheme
+// of borrowing a user input's pointer: a pure-scalar planner call has no defined input tensor to
+// borrow, and keeping users' buffers out of the probe path avoids any dependence on their
+// lifetime. Mirrors the upstream bridge's fallback to the current NPU when no input names one.
 int SmlaMetadataProbeCapacity(const SmlaMetadataScalars &s, const std::vector<ms::Tensor> &inputs,
                               int64_t capacity) {
+  (void)inputs;  // kept for call-site compatibility; the probe no longer borrows user pointers
   static const auto create =
     reinterpret_cast<ascend::_aclCreateTensor>(ascend::GetOpApiFunc("aclCreateTensor"));
   MS_EXCEPTION_IF_NULL(create);
-  // Borrowed device pointer for the probe output; GetWorkspaceSize never dereferences it.
-  void *borrowed = nullptr;
-  for (const auto &tensor : inputs) {
-    if (tensor.is_defined()) {
-      const auto &address = tensor.tensor()->device_address();
-      if (address != nullptr) {
-        borrowed = address->GetMutablePtr();
-        break;
-      }
-    }
-  }
-  if (borrowed == nullptr) {
-    MS_LOG(EXCEPTION) << "sparse_flash_mla_metadata: every optional input is undefined, so the "
-                         "capacity probe has no device pointer to borrow.";
+  void *scratch = nullptr;
+  if (aclrtMalloc(&scratch, 64, ACL_MEM_MALLOC_NORMAL_ONLY) != ACL_SUCCESS || scratch == nullptr) {
+    MS_LOG(EXCEPTION) << "sparse_flash_mla_metadata: the capacity probe could not allocate its device "
+                         "scratch buffer; is an Ascend device attached to the current context?";
   }
   std::vector<std::shared_ptr<ascend::aclTensor>> descriptors;
   descriptors.reserve(kRoleCount + 1);
@@ -170,7 +161,7 @@ int SmlaMetadataProbeCapacity(const SmlaMetadataScalars &s, const std::vector<ms
   int64_t out_shape[1] = {capacity};
   int64_t out_strides[1] = {1};
   const auto out_dtype = ascend::AclConverter::ConvertType(ms::TypeId::kNumberTypeInt32);
-  auto *out_descriptor = create(out_shape, 1, out_dtype, out_strides, 0, ACL_FORMAT_ND, out_shape, 1, borrowed);
+  auto *out_descriptor = create(out_shape, 1, out_dtype, out_strides, 0, ACL_FORMAT_ND, out_shape, 1, scratch);
   MS_EXCEPTION_IF_NULL(out_descriptor);
   descriptors.emplace_back(out_descriptor, [](ascend::aclTensor *value) { ascend::Release(value); });
   uint64_t workspace_size = 0;
@@ -178,12 +169,16 @@ int SmlaMetadataProbeCapacity(const SmlaMetadataScalars &s, const std::vector<ms
   // char* is non-const in the ABI; the strings outlive this call.
   char *layout_q_ptr = const_cast<char *>(s.layout_q.c_str());
   char *layout_kv_ptr = const_cast<char *>(s.layout_kv.c_str());
-  return SmlaMetadataQueryFunc()(
+  const int status = SmlaMetadataQueryFunc()(
     descriptors[0].get(), descriptors[1].get(), descriptors[2].get(), descriptors[3].get(), descriptors[4].get(),
     descriptors[5].get(), descriptors[6].get(), descriptors[7].get(), descriptors[8].get(), s.num_heads_q,
     s.num_heads_kv, s.head_dim, s.batch_size, s.max_seqlen_q, s.max_seqlen_ori_kv, s.max_seqlen_cmp_kv, s.ori_topk,
     s.cmp_topk, s.cmp_ratio, s.ori_mask_mode, s.cmp_mask_mode, s.ori_win_left, s.ori_win_right, layout_q_ptr,
     layout_kv_ptr, s.has_ori_kv, s.has_cmp_kv, descriptors[kRoleCount].get(), &workspace_size, &executor);
+  // The query is synchronous host-side validation: the descriptors are released by their shared_ptr
+  // destructors above and the scratch buffer is freed before returning the status.
+  (void)aclrtFree(scratch);
+  return status;
 }
 
 // Kernel-required metadata capacity, self-certified once per process: probe candidate sizes
@@ -202,6 +197,7 @@ int64_t ResolveSmlaMetadataCapacity(const SmlaMetadataScalars &s, const std::vec
       candidates.push_back(cap);
     }
   }
+  std::string per_candidate;
   int first_status = 0;
   for (const int64_t cap : candidates) {
     const int status = SmlaMetadataProbeCapacity(s, inputs, cap);
@@ -212,11 +208,16 @@ int64_t ResolveSmlaMetadataCapacity(const SmlaMetadataScalars &s, const std::vec
     if (first_status == 0) {
       first_status = status;
     }
+    per_candidate += " [" + std::to_string(cap) + " -> " + std::to_string(status) + "]";
   }
+  // Preserve the raw per-candidate statuses: layout/argument validation errors fail every
+  // candidate and must surface verbatim instead of being reduced to the first status code.
   MS_LOG(EXCEPTION) << "sparse_flash_mla_metadata: no metadata capacity up to " << kMetadataCapBound
-                    << " was accepted by aclnnSparseFlashMlaMetadataGetWorkspaceSize; the installed kernel "
-                       "rejects every 1024-aligned candidate (first status "
-                    << first_status << ").";
+                    << " was accepted by aclnnSparseFlashMlaMetadataGetWorkspaceSize. Raw per-candidate "
+                       "statuses (capacity -> status):"
+                    << per_candidate << "; the installed kernel rejects every 1024-aligned candidate -- if a "
+                    << "layout/argument validation error repeats across all candidates, it is the real "
+                    << "rejection and not a capacity problem.";
 }
 
 class SmlaMetadataRunner final : public ms::pynative::PyboostRunner {

@@ -43,8 +43,10 @@ def _seq_tensor(length):
 
 
 def _mock_forward(native, q):
+    # The autograd rule always materializes the real LSE internally and saves it (the grad kernel
+    # consumes P = exp(qk - lse)); the mock mirrors that contract with a real-shaped BSND LSE.
     native.sparse_flash_mla.return_value = (torch.zeros_like(q),
-                                            torch.zeros((0,), dtype=torch.float32))
+                                            torch.zeros((B, 1, S1, N1), dtype=torch.float32))
 
 
 def _mock_grad(native, q, kv=None, sinks=None):
@@ -105,7 +107,12 @@ def test_sfmla_autograd_without_optionals():
         np.testing.assert_array_equal(grad_args[1].asnumpy(), torch.ones_like(attn).asnumpy())
         # The engine re-wraps saved output tensors, so the replay check compares values, not identity.
         np.testing.assert_array_equal(grad_args[2].asnumpy(), attn.asnumpy())
-        assert grad_args[3].asnumpy().size == 0
+        # The backward must receive the REAL forward LSE (the kernel consumes P = exp(qk - lse));
+        # the empty placeholder produces silently wrong q gradients, so the autograd rule saves the
+        # internally materialized LSE and replays it (review item: verify the real LSE is passed).
+        assert grad_args[3].asnumpy().shape == (B, 1, S1, N1)
+        np.testing.assert_array_equal(grad_args[3].asnumpy(),
+                                      native.sparse_flash_mla.return_value[1].asnumpy())
         assert all(grad_args[slot] is None for slot in range(4, 18))
         assert grad_args[18] is native.sparse_flash_mla_grad_metadata.return_value
         assert grad_args[19] == "BSND" and grad_args[20] == "BSND" and grad_args[21] == 1.0
@@ -241,7 +248,10 @@ def test_sfmla_grad_entry_and_validation():
     """
     grad_entry = import_module(GRAD_MODULE)
     q, kv, sinks = _inputs()
-    dout, attn, lse = q * 2, torch.zeros_like(q), torch.zeros((0,), dtype=torch.float32)
+    dout, attn = q * 2, torch.zeros_like(q)
+    # The grad kernel consumes the real forward LSE; the empty placeholder is rejected by the
+    # wrapper, so the mock replay uses a real-shaped LSE (BSND: [B, N2, S1, N1]).
+    lse = torch.zeros((B, 1, S1, N1), dtype=torch.float32)
     metadata = torch.zeros((1024,), dtype=torch.int32)
     with patch.object(grad_entry, "_extension") as extension:
         native = extension.return_value
@@ -262,8 +272,12 @@ def test_sfmla_grad_entry_and_validation():
             grad_entry.sparse_flash_mla_grad(q, "not-a-tensor", attn, lse)
         with pytest.raises(TypeError, match="layout_q must be a str"):
             grad_entry.sparse_flash_mla_grad(q, dout, attn, lse, layout_q=1)
-        with pytest.raises(TypeError, match="positional argument"):
-            grad_entry.sparse_flash_mla_grad(q, dout, attn, lse, kv)
+        with pytest.raises(ValueError, match="empty placeholder"):
+            grad_entry.sparse_flash_mla_grad(q, dout, attn, torch.zeros((0,), dtype=torch.float32),
+                                             ori_kv=kv)
+        with pytest.raises(ValueError, match="does not match"):
+            grad_entry.sparse_flash_mla_grad(q, dout, attn, torch.zeros((3,), dtype=torch.float32),
+                                             ori_kv=kv)
         assert native.sparse_flash_mla_grad.call_count == 2
 
 
@@ -307,19 +321,21 @@ def test_sfmla_metadata_entries():
 @arg_mark(plat_marks=["cpu_linux"], level_mark="level0", card_mark="onecard")
 def test_sfmla_signature_freeze():
     """
-    Feature: The frozen upstream signatures reject positional keyword arguments.
-    Description: Compare the public signature strings with the frozen upstream schema and pass the
-        metadata tensor positionally.
-    Expectation: The signature strings match the frozen upstream schema verbatim; extra positional
-        arguments raise TypeError before any native call.
+    Feature: The frozen upstream signatures and the upstream positional call shapes.
+    Description: Compare the public signature strings with the frozen upstream schema; the forward
+        stays keyword-only while the grad entry binds the upstream five-positional call shape
+        ``(q, dout, attn_out, softmax_lse, ori_kv)``.
+    Expectation: The signature strings match the frozen upstream schema verbatim; forward extra
+        positional arguments raise TypeError before any native call and the grad positional
+        binding succeeds.
     """
     forward = import_module(FORWARD_MODULE)
     grad_entry = import_module(GRAD_MODULE)
     q, kv, _ = _inputs()
     with pytest.raises(TypeError, match="positional argument"):
         forward.sparse_flash_mla(q, kv)
-    with pytest.raises(TypeError, match="positional argument"):
-        grad_entry.sparse_flash_mla_grad(q, q, q, q, kv)
+    bound = __import__("inspect").signature(grad_entry.sparse_flash_mla_grad).bind(q, q, q, q, kv)
+    assert bound.arguments["ori_kv"] is kv
     forward_sig = str(__import__("inspect").signature(forward.sparse_flash_mla))
     assert forward_sig.count("=") == 27
     grad_sig = str(__import__("inspect").signature(grad_entry.sparse_flash_mla_grad))

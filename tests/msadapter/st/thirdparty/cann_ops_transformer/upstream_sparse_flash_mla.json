@@ -54,7 +54,7 @@
   "test_source_boundary": {
     "upstream_atk_cases": [],
     "upstream_python_accuracy_suite": null,
-    "reason": "The upstream ST assets are the ATK executors (tests/st/aclnnSparseFlashMla{,Grad}/executor_aclnnSparseFlashMla{,Grad}.py), which are coupled to the atk.tasks harness and torch_npu; they carry no host-side numeric assertion runnable without that environment, so they are recorded by path and sha256 instead of vendored. The torch-side python wrappers, their csrc bridges, the kernel/host sources and the pytest golden suite are recorded the same way.",
+    "reason": "The upstream ST assets are the ATK executors (tests/st/aclnnSparseFlashMla{,Grad}/executor_aclnnSparseFlashMla{,Grad}.py), which are coupled to the atk.tasks harness and torch_npu; they carry no host-side numeric assertion runnable without that environment, so they are recorded by path and sha256 instead of vendored. The torch-side python wrappers, their csrc bridges, the kernel/host sources and the pytest golden suite are recorded the same way. Review clarification (2026-12-31): the paired acceptance matrix has no upstream ATK case set for this operator, so its cases are generated in-repo and the group is named selfbuilt. The shared comparator is torch.allclose at the documented gates with bitwise agreement recorded separately; empty comparator outputs carry the empty_placeholder annotation. The upstream executor and golden files stay recorded by path and sha256 (they are ATK/torch_npu-coupled and not vendored).",
     "uncopied_upstream_references": {
       "files": {
         "sparse_flash_mla.py": "6401a283f2ba2185255d37cebf34e4e95281f75e75f2b1256824b2d3f1324e9f",
@@ -101,5 +101,15 @@
   "local_adjustments": {
     "files": [],
     "scope": "Vendored docs and the LICENSE are verbatim byte copies; no local edits."
+  },
+  "review_fix_round_2026_12_31": {
+    "commit": "pending",
+    "device": "Ascend 950DT card 2 (shared 8-card host), CANN 9.3.0-beta.1, driver 25.1.rc3.2",
+    "scope": "review-fix commit: A2/950 scheduler parity (grad planner yields an undefined tensor outside Ascend950 and grad clears a user metadata there, mirroring the upstream torch bridge), planner capacity probe on a self-owned runtime scratch buffer with raw per-candidate statuses preserved, LSE-gradient gate via set_materialize_grads(False), empty-placeholder LSE rejection with a defensive shape snapshot, the upstream five-positional grad signature restored, the CSA reference fixed to the upstream per-token causal threshold (restored = cmp_len*ratio + residual; threshold = floor((restored - q_len + s1 + 1) / ratio), tail block truncated), per-token without-replacement index sampling in the ST and paired generators, debug environment dump removed, and the 120-column lint fixed",
+    "local_reproduction": "the fixed reference's index walk matches the upstream golden gather_cmp_kv walk token-by-token on the review's seed-23 case (0 mismatches across 10 tokens; token 0's threshold is 2045 < 2048)",
+    "mock_ut": "8/8 passed (CPU mock, ms-verify venv; the backward replay now asserts the real LSE is saved and passed)",
+    "st": "13/13 passed of 13 on Ascend 950DT (8 prior cases kept passing with the fixed generators, plus 5 new: LSE-usage autograd paths, grad positional binding and empty-placeholder rejection, pure-scalar planner call, and the structural capacity assertion replacing the fixed 2048 number)",
+    "paired": "3/3 cases bitwise equal with max_abs_error = 0 on real torch_npu (selfbuilt group, CSA indices sampled per token from the causal bound)",
+    "known_limits": "the paired matrix still replays one upstream planner schedule per case (the shared five-phase runner is common to three PRs); per-end independent planning and grad/autograd paired cases remain future work and the PR body discloses that denominator"
   }
 }

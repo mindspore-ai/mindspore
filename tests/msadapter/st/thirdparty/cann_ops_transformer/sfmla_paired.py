@@ -4,11 +4,14 @@ Cases follow the build-verified forward recipes (CANN 9.3.0-beta.1, Ascend 950DT
 - sparse TopK over the original KV cache: ``BSND``/``BSND``, ``ori_mask_mode=0`` with real
   ``ori_sparse_indices``/``ori_topk_length``, ``sinks``, planner metadata (bf16 tensors);
 - the CSA scenario: ``TND`` query + ``PA_BBND`` paged caches, window 127/0, ``cmp_mask_mode=3``,
-  ``cmp_ratio=4`` TopK=512 over the compressed cache (the official planner-example recipe).
+  ``cmp_ratio=4`` TopK=512 over the compressed cache (the official planner-example recipe),
+  with the compressed indices drawn per token from the causal visible bound like the upstream
+  grad executor's ``get_cmp_topk``.
 
-A real upstream ``sparse_flash_mla_metadata`` call creates one saved scheduling tensor per case
-on the reference side. Both frameworks replay its identical bytes; the attention outputs and
-the LSE are compared at the operator's documented gates with bitwise agreement recorded.
+One case group, ``selfbuilt`` (there is no upstream ATK case set for this operator): both
+frameworks replay one saved upstream planner schedule per case, so any divergence can only come
+from the engines. The attention outputs and the LSE are compared at the operator's documented
+gates with bitwise agreement recorded.
 """
 import importlib
 import inspect
@@ -27,10 +30,9 @@ TOLERANCE = {"kind": "allclose", "rtol": 2e-2, "atol": 2e-2}
 LSE_TOLERANCE = {"kind": "allclose", "rtol": 1e-5, "atol": 1e-6}
 
 if os.environ.get("GBSA_PAIRED_DEBUG"):
-    import json as _json
-    _dump = os.environ.get("GBSA_ENV_DUMP", "/tmp/gbsa_env")
-    Path(f"{_dump}_{os.getpid()}.json").write_text(
-        _json.dumps(dict(os.environ), indent=2), encoding="utf-8")
+    # Debug mode keeps only the non-sensitive per-tensor device/type prints inside invoke(); the
+    # process environment is no longer dumped anywhere (it can carry tokens or credentials).
+    pass
 
 # The pytest parent's MindSpore session leaks MS_DEV_DISABLE_AUTO_H2D=1 into the
 # runner's child environment (msadapter imports set it after the C library has
@@ -75,25 +77,41 @@ def _bsnd_arrays(seed=11):
     case = {"batch": 1, "seq_q": 2, "seq_kv": 64, "num_heads": 2, "num_kv_heads": 1,
             "head_dim": HEAD_DIM, "topk": 16}
     q = rng.standard_normal((case["batch"], case["seq_q"], case["num_heads"], HEAD_DIM)).astype(np.float32)
-    kv = rng.standard_normal((case["batch"], case["seq_kv"], case["num_kv_heads"], HEAD_DIM)).astype(np.float32)
+    kv = rng.standard_normal(
+        (case["batch"], case["seq_kv"], case["num_kv_heads"], HEAD_DIM)).astype(np.float32)
     sinks = rng.standard_normal(case["num_heads"]).astype(np.float32)
-    indices = rng.integers(0, case["seq_kv"], (case["batch"], case["seq_q"], case["num_kv_heads"], case["topk"])).astype(np.int32)
+    indices = rng.integers(
+        0, case["seq_kv"], (case["batch"], case["seq_q"], case["num_kv_heads"], case["topk"])).astype(np.int32)
     counts = np.full((case["batch"], case["seq_q"], case["num_kv_heads"]), case["topk"], dtype=np.int32)
     return {"q": q, "kv": kv, "sinks": sinks, "indices": indices, "counts": counts}, case
 
 
 def _csa_arrays(seed=23):
-    """The official CSA planner-example recipe: TND query, paged 128-token blocks, window 127/0."""
+    """The official CSA planner-example recipe: TND query, paged 128-token blocks, window 127/0.
+
+    ``cmp_indices`` follows the upstream grad executor's ``get_cmp_topk`` sampling: for every
+    query token the candidates are drawn WITHOUT replacement from the per-token visible
+    compressed bound ``clamp(floor(max(0, s1 + ori_len - q_len + 1) / cmp_ratio), max=cmp_len)``
+    (the ``cmp_mask_mode=3`` causal rule), with ``-1`` padding the unused tail slots.
+    """
     rng = np.random.default_rng(seed)
     case = {"total_q": 10, "seq_kv": 8192, "num_heads": 128, "num_kv_heads": 1,
             "head_dim": HEAD_DIM, "cmp_ratio": 4, "cmp_topk": 512, "block": 128}
     seq_cmp = case["seq_kv"] // case["cmp_ratio"]
     case["seq_cmp"] = seq_cmp
     q = rng.standard_normal((case["total_q"], case["num_heads"], HEAD_DIM)).astype(np.float32)
-    ori_kv = rng.standard_normal((case["seq_kv"] // case["block"], case["block"], case["num_kv_heads"], HEAD_DIM)).astype(np.float32)
-    cmp_kv = rng.standard_normal((seq_cmp // case["block"], case["block"], case["num_kv_heads"], HEAD_DIM)).astype(np.float32)
+    ori_kv = rng.standard_normal(
+        (case["seq_kv"] // case["block"], case["block"], case["num_kv_heads"], HEAD_DIM)).astype(np.float32)
+    cmp_kv = rng.standard_normal(
+        (seq_cmp // case["block"], case["block"], case["num_kv_heads"], HEAD_DIM)).astype(np.float32)
     sinks = rng.standard_normal(case["num_heads"]).astype(np.float32)
-    cmp_indices = rng.integers(0, seq_cmp, (case["total_q"], case["num_kv_heads"], case["cmp_topk"])).astype(np.int32)
+    cmp_indices = np.full((case["total_q"], case["num_kv_heads"], case["cmp_topk"]), -1, dtype=np.int32)
+    for s1 in range(case["total_q"]):
+        limit = min(max((s1 + case["seq_kv"] - case["total_q"] + 1) // case["cmp_ratio"], 0), seq_cmp)
+        count = min(case["cmp_topk"], limit)
+        for head in range(case["num_kv_heads"]):
+            if count:
+                cmp_indices[s1, head, :count] = rng.choice(limit, count, replace=False)
     ori_table = np.arange(case["seq_kv"] // case["block"], dtype=np.int32).reshape(1, -1)
     cmp_table = np.arange(seq_cmp // case["block"], dtype=np.int32).reshape(1, -1)
     cu_q = np.array([0, case["total_q"]], dtype=np.int32)
@@ -148,7 +166,7 @@ def prepare(output):
             }
         directory = output / case["id"]
         directory.mkdir()
-        manifest.append({"id": case["id"], "group": "atk", "scenario": case["scenario"],
+        manifest.append({"id": case["id"], "group": "selfbuilt", "scenario": case["scenario"],
                          "return_lse": case["return_lse"], "spec": spec,
                          "softmax_scale": SCALE, "comparison": case["comparison"],
                          "payload": save_inputs(directory, tensors)})

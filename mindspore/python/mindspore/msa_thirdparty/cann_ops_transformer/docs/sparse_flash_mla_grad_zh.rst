@@ -1,7 +1,7 @@
 cann_ops_transformer.sparse_flash_mla_grad
 ====================================================
 
-.. py:function:: cann_ops_transformer.sparse_flash_mla_grad(q, dout, attn_out, softmax_lse, *, ori_kv=None, cmp_kv=None, ori_sparse_indices=None, cmp_sparse_indices=None, cu_seqlens_q=None, cu_seqlens_ori_kv=None, cu_seqlens_cmp_kv=None, seqused_q=None, seqused_ori_kv=None, seqused_cmp_kv=None, cmp_residual_kv=None, ori_topk_length=None, cmp_topk_length=None, sinks=None, metadata=None, softmax_scale=None, cmp_ratio=None, ori_mask_mode=0, cmp_mask_mode=0, ori_win_left=-1, ori_win_right=-1, layout_q="BSND", layout_kv="BSND")
+.. py:function:: cann_ops_transformer.sparse_flash_mla_grad(q, dout, attn_out, softmax_lse, ori_kv=None, cmp_kv=None, ori_sparse_indices=None, cmp_sparse_indices=None, cu_seqlens_q=None, cu_seqlens_ori_kv=None, cu_seqlens_cmp_kv=None, seqused_q=None, seqused_ori_kv=None, seqused_cmp_kv=None, cmp_residual_kv=None, ori_topk_length=None, cmp_topk_length=None, sinks=None, metadata=None, softmax_scale=None, cmp_ratio=None, ori_mask_mode=0, cmp_mask_mode=0, ori_win_left=-1, ori_win_right=-1, layout_q="BSND", layout_kv="BSND")
 
     共享 KV 稀疏 MLA 注意力（SparseFlashMla）反向算子：按上游 golden 语义计算梯度，
     ``P = exp(qk·scale − lse)``、``dp = dO·V^T``（无 scale）、
@@ -14,7 +14,7 @@ cann_ops_transformer.sparse_flash_mla_grad
         和高阶梯度。所有关键字参数必须逐字重复前向调用时的取值，配置合法性由原生算子裁决。
         ``metadata`` 必须来自 :func:`cann_ops_transformer.sparse_flash_mla_grad_metadata`
         （反向规划器；前向规划器的调度会使梯度静默全零，已在实机验证）。``softmax_lse`` 必须是
-        前向算子返回的真实 LSE（``P = exp(qk − lse)`` 直接消费它；空占位会产生静默错误的梯度）。
+        前向算子返回的真实 LSE（``P = exp(qk − lse)`` 直接消费它；``return_softmax_lse=False`` 时返回的空占位被拒绝——内核用空占位会静默算错 q 梯度，实测相对偏差约 38）。
         ``layout_kv`` 仅接受 ``BSND``/``TND``：分页 ``PA_BBND`` 缓存没有反向。
         按上游产品支持表，Ascend 950PR/950DT、Ascend 960DT、Atlas A3 与 Atlas A2 系列支持本
         算子。原生算子随 CANN 内置 ops-transformer 组件提供；共享 MSAdapter 桥接库随 MindSpore
@@ -25,7 +25,7 @@ cann_ops_transformer.sparse_flash_mla_grad
           ``TND`` ``[T1, N1, D]``。
         - **dout** (Tensor) - 注意力输出的梯度，shape 与 dtype 跟随 ``attn_out``。
         - **attn_out** (Tensor) - 前向算子返回的注意力输出。
-        - **softmax_lse** (Tensor) - 前向算子返回的 FP32 log-sum-exp。
+        - **softmax_lse** (Tensor) - 前向算子返回的 FP32 log-sum-exp（``return_softmax_lse=True`` 时的第二输出；空占位被拒绝）。
 
     关键字参数：
         - **ori_kv** (Tensor，可选) - 前向的原始共享 KV 缓存（``BSND``/``TND``）。默认值：

@@ -202,7 +202,10 @@ def compare(args, manifest):
                                          expected.contiguous().reshape(-1).view(torch.uint8))
                              if value.numel() else True)
                 if value.numel() == 0:
-                    result = {"result": True}
+                    # An empty output (here: the unrequested softmax_lse placeholder)
+                    # carries no data; mark it explicitly so summaries do not present it
+                    # as a measured numeric agreement.
+                    result = {"result": True, "empty_placeholder": True}
                 elif policy.get("kind") in ("allclose", "defined_prefix"):
                     # An integer contract with rtol=atol=0 is exact; compare it
                     # directly so the "bitwise" claim is mechanically guaranteed

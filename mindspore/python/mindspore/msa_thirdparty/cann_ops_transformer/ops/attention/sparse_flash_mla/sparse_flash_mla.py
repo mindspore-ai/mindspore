@@ -134,6 +134,11 @@ class _SparseFlashMla(torch.autograd.Function):  # pylint: disable=abstract-meth
             cmp_residual_kv, ori_topk_length, cmp_topk_length, sinks, metadata, layout_q, layout_kv, softmax_scale,
             cmp_ratio, ori_mask_mode, cmp_mask_mode, ori_win_left, ori_win_right, topk_value_mode, True)
         ctx.save_for_backward(q, ori_kv, cmp_kv, ori_sparse_indices, cmp_sparse_indices, sinks, attn, lse)
+        # The framework's default gradient materialization hands back a zero-filled tensor (not
+        # None) for an unused output, which is indistinguishable from a real LSE gradient here.
+        # Disabling materialization makes the engine pass None for every unused output, so the
+        # backward can tell "attention-only backward" from "gradients through softmax_lse".
+        ctx.set_materialize_grads(False)
         ctx._smla_backward = (cu_seqlens_q, cu_seqlens_ori_kv, cu_seqlens_cmp_kv, seqused_q, seqused_ori_kv,
                               seqused_cmp_kv, cmp_residual_kv, ori_topk_length, cmp_topk_length,
                               layout_q, layout_kv, softmax_scale, cmp_ratio, ori_mask_mode, cmp_mask_mode,
@@ -148,8 +153,9 @@ class _SparseFlashMla(torch.autograd.Function):  # pylint: disable=abstract-meth
     @staticmethod
     def backward(ctx, grad_attn, grad_lse):
         """Return a gradient for each forward argument, in the public argument order."""
-        # The adapter engine hands back a zero-shaped tensor (not None) for an unused output.
-        if grad_lse is not None and grad_lse.numel() > 0:
+        # With materialize_grads disabled the engine passes None for every unused output; a
+        # non-None grad_lse therefore means the caller actually differentiated through the LSE.
+        if grad_lse is not None:
             raise RuntimeError("sparse_flash_mla: gradients through softmax_lse are not supported")
         q, ori_kv, cmp_kv, ori_sparse_indices, cmp_sparse_indices, sinks, attn, lse = ctx.saved_tensors
         (cu_seqlens_q, cu_seqlens_ori_kv, cu_seqlens_cmp_kv, seqused_q, seqused_ori_kv, seqused_cmp_kv,

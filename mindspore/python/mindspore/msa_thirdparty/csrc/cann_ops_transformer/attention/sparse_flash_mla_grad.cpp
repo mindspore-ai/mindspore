@@ -29,6 +29,18 @@
 namespace {
 namespace ascend = mindspore::device::ascend;
 
+// The upstream torch bridge gates the grad-metadata planner (and the metadata input of the grad
+// operator) to the Ascend950 family; elsewhere it yields no schedule and the grad clears the
+// metadata slot. Both bridges mirror that gate with the same SoC-name check.
+bool IsAscend950Family() {
+  const char *soc_name = aclrtGetSocName();
+  if (soc_name == nullptr) {
+    return false;
+  }
+  return std::strstr(soc_name, "Ascend950") != nullptr || std::strstr(soc_name, "Ascend350") != nullptr ||
+         std::strstr(soc_name, "Ascend960") != nullptr;
+}
+
 // ACLNN role order is (query, dOut, out, lse, oriKv?, cmpKv?, oriSparseIndices?, cmpSparseIndices?,
 // cuSeqlensQ?, cuSeqlensOriKv?, cuSeqlensCmpKv?, sequsedQ?, sequsedOriKv?, sequsedCmpKv?,
 // cmpResidualKv?, oriTopkLength?, cmpTopkLength?, sinks?, metadata?), then the (dQuery, dOriKv?,
@@ -198,14 +210,23 @@ auto PyboostSparseFlashMlaGrad(
   double scale_value, int64_t cmp_ratio, int64_t ori_mask_mode, int64_t cmp_mask_mode, int64_t ori_win_left,
   int64_t ori_win_right) {
   // Only is_defined()-style checks are safe here: they read the holder pointer without materializing
-  // the tensor. Everything that needs a dtype or shape belongs in SparseFlashMlaGrad above.
+  // the tensor. Everything that needs a dtype or shape belongs in SparseFlashMlaGrad above or in
+  // the Python wrapper (a lazy device tensor's repeated shape reads are not stable across the
+  // engine's re-wrapping, so the empty-placeholder rejection lives in the Python wrapper only).
   if (!q.is_defined() || !dout.is_defined() || !attn_out.is_defined() || !softmax_lse.is_defined()) {
     MS_LOG(EXCEPTION) << "sparse_flash_mla_grad: q, dout, attn_out and softmax_lse must be defined Tensors.";
+  }
+  // Upstream parity (sparse_flash_mla_grad.cpp of the upstream torch bridge, metadata clearing):
+  // outside the Ascend950 family the grad scheduler yields no schedule, so a user-supplied
+  // metadata is cleared and the operator dispatches without one, exactly like the upstream bridge.
+  std::optional<ms::Tensor> metadata_cleared = metadata;
+  if (!IsAscend950Family() && metadata_cleared.has_value() && metadata_cleared->is_defined()) {
+    metadata_cleared.reset();
   }
   return ms::pynative::PyboostRunner::Call<6>(
     SparseFlashMlaGrad, q, dout, attn_out, softmax_lse, ori_kv, cmp_kv, ori_sparse_indices, cmp_sparse_indices,
     cu_seqlens_q, cu_seqlens_ori_kv, cu_seqlens_cmp_kv, seqused_q, seqused_ori_kv, seqused_cmp_kv, cmp_residual_kv,
-    ori_topk_length, cmp_topk_length, sinks, metadata, layout_q, layout_kv, scale_value, cmp_ratio, ori_mask_mode,
+    ori_topk_length, cmp_topk_length, sinks, metadata_cleared, layout_q, layout_kv, scale_value, cmp_ratio, ori_mask_mode,
     cmp_mask_mode, ori_win_left, ori_win_right);
 }
 }  // namespace

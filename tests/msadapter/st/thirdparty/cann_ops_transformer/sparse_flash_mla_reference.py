@@ -64,16 +64,52 @@ def _selected_columns(indices_row, valid_length, seq_len):
     return [int(column) for column in indices_row[:actual] if 0 <= int(column) < seq_len]
 
 
-def _compressed_rows(indices_row, seq_len):
-    """Selected compressed rows for one query token (executor SCFA branch, ``-1`` terminates)."""
-    rows = []
+def _compressed_spans(indices_row, seq_len, threshold=None):
+    """Selected compressed-row spans for one query token (executor ``gather_cmp_kv`` walk).
+
+    ``threshold`` is the per-query-token visible compressed-token upper bound of
+    ``cmp_mask_mode=3``: blocks starting at or after it are dropped, the first block crossing it
+    is truncated to it, and ``-1`` terminates the list. ``sparse_block_size`` is 1 throughout
+    this reference. Returns a list of ``(begin, end)`` spans with ``end <= min(begin + 1,
+    seq_len, threshold)``.
+    """
+    spans = []
     for sparse_id in indices_row:
         sparse_id = int(sparse_id)
         if sparse_id == -1:
             break
         end = sparse_id + 1 if sparse_id + 1 <= seq_len else seq_len
-        rows.extend(range(sparse_id, max(end, sparse_id)))
+        if threshold is not None:
+            if sparse_id >= threshold:
+                continue
+            end = min(end, threshold)
+        if end > sparse_id:
+            spans.append((sparse_id, end))
+    return spans
+
+
+def _compressed_rows(indices_row, seq_len, threshold=None):
+    """Flat selected compressed rows (the concatenation of :func:`_compressed_spans`)."""
+    rows = []
+    for begin, end in _compressed_spans(indices_row, seq_len, threshold):
+        rows.extend(range(begin, end))
     return [row for row in rows if 0 <= row < seq_len]
+
+
+def _cmp_threshold(used_q, s1, used_cmp, cmp_ratio, cmp_residual, batch):
+    """Per-token visible compressed-token bound of ``cmp_mask_mode=3`` (upstream ``gather_cmp_kv``).
+
+    ``restored = used_cmp * cmp_ratio + cmp_residual`` undoes the compression, the causal
+    boundary is ``(restored - used_q + s1 + 1) / cmp_ratio`` in original tokens and the result is
+    clamped to ``[0, used_cmp]`` -- mirroring the upstream executor's ``get_cmp_topk`` sampling
+    bound and the golden walk's ``threshold``.
+    """
+    residual = 0
+    if cmp_residual is not None:
+        residual = int(np.asarray(cmp_residual).reshape(-1)[batch])
+    restored = int(used_cmp) * int(cmp_ratio) + residual
+    threshold = (restored - int(used_q) + int(s1) + 1) // int(cmp_ratio)
+    return min(max(threshold, 0), int(used_cmp))
 
 
 def forward_sparse_reference(q, kv, indices, topk_length, sinks, scale):
@@ -162,13 +198,15 @@ def _ori_window(token, used_q, used_kv, pre_token, next_token):
 
 
 def forward_csa_reference(q, ori_kv, cmp_kv, cu_q, cu_ori, cu_cmp, used_q, used_ori, used_cmp,
-                          pre_token, next_token, cmp_indices, sinks, scale):
+                          pre_token, next_token, cmp_indices, sinks, scale, cmp_ratio=1,
+                          cmp_residual=None):
     """CSA-scene forward: sliding-window original KV plus TopK compressed KV.
 
     ``q`` is ``[T1, N1, D]``, the dense KV views are ``[T2, 1, D]``/``[T3, 1, D]`` (paged caches
     flatten to these), the cumulative arrays are ``[B+1]`` int, the used lengths are per-batch
-    and ``cmp_indices`` is ``[T1, 1, K]`` int32. Returns the output ``[T1, N1, D]`` and the LSE
-    ``[T1, N1]``.
+    and ``cmp_indices`` is ``[T1, 1, K]`` int32. ``cmp_ratio``/``cmp_residual`` carry the
+    compression scenario and drive the per-token compressed visibility bound. Returns the output
+    ``[T1, N1, D]`` and the LSE ``[T1, N1]``.
     """
     q64 = np.asarray(q, dtype=np.float64)
     ori64 = np.asarray(ori_kv, dtype=np.float64)
@@ -191,7 +229,8 @@ def forward_csa_reference(q, ori_kv, cmp_kv, cu_q, cu_ori, cu_cmp, used_q, used_
         cur_s3 = int(used_cmp[batch])
         start, end = _ori_window(s1, used_s1, cur_s2, pre_token, next_token)
         window_rows = ori64[s2_start + start:s2_start + end, 0, :]
-        compressed = _compressed_rows(idx[token, 0], cur_s3)
+        threshold = _cmp_threshold(used_s1, s1, cur_s3, cmp_ratio, cmp_residual, batch)
+        compressed = _compressed_rows(idx[token, 0], cur_s3, threshold)
         cmp_rows = (cmp64[s3_start + np.asarray(compressed, dtype=np.int64), 0, :]
                     if compressed else np.zeros((0, head_dim), dtype=np.float64))
         kv_rows = (np.concatenate([window_rows, cmp_rows], axis=0)
@@ -207,12 +246,13 @@ def forward_csa_reference(q, ori_kv, cmp_kv, cu_q, cu_ori, cu_cmp, used_q, used_
 
 def backward_csa_reference(dout, q, ori_kv, cmp_kv, cu_q, cu_ori, cu_cmp, used_q, used_ori,
                            used_cmp, pre_token, next_token, cmp_indices, sinks, scale, attn_out,
-                           lse):
+                           lse, cmp_ratio=1, cmp_residual=None):
     """CSA-scene backward (executor ``backward``). Returns ``(dq, dori_kv, dcmp_kv, dsinks)``.
 
     ``attn_out`` is ``[T1, N1, D]`` and ``lse`` is ``[T1, N1]``, the operator's own forward
     outputs; ``dout`` matches ``attn_out``. The gradient rows scatter back into the visible
-    window and the selected compressed rows, accumulating across query tokens.
+    window and the selected compressed rows, accumulating across query tokens; the compressed
+    scatter follows exactly the spans the forward consumed (per-token threshold included).
     """
     q64 = np.asarray(q, dtype=np.float64)
     ori64 = np.asarray(ori_kv, dtype=np.float64)
@@ -240,9 +280,12 @@ def backward_csa_reference(dout, q, ori_kv, cmp_kv, cu_q, cu_ori, cu_cmp, used_q
         cur_s3 = int(used_cmp[batch])
         start, end = _ori_window(s1, used_s1, cur_s2, pre_token, next_token)
         window_rows = ori64[s2_start + start:s2_start + end, 0, :]
-        compressed = _compressed_rows(idx[token, 0], cur_s3)
-        cmp_rows = (cmp64[s3_start + np.asarray(compressed, dtype=np.int64), 0, :]
-                    if compressed else np.zeros((0, head_dim), dtype=np.float64))
+        threshold = _cmp_threshold(used_s1, s1, cur_s3, cmp_ratio, cmp_residual, batch)
+        spans = _compressed_spans(idx[token, 0], cur_s3, threshold)
+        cmp_row_count = sum(end - begin for begin, end in spans)
+        cmp_rows = (cmp64[s3_start + np.concatenate(
+            [np.arange(begin, end) for begin, end in spans]).astype(np.int64), 0, :]
+                    if cmp_row_count else np.zeros((0, head_dim), dtype=np.float64))
         kv_rows = (np.concatenate([window_rows, cmp_rows], axis=0)
                    if cmp_rows.shape[0] else window_rows)
         if kv_rows.shape[0] == 0:
@@ -259,16 +302,11 @@ def backward_csa_reference(dout, q, ori_kv, cmp_kv, cu_q, cu_ori, cu_cmp, used_q
             dori[s2_start + start:s2_start + end, 0, :] += dkv[:ori_len]
         compressed_part = dkv[ori_len:]
         cursor = 0
-        for sparse_id in idx[token, 0]:
-            sparse_id = int(sparse_id)
-            if sparse_id == -1:
-                break
-            span_end = sparse_id + 1 if sparse_id + 1 <= cur_s3 else cur_s3
-            span = max(span_end - sparse_id, 0)
-            if span:
-                dcmp[s3_start + sparse_id:s3_start + span_end, 0, :] += \
-                    compressed_part[cursor:cursor + span]
-                cursor += span
+        for begin, span_end in spans:
+            span = span_end - begin
+            dcmp[s3_start + begin:s3_start + span_end, 0, :] += \
+                compressed_part[cursor:cursor + span]
+            cursor += span
         sink_prob = np.exp(sinks64[:, None] - lse64[token, :, None])
         dsinks += -(prob * dp * sink_prob).sum(axis=-1)
     return dq, dori, dcmp, dsinks

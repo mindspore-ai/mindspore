@@ -39,8 +39,8 @@ constexpr size_t kRoleCount = 9;
 constexpr int64_t kMetadataCapacity = 1024;
 
 // The upstream torch bridge gates the grad-metadata planner (and the metadata input of the grad
-// operator) to the Ascend950 family; elsewhere it yields no schedule. This bridge surfaces the
-// same gate as an explicit rejection instead of a silent None.
+// operator) to the Ascend950 family; elsewhere the planner yields an undefined tensor and the grad
+// clears the metadata slot. This bridge mirrors both behaviors with the same SoC-name check.
 bool IsAscend950Family() {
   const char *soc_name = aclrtGetSocName();
   if (soc_name == nullptr) {
@@ -191,7 +191,7 @@ ms::Tensor SparseFlashMlaGradMetadata(
   return metadata;
 }
 
-auto PyboostSparseFlashMlaGradMetadata(
+pybind11::object PyboostSparseFlashMlaGradMetadata(
   const std::optional<ms::Tensor> &cu_seqlens_q, const std::optional<ms::Tensor> &cu_seqlens_ori_kv,
   const std::optional<ms::Tensor> &cu_seqlens_cmp_kv, const std::optional<ms::Tensor> &seqused_q,
   const std::optional<ms::Tensor> &seqused_ori_kv, const std::optional<ms::Tensor> &seqused_cmp_kv,
@@ -201,9 +201,13 @@ auto PyboostSparseFlashMlaGradMetadata(
   int64_t cmp_topk, int64_t cmp_ratio, int64_t ori_mask_mode, int64_t cmp_mask_mode, int64_t ori_win_left,
   int64_t ori_win_right, const std::string &layout_q, const std::string &layout_kv, bool has_ori_kv,
   bool has_cmp_kv) {
+  // Upstream parity (sparse_flash_mla_grad.cpp of the upstream torch bridge): outside the
+  // Ascend950 family the grad scheduler yields an UNDEFINED tensor -- the vendored GradMetadata
+  // product table marks the planner unsupported on A2/A3 -- and the grad operator clears the
+  // schedule slot and dispatches without metadata. Raising here would break the A2 autograd path
+  // before the grad call ever runs, so the undefined-tensor contract is mirrored instead.
   if (!IsAscend950Family()) {
-    MS_LOG(EXCEPTION) << "sparse_flash_mla_grad_metadata: the Ascend950-family grad scheduler is not available on this "
-                         "SoC; the upstream bridge yields no schedule outside Ascend950/350/960.";
+    return pybind11::cast(ms::Tensor());
   }
   return ms::pynative::PyboostRunner::Call<1>(
     SparseFlashMlaGradMetadata, cu_seqlens_q, cu_seqlens_ori_kv, cu_seqlens_cmp_kv, seqused_q, seqused_ori_kv,

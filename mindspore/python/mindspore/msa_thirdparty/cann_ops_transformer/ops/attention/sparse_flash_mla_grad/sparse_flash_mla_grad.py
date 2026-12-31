@@ -40,7 +40,7 @@ def _check_layout(value, name):
     return value
 
 
-def sparse_flash_mla_grad(q, dout, attn_out, softmax_lse, *, ori_kv=None, cmp_kv=None, ori_sparse_indices=None,
+def sparse_flash_mla_grad(q, dout, attn_out, softmax_lse, ori_kv=None, cmp_kv=None, ori_sparse_indices=None,
                           cmp_sparse_indices=None, cu_seqlens_q=None, cu_seqlens_ori_kv=None,
                           cu_seqlens_cmp_kv=None, seqused_q=None, seqused_ori_kv=None, seqused_cmp_kv=None,
                           cmp_residual_kv=None, ori_topk_length=None, cmp_topk_length=None, sinks=None,
@@ -57,8 +57,10 @@ def sparse_flash_mla_grad(q, dout, attn_out, softmax_lse, *, ori_kv=None, cmp_kv
         dout (Tensor): Gradient of the attention output; shape follows ``q``.
         attn_out (Tensor): Forward attention output, required by the native backward for its
             internal reductions.
-        softmax_lse (Tensor): Forward log-sum-exp tensor (may be the empty tensor produced with
-            ``return_softmax_lse=False``).
+        softmax_lse (Tensor): Forward log-sum-exp tensor, i.e. the second output of a forward call
+            made with ``return_softmax_lse=True``. The empty placeholder returned without it is
+            rejected: the kernel consumes ``P = exp(qk - lse)`` and silently miscomputes the ``q``
+            gradients from the placeholder (measured on-device).
 
     Keyword Args:
         ori_kv (Tensor, optional): forward original KV cache. Default: ``None``.
@@ -131,6 +133,34 @@ def sparse_flash_mla_grad(q, dout, attn_out, softmax_lse, *, ori_kv=None, cmp_kv
                       ("sinks", sinks), ("metadata", metadata)))
     _check_layout(layout_q, "layout_q")
     _check_layout(layout_kv, "layout_kv")
+    # The empty placeholder the forward returns without return_softmax_lse is not a legal grad
+    # input: the kernel consumes P = exp(qk - lse) and produced silently wrong q gradients
+    # (~38 relative error) from it on-device. Reject it up front and validate the documented LSE
+    # shape family ([B, N2, S1, N1/N2] for BSND, [N2, T1, N1/N2] for TND). A lazy device tensor's
+    # shape reads are not stable across engine re-wrapping, so the snapshot is taken once inside a
+    # guard; when the snapshot is unavailable the kernel's own validation stays authoritative.
+    lse_shape = q_shape = None
+    try:
+        lse_shape = tuple(int(dim) for dim in softmax_lse.shape)
+        q_shape = tuple(int(dim) for dim in q.shape)
+    except RuntimeError:
+        pass
+    if lse_shape is not None:
+        if any(dim == 0 for dim in lse_shape):
+            raise ValueError(
+                "sparse_flash_mla_grad: softmax_lse must be the real forward log-sum-exp tensor; the empty "
+                "placeholder returned with return_softmax_lse=False is rejected (the gradient kernel consumes "
+                "P = exp(qk - lse) and silently miscomputes the q gradients from it). Run the forward with "
+                "return_softmax_lse=True and pass that LSE.")
+        if q_shape is not None:
+            if layout_q == "BSND" and len(q_shape) == 4:
+                if len(lse_shape) != 4 or lse_shape[0] != q_shape[0] or lse_shape[2] != q_shape[1]:
+                    raise ValueError(f"sparse_flash_mla_grad: softmax_lse shape {lse_shape} does not match "
+                                     f"the BSND query {q_shape} (expected [B, N2, S1, N1/N2]).")
+            elif layout_q == "TND" and len(q_shape) == 3:
+                if len(lse_shape) != 3 or lse_shape[1] != q_shape[0]:
+                    raise ValueError(f"sparse_flash_mla_grad: softmax_lse shape {lse_shape} does not match "
+                                     f"the TND query {q_shape} (expected [N2, T1, N1/N2]).")
     head_dim = q.shape[-1] if len(q.shape) > 0 else 1
     outputs = _extension().sparse_flash_mla_grad(
         *required, *optional, layout_q, layout_kv,
@@ -151,8 +181,10 @@ def sparse_flash_mla_grad_metadata(num_heads_q, num_heads_kv, head_dim, *, cu_se
 
     The backward operator consumes this fixed-capacity int32 schedule through its ``metadata``
     argument, mirroring the forward planner pairing. The upstream bridge restricts this planner
-    to the Ascend950 family (Ascend950/350/960 SoC names); this bridge surfaces that gate as an
-    explicit error instead of a silent ``None``.
+    to the Ascend950 family (Ascend950/350/960 SoC names); on other SoCs this bridge mirrors the
+    upstream behavior and returns an undefined tensor, and the grad operator clears its
+    ``metadata`` slot and dispatches without a schedule (the vendored GradMetadata product table
+    marks the planner unsupported on A2/A3).
 
     Args:
         num_heads_q (int): number of query heads ``N1``.
