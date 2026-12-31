@@ -503,22 +503,26 @@ def test_parse_ckpt_proto_reports_memory_error(tmp_path, monkeypatch):
         _PARSE_CKPT_PROTO(str(ckpt_file), None, "AES-GCM", False)
 
 
-def test_load_checkpoint_rejects_oversized_chunked_tensor_content(tmp_path):
+@pytest.mark.parametrize("num_elements, error", [
+    (1, "tensor content size 8 does not match tensor size 4"),
+    (3, "tensor content size 8 is smaller than tensor size 12"),
+])
+def test_load_checkpoint_rejects_mismatched_chunked_tensor_content(tmp_path, num_elements, error):
     """
     Feature: Load checkpoint.
-    Description: Load a Float32 tensor whose joined content is larger than its declared shape.
-    Expectation: Raise ValueError before copying the oversized tensor content.
+    Description: Load a Float32 tensor whose joined content is longer or shorter than its declared shape requires.
+    Expectation: Reject short content before tensor allocation and excess content before copying.
     """
     checkpoint = serialization.Checkpoint()
     for _ in range(2):
         value = checkpoint.value.add()
         value.tag = "weight"
-        value.tensor.dims.append(1)
+        value.tensor.dims.append(num_elements)
         value.tensor.tensor_type = "Float32"
         value.tensor.tensor_content = b"\x00" * 4
-    ckpt_file = tmp_path / "long_chunked.ckpt"
+    ckpt_file = tmp_path / "mismatched_chunked.ckpt"
     ckpt_file.write_bytes(checkpoint.SerializeToString())
-    with pytest.raises(ValueError, match="tensor content size"):
+    with pytest.raises(ValueError, match=error):
         load_checkpoint(str(ckpt_file))
 
 

@@ -42,6 +42,7 @@
 #include "utils/ms_utils_secure.h"
 #include "utils/misc.h"
 #include "utils/current_state.h"
+#include "utils/shape_utils.h"
 
 namespace mindspore {
 namespace tensor {
@@ -325,10 +326,16 @@ TensorPtr TensorPybind::ConvertBytesToTensor(const py::bytes &bytes_obj, const p
     shape.push_back(dims[i].cast<int>());
   }
   TypeId data_type = type_ptr ? type_ptr->type_id() : TypeId::kTypeUnknown;
+  const auto src_size = static_cast<size_t>(PYBIND11_BYTES_SIZE(bytes_obj.ptr()));
+  const auto dst_size = NBytesOf(data_type, shape);
+  if (dst_size > src_size) {
+    MS_EXCEPTION(ValueError) << "For convert_bytes_to_tensor, tensor content size " << src_size
+                             << " is smaller than tensor size " << dst_size << ".";
+  }
   tensor::TensorPtr tensor = tensor::from_spec(data_type, shape, device::DeviceType::kCPU);
   const char *tensor_buf = PYBIND11_BYTES_AS_STRING(bytes_obj.ptr());
   char *tensor_data_buf = reinterpret_cast<char *>(tensor->data_c());
-  CopyFromBuffer(tensor_data_buf, tensor->Size(), tensor_buf, PYBIND11_BYTES_SIZE(bytes_obj.ptr()), data_type);
+  CopyFromBuffer(tensor_data_buf, tensor->Size(), tensor_buf, src_size, data_type);
   return tensor;
 }
 
