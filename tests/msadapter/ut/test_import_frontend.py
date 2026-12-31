@@ -47,6 +47,26 @@ def _run_python(tmp_path, code, extra_path=None):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("table", [None, "local_rank_table.json"])
+def test_preserve_rank_table_on_import(tmp_path, table):
+    """
+    Feature: MSAdapter distributed initialization.
+    Description: Import the adapter with and without an explicit HCCL rank table.
+    Expectation: Importing the frontend preserves the launcher's choice of communication topology.
+    """
+    code = """
+import os
+table = _TABLE_
+if table is None:
+    os.environ.pop("RANK_TABLE_FILE", None)
+else:
+    os.environ["RANK_TABLE_FILE"] = table
+import mindspore.msadapter
+assert os.environ.get("RANK_TABLE_FILE") == table
+"""
+    _run_python(tmp_path, code.replace("_TABLE_", repr(table)))
+
+
 @pytest.mark.parametrize("entry", [
     "import mindspore.msadapter\nmsa = mindspore.msadapter",
     "from mindspore import msadapter\nmsa = msadapter",
