@@ -76,7 +76,28 @@ std::vector<GeneralInferParam> prepare_params() {
   
   return generator.Generate();
 }
+
+std::vector<GeneralInferParam> PrepareGradParams() {
+  GeneralInferParamGenerator generator;
+  const InferInfoParam tokens{ShapeVector{4, 128}, kNumberTypeBFloat16};
+  const InferInfoParam dy{ShapeVector{2, 128}, kNumberTypeBFloat16};
+  const InferInfoParam invalid_dy{ShapeVector{2, 128}, kNumberTypeFloat32};
+  const InferInfoParam indices{ShapeVector{4}, kNumberTypeInt32};
+  const InferInfoParam probs{ShapeVector{2, 2}, kNumberTypeFloat32};
+  const InferInfoParam padded{ShapeVector{}, kNumberTypeBool, CreateScalar<bool>(false)};
+  const InferInfoParam none{ShapeVector{}, kMetaTypeNone, mindspore::kNone};
+
+  generator.FeedInputArgs({tokens, dy, indices, probs, padded, none})
+    .FeedExpectedOutput({{4, 128}, {2, 2}}, {kNumberTypeBFloat16, kNumberTypeFloat32});
+  generator.FeedInputArgs({tokens, dy, indices, InferInfoParam{ShapeVector{2, 2}, kNumberTypeBFloat16}, padded, none})
+    .FeedExpectedOutput({{4, 128}, {2, 2}}, {kNumberTypeBFloat16, kNumberTypeBFloat16});
+  generator.FeedInputArgs({tokens, tokens, indices, none, padded, none})
+    .FeedExpectedOutput({{4, 128}, {}}, {kNumberTypeBFloat16, kNumberTypeBFloat16});
+  generator.FeedInputArgs({tokens, invalid_dy, indices, probs, padded, none}).CaseShouldThrow();
+  return generator.Generate();
+}
 }  // namespace
 
 INSTANTIATE_TEST_CASE_P(InnerMoeTokenUnpermute, GeneralInferTest, testing::ValuesIn(prepare_params()));
+INSTANTIATE_TEST_CASE_P(MoeTokenUnpermuteGrad, GeneralInferTest, testing::ValuesIn(PrepareGradParams()));
 }  // namespace mindspore::ops

@@ -46,7 +46,8 @@ std::vector<TypeId> MoeTokenUnpermuteGradFuncImpl::InferType(const PrimitivePtr 
                             << " must have the same data type. But got permuted_tokens type is " << permuted_token_type
                             << ", unpermuted_tokens_grad type is " << unpermuted_token_type;
   }
-  return {permuted_token_type, permuted_token_type};
+  const auto &probs = input_infos[kIndex3];
+  return {permuted_token_type, probs->IsNone() ? permuted_token_type : probs->GetType()};
 }
 }  // namespace ops
 }  // namespace mindspore

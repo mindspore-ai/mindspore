@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
+"""Test MoE token unpermutation and its gradients for mixed precision and dynamic shapes."""
+
 import pytest
 import numpy as np
 from tests.st.utils import test_utils
@@ -21,6 +23,7 @@ from tests.mark_utils import arg_mark
 import mindspore as ms
 from mindspore import Tensor, context
 from mindspore import ops, mint
+from mindspore.ops.auto_generate import inner_moe_token_unpermute
 
 
 @test_utils.run_with_cell
@@ -93,9 +96,73 @@ def test_moe_token_unpermute(mode):
     expect_dx = (np.ones((8, 3)) * 0.5).astype(np.float32)
     expect_dprob = np.array([[3.0, 6.0], [9.0, 3.0], [9.0, 0.], [0., 6.0]]).astype(np.float32)
 
-    np.allclose(out.float().asnumpy(), expect_out, 0.004, 0.004)
-    np.allclose(dx.float().asnumpy(), expect_dx, 0.004, 0.004)
-    np.allclose(dprob.float().asnumpy(), expect_dprob, 0.004, 0.004)
+    np.testing.assert_allclose(out.float().asnumpy(), expect_out, rtol=0.004, atol=0.004)
+    np.testing.assert_allclose(dx.float().asnumpy(), expect_dx, rtol=0.004, atol=0.004)
+    np.testing.assert_allclose(dprob.float().asnumpy(), expect_dprob, rtol=0.004, atol=0.004)
+
+
+class InnerUnpermuteWithGrad(ms.nn.Cell):
+    """Differentiate the inner op without the public wrapper casting tokens to the probability dtype."""
+
+    def construct(self, tokens, indices, probs):
+        """Return the unpermuted tokens and gradients of both floating-point inputs."""
+        return ms.value_and_grad(inner_moe_token_unpermute, (0, 2))(tokens, indices, probs, False, None)
+
+
+@arg_mark(plat_marks=["platform_ascend910b", "platform_ascend950"], level_mark="level1", card_mark="onecard",
+          mem_peak=20.01)
+@pytest.mark.parametrize("mode", ["KBK", "PYBOOST"])
+def test_moe_token_unpermute_mixed_precision(mode):
+    """
+    Feature: moe_token_unpermute
+    Description: Unpermute BF16 tokens with FP32 probabilities and non-identity routing.
+    Expectation: Each gradient matches its input dtype and routing order.
+    """
+    set_mode(mode)
+    values = np.repeat([[1.], [2.], [3.], [4.]], 128, axis=1)
+    values[1, 0] = 3.  # The row sum 257 cannot be represented exactly in BF16.
+    tokens = Tensor(values, ms.bfloat16)
+    indices = Tensor([2, 0, 3, 1], ms.int32)
+    probs = Tensor([[0.25, 0.75], [0.625, 0.375]], ms.float32)
+
+    out, (dx, dprob) = InnerUnpermuteWithGrad()(tokens, indices, probs)
+
+    assert out.dtype == dx.dtype == tokens.dtype
+    assert dprob.dtype == probs.dtype
+    expected = np.repeat([[1.5], [3.25]], 128, axis=1)
+    expected[1, 0] = 3.625
+    np.testing.assert_array_equal(out.float().asnumpy(), expected)
+    np.testing.assert_array_equal(dx.float().asnumpy(), np.repeat([[0.75], [0.375], [0.25], [0.625]], 128, axis=1))
+    np.testing.assert_array_equal(dprob.asnumpy(), [[384., 128.], [512., 257.]])
+
+
+@arg_mark(plat_marks=["platform_ascend910b", "platform_ascend950"], level_mark="level1", card_mark="onecard",
+          mem_peak=20.01)
+@pytest.mark.parametrize("probs_dtype", [ms.bfloat16, ms.float32])
+def test_moe_token_unpermute_grad_after_empty(probs_dtype):
+    """
+    Feature: moe_token_unpermute
+    Description: Reuse one dynamic KBK graph across empty and non-empty batches.
+    Expectation: Both gradients are computed again when tokens return.
+    """
+    set_mode("KBK")
+    net = InnerUnpermuteWithGrad()
+    net.set_inputs(Tensor(shape=[None, 128], dtype=ms.bfloat16), Tensor(shape=[None], dtype=ms.int32),
+                   Tensor(shape=[None, 2], dtype=probs_dtype))
+    for step, count in enumerate((2, 0, 3, 2), start=1):
+        tokens = Tensor(np.full((2 * count, 128), step, np.float32), ms.bfloat16)
+        indices = Tensor(np.arange(2 * count, dtype=np.int32))
+        weights = np.tile([step / 4, 1 - step / 4], (count, 1))
+        probs = Tensor(weights, probs_dtype)
+        out, (dx, dprob) = net(tokens, indices, probs)
+
+        assert out.shape == (count, 128) and out.dtype == tokens.dtype
+        assert dx.shape == tokens.shape and dx.dtype == tokens.dtype
+        assert dprob.shape == probs.shape and dprob.dtype == probs.dtype
+        if count:
+            np.testing.assert_array_equal(out.float().asnumpy(), step)
+            np.testing.assert_array_equal(dx.float().asnumpy(), np.repeat(weights.reshape(-1, 1), 128, axis=1))
+            np.testing.assert_array_equal(dprob.float().asnumpy(), 128 * step)
 
 
 @arg_mark(plat_marks=["platform_ascend910b"],
