@@ -36,6 +36,11 @@ from mindspore._c_expression import MSContext # pylint: disable=no-name-in-modul
 # pylint: enable=wrong-import-position
 
 
+def compiled_with_cxx11_abi():
+    """Report whether the MindSpore runtime behind MSAdapter uses the libstdc++ C++11 ABI."""
+    return mindspore.compiled_with_cxx11_abi()
+
+
 class _MSAdapterNamespaceAlias(importlib.abc.MetaPathFinder, importlib.abc.Loader):
     """Share canonical MSA submodules with imports through MindSpore's namespace."""
 
