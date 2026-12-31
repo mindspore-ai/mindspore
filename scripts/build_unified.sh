@@ -5,7 +5,6 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$root/scripts/build/abi.sh"
 set_ms_build_path "$root"
 build_dir="$BUILD_PATH"
-ms_output="$root/output"
 python_command=${MS_PYTHON_EXECUTABLE:-python}
 torch_npu_args=()
 ms_args=()
@@ -35,6 +34,7 @@ for argument in "$@"; do
             echo 'Default: build torch_npu from source.'
             echo 'Cannot combine --torch-npu-wheel with --prepare-only, --clean or torch_npu build options.'
             echo 'Default MindSpore options: -e ascend -V 910b; all other arguments go to native build.sh.'
+            echo 'Linux wheel output: output/ by default, output/abi0/ with ENABLE_GLIBCXX=OFF.'
             exit 0 ;;
         -e*) device_selected=true; ms_args+=("$argument") ;;
         -V*) version_selected=true; ms_args+=("$argument") ;;
@@ -118,8 +118,8 @@ if ! $device_selected; then
     fi
 fi
 bash build.sh ${ms_args[@]+"${ms_args[@]}"}
-ms_wheels=("$ms_output"/*.whl)
-[[ ${#ms_wheels[@]} == 1 ]] || { echo 'Expected one native MindSpore wheel' >&2; exit 1; }
+ms_wheels=("$MS_OUTPUT_DIR"/mindspore-*.whl)
+[[ ${#ms_wheels[@]} == 1 ]] || { echo "Expected one native MindSpore wheel in $MS_OUTPUT_DIR" >&2; exit 1; }
 if [[ -z "$torch_npu_url" ]]; then
     (
         cd third_party/torch_npu
@@ -147,4 +147,4 @@ if [[ $("$python_command" -c 'import numpy; print(numpy.__version__.split(".")[0
 fi
 "$python_command" scripts/packaging/merge_whl.py ${requirements[@]+"${requirements[@]}"} \
     --module-wheel "${torch_npu_wheels[0]}" --op-plugin-dir "$plugin_payload_dir" \
-    --work-dir "$build_dir" --output-dir "$ms_output" "${ms_wheels[0]}"
+    --work-dir "$build_dir" --output-dir "$MS_OUTPUT_DIR" "${ms_wheels[0]}"

@@ -14,11 +14,13 @@
 # limitations under the License.
 # ============================================================================
 
-# Select the same staging tree for native builds and tools run outside build.sh.
+# Keep staging and package paths in sync with the native CMake build.
 set_ms_build_path()
 {
-  local default_glibcxx=OFF
-  if [[ "$(uname -s)" == "Linux" ]]; then
+  local host_os default_glibcxx=OFF
+  host_os=$(uname -s)
+  MS_OUTPUT_DIR="$1/output"
+  if [[ "$host_os" == "Linux" ]]; then
     default_glibcxx=ON
   fi
   case "${ENABLE_GLIBCXX:-$default_glibcxx}" in
@@ -29,6 +31,9 @@ set_ms_build_path()
     OFF|off|0)
       ENABLE_GLIBCXX=OFF
       BUILD_PATH="$1/build"
+      if [[ "$host_os" == "Linux" ]]; then
+        MS_OUTPUT_DIR="$1/output/abi0"
+      fi
       ;;
     *)
       echo "ENABLE_GLIBCXX must be ON, OFF, 1 or 0" >&2

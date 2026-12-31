@@ -32,8 +32,10 @@ class NativeBuildFlowTest(unittest.TestCase):
         self.write('build.sh', '''#!/bin/bash
 printf 'mindspore %s ABI=%s\n' "$*" "${_GLIBCXX_USE_CXX11_ABI:-unset}" >> "$TRACE"
 [[ "${FAIL_STAGE:-}" != ms ]] || exit 17
-mkdir -p output
-printf native-ms > output/mindspore-test.whl
+source scripts/build/abi.sh
+set_ms_build_path "$PWD"
+mkdir -p "$MS_OUTPUT_DIR"
+printf native-ms > "$MS_OUTPUT_DIR/mindspore-test.whl"
 ''')
         self.write('third_party/torch_npu/ci/build.sh', '''#!/bin/bash
 printf 'torch_npu %s ABI=%s MAX_JOBS=%s\n' "$*" "${_GLIBCXX_USE_CXX11_ABI:-unset}" "${MAX_JOBS:-unset}" >> "$TRACE"
@@ -97,17 +99,37 @@ assert pathlib.Path(sys.argv[sys.argv.index('--op-plugin-dir') + 1]).is_dir()
         self.assertLess(trace.index('op_plugin '), trace.index('merge '))
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux libstdc++ only')
-    def test_both_abis_use_standard_output(self):
-        """Ignore stale wheels in the former ABI 1 output directory."""
+    def test_abi_specific_wheel_survives_other_build(self):
+        """Replace the other ABI's same-name wheel between the native build and merge."""
         (self.root / 'build/abi1/output').mkdir(parents=True)
         self.write('build/abi1/output/old.whl', 'abi1')
-        for abi in ('ON', 'OFF'):
+        plugin = self.root / 'op_plugin/build.sh'
+        plugin.write_text(plugin.read_text() + '''
+mkdir -p "$OTHER_OUTPUT"
+printf other-abi > "$OTHER_OUTPUT/mindspore-test.whl"
+''')
+        for abi, output, other in (('ON', 'output', 'output/abi0'), ('OFF', 'output/abi0', 'output')):
             with self.subTest(abi=abi):
-                self.env['ENABLE_GLIBCXX'] = abi
+                self.env.update(ENABLE_GLIBCXX=abi, OTHER_OUTPUT=str(self.root / other))
                 result, trace = self.run_build()
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn(str(self.root / 'output/mindspore-test.whl'), trace)
+                directory = self.root / output
+                self.assertIn(f'--output-dir {directory} {directory}/mindspore-test.whl', trace)
+                self.assertEqual((self.root / other / 'mindspore-test.whl').read_text(), 'other-abi')
         self.assertEqual((self.root / 'build/abi1/output/old.whl').read_text(), 'abi1')
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux libstdc++ only')
+    def test_missing_abi0_wheel_never_uses_default_output(self):
+        """A prebuilt torch_npu still requires the selected MindSpore ABI."""
+        self.stub_official_download()
+        self.env['ENABLE_GLIBCXX'] = '0'
+        (self.root / 'output').mkdir()
+        self.write('output/mindspore-test.whl', 'native-ms')
+        self.write('build.sh', 'exit 0\n')
+        result, trace = self.run_build('--torch-npu-wheel=' + WHEEL_URL)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('output/abi0', result.stderr)
+        self.assertNotIn('merge ', trace)
 
     def test_default_build_compiles_source_without_download(self):
         """The unchanged build command compiles both modules without querying a release."""
