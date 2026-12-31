@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ============================================================================
-"""Check explicit tensor factory placement and leaf gradients on Ascend."""
+"""Check tensor placement and gradients on Ascend."""
 import os
 
 import numpy as np
@@ -68,6 +68,25 @@ def test_tensor_leaf_and_context(device):
     assert msa.tensor([1], device="meta").device.type == "meta"
     after = ms.get_current_device()
     assert (after.device_target, after.device_id) == (before.device_target, before.device_id)
+
+
+@pytest.mark.env_onecard
+@arg_mark(plat_marks=["platform_ascend"], level_mark="level0", card_mark="onecard", mem_peak=0.1)
+def test_masked_scatter_backward(device):
+    """
+    Feature: Masked scatter backward on Ascend.
+    Description: Broadcast one input row across two mask rows and use part of the source.
+    Expectation: Both gradients stay on the NPU and the input remains unchanged.
+    """
+    x = msa.tensor([[1., 2., 3.]], device=device, requires_grad=True)
+    source = msa.tensor([4., 5., 6., 7.], device=device, requires_grad=True)
+    mask = msa.tensor([[True, False, True], [False, False, True]], device=device)
+    out = x.masked_scatter(mask, source)
+    out.square().sum().backward()
+    assert x.tolist() == [[1, 2, 3]]
+    assert x.grad.device == source.grad.device == x.device
+    assert x.grad.tolist() == [[2, 8, 0]]
+    assert source.grad.tolist() == [8, 10, 12, 0]
 
 
 @pytest.mark.env_onecard

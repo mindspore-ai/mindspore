@@ -169,6 +169,21 @@ def test_api_gap_tensor_semantics():
     _run_in_both_pyboost_modes(run)
 
 
+def test_mask_keeps_feature_dimensions():
+    """
+    Feature: Boolean indexing of feature vectors.
+    Description: Select two positions in a 3-D tensor with a 2-D mask.
+    Expectation: Each selected position retains its full vector and receives its gradient.
+    """
+    x = torch.tensor([[[1., 2.], [3., 4.]], [[5., 6.], [7., 8.]]],
+                     device=torch.get_default_device(), requires_grad=True)
+    mask = torch.tensor([[False, True], [True, False]], device=x.device)
+    selected = x[mask]
+    assert selected.tolist() == [[3., 4.], [5., 6.]]
+    selected.sum().backward()
+    assert x.grad.tolist() == [[[0., 0.], [1., 1.]], [[1., 1.], [0., 0.]]]
+
+
 def test_tensor_new_full_skips_target_query_with_plugin():
     """
     Feature: MSAdapter Tensor.new_full with the operator plugin.
@@ -189,18 +204,20 @@ def test_tensor_new_full_skips_target_query_with_plugin():
 def test_tensor_new_full_preserves_fallback_and_meta_dispatch():
     """
     Feature: MSAdapter Tensor.new_full device selection.
-    Description: Exercise explicit Meta and CPU or Ascend targets without the operator plugin.
-    Expectation: Meta takes priority and only a CPU target uses the fallback.
+    Description: Create from CPU and NPU sources with the Ascend target and no operator plugin.
+    Expectation: Explicit Meta takes priority and only the CPU source uses the CPU fallback.
     """
     source = mock.Mock(dtype=mindspore.float32)
+    source.device.type = "cpu"
     with mock.patch.object(tensor_impl, "HAS_OP_PLUGIN", False), \
-            mock.patch.object(mindspore, "get_context", side_effect=["CPU", "Ascend"]) as context, \
+            mock.patch.object(mindspore, "get_context", return_value="Ascend") as context, \
             mock.patch.object(torch, "full") as meta, \
             mock.patch.object(mindspore.ops, "full") as fallback, \
             mock.patch.object(tensor_impl, "ori_new_full") as native:
         assert tensor_impl.new_full(source, (2,), 5, device="meta") is meta.return_value
         context.assert_not_called()
         assert tensor_impl.new_full(source, (2,), 5) is fallback.return_value
+        source.device.type = "npu"
         assert tensor_impl.new_full(source, (2,), 5) is native.return_value
 
     meta.assert_called_once_with((2,), 5, dtype=source.dtype, device="meta")
