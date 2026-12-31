@@ -19,6 +19,7 @@ from mindspore import Tensor
 from mindspore import dtype as mstype
 from mindspore._c_expression import pyboost_detach as _detach
 from mindspore.ops.auto_generate.gen_ops_prim import NpuFusionAttention as _NpuFusionAttention
+from mindspore.ops.auto_generate.gen_ops_prim import NpuFusionAttentionGrad as _NpuFusionAttentionGrad
 from mindspore.ops.auto_generate.gen_ops_prim import NpuRmsNorm as _NpuRmsNorm
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSwiglu as _NpuSwiglu
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSwigluBackward as _NpuSwigluBackward
@@ -34,14 +35,15 @@ from mindspore.ops.auto_generate.gen_ops_prim import NpuSparseLightningIndexerGr
 from mindspore.ops.functional_overload import npu_grouped_matmul as _npu_grouped_matmul
 
 __all__ = [
-    'npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu', 'npu_moe_token_unpermute', 'npu_grouped_matmul',
-    'npu_rotary_mul',
+    'npu_rms_norm', 'npu_fusion_attention', 'npu_fusion_attention_grad', 'npu_swiglu', 'npu_moe_token_unpermute',
+    'npu_grouped_matmul', 'npu_rotary_mul',
     'npu_moe_token_permute', 'npu_sparse_flash_attention',
     'npu_sparse_lightning_indexer_grad_kl_loss'
 ]
 
 _npu_rms_norm = _NpuRmsNorm()
 _npu_fusion_attention = _NpuFusionAttention()
+_npu_fusion_attention_grad = _NpuFusionAttentionGrad()
 _npu_swiglu = _NpuSwiglu()
 _npu_swiglu_backward = _NpuSwigluBackward()
 _npu_gather_backward = _NpuGatherBackward()
@@ -275,6 +277,105 @@ def npu_fusion_attention(query, key, value, head_num, input_layout, pse=None, pa
     # PTA marks the auxiliary outputs non-differentiable, detaching them preserves their storage.
     return (attention_out, _detach(softmax_max), _detach(softmax_sum), _detach(softmax_out), int(out_seed.asnumpy()),
             int(out_offset.asnumpy()), int(numels.asnumpy()))
+
+
+def npu_fusion_attention_grad(query, key, value, dy, head_num, input_layout, *, pse=None, padding_mask=None,
+                             atten_mask=None, softmax_max=None, softmax_sum=None, softmax_in=None, attention_in=None,
+                             scale_value=1.0, keep_prob=1.0, pre_tockens=2147483647, next_tockens=2147483647,
+                             inner_precise=0, seed=0, offset=0, numels=0, prefix=None, actual_seq_qlen=None,
+                             actual_seq_kvlen=None, sparse_mode=0, gen_mask_parallel=True, sync=False,
+                             softmax_layout="", sink=None):
+    r"""
+    Computes the gradients of :func:`mindspore.mint.npu.npu_fusion_attention` for Ascend devices.
+
+    This is the explicit first-order gradient entry corresponding to ``torch_npu.npu_fusion_attention_grad``;
+    it consumes the forward attention auxiliary outputs and returns gradients for `query`, `key`, `value`, `pse`
+    and `sink`.
+    Note:
+        Only Ascend PyNative and first-order gradients are supported. `dpse` is ``None`` when `pse` is ``None``;
+        `dsink` is a zero-length float32 tensor when `sink` is ``None``. `keep_prob` below 1 needs the forward
+        `seed`, `offset` and `numels`. On Ascend 950 the pse gradient is an uncomputed buffer.
+    Args:
+        query (Tensor): Query tensor of rank 3 or 4, with dtype float16, bfloat16 or float32.
+        key (Tensor): Key tensor with the same dtype as `query`; its shape follows `input_layout`.
+        value (Tensor): Value tensor with the same dtype as `query`; its shape follows `input_layout`.
+        dy (Tensor): Gradient of the attention output, with the same shape as `query`.
+        head_num (int): Number of attention heads. Must be greater than 0.
+        input_layout (str): Layout of `query`/`key`/`value`: ``BSH``, ``SBH``, ``BNSD``, ``BSND`` or ``TND``
+            (case-insensitive).
+        pse (Tensor, optional): Position encoding gradient input, shape :math:`(B, N, S_0, S_1)` or
+            :math:`(1, N, S_0, S_1)`. Default: ``None``.
+        padding_mask (Tensor, optional): Padding mask, dtype bool or uint8. Default: ``None``.
+        atten_mask (Tensor, optional): Attention mask, dtype bool or uint8. Default: ``None``.
+        softmax_max (Tensor, optional): Row-wise maximum returned by the forward attention operator.
+            Default: ``None``.
+        softmax_sum (Tensor, optional): Row-wise sum of exponentials returned by the forward attention operator.
+            Default: ``None``.
+        softmax_in (Tensor, optional): Optional softmax statistics. Default: ``None``.
+        attention_in (Tensor, optional): Attention output returned by the forward attention operator.
+            Default: ``None``.
+        scale_value (float, optional): Scaling factor applied to the attention scores. Default: ``1.0``.
+        keep_prob (float, optional): Dropout keep probability in :math:`(0, 1]`. Default: ``1.0``.
+        pre_tockens (int, optional): Number of tokens to the left of the current token.
+            Default: ``2147483647``.
+        next_tockens (int, optional): Number of tokens to the right of the current token.
+            Default: ``2147483647``.
+        inner_precise (int, optional): Precision mode of the internal computation. Default: ``0``.
+        seed (int, optional): Dropout seed returned by the forward call. Default: ``0``.
+        offset (int, optional): Dropout offset returned by the forward call. Default: ``0``.
+        numels (int, optional): Number of dropout mask elements returned by the forward call. Default: ``0``.
+        prefix (list[int], optional): Prefix sequence lengths used by the prefix sparse mode. Default: ``None``.
+        actual_seq_qlen (list[int], optional): Cumulative `query` sequence lengths for ``TND`` layout.
+            Default: ``None``.
+        actual_seq_kvlen (list[int], optional): Cumulative `key`/`value` sequence lengths for ``TND`` layout.
+            Default: ``None``.
+        sparse_mode (int, optional): Sparse mode of the attention mask. Default: ``0``.
+        gen_mask_parallel (bool, optional): Reserved flag compatible with the torch_npu signature.
+            Default: ``True``.
+        sync (bool, optional): Reserved flag compatible with the torch_npu signature. Default: ``False``.
+        softmax_layout (str, optional): Layout of the softmax statistics, ``""`` or ``"TND"``. Default: ``""``.
+        sink (Tensor, optional): Attention sink tensor of shape :math:`(N,)`. Default: ``None``.
+
+    Returns:
+        tuple, a tuple containing:
+
+        - **dquery** (Tensor) - Gradient with the same shape and dtype as `query`.
+        - **dkey** (Tensor) - Gradient with the same shape and dtype as `key`.
+        - **dvalue** (Tensor) - Gradient with the same shape and dtype as `value`.
+        - **dpse** (Tensor) - Gradient with the same shape and dtype as `pse`, or ``None`` when `pse` is
+          ``None``.
+        - **dsink** (Tensor) - Gradient for `sink` (zero-length float32 tensor when `sink` is ``None``).
+    Supported Platforms:
+        ``Ascend``
+    Examples:
+        >>> import numpy as np
+        >>> import mindspore as ms
+        >>> from mindspore import Tensor, mint
+        >>> ms.set_context(mode=ms.PYNATIVE_MODE, device_target="Ascend")
+        >>> query = Tensor(np.ones((1, 2, 8, 8)), ms.float16)
+        >>> key = Tensor(np.ones((1, 2, 8, 8)), ms.float16)
+        >>> value = Tensor(np.ones((1, 2, 8, 8)), ms.float16)
+        >>> dy = Tensor(np.ones((1, 2, 8, 8)), ms.float16)
+        >>> attention_out, softmax_max, softmax_sum, _, _, _, _ = \\
+        ...     mint.npu.npu_fusion_attention(query, key, value, 2, "BNSD", scale=0.125)
+        >>> dq, dk, dv, dpse, dsink = mint.npu.npu_fusion_attention_grad(
+        ...     query, key, value, dy, 2, "BNSD", softmax_max=softmax_max, softmax_sum=softmax_sum,
+        ...     attention_in=attention_out, scale_value=0.125)
+        >>> print(dq.shape, dq.dtype)
+        (1, 2, 8, 8) Float16
+    """
+    seed_tensor = Tensor(seed, dtype=mstype.int64)
+    offset_tensor = Tensor(offset, dtype=mstype.int64)
+    numels_tensor = Tensor(numels, dtype=mstype.int64)
+    outputs = _npu_fusion_attention_grad(
+        query, key, value, dy, head_num, input_layout, pse, padding_mask, atten_mask, softmax_max, softmax_sum,
+        softmax_in, attention_in, float(scale_value), float(keep_prob), pre_tockens, next_tockens, inner_precise,
+        seed_tensor, offset_tensor, numels_tensor, prefix, actual_seq_qlen, actual_seq_kvlen, sparse_mode,
+        gen_mask_parallel, sync, softmax_layout if softmax_layout else None, sink)
+    dquery, dkey, dvalue, dpse, dsink = outputs
+    if pse is None:
+        dpse = None
+    return dquery, dkey, dvalue, dpse, dsink
 
 
 def npu_gather_backward(grad, self_size, dim, index, sparse_grad):
