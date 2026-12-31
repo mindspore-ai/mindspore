@@ -245,13 +245,17 @@ class ProcessGroup:
         return handle
 
     def alltoall(self, output_tensors: List[Tensor], input_tensors: List[Tensor], opts=None):
-        """Exchange variable-size tensors and return the native handle for the caller to wait on."""
+        """Exchange variable-size tensors into contiguous outputs and return the native handle."""
         del opts  # The public all_to_all call owns the wait policy.
         if len(input_tensors) != self._size or len(output_tensors) != self._size:
             raise ValueError(
                 f"For 'all_to_all', both tensor lists must match group size {self._size}, "
                 f"but got {len(input_tensors)} inputs and {len(output_tensors)} outputs."
             )
+        # The native kernel checks output addresses only after launching the exchange.
+        for index, tensor in enumerate(output_tensors):
+            if not tensor.is_contiguous() and tensor.numel() != 0:
+                raise ValueError(f"For 'all_to_all', output_tensors[{index}] must be contiguous.")
         with no_grad():
             return mint_dist.all_to_all(
                 output_tensors, input_tensors, group=self._name, async_op=True

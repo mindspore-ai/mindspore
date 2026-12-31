@@ -4051,7 +4051,7 @@ def all_to_all(output_tensor_list, input_tensor_list, group=None, async_op=False
 
     Args:
         output_tensor_list (list[Tensor]): List of tensors to be gathered one
-            per rank.
+            per rank. Each nonempty output tensor must be contiguous.
         input_tensor_list (list[Tensor]): List of tensors to scatter one per rank.
         group (ProcessGroup, optional): The process group to work on. If None,
             the default process group will be used.
@@ -4591,6 +4591,7 @@ def new_group(
         timeout (timedelta, optional): see `init_process_group` for details and default value.
         backend (str or Backend, optional): The backend to use. Depending on
             build-time configurations, valid values are ``gloo`` and ``nccl``.
+            On Ascend, ``nccl`` selects ``hccl`` as in ``init_process_group``.
             By default uses the same backend as the global group. This field
             should be given as a lowercase string (e.g., ``"gloo"``), which can
             also be accessed via :class:`Backend` attributes (e.g.,
@@ -4672,6 +4673,9 @@ def _new_group_with_tag(
     if not backend:
         backend = default_backend
     backend = Backend(backend)
+    # Match init_process_group before selecting the timeout and registering the subgroup.
+    if backend == Backend.NCCL:
+        backend = "hccl"
 
     # this timeout defaulting/validation is used for all the new_groups/new_subgroups variants,
     # which may just pass their timeout value (or None)
