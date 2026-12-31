@@ -268,6 +268,11 @@ def __rtruediv__(self, other, *, rounding_mode=None, out=None):
 Tensor.__rdiv__ = __rtruediv__
 
 @register_to_tensor
+def __floordiv__(self, other):
+    from msadapter.ops.pointwise import floor_divide
+    return floor_divide(self, other)
+
+@register_to_tensor
 @property
 def imag(self):
     return _imag(self)
