@@ -408,6 +408,62 @@ def test_plain_subclass_passes_through_bridge():
 
 
 @arg_mark(plat_marks=["cpu_linux", "platform_ascend910b"], level_mark="level0", card_mark="onecard")
+def test_amax_proxy_keyword_order():
+    """Forward amax keyword arguments in ReduceMax order."""
+    assert get_torch_op_name("ReduceMax") == "amax"
+    proxy = _TorchOpProxy(lambda *args: args, "amax", 3)
+    assert proxy("x", keepdim=True, dim=-1) == ("x", -1, True)
+    assert proxy("x", keepdim=True) == ("x", (), True)
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend910b"], level_mark="level0", card_mark="onecard")
+@pytest.mark.parametrize("entry", ["method", "function", "global"])
+def test_amax_keeps_subclass_and_splits_ties(entry):
+    """Dispatch amax once and divide gradients equally among tied maxima."""
+    local = msa.tensor([[3., 3.], [3., 1.]], requires_grad=True)
+    x = _TorchFunctionTensor(local)
+    _TorchFunctionTensor.calls.clear()
+    if entry == "method":
+        output = x.amax(dim=-1, keepdim=True)
+    elif entry == "function":
+        output = msa.amax(x, dim=(1,), keepdim=True)
+    else:
+        output = x.amax()
+    assert len(_TorchFunctionTensor.calls) == 1
+    _assert_torch_function_name(_TorchFunctionTensor.calls[0][0], "amax")
+    assert isinstance(output, _TorchFunctionTensor)
+    expected = 3. if entry == "global" else [[3.], [3.]]
+    np.testing.assert_array_equal(output._local_tensor.asnumpy(), expected)
+    output._local_tensor.sum().backward()
+    grad = [[1/3, 1/3], [1/3, 0.]] if entry == "global" else [[0.5, 0.5], [1., 0.]]
+    np.testing.assert_allclose(local.grad.asnumpy(), grad)
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend910b"], level_mark="level0", card_mark="onecard")
+def test_amax_dispatch_only_subclass():
+    """Route ReduceMax through __torch_dispatch__ once and preserve the requested axis."""
+    x = _TorchDispatchTensor(msa.tensor([[1., 4.], [3., 2.]]))
+    _TorchDispatchTensor.calls.clear()
+    output = msa.amax(x, dim=0, keepdim=True)
+    assert len(_TorchDispatchTensor.calls) == 1
+    _assert_torch_dispatch_name(_TorchDispatchTensor.calls[0][0], "amax", "default")
+    assert isinstance(output, _TorchDispatchTensor)
+    np.testing.assert_array_equal(output._local_tensor.asnumpy(), [[3., 4.]])
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend910b"], level_mark="level0", card_mark="onecard")
+def test_amax_plain_tensor_and_max_routing():
+    """Check full reduction on plain tensors and guard the separate max operators."""
+    assert get_torch_op_name("Max") == get_torch_op_name("MaxDim") == "max"
+    x = msa.tensor([[1., 4.], [3., 2.]])
+    np.testing.assert_array_equal(msa.amax(x, dim=None, keepdim=True).asnumpy(), [[4.]])
+    np.testing.assert_array_equal(x.amax().asnumpy(), 4.)
+    values, indices = msa.max(x, 1)
+    np.testing.assert_array_equal(values.asnumpy(), [4., 3.])
+    np.testing.assert_array_equal(indices.asnumpy(), [1, 0])
+
+
+@arg_mark(plat_marks=["cpu_linux", "platform_ascend910b"], level_mark="level0", card_mark="onecard")
 def test_chunk_proxy_keyword_order():
     """Forward named chunk arguments in schema order and require the chunk count."""
     assert get_torch_op_name("Chunk") == get_torch_op_name("ChunkView") == "chunk"
