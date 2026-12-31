@@ -18,6 +18,7 @@ import inspect
 from mindspore import Tensor
 from mindspore import dtype as mstype
 from mindspore._c_expression import pyboost_detach as _detach
+from mindspore.ops.auto_generate.gen_ops_prim import NpuDynamicMxQuantWithDualAxis as _NpuDynamicMxQuantWithDualAxis
 from mindspore.ops.auto_generate.gen_ops_prim import NpuFusionAttention as _NpuFusionAttention
 from mindspore.ops.auto_generate.gen_ops_prim import NpuRmsNorm as _NpuRmsNorm
 from mindspore.ops.auto_generate.gen_ops_prim import NpuSwiglu as _NpuSwiglu
@@ -34,12 +35,14 @@ from mindspore.ops.auto_generate.gen_ops_prim import NpuSparseLightningIndexerGr
 from mindspore.ops.functional_overload import npu_grouped_matmul as _npu_grouped_matmul
 
 __all__ = [
+    'npu_dynamic_mx_quant_with_dual_axis',
     'npu_rms_norm', 'npu_fusion_attention', 'npu_swiglu', 'npu_moe_token_unpermute', 'npu_grouped_matmul',
     'npu_rotary_mul',
     'npu_moe_token_permute', 'npu_sparse_flash_attention',
     'npu_sparse_lightning_indexer_grad_kl_loss'
 ]
 
+_npu_dynamic_mx_quant_with_dual_axis = _NpuDynamicMxQuantWithDualAxis()
 _npu_rms_norm = _NpuRmsNorm()
 _npu_fusion_attention = _NpuFusionAttention()
 _npu_swiglu = _NpuSwiglu()
@@ -884,3 +887,59 @@ def npu_sparse_lightning_indexer_grad_kl_loss(
         query, key, query_index, key_index, weights, sparse_indices, softmax_max,
         softmax_sum, scale_value, query_rope, key_rope, actual_seq_qlen,
         actual_seq_klen, layout, sparse_mode, pre_tokens, next_tokens, sinks)
+
+
+def npu_dynamic_mx_quant_with_dual_axis(
+        input, *, round_mode="rint", dst_type=296, scale_alg=0,
+        dst_type_max=0.0):
+    r"""
+    Quantizes the last and penultimate dimensions of `input` independently using microscaling (MX).
+
+    Each block of 32 elements shares a power-of-two scale. Consecutive scales are stored in pairs.
+    This forward operation is available in PyNative mode on Ascend 950DT.
+
+    .. versionadded:: 3.0
+
+    Args:
+        input (Tensor): Float16 or bfloat16 tensor of shape :math:`(*, M, N)`. FP4 requires an even `N`.
+
+    Keyword Args:
+        round_mode (str, optional): Rounding mode. Use ``"rint"`` for FP8. FP4 also accepts ``"floor"``
+            and ``"round"``. Default: ``"rint"``.
+        dst_type (Union[int, mindspore.dtype], optional): Use ``296`` for FP4 E2M1, ``297`` for FP4 E1M2,
+            ``23`` or ``291`` for FP8 E5M2 and ``24`` or ``292`` for FP8 E4M3FN. The corresponding
+            MindSpore FP8 dtypes are also accepted. Default: ``296``.
+        scale_alg (int, optional): Scale algorithm. Use ``0`` for exponent scaling, ``1`` for FP8
+            maximum-based scaling or ``2`` for FP4 E2M1 maximum-based scaling. Default: ``0``.
+        dst_type_max (Union[float, None], optional): Override the maximum with a value in [6, 12] when
+            `scale_alg` is ``2``. Zero or ``None`` uses the type maximum. Default: ``0.0``.
+
+    Returns:
+        A tuple of four tensors.
+
+        - **y1** - Quantized along the last dimension. FP8 preserves the input shape. FP4 packs two
+          values per uint8 element with shape :math:`(*, M, N/2)`.
+        - **mxscale1** - E8M0 bytes in a uint8 tensor of shape :math:`(*, M, \lceil N/64 \rceil, 2)`.
+        - **y2** - Quantized along the penultimate dimension, with the same shape and dtype as `y1`.
+        - **mxscale2** - E8M0 bytes in a uint8 tensor of shape :math:`(*, \lceil M/64 \rceil, N, 2)`.
+
+    Raises:
+        RuntimeError: If the input has fewer than two dimensions, the FP4 width is odd or
+            the destination type is unsupported.
+
+    Supported Platforms:
+        ``Ascend``
+
+    Examples:
+        >>> import mindspore as ms
+        >>> from mindspore import mint
+        >>> x = mint.ones((64, 128), dtype=ms.float16)
+        >>> y1, scale1, y2, scale2 = mint.npu.npu_dynamic_mx_quant_with_dual_axis(x)
+        >>> print(y1.shape, scale1.shape, y2.shape, scale2.shape)
+        (64, 64) (64, 2, 2) (64, 64) (1, 128, 2)
+    """
+    if dst_type is mstype.float8_e5m2:
+        dst_type = 23
+    elif dst_type is mstype.float8_e4m3fn:
+        dst_type = 24
+    return _npu_dynamic_mx_quant_with_dual_axis(input, round_mode, dst_type, scale_alg, dst_type_max)

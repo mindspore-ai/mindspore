@@ -1,0 +1,36 @@
+# operator npu_dynamic_mx_quant_with_dual_axis
+npu_dynamic_mx_quant_with_dual_axis:
+  args:
+    input:
+      dtype: tensor
+    round_mode:
+      dtype: str
+      default: "'rint'"
+    dst_type:
+      dtype: int
+      type_cast: bool
+      default: 296
+    scale_alg:
+      dtype: int
+      type_cast: bool
+      default: 0
+    dst_type_max:
+      dtype: float
+      type_cast: int, bool
+      default: None
+  returns:
+    y1:
+      dtype: tensor
+    mxscale1:
+      dtype: tensor
+    y2:
+      dtype: tensor
+    mxscale2:
+      dtype: tensor
+  function:
+    disable: True
+  dispatch:
+    enable: True
+    Ascend: NpuDynamicMxQuantWithDualAxisAscend
+    CPU: None
+    GPU: None
