@@ -17,7 +17,6 @@
 #include "cpu_kernel/ms_kernel/layer_norm_grad_grad.h"
 
 #include <cmath>
-#include <numeric>
 #include <vector>
 
 #if __has_include("context/common/cpu_kernel_utils.h")
@@ -52,8 +51,6 @@ const char *kLayerNormGradGrad = "LayerNormGradGrad";
     CUST_KERNEL_HANDLE_ERROR(ctx, CpuKernelUtils::ParallelFor(ctx, thread_num, 1, SHARD), \
                              "LayerNormGradGrad ParallelFor Compute failed.");            \
   }
-
-Eigen::half sqrt(Eigen::half &data) { return Eigen::half_impl::sqrt(data); }
 }  // namespace
 
 namespace aicpu {
@@ -75,24 +72,36 @@ uint32_t LayerNormGradGradCpuKernel::Compute(CpuKernelContext &ctx) {
 
 template <typename T>
 uint32_t SwitchParallelCompute0(CpuKernelContext &ctx, size_t ParallelDataNums, const size_t &num, const size_t &g_num,
-                                const size_t &mean_num, T *input_x, T *input_dy, T *input_mean, T *input_gamma,
-                                T *input_d_dx, T *inv_std, T *x_hat, T *dy_gamma, T *sum1, T *sum2, T *sum3, T *sum4) {
+                                const size_t &mean_num, const T *input_x, const T *input_dy, const T *input_mean,
+                                const T *input_gamma, const T *input_d_dx, const float *inv_std, float *x_hat,
+                                float *dy_gamma, float *sum1, float *sum2, float *sum3, float *sum4) {
+  const float g_num_f = static_cast<float>(g_num);
   auto shard_inner_mean = [&](size_t start, size_t end) {
     for (size_t sum_idx = start; sum_idx < end; sum_idx++) {
+      const float inv_std_val = inv_std[sum_idx];
+      const float mean_val = static_cast<float>(input_mean[sum_idx]);
+      float s1 = 0.0f;
+      float s2 = 0.0f;
+      float s3 = 0.0f;
+      float s4 = 0.0f;
       for (size_t g_idx = 0; g_idx < g_num; g_idx++) {
         size_t i = g_idx + sum_idx * g_num;  // value of sum_idx = i / g_num;
-        sum1[sum_idx] -= inv_std[sum_idx] * input_d_dx[i] / static_cast<T>(g_num);
+        const float d_dx_val = static_cast<float>(input_d_dx[i]);
+        s1 -= inv_std_val * d_dx_val;
 
-        T cur_x_hat = (input_x[i] - input_mean[sum_idx]) * inv_std[sum_idx];
+        const float cur_x_hat = (static_cast<float>(input_x[i]) - mean_val) * inv_std_val;
         x_hat[i] = cur_x_hat;
-        sum2[sum_idx] -= cur_x_hat * inv_std[sum_idx] * input_d_dx[i] / static_cast<T>(g_num);
+        s2 -= cur_x_hat * inv_std_val * d_dx_val;
 
-        T cur_dy_gamma = input_dy[i] * input_gamma[g_idx];
+        const float cur_dy_gamma = static_cast<float>(input_dy[i]) * static_cast<float>(input_gamma[g_idx]);
         dy_gamma[i] = cur_dy_gamma;
-        sum3[sum_idx] += cur_dy_gamma / static_cast<T>(g_num);
-
-        sum4[sum_idx] += cur_dy_gamma * cur_x_hat / static_cast<T>(g_num);
+        s3 += cur_dy_gamma;
+        s4 += cur_dy_gamma * cur_x_hat;
       }
+      sum1[sum_idx] = s1 / g_num_f;
+      sum2[sum_idx] = s2 / g_num_f;
+      sum3[sum_idx] = s3 / g_num_f;
+      sum4[sum_idx] = s4 / g_num_f;
     }
   };
   SWITCH_PARALLEL(ctx, shard_inner_mean, num, mean_num);
@@ -101,24 +110,38 @@ uint32_t SwitchParallelCompute0(CpuKernelContext &ctx, size_t ParallelDataNums, 
 
 template <typename T>
 uint32_t SwitchParallelCompute1(CpuKernelContext &ctx, size_t ParallelDataNums, const size_t &num, const size_t &g_num,
-                                const size_t &mean_num, T *input_x, T *input_dy, T *input_mean, T *input_gamma,
-                                T *input_d_dx, T *input_d_dg, T *inv_std, T *x_hat, T *dy_gamma, T *sum2, T *sum3,
-                                T *sum4, T *sum5, T *sum6, T *sum7, T *part3) {
+                                const size_t &mean_num, const T *input_x, const T *input_dy, const T *input_mean,
+                                const T *input_d_dx, const T *input_d_dg, const float *inv_std, const float *x_hat,
+                                const float *dy_gamma, const float *sum2, const float *sum3, const float *sum4,
+                                float *sum5, float *sum6, float *sum7, float *part3) {
+  const float g_num_f = static_cast<float>(g_num);
   auto shard_outer_mean = [&](size_t start, size_t end) {
     for (size_t sum_idx = start; sum_idx < end; sum_idx++) {
+      const float inv_std_val = inv_std[sum_idx];
+      const float mean_val = static_cast<float>(input_mean[sum_idx]);
+      const float sum2_val = sum2[sum_idx];
+      const float sum3_val = sum3[sum_idx];
+      const float sum4_val = sum4[sum_idx];
+      float s5 = 0.0f;
+      float s6 = 0.0f;
+      float s7 = 0.0f;
       for (size_t g_idx = 0; g_idx < g_num; g_idx++) {
         size_t i = g_idx + sum_idx * g_num;  // value of sum_idx is i / g_num;
-        T part_sum1 = dy_gamma[i] - sum3[sum_idx] - x_hat[i] * sum4[sum_idx];
-        T part_sum2 = dy_gamma[i] * sum2[sum_idx] - sum4[sum_idx] * input_d_dx[i] * inv_std[sum_idx] +
-                      input_dy[i] * input_d_dg[g_idx];
-        sum5[sum_idx] += input_d_dx[i] * part_sum1 / static_cast<T>(g_num);
+        const float d_dx_val = static_cast<float>(input_d_dx[i]);
+        const float dy_val = static_cast<float>(input_dy[i]);
+        const float d_dg_val = static_cast<float>(input_d_dg[g_idx]);
+        const float part_sum1 = dy_gamma[i] - sum3_val - x_hat[i] * sum4_val;
+        const float part_sum2 = dy_gamma[i] * sum2_val - sum4_val * d_dx_val * inv_std_val + dy_val * d_dg_val;
+        s5 += d_dx_val * part_sum1;
+        s6 += (static_cast<float>(input_x[i]) - mean_val) * part_sum2;
 
-        sum6[sum_idx] += (input_x[i] - input_mean[sum_idx]) * part_sum2 / static_cast<T>(g_num);
-
-        T cur_part3 = inv_std[sum_idx] * part_sum2;
+        const float cur_part3 = inv_std_val * part_sum2;
         part3[i] = cur_part3;
-        sum7[sum_idx] -= cur_part3 / static_cast<T>(g_num);
+        s7 -= cur_part3;
       }
+      sum5[sum_idx] = s5 / g_num_f;
+      sum6[sum_idx] = s6 / g_num_f;
+      sum7[sum_idx] = s7 / g_num_f;
     }
   };
   SWITCH_PARALLEL(ctx, shard_outer_mean, num, mean_num);
@@ -127,20 +150,31 @@ uint32_t SwitchParallelCompute1(CpuKernelContext &ctx, size_t ParallelDataNums, 
 
 template <typename T>
 uint32_t SwitchParallelCompute2(CpuKernelContext &ctx, size_t ParallelDataNums, const size_t &num, const size_t &g_num,
-                                const size_t &mean_num, T *input_gamma, T *input_d_dx, T *input_d_dg, T *input_d_db,
-                                T *inv_std, T *output_sopd_x, T *output_sopd_dy, T *x_hat, T *sum1, T *sum2, T *sum5,
-                                T *sum6, T *sum7, T *part3) {
+                                const size_t &mean_num, const T *input_gamma, const T *input_d_dx, const T *input_d_dg,
+                                const T *input_d_db, const float *inv_std, T *output_sopd_x, T *output_sopd_dy,
+                                const float *x_hat, const float *sum1, const float *sum2, const float *sum5,
+                                const float *sum6, const float *sum7, const float *part3) {
   auto shard_input_prop = [&](size_t start, size_t end) {
     for (size_t sum_idx = start; sum_idx < end; sum_idx++) {
+      const float inv_std_val = inv_std[sum_idx];
+      const float inv_var_val = inv_std_val * inv_std_val;
+      const float sum1_val = sum1[sum_idx];
+      const float sum2_val = sum2[sum_idx];
+      const float sum56_val = sum5[sum_idx] + sum6[sum_idx];
+      const float sum7_val = sum7[sum_idx];
       for (size_t g_idx = 0; g_idx < g_num; g_idx++) {
         size_t i = g_idx + sum_idx * g_num;  // value of sum_idx is i / g_num;
-        T cur_part4 = -x_hat[i] * inv_std[sum_idx] * inv_std[sum_idx] * (sum5[sum_idx] + sum6[sum_idx]);
-        output_sopd_x[i] = part3[i] + cur_part4 + sum7[sum_idx];
-        T cur_part5 = input_gamma[g_idx] * input_d_dx[i] * inv_std[sum_idx];
-        T cur_part6 = input_gamma[g_idx] * sum1[sum_idx];
-        T cur_part7 = input_gamma[g_idx] * x_hat[i] * sum2[sum_idx];
-        T cur_part8 = x_hat[i] * input_d_dg[g_idx];
-        output_sopd_dy[i] = cur_part5 + cur_part6 + cur_part7 + cur_part8 + input_d_db[g_idx];
+        const float cur_x_hat = x_hat[i];
+        const float cur_part4 = -cur_x_hat * inv_var_val * sum56_val;
+        output_sopd_x[i] = static_cast<T>(part3[i] + cur_part4 + sum7_val);
+
+        const float gamma_val = static_cast<float>(input_gamma[g_idx]);
+        const float cur_part5 = gamma_val * static_cast<float>(input_d_dx[i]) * inv_std_val;
+        const float cur_part6 = gamma_val * sum1_val;
+        const float cur_part7 = gamma_val * cur_x_hat * sum2_val;
+        const float cur_part8 = cur_x_hat * static_cast<float>(input_d_dg[g_idx]);
+        output_sopd_dy[i] =
+          static_cast<T>(cur_part5 + cur_part6 + cur_part7 + cur_part8 + static_cast<float>(input_d_db[g_idx]));
       }
     }
   };
@@ -150,17 +184,20 @@ uint32_t SwitchParallelCompute2(CpuKernelContext &ctx, size_t ParallelDataNums, 
 
 template <typename T>
 uint32_t SwitchParallelCompute3(CpuKernelContext &ctx, size_t ParallelDataNums, const size_t &num, const size_t &g_num,
-                                const size_t &mean_num, T *input_dy, T *input_d_dx, T *inv_std, T *output_sopd_g,
-                                T *x_hat, T *sum1, T *sum2) {
+                                const size_t &mean_num, const T *input_dy, const T *input_d_dx, const float *inv_std,
+                                T *output_sopd_g, const float *x_hat, const float *sum1, const float *sum2) {
   auto shard_param_prop = [&](size_t start, size_t end) {
     for (size_t g_idx = start; g_idx < end; g_idx++) {
+      float acc = 0.0f;
       for (size_t sum_idx = 0; sum_idx < mean_num; sum_idx++) {
         size_t i = g_idx + sum_idx * g_num;  // value of sum_idx is i / g_num;
-        T cur_part9 = input_dy[i] * x_hat[i] * sum2[sum_idx];
-        T cur_part10 = input_dy[i] * sum1[sum_idx];
-        T cur_part11 = input_dy[i] * input_d_dx[i] * inv_std[sum_idx];
-        output_sopd_g[g_idx] += cur_part9 + cur_part10 + cur_part11;
+        const float dy_val = static_cast<float>(input_dy[i]);
+        const float cur_part9 = dy_val * x_hat[i] * sum2[sum_idx];
+        const float cur_part10 = dy_val * sum1[sum_idx];
+        const float cur_part11 = dy_val * static_cast<float>(input_d_dx[i]) * inv_std[sum_idx];
+        acc += cur_part9 + cur_part10 + cur_part11;
       }
+      output_sopd_g[g_idx] = static_cast<T>(acc);
     }
   };
   SWITCH_PARALLEL(ctx, shard_param_prop, num, g_num);
@@ -169,108 +206,76 @@ uint32_t SwitchParallelCompute3(CpuKernelContext &ctx, size_t ParallelDataNums, 
 
 template <typename T>
 uint32_t LayerNormGradGradCpuKernel::LayerNormGradGradCompute(CpuKernelContext &ctx, size_t ParallelDataNums) {
-  auto input_x = reinterpret_cast<T *>(ctx.Input(0)->GetData());
-  auto input_dy = reinterpret_cast<T *>(ctx.Input(1)->GetData());
-  auto input_var = reinterpret_cast<T *>(ctx.Input(2)->GetData());
-  auto input_mean = reinterpret_cast<T *>(ctx.Input(3)->GetData());
-  auto input_gamma = reinterpret_cast<T *>(ctx.Input(4)->GetData());
-  auto input_d_dx = reinterpret_cast<T *>(ctx.Input(5)->GetData());
-  auto input_d_dg = reinterpret_cast<T *>(ctx.Input(6)->GetData());
-  auto input_d_db = reinterpret_cast<T *>(ctx.Input(7)->GetData());
-  auto output_sopd_x = reinterpret_cast<T *>(ctx.Output(0)->GetData());
-  auto output_sopd_dy = reinterpret_cast<T *>(ctx.Output(1)->GetData());
-  auto output_sopd_g = reinterpret_cast<T *>(ctx.Output(2)->GetData());
+  const auto *input_x = reinterpret_cast<const T *>(ctx.Input(0)->GetData());
+  const auto *input_dy = reinterpret_cast<const T *>(ctx.Input(1)->GetData());
+  const auto *input_var = reinterpret_cast<const T *>(ctx.Input(2)->GetData());
+  const auto *input_mean = reinterpret_cast<const T *>(ctx.Input(3)->GetData());
+  const auto *input_gamma = reinterpret_cast<const T *>(ctx.Input(4)->GetData());
+  const auto *input_d_dx = reinterpret_cast<const T *>(ctx.Input(5)->GetData());
+  const auto *input_d_dg = reinterpret_cast<const T *>(ctx.Input(6)->GetData());
+  const auto *input_d_db = reinterpret_cast<const T *>(ctx.Input(7)->GetData());
+  auto *output_sopd_x = reinterpret_cast<T *>(ctx.Output(0)->GetData());
+  auto *output_sopd_dy = reinterpret_cast<T *>(ctx.Output(1)->GetData());
+  auto *output_sopd_g = reinterpret_cast<T *>(ctx.Output(2)->GetData());
   size_t num = static_cast<size_t>(ctx.Input(0)->NumElements());
   size_t g_num = static_cast<size_t>(ctx.Input(4)->NumElements());
   size_t mean_num = static_cast<size_t>(ctx.Input(3)->NumElements());
 
-  uint32_t res = static_cast<uint32_t>(KERNEL_STATUS_OK);
   CUST_KERNEL_CHECK_FALSE(ctx, (g_num > 0), KERNEL_STATUS_PARAM_INVALID, "gamma should not be empty");
 
-  T *inv_std = new T[mean_num];
+  std::vector<float> inv_std(mean_num);
   for (size_t i = 0; i < mean_num; i++) {
-    if (input_var[i] <= T(0)) {
-      delete[] inv_std;
+    const float var_val = static_cast<float>(input_var[i]);
+    if (var_val <= 0.0f) {
       CUST_KERNEL_LOG_ERROR(ctx, "variance must be greater than zero");
       return KERNEL_STATUS_PARAM_INVALID;
     }
-    inv_std[i] = T(1) / sqrt(input_var[i]);
+    inv_std[i] = 1.0f / std::sqrt(var_val);
   }
 
-  T *x_hat = new T[num];
-  T *dy_gamma = new T[num];
-  T *sum1 = new T[mean_num];
-  std::fill_n(sum1, mean_num, T(0));
-  T *sum2 = new T[mean_num];
-  std::fill_n(sum2, mean_num, T(0));
-  T *sum3 = new T[mean_num];
-  std::fill_n(sum3, mean_num, T(0));
-  T *sum4 = new T[mean_num];
-  std::fill_n(sum4, mean_num, T(0));
-  res = SwitchParallelCompute0(ctx, ParallelDataNums, num, g_num, mean_num, input_x, input_dy, input_mean, input_gamma,
-                               input_d_dx, inv_std, x_hat, dy_gamma, sum1, sum2, sum3, sum4);
+  std::vector<float> x_hat(num);
+  std::vector<float> dy_gamma(num);
+  std::vector<float> sum1(mean_num, 0.0f);
+  std::vector<float> sum2(mean_num, 0.0f);
+  std::vector<float> sum3(mean_num, 0.0f);
+  std::vector<float> sum4(mean_num, 0.0f);
+  uint32_t res = SwitchParallelCompute0(ctx, ParallelDataNums, num, g_num, mean_num, input_x, input_dy, input_mean,
+                                        input_gamma, input_d_dx, inv_std.data(), x_hat.data(), dy_gamma.data(),
+                                        sum1.data(), sum2.data(), sum3.data(), sum4.data());
   if (res != static_cast<uint32_t>(KERNEL_STATUS_OK)) {
-    delete[] inv_std;
-    delete[] x_hat;
-    delete[] dy_gamma;
-    delete[] sum1;
-    delete[] sum2;
-    delete[] sum3;
-    delete[] sum4;
     CUST_KERNEL_LOG_ERROR(ctx, "LayerNormGradGrad kernel SwitchParallelCompute0 failed.");
     return res;
   }
 
-  T *sum5 = new T[mean_num];
-  std::fill_n(sum5, mean_num, T(0));
-  T *sum6 = new T[mean_num];
-  std::fill_n(sum6, mean_num, T(0));
-  T *sum7 = new T[mean_num];
-  std::fill_n(sum7, mean_num, T(0));
-  T *part3 = new T[num];
-  res =
-    SwitchParallelCompute1(ctx, ParallelDataNums, num, g_num, mean_num, input_x, input_dy, input_mean, input_gamma,
-                           input_d_dx, input_d_dg, inv_std, x_hat, dy_gamma, sum2, sum3, sum4, sum5, sum6, sum7, part3);
-  delete[] sum3;
-  delete[] sum4;
-  delete[] dy_gamma;
-  if (res != KERNEL_STATUS_OK) {
-    delete[] inv_std;
-    delete[] x_hat;
-    delete[] sum1;
-    delete[] sum2;
-    delete[] sum5;
-    delete[] sum6;
-    delete[] sum7;
-    delete[] part3;
+  std::vector<float> sum5(mean_num, 0.0f);
+  std::vector<float> sum6(mean_num, 0.0f);
+  std::vector<float> sum7(mean_num, 0.0f);
+  std::vector<float> part3(num);
+  res = SwitchParallelCompute1(ctx, ParallelDataNums, num, g_num, mean_num, input_x, input_dy, input_mean, input_d_dx,
+                               input_d_dg, inv_std.data(), x_hat.data(), dy_gamma.data(), sum2.data(), sum3.data(),
+                               sum4.data(), sum5.data(), sum6.data(), sum7.data(), part3.data());
+  std::vector<float>().swap(dy_gamma);
+  std::vector<float>().swap(sum3);
+  std::vector<float>().swap(sum4);
+  if (res != static_cast<uint32_t>(KERNEL_STATUS_OK)) {
     CUST_KERNEL_LOG_ERROR(ctx, "LayerNormGradGrad kernel SwitchParallelCompute1 failed.");
     return res;
   }
 
-  res =
-    SwitchParallelCompute2(ctx, ParallelDataNums, num, g_num, mean_num, input_gamma, input_d_dx, input_d_dg, input_d_db,
-                           inv_std, output_sopd_x, output_sopd_dy, x_hat, sum1, sum2, sum5, sum6, sum7, part3);
-  delete[] sum5;
-  delete[] sum6;
-  delete[] sum7;
+  res = SwitchParallelCompute2(ctx, ParallelDataNums, num, g_num, mean_num, input_gamma, input_d_dx, input_d_dg,
+                               input_d_db, inv_std.data(), output_sopd_x, output_sopd_dy, x_hat.data(), sum1.data(),
+                               sum2.data(), sum5.data(), sum6.data(), sum7.data(), part3.data());
+  std::vector<float>().swap(sum5);
+  std::vector<float>().swap(sum6);
+  std::vector<float>().swap(sum7);
+  std::vector<float>().swap(part3);
   if (res != static_cast<uint32_t>(KERNEL_STATUS_OK)) {
-    delete[] inv_std;
-    delete[] x_hat;
-    delete[] sum1;
-    delete[] sum2;
-    delete[] part3;
     CUST_KERNEL_LOG_ERROR(ctx, "LayerNormGradGrad kernel SwitchParallelCompute2 failed.");
     return res;
   }
 
-  std::fill_n(output_sopd_g, g_num, T(0));
-  res = SwitchParallelCompute3(ctx, ParallelDataNums, num, g_num, mean_num, input_dy, input_d_dx, inv_std,
-                               output_sopd_g, x_hat, sum1, sum2);
-  delete[] inv_std;
-  delete[] x_hat;
-  delete[] sum1;
-  delete[] sum2;
-  delete[] part3;
+  res = SwitchParallelCompute3(ctx, ParallelDataNums, num, g_num, mean_num, input_dy, input_d_dx, inv_std.data(),
+                               output_sopd_g, x_hat.data(), sum1.data(), sum2.data());
   if (res != static_cast<uint32_t>(KERNEL_STATUS_OK)) {
     CUST_KERNEL_LOG_ERROR(ctx, "LayerNormGradGrad kernel SwitchParallelCompute3 failed.");
     return res;
