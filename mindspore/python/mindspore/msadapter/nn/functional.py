@@ -7,7 +7,7 @@ import warnings
 from typing import Optional, Tuple, List
 import msadapter
 import mindspore
-from mindspore import ops, Tensor, mint
+from mindspore import ops, Tensor, mint, _Function
 from mindspore.ops._primitive_cache import _get_cache_prim
 from mindspore.ops.function.random_func import _get_seed, _set_prim_op_user_data
 from mindspore.ops.operations import nn_ops
@@ -242,7 +242,57 @@ def log_softmax(input, dim=None, dtype=None):
         out = out.to(dtype)
     return out
 
-def embedding(input, weight, padding_idx=None, max_norm=None, norm_type=2.0, scale_grad_by_freq=False):
+
+class _SparseEmbedding(_Function):  # pylint: disable=abstract-method
+    """Use the dense lookup kernel but return a row-sparse CPU weight gradient."""
+
+    @staticmethod
+    def forward(ctx, indices, weight, padding_idx, max_norm, norm_type, scale_grad_by_freq):
+        """Look up CPU rows and save their indices for sparse backward."""
+        ctx.save_for_backward(indices)
+        ctx.weight_shape = tuple(weight.shape)
+        ctx.padding_idx = padding_idx
+        ctx.scale_grad_by_freq = scale_grad_by_freq
+        # The CPU kernel skips renormalization for zero. Validate the lookup before writing any rows.
+        if max_norm == 0:
+            output = mint.nn.functional.embedding(indices, weight, padding_idx, None, norm_type)
+            if indices.numel():
+                rows = indices.reshape(-1).to(mindspore.int64)
+                output = mint.zeros_like(output)
+                weight.index_put_((rows,), output.reshape(rows.numel(), weight.shape[1]))
+            return output
+        return mint.nn.functional.embedding(indices, weight, padding_idx, max_norm, norm_type)
+
+    @staticmethod
+    def backward(ctx, grad_output):
+        """Return a row-sparse CPU weight gradient, excluding padding rows."""
+        if ctx.scale_grad_by_freq:
+            raise RuntimeError("embedding_backward: scale_grad_by_freq not supported with sparse gradients")
+        (indices,) = ctx.saved_tensors
+        # The lookup output may have been transferred to another device before backward.
+        with indices.device:
+            rows = indices.reshape(-1).to(mindspore.int64)
+            values = grad_output.to(indices.device).reshape(rows.numel(), ctx.weight_shape[1])
+            if ctx.padding_idx is not None:
+                keep = ops.nonzero(rows != ctx.padding_idx).reshape(-1)
+                rows = ops.gather(rows, keep, 0)
+                values = ops.gather(values, keep, 0)
+            # Keep duplicate rows until coalesce() so no full weight gradient is allocated.
+            grad = mindspore.sparse_coo_tensor(rows.unsqueeze(0), values.contiguous(), ctx.weight_shape)
+        return None, grad, None, None, None, None
+
+
+def embedding(input, weight, padding_idx=None, max_norm=None, norm_type=2.0, scale_grad_by_freq=False, sparse=False):
+    """Look up embeddings, optionally producing a sparse COO gradient on CPU."""
+    if sparse and weight.device.type == "cpu" and input.device.type == "cpu":
+        if padding_idx is not None:
+            assert -weight.shape[0] <= padding_idx < weight.shape[0], "Padding_idx must be within num_embeddings"
+            if padding_idx < 0:
+                padding_idx += weight.shape[0]
+        with weight.device:
+            return _SparseEmbedding.apply(input, weight, padding_idx, max_norm, norm_type, scale_grad_by_freq)
+    if sparse and weight.requires_grad and msadapter.is_grad_enabled():
+        raise NotImplementedError("embedding with sparse=True requires CPU weight and indices for backward")
     if use_pyboost():
         return mindspore.mint.nn.functional.embedding(
             input, weight, padding_idx, max_norm, norm_type, scale_grad_by_freq)

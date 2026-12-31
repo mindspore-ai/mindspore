@@ -75,7 +75,7 @@ class Embedding(Module):
         with device if device.type == "cpu" and input.device.type == "cpu" else nullcontext():
             return F.embedding(
                 input, self.weight, self.padding_idx, self.max_norm,
-                self.norm_type, self.scale_grad_by_freq)
+                self.norm_type, self.scale_grad_by_freq, self.sparse)
 
     def extra_repr(self) -> str:
         s = '{num_embeddings}, {embedding_dim}'
