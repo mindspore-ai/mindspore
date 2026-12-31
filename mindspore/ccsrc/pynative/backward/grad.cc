@@ -833,8 +833,10 @@ void GradExecutor::ClearRes() {
                     "exits normally, make sure your network's set_grad() flag set correctly!";
   }
   init_ = false;
-  GradState::Get().set_grad_flag(false);
-  GradState::Get().set_enable_grad(true);
+  // ClearRes runs on exception recovery paths as well; keep the caller's grad state so a
+  // failed op does not silently disable autograd for subsequent operations.
+  const auto prev_grad_flag = GradState::Get().grad_flag();
+  const auto prev_enable_grad = GradState::Get().enable_grad();
   is_run_recompute_ = false;
   save_graphs_ = false;
   forward_use_dynamic_shape_process_ = false;
@@ -849,6 +851,8 @@ void GradExecutor::ClearRes() {
   ready_run_top_cell_.clear();
   dynamic_inputs_cells_.clear();
   pynative::hyper_offload::OffloadManager::GetInstance().ClearResources();
+  GradState::Get().set_grad_flag(prev_grad_flag);
+  GradState::Get().set_enable_grad(prev_enable_grad);
 }
 
 void GradExecutor::WorkerJoin() { runtime::Pipeline::Get().bprop_stage()->WorkerJoin(); }
