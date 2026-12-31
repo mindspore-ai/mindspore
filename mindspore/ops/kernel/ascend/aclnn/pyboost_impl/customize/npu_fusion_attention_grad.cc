@@ -215,14 +215,11 @@ NpuFusionAttentionGradResult NpuFusionAttentionGradAscendCustomize(
       pre_tokens_value, next_tokens_value, head_num_value, layout, inner_precise_value, sparse_mode_value,
       softmax_layout_value, softmax_in_layout, dquery, dkey, dvalue, dpse, dsink);
   } else {
-    // The 950 path keeps the torch_npu behaviour: the rope, dequant-scale and dy-scale operands are not supported yet
-    // and are therefore always passed as empty tensors.
-    // The 950 kernel takes no sink operand (torch_npu ignores `sink` there as well), so the eight
-    // rope/dequant/sink input slots stay empty and both rope gradients are unset.
+    // GradV4 takes the optional sink immediately after attention_in.
     const auto seed_value = NpuFusionAttentionGradGetInt64Scalar(seed, "seed");
     const auto offset_value = NpuFusionAttentionGradGetInt64Scalar(offset, "offset");
     DISPATCH_ACLNN(aclnnFlashAttentionScoreGradV4, query, key, value, dy, pse, mask, padding_mask, atten_mask,
-                   softmax_max, softmax_sum, softmax_in, attention_in, nullptr, nullptr, nullptr, nullptr, nullptr,
+                   softmax_max, softmax_sum, softmax_in, attention_in, sink, nullptr, nullptr, nullptr, nullptr,
                    nullptr, nullptr, nullptr, prefix_array, actual_seq_qlen_array, actual_seq_kvlen_array,
                    empty_start_idx, empty_start_idx, scale_value, keep_prob_value, pre_tokens_value, next_tokens_value,
                    head_num_value, layout, softmax_in_layout, inner_precise_value, sparse_mode_value,
