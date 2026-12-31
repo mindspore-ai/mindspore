@@ -1,17 +1,16 @@
 """sgd"""
 # pylint: disable=use-dict-literal
 # mypy: allow-untyped-defs
-import mindspore
-from mindspore import Tensor
-from .optimizer import (
-    Optimizer,
-)
-from .. import ops
+from ..autograd.grad_mode import no_grad
+from ..configs import HAS_OP_PLUGIN
+from .optimizer import Optimizer
 
 __all__ = ["SGD"]
 
 
 class SGD(Optimizer):
+    """Apply stochastic gradient descent with optional momentum and Nesterov acceleration."""
+
     def __init__(
         self,
         params,
@@ -47,44 +46,40 @@ class SGD(Optimizer):
         for group in self.param_groups:
             group.setdefault("nesterov", False)
             group.setdefault("maximize", False)
+            for param in group["params"]:
+                param_state = self.state.get(param)
+                if param_state and param_state.get("momentum_buffer") is not None:
+                    buf = param_state["momentum_buffer"]
+                    param_state["momentum_buffer"] = buf.to(device=param.device, dtype=param.dtype)
 
+    @no_grad()
     def step(self, grads=None):
-        """Performs a single optimization step.
-
-        Arguments:
-            closure (callable, optional): A closure that reevaluates the model
-                and returns the loss.
-        """
-        loss = None
-        start = 0
+        """Perform one SGD update for each parameter with a gradient."""
         for group in self.param_groups:
-            weight_decay = float(group['weight_decay'])
-            momentum = Tensor(group['momentum'], mindspore.float32)
-            lr = Tensor(group['lr'], mindspore.float32)
-            dampening = float(group['dampening'])
-            nesterov = group['nesterov']
-            maximize=group["maximize"]
-
-            for p in group['params']:
-                d_p = p.grad if not maximize else -p.grad
-                # if weight_decay != 0:
-                #     d_p = d_p.add(p, alpha=weight_decay)
-                # if momentum != 0:
-                #     param_state = self.state[p]
-                #     if 'momentum_buffer' not in param_state:
-                #         buf = param_state['momentum_buffer'] = d_p.clone()
-                #     else:
-                #         buf = param_state['momentum_buffer']
-                #         buf = buf.mul(momentum)
-                #         buf = buf.add_(d_p, alpha=1 - dampening)
-                #     if nesterov:
-                #         d_p = d_p.add(momentum, buf)
-                #     else:
-                #         d_p = buf
-                # new_p = p.add(d_p, alpha=-group['lr'])
-                # assign(p, new_p)
-                stat = Tensor(ops.ones_like(p))
-                accum = Tensor(ops.zeros_like(p))
-                ops.optim.raw_sgd(p, d_p, lr, dampening, weight_decay, nesterov, accum, momentum, stat)
-
-        return loss
+            momentum = group["momentum"]
+            weight_decay = group["weight_decay"]
+            for param in group["params"]:
+                grad = param.grad
+                if grad is None:
+                    continue
+                if group["maximize"]:
+                    grad = -grad
+                if weight_decay != 0:
+                    grad = grad.add(param, alpha=weight_decay)
+                if momentum != 0:
+                    state = self.state[param]
+                    buf = state.get("momentum_buffer")
+                    if buf is None:
+                        # The first gradient initializes the buffer without dampening.
+                        buf = state["momentum_buffer"] = grad.detach().clone()
+                    elif HAS_OP_PLUGIN and buf.device.type == "npu":
+                        buf.mul_(momentum).add_(grad, alpha=1 - group["dampening"])
+                    else:
+                        # CPU mul_ may not write back even with the plugin enabled.
+                        buf.copy_(buf.mul(momentum).add(grad, alpha=1 - group["dampening"]))
+                    grad = grad.add(buf, alpha=momentum) if group["nesterov"] else buf
+                if HAS_OP_PLUGIN:
+                    param.add_(grad, alpha=-group["lr"])
+                else:
+                    # The CPU fallback for add_ can return a new tensor without writing back.
+                    param.copy_(param.add(grad, alpha=-group["lr"]))
